@@ -1,7 +1,7 @@
 ---
 name: prayer-app-models
 description: >
-  Use when creating or modifying data models, adding columns, understanding FK
+  MAUI app only (PrayerApp/, not ios/). Use when creating or modifying data models, adding columns, understanding FK
   relationships, looking up property defaults, or adding a new model to
   PrayerApp. Covers Active Record pattern, SQLite attributes, system entity
   constants, and the checklist for wiring a new model into the project.

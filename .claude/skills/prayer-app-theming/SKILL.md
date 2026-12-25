@@ -1,6 +1,6 @@
 ---
 name: prayer-app-theming
-description: Use when applying colors, named styles, AppThemeBinding, value converters, or dark/light mode in PrayerApp — color token reference, style inheritance rules, Shell theming, tag palette, and gotchas specific to this codebase.
+description: MAUI app only (PrayerApp/, not ios/). Use when applying colors, named styles, AppThemeBinding, value converters, or dark/light mode in PrayerApp — color token reference, style inheritance rules, Shell theming, tag palette, and gotchas specific to this codebase.
 ---
 
 # PrayerApp Theming & Styling

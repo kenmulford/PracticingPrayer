@@ -404,13 +404,6 @@ ios/PrayerKit/.build/
 /.superpowers
 /screenshots
 
-# milestone-driver per-clone scratch (gitignored, never commit)
-/.milestone-driver-preflight-notice
-/.milestone-driver-trello-notice
-/.milestone-driver-triage-cache.json
-/.milestone-driver-tests-stamp
-/.milestone-driver-worktrees/
-
 # milestone-bootstrapper per-clone scratch (plan files; gitignored, never commit)
 /.milestone-bootstrapper/
 /.review-5.diff

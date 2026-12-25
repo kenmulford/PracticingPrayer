@@ -13,6 +13,8 @@ stable — they are citation anchors.
 ## Design tokens
 Canonical color, type, spacing, and radius scales. Source of truth is `tokens.json`; describe intent and usage here.
 > Source of truth is the live XAML resource dictionaries `PrayerApp/Resources/Styles/Colors.xaml` (color tokens) and `Styles.xaml` (named styles) — there is no separate `tokens.json`; the XAML *is* the token set. Warm Journal aesthetic. Full light + dark via `AppThemeBinding` — never hardcode hex in XAML or C#; reference `StaticResource` tokens. Brand primary `#6B7D5A` for primary actions only; semantic surfaces (`PageLight`/`PageDark`, `CardLight`/`CardDark`); an 8-hue tag palette (light + dark variants, white text).
+>
+> Native iOS (`ios/PrayerApp`): system colors and text styles first. The named colors are `AccentColor` and `CoverBackground` in `ios/PrayerApp/Assets.xcassets`. Tag colors come from the database through `Color+Hex.swift`. Errors show in an `.alert`, and a failed or empty list shows `ContentUnavailableView`.
 
 ## Component inventory
 The canonical components and where they live. New UI reuses these before introducing a one-off.

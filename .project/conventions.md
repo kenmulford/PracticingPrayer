@@ -30,6 +30,9 @@ The reference implementations to copy when building something similar. Point at 
 | A grouped / card CollectionView | `PrayerApp/Views/PrayerCard/PrayerCardsPage.xaml` | CollectionView grouping; `PrayerCardBorder`; empty / loading states |
 | A service (cache + message bus) | `PrayerApp/Services/` (singleton services) | `_cache` nulled on write; WeakReferenceMessenger publish cascade |
 | A settings / form page | `PrayerApp/Views/Settings/AppSettingsPage.xaml` | label-above-field, full-width forms |
+| A native list screen + model | `ios/PrayerApp/Tags/TagsView.swift` + `TagsModel.swift` | `@Observable` model, actions in `TagsToolbar.swift` |
+| A native editor sheet | `ios/PrayerApp/Tags/TagEditorView.swift` + `TagEditorModel.swift` | Presented with `.sheet` |
+| A native store | `ios/PrayerKit/Sources/PrayerKit/Tags/TagStore.swift` | GRDB, no SwiftUI import |
 
 ## Commits & PRs
 Message format and PR expectations.
