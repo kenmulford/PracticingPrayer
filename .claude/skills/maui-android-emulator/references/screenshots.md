@@ -13,8 +13,6 @@ visual review. Project-agnostic; substitute the `<...>` placeholders from
   tap` — coordinate taps are unreliable across densities/orientations.
 - **Absolute output paths.** `... > screenshots/x.png` can fail silently; use a
   full path.
-- **Run `adb` from PowerShell on Windows** — Git Bash mangles the device-side
-  `/sdcard/...` and `/data/...` paths (see `SKILL.md` gotcha #1).
 - **Build a runnable APK:** `-p:EmbedAssembliesIntoApk=true` (a FastDev build
   won't launch standalone for capture).
 
@@ -26,22 +24,22 @@ visual review. Project-agnostic; substitute the `<...>` placeholders from
    e.g. a `CaptureDiagnostics(reason)` that writes a PNG to a temp dir and
    returns the path; mirror an existing capture test). Repeatable, lives with
    the suite, survives redesigns. Run it like any filtered test
-   (`dotnet test <UITESTS> --filter "<your capture test>"`), then collect the
+   (`UITEST_PLATFORM=android dotnet test <UITESTS> --filter "<your capture test>"`), then collect the
    PNG paths it prints.
 2. **Manual drive (one-offs / store matrix).** Appium session for navigation +
    `adb exec-out screencap` for capture, per the steps below.
 
 ## Manual capture steps
 
-```powershell
+```bash
 # 1. Build a standalone, runnable APK (Debug is fine; Release for store polish)
 dotnet build <CSPROJ> -f <TFM> -c Release -p:EmbedAssembliesIntoApk=true
-$APK = "<CSPROJ_DIR>/bin/Release/<TFM>/<APP_ID>-Signed.apk"
+APK="<CSPROJ_DIR>/bin/Release/<TFM>/<APP_ID>-Signed.apk"
 
 # 2. Boot device(s); note serials
-& "$env:ANDROID_HOME\emulator\emulator.exe" -avd <AVD_NAME>     # wait for boot
+emulator -avd <AVD_NAME>     # wait for boot
 adb devices                                                    # e.g. emulator-5554
-$DEV = "emulator-5554"
+DEV="emulator-5554"
 
 # 3. Install (light mode to start)
 adb -s $DEV install -r $APK
@@ -51,7 +49,7 @@ adb -s $DEV shell cmd uimode night no
 
 # 5. Launch, navigate (Appium), capture
 adb -s $DEV shell am start -n <APP_ID>/<MAIN_ACTIVITY>
-adb -s $DEV exec-out screencap -p > C:/abs/path/screenshots/02-cards.png
+adb -s $DEV exec-out screencap -p > /abs/path/screenshots/02-cards.png
 
 # 6. Dark mode: flip and retake the high-impact screens
 adb -s $DEV shell cmd uimode night yes
@@ -64,7 +62,7 @@ onto the device:
 
 - **`run-as` (debuggable app only):** push to a world-writable staging dir,
   then `run-as` copy into the app's private dir.
-  ```powershell
+  ```bash
   adb -s $DEV shell am force-stop <APP_ID>
   adb -s $DEV push <seed.db> /data/local/tmp/seed.db
   adb -s $DEV shell run-as <APP_ID> cp /data/local/tmp/seed.db files/<app.db>
@@ -73,11 +71,11 @@ onto the device:
   ```
   Remove the SQLite `-wal`/`-shm` sidecars or they replay over your fresh seed.
 - **Direct push + chown (emulator with root-ish adb):**
-  ```powershell
+  ```bash
   adb -s $DEV shell am force-stop <APP_ID>
   adb -s $DEV push <seed.db> /data/data/<APP_ID>/files/<app.db>
   # ownership may flip to root:root — set it back to the app UID:GID:
-  $own = adb -s $DEV shell stat -c '%U:%G' /data/data/<APP_ID>/files
+  own=$(adb -s "$DEV" shell stat -c '%U:%G' /data/data/<APP_ID>/files)
   adb -s $DEV shell chown $own /data/data/<APP_ID>/files/<app.db>
   ```
 
@@ -93,7 +91,7 @@ Modern phones exceed Play Store's 2:1 max aspect (e.g. Pixel 9 is 1080×2424).
 Crop to an allowed ratio at the end, in one batch (so you can re-shoot without
 losing originals):
 
-```powershell
+```bash
 # ImageMagick — centered crop to 1080×1920
 magick <in.png> -gravity center -crop 1080x1920+0+0 +repage <out.png>
 ```

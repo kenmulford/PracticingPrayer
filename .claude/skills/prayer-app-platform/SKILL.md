@@ -1,6 +1,6 @@
 ---
 name: prayer-app-platform
-description: Use when working on Android/iOS platform-specific code in PrayerApp — MainActivity IntentFilters, CustomShellRenderer, PageSheetPresentation, handler Configure() registration, ColorPickerService, deep linking, file import (.prayercard), Universal Links, Entitlements, PrivacyInfo, conditional compilation, orientation, or build config.
+description: MAUI app only (PrayerApp/, not ios/). Use when working on Android/iOS platform-specific code in PrayerApp — MainActivity IntentFilters, CustomShellRenderer, PageSheetPresentation, handler Configure() registration, ColorPickerService, deep linking, file import (.prayercard), Universal Links, Entitlements, PrivacyInfo, conditional compilation, orientation, or build config.
 ---
 
 # PrayerApp Platform-Specific Code

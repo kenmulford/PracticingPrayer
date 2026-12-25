@@ -2,6 +2,8 @@
 
 > Architecture, conventions, and known gotchas for the Practicing Prayer codebase.
 
+This document covers the .NET MAUI app in `PrayerApp/`. The native iOS app is in `ios/`. Its layout is in [.project/conventions.md](.project/conventions.md) and its layering in [.project/design-philosophy.md](.project/design-philosophy.md).
+
 ---
 
 ## Vision

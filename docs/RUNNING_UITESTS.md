@@ -41,7 +41,7 @@ Restart your terminal after setting these.
 |------|---------|---------|
 | Xcode | 27.0 | Mac App Store |
 | Xcode Command Line Tools | — | `xcode-select --install` |
-| iOS Simulator | — | Default: `Test iPad` (an iPad (A16)) on iOS 27.0. See "Simulators" in `CLAUDE.md` |
+| iOS Simulator | — | Default: `Test iPad` (an iPad (A16)) on iOS 27.3. See "Simulators" in `CLAUDE.md` |
 | Appium XCUITest driver | latest | `appium driver install xcuitest` |
 
 ---
@@ -247,7 +247,7 @@ All optional. Set before running `dotnet test`.
 | `ANDROID_AVD` | `pixel_9_-_api_36_0` | Android emulator AVD name |
 | `PRAYER_APK_PATH` | _(pre-installed)_ | Path to APK; if set, Appium installs it |
 | `IOS_SIMULATOR` | `Test iPad` | iOS simulator device name |
-| `IOS_VERSION` | `27.0` | iOS platform version string |
+| `IOS_VERSION` | `27.3` | iOS platform version string |
 | `IOS_UDID` | _(resolved)_ | Optional override: UDID of the target simulator. Unset, the harness uses the one available simulator named `IOS_SIMULATOR` on iOS `IOS_VERSION` |
 
 **PC (PowerShell — session-only):**
@@ -264,14 +264,14 @@ To set permanently on PC:
 **Mac (Terminal — session-only):**
 ```bash
 export IOS_SIMULATOR="Test iPad"
-export IOS_VERSION="27.0"
+export IOS_VERSION="27.3"
 dotnet test PrayerApp.UITests/ --filter "Platform=CrossPlatform"
 ```
 
 To set permanently on Mac, add to `~/.zshrc`:
 ```bash
 echo 'export IOS_SIMULATOR="Test iPad"' >> ~/.zshrc
-echo 'export IOS_VERSION="27.0"' >> ~/.zshrc
+echo 'export IOS_VERSION="27.3"' >> ~/.zshrc
 source ~/.zshrc
 ```
 

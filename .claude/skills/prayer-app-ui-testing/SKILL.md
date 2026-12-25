@@ -1,7 +1,7 @@
 ---
 name: prayer-app-ui-testing
 description: >
-  Use when writing, debugging, or reviewing Appium UI tests in PrayerApp.UITests/.
+  MAUI app only (PrayerApp/, not ios/). Use when writing, debugging, or reviewing Appium UI tests in PrayerApp.UITests/.
   Covers: infrastructure setup, platform detection, AutomationId locators, the core
   helpers in AppExtensions.cs, delay constants, iOS gotchas, TestDataSeed workflow,
   test traits, SkippableFact patterns, and operational "never do X" rules that
@@ -120,7 +120,7 @@ noReset:     true (when env PRAYER_APK_PATH is not set)
 BundleId:              com.multithreadedllc.prayercards
 Automation:            XCUITest
 Device:                env IOS_SIMULATOR ?? "Test iPad"   (an iPad (A16))
-PlatformVersion:       env IOS_VERSION ?? "27.2"
+PlatformVersion:       env IOS_VERSION ?? "27.3"
 Udid:                  TestConfig.IOSUdid (env IOS_UDID, else resolved from Device + PlatformVersion)
 connectHardwareKeyboard: true
 noReset:               true
@@ -312,10 +312,10 @@ public class PrayerCardTests
 ### Running Tests
 
 ```bash
-# Android (Windows)
-dotnet test PrayerApp.UITests/ --filter "Platform=CrossPlatform|Platform=Android"
+# Android
+UITEST_PLATFORM=android dotnet test PrayerApp.UITests/ --filter "Platform=CrossPlatform|Platform=Android"
 
-# iOS (macOS)
+# iOS (the default on the Mac)
 dotnet test PrayerApp.UITests/ --filter "Platform=CrossPlatform"
 ```
 

@@ -2,6 +2,15 @@
 
 This file is committed and public. Machine-local, personal instructions (cross-machine handoffs, vault routing) live in `CLAUDE.local.md`, which is gitignored and loaded automatically alongside this file.
 
+## Two apps
+
+| Tree | App | Ships |
+|---|---|---|
+| `PrayerApp/` | .NET MAUI, all platforms in 1.7.x | Android from 2.0.0 on |
+| `ios/` | Native SwiftUI, with domain logic in `ios/PrayerKit` | iPhone and iPad from 2.0.0 on (epic #441) |
+
+The `prayer-app-*` skills, `ARCHITECTURE.md` and `.project/design-system.md` describe the MAUI app. For `ios/`, follow `.project/conventions.md#File & folder layout` and `.project/design-philosophy.md#Layering & boundaries`, and copy the nearest existing screen.
+
 ## Branching & merge discipline
 
 The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBUTING.md) — that is the source of truth. Operational essentials for agents:
@@ -9,13 +18,14 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 - **`master` and `dev` are branch-protected.** You cannot push to them directly. Every change reaches them through a pull request that passes the required `Unit Tests` CI check and is **squash-merged** (one commit per PR).
 - **Never edit `dev` or `master` directly.** Before any edit, confirm `git branch --show-current` is not `dev`/`master`; if it is, create a branch first.
 - **Branch from the right base:**
-  - `feature/*`, `fix/*`, `release/*` → branch from `dev`
+  - 2.0.0 work → branch from `ios-2.0-refactor` and open the pull request into it, until epic #441 merges into `dev`
+  - other `feature/*`, `fix/*`, `release/*` → branch from `dev`
   - `hotfix/*` → branch from `master`
 - **One concern per branch.** If a new concern surfaces mid-branch, branch separately off the appropriate base.
 - **PR flow:** push the branch → `gh pr create --base <dev|master> --fill` → wait for CI green → `gh pr merge --squash --delete-branch`.
 - **Closing issues:** `dev` is the default branch, so `Closes #N` in a PR auto-closes the issue when it merges into `dev`.
 - **Dependabot** opens PRs against `dev`, the default branch. Version updates are configured in `.github/dependabot.yml`.
-- **`release/*` and `hotfix/*` merge twice:** into `master` (then tag the release) **and** back into `dev`, so the fix isn't lost in the next release.
+- **`release/*` and `hotfix/*` merge twice:** into `master` (then tag the release) **and** back into `dev`, so the fix isn't lost in the next release. Agents open these pull requests and stop. The maintainer merges into `master`, tags and publishes the GitHub Release, because publishing one ships to the stores (`.github/workflows/release.yml`).
 - **`release/*` is optional ceremony:** cut one only when `dev` must keep moving while a build is frozen for stabilization / App Store review; otherwise `dev → master` directly is equivalent.
 - **Commits are squashed**, so the PR title/description become the landed commit message — write them release-quality.
 
@@ -24,6 +34,7 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 - Read the file you're changing plus its direct callers/callees before editing.
 - New behavior lands with tests; pure refactors are fine under existing green coverage.
 - Run `bash scripts/unit-tests.sh` before opening a PR. It runs the .NET suite, then the `PrayerKit` Swift suite, and fails if either fails.
+- After a change in `ios/PrayerApp`, also run the app tests on `Test iPad`: `xcodebuild test -project ios/PrayerApp.xcodeproj -scheme PrayerApp -destination 'platform=iOS Simulator,name=Test iPad' -only-testing:PrayerAppTests`. The UI tests (`PrayerAppUITests`) run once at the end of the epic.
 - Architecture and naming conventions: [ARCHITECTURE.md](ARCHITECTURE.md).
 - Domain knowledge lives in **project skills** under [`.claude/skills/`](.claude/skills/) (`prayer-app-*`: database, viewmodels, views, services, navigation, theming, accessibility, ui-testing, unit-testing, platform, models). They auto-discover in Claude Code — consult the relevant one before working in that area.
 - Source files are UTF-8 **without a BOM**. Some agent/editor file-write tooling injects a UTF-8 BOM into `.cs` files — byte-check changed files and strip any leading BOM before committing (the build and tests pass with a stray BOM, so nothing else catches it).
@@ -38,29 +49,27 @@ The UITest suite shares one Appium session and one seeded SQLite database (seede
 
 ## Simulators (shared with ios-budget-app)
 
-This Mac keeps exactly five iOS simulators, shared with the ios-budget-app repo. Never create, boot, or address any other simulator, and never delete or rename these five. Address them by name, never by a default device name.
+This Mac keeps exactly five iOS simulators, shared with the ios-budget-app repo. Never create, boot, or address any other simulator, and never delete or rename these five. Address them by name. All five run the same iOS version, and the E2E default is `IOS_VERSION` in `PrayerApp.UITests/Infrastructure/TestConfig.cs` and `run-e2e-mac.sh`.
 
-| Name | Device | Runtime | Use |
-|---|---|---|---|
-| `Dev iPhone` | iPhone 17 Pro Max | iOS 27.2 | Hand checks and App Store iPhone screenshots, both repos |
-| `Dev iPad` | iPad Pro 13-inch (M5) | iOS 27.2 | Hand checks and App Store iPad screenshots, both repos |
-| `Test iPhone` | iPhone 17 Pro | iOS 27.2 | ios-budget-app automated tests only |
-| `Test iPad` | iPad (A16) | iOS 27.2 | PracticingPrayer E2E only (`IOS_SIMULATOR` default) |
-| `Dev Duo` | iPhone Duo | iOS 27.2 | Duo hand checks and screenshots |
+| Name | Device | Use |
+|---|---|---|
+| `Dev iPhone` | iPhone 17 Pro Max | Hand checks and App Store iPhone screenshots, both repos |
+| `Dev iPad` | iPad Pro 13-inch (M5) | Hand checks and App Store iPad screenshots, both repos |
+| `Test iPhone` | iPhone 17 Pro | ios-budget-app automated tests only |
+| `Test iPad` | iPad (A16) | PracticingPrayer tests only (`IOS_SIMULATOR` default) |
+| `Dev Duo` | iPhone Duo | Duo hand checks and screenshots |
 
-- E2E needs an iPad: the iPhone keyboard has no dismiss button, so `DismissKeyboardIfPresent` fails.
+- The MAUI E2E suite needs an iPad: the iPhone keyboard has no dismiss button, so `DismissKeyboardIfPresent` fails.
 - Shut down any simulator you booted for hand checks when you finish.
 - The Android emulator `pp_api36` is outside this set.
 
-## Solving a GitHub issue (milestone-driver)
+## Building issues (milestone-driver)
 
-This repo is a [milestone-driver](https://github.com/kenmulford/milestone-driver) consumer; its profile is `.milestone-config/driver.json` (with `.milestone-config/feeder.json` and the standing project docs under `.project/`, provisioned by milestone-bootstrapper). Drive one issue with `/solve-issue <n>`, or a whole milestone in dependency order with `/solve-milestone <name>` (order comes from the milestone description's Wave list).
+This repo uses [milestone-suite](https://github.com/kenmulford/milestone-suite). The driver's profile is `.milestone-config/driver.json` and the standing docs are in `.project/`.
 
-Per issue the orchestrator — never authoring code itself — reads the issue → finds the root cause or **STOPs and comments** → dispatches the `implementer` subagent (TDD red→green, least-code, citations posted on the issue) → runs `bash scripts/unit-tests.sh` → runs the E2E gate (`run-uitests.ps1`) for UI-touching changes → `/code-review` → opens a PR `--base dev` → auto-merges on the `Unit Tests` check green → closes the issue. Architecture is locked at plan-approval time; one-way-door decisions STOP and ask rather than drift.
+- `/milestone-driver:solve-milestone <number or exact title>` builds a milestone in the order of its Wave list and merges one pull request into the `integrationBranch` of `driver.json`. `/milestone-driver:solve-issue <n>` does the same for one issue.
+- The gates run `unitTestCmd`, and `e2eTestCmd` when an issue has the `ui` label.
+- Only the `milestone-driver:implementer` agent edits `PrayerApp/**`, `PrayerApp.Tests/**`, `PrayerApp.UITests/**` and `ios/**`. The plugin's hook blocks the main session, so dispatch the implementer.
+- An issue the driver can't build is parked with a question. Decisions listed in `.project/design-philosophy.md#One-way doors` stop and ask.
 
-**Mechanical gates** (active once the plugin is installed and Claude Code is restarted):
-- `force-subagent` — main-thread edits to `PrayerApp/**`, `PrayerApp.Tests/**`, `PrayerApp.UITests/**` are blocked; dispatch the implementer instead (escape: `CLAUDE_HOOK_DISABLE_FORCE_SUBAGENT=1`).
-- `tests-green` — source commits run the unit suite; red blocks the commit.
-- `no-push` / `no-pr-to-protected` — pushing or opening a PR to `master` is blocked locally; GitHub branch protection is the server-side backstop.
-
-Non-negotiables: MAUI .NET 10 + Community Toolkit for the Android app (the iOS app is native Swift under `ios/`); built with Xcode 27 / iOS 27 SDK (minimum iOS 16.0); Android API 36.
+Non-negotiables: the Android app is MAUI .NET 10 + Community Toolkit on Android API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.

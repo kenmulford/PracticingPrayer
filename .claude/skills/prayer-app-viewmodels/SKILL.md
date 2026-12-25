@@ -1,7 +1,7 @@
 ---
 name: prayer-app-viewmodels
 description: >
-  Use when creating or modifying ViewModels in PrayerApp. Covers the universal
+  MAUI app only (PrayerApp/, not ios/). Use when creating or modifying ViewModels in PrayerApp. Covers the universal
   SyncAsync/ISyncableViewModel/PageSync load architecture, SingleFlightGate
   coalescing, IsBusy save-indicator pattern, messenger-driven reactive sync,
   IQueryAttributable, IEditGuard, observable collection management, and the

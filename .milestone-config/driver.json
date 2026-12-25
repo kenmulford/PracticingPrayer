@@ -2,12 +2,11 @@
   "integrationBranch": "ios-2.0-refactor",
   "protectedBranch": "master",
   "parallel": true,
+  "integrationGranularity": "milestone",
   "sourceGlobs": ["PrayerApp/**", "PrayerApp.Tests/**", "PrayerApp.UITests/**", "ios/**"],
   "uiSurfaceGlobs": ["PrayerApp/**/*.xaml", "ios/PrayerApp/**/*.swift"],
   "unitTestCmd": "bash scripts/unit-tests.sh",
-  "e2eTestCmd": "pwsh ./run-uitests.ps1",
-  "implementerAgent": "milestone-driver:implementer",
-  "domainSkills": ["maui-skills:*", "maui-current-apis", "prayer-app-skills:*", "swiftui-specialist", "swiftui-whats-new-27", "modernize-tests", "audit-xcode-security-settings", "uikit-app-modernization"],
-  "nonNegotiables": ["MAUI .NET 10 + Community Toolkit for the Android app only; the iOS app is native Swift under ios/."],
-  "e2eEnv": { "endpoint": "127.0.0.1:4723", "device": "Android emulator (AVD)" }
+  "e2eTestCmd": "xcodebuild test -project ios/PrayerApp.xcodeproj -scheme PrayerApp -destination 'platform=iOS Simulator,name=Test iPad' -only-testing:PrayerAppTests; rc=$?; xcrun simctl shutdown 'Test iPad' 2>/dev/null; exit $rc",
+  "domainSkills": ["swiftui-specialist", "swiftui-whats-new-27", "modernize-tests", "app-resizability", "accessibility-voiceover-specialist"],
+  "nonNegotiables": ["The Android app is MAUI .NET 10 + Community Toolkit. The iOS app is native Swift under ios/.", "The iOS app is Swift 6 with complete concurrency checking, minimum iOS 26.0.", "PrayerKit never imports SwiftUI."]
 }
