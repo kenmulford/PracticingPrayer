@@ -9,7 +9,7 @@ final class HelpTests: XCTestCase {
         "Can I move a prayer to a different card?",
         "What does the star icon do?",
         "How does Prayer Time work?",
-        "What is auto-mode in Prayer Time?",
+        "What is Auto Advance in Prayer Time?",
         "Can I filter Prayer Time by tags?",
         "How do I set up prayer reminders?",
         "Why am I not receiving notifications?",
@@ -19,9 +19,9 @@ final class HelpTests: XCTestCase {
     private static let favoritesQuestion = "What does the star icon do?"
     private static let remindersQuestion = "How do I set up prayer reminders?"
     private static let favoritesAnswer =
-        "The star marks a card as a favorite. Swipe a card to the right in the Cards list, or touch and hold the card and choose Favorite. Favorited cards sort to the top of their collection so they're always easy to find."
+        "The star marks a card as a favorite. Open a collection on the \"Cards\" tab, then swipe a card to the right, or touch and hold it, and choose \"Favorite\". Choose \"Unfavorite\" the same way to remove the star. Favorite cards sort to the top of their collection."
     private static let remindersAnswer =
-        "Open a prayer and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time."
+        "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap \"Save\"."
 
     private var fixtureCopy: URL?
 
