@@ -2,6 +2,33 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Home, Cards and Tags
+
+- #499 Give card lists the prayer previews and last prayed date the index cards show
+- #500 Count only the active prayers a tag's page opens to
+- #501 Add the index card palette and put the page color behind every screen
+- #502 Add the praying hands symbol and use it only for Prayer Time and Pray
+- #503 Build the shared index card for List rows
+- #504 Add one shared helper that picks a layout from the view's size and the fold
+- #505 Rebuild Home on iPhone as the Prayer Time button and the Today card
+- #506 Add Home's second group of cards on iPad and an open Duo
+- #507 Move collection actions onto the Collections screen and remove Manage Collections
+- #508 Show a collection's cards as index cards and remove the expanding tile
+- #509 Give a collection its toolbar, More menu and card long press menu
+- #510 Show an opened card as one index card with Pray pinned at the bottom
+- #511 Put Share, Edit and New Prayer in an opened card's toolbar
+- #512 Open Cards on the first unlocked collection on iPad
+- #513 Split Cards at the fold on an open Duo and keep the place on folding
+- #514 Put the list above the fold and the open card below on a Duo half folded and held tall
+- #515 Show every tag with a ringed dot in its color and a matching number
+- #516 Give Edit Tag the system X and checkmark and readable color checkmarks
+- #517 Open a tag's prayers from a tag on a prayer's page
+- #518 Show tags beside the chosen tag's prayers on iPad and an open Duo
+- #519 Lay out the Welcome sheet as rows with Get Started pinned at the bottom
+- #520 Keep New Prayer visible in Prayers in every Duo state
+- #521 Split Prayers at the fold on an open Duo
+- #522 Update Help to the new buttons, menus and screens
+
 ## 2.0.0 Missing Pieces
 
 - #486 Save prayers to the system Quick Add card from PrayerKit
