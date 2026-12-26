@@ -7,7 +7,7 @@ import SwiftUI
 @Observable
 final class RestoreFlow {
     enum Phase: Equatable { case idle, confirming, picking, promptingPassphrase, restoring }
-    enum Failure: Equatable { case invalidBackup, afterSwap }
+    enum Failure: Equatable { case invalidBackup }
 
     private(set) var phase: Phase = .idle
     var failure: Failure?
@@ -16,8 +16,6 @@ final class RestoreFlow {
     @ObservationIgnored private let importDirectory: URL
     @ObservationIgnored private var stagedArchive: URL?
     @ObservationIgnored private var confidentialBlob: Data?
-    @ObservationIgnored private var outcome: Failure?
-    @ObservationIgnored private var didRestore = false
     @ObservationIgnored private(set) var skippedProtectedCards = false
 
     private nonisolated static let log = Logger(subsystem: "com.multithreadedllc.prayercards", category: "Backup")
@@ -93,6 +91,7 @@ final class RestoreFlow {
         let confidential = payload
         // Only a passphrase the user entered counts as wrong; cancelling the prompt keeps the plain message.
         let decodeFailed = passphrase != nil && confidentialBlob != nil && payload == nil
+        var restored = false
         do {
             let importFailed = try await services.reopenDatabase { url -> Bool in
                 _ = try BackupArchive.restore(archiveURL: archive, databaseURL: url)
@@ -108,32 +107,27 @@ final class RestoreFlow {
                 }
             }
             skippedProtectedCards = decodeFailed || importFailed
-            didRestore = true
+            restored = true
         } catch {
-            outcome = .afterSwap
+            services.restoreFailed = true
+        }
+        // The reopen closed the old connection even when the swap threw. The tabs are rebuilt from here because a
+        // view callback never runs when the restore finishes before the view it hangs on appears.
+        services.didReplaceDatabase()
+        if services.phase == .open {
+            services.reconcileReminders()
+            if restored {
+                let message = skippedProtectedCards
+                    ? String(localized: "Restore complete. Protected cards weren't restored because the passphrase was wrong.")
+                    : String(localized: "Restore complete")
+                AccessibilityNotification.Announcement(message).post()
+            }
         }
         discardStaged()
         phase = .idle
     }
 
-    func overlayDismissed() {
-        if didRestore {
-            didRestore = false
-            services.didReplaceDatabase()
-            services.reconcileReminders()
-            let message = skippedProtectedCards
-                ? String(localized: "Restore complete. Protected cards weren't restored because the passphrase was wrong.")
-                : String(localized: "Restore complete")
-            skippedProtectedCards = false
-            AccessibilityNotification.Announcement(message).post()
-        } else if let pending = outcome {
-            outcome = nil
-            failure = pending
-        }
-    }
-
     func acknowledgeFailure() {
-        if failure == .afterSwap { services.didReplaceDatabase() }
         failure = nil
     }
 

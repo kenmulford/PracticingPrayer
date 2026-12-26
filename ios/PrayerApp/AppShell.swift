@@ -32,7 +32,13 @@ struct AppShell: View {
                     .prominentLabel()
                 }
             case .open, .restoring:
-                tabs.fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
+                tabs
+                    .accessibilityHidden(services.phase == .restoring)
+                    .allowsHitTesting(services.phase != .restoring)
+                    .overlay {
+                        if services.phase == .restoring { RestoreOverlay() }
+                    }
+                    .fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
                     .environment(services.onboarding)
                     .sheet(isPresented: welcomeBinding) {
                         WelcomeSheet(
@@ -119,6 +125,11 @@ struct AppShell: View {
         } message: {
             Text("Would you like to pray for your recently notified prayer requests now?")
         }
+        .alert("Restore Failed", isPresented: Bindable(services).restoreFailed) {
+            Button("OK") {}
+        } message: {
+            Text("Restore failed. Please restart the app.")
+        }
         .task(id: isReadyForNotificationPrompt) {
             guard isReadyForNotificationPrompt else { return }
             await requestNotificationPermissionIfNeeded()
@@ -172,7 +183,7 @@ struct AppShell: View {
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
         services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
-            && !services.onboarding.showsWelcome
+            && !services.restoreFailed && !services.onboarding.showsWelcome
     }
 
     private var importSheetBinding: Binding<InboundShareHandler.Item?> {

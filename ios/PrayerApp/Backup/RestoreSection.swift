@@ -42,13 +42,10 @@ private struct RestorePresentation: ViewModifier {
             } message: {
                 Text("This backup includes confidential cards protected by a passphrase. Enter it to restore them.")
             }
-            .fullScreenCover(isPresented: restoringBinding, onDismiss: { flow?.overlayDismissed() }) {
-                RestoreOverlay()
-            }
             .alert("Restore Failed", isPresented: failureBinding) {
                 Button("OK") { flow?.acknowledgeFailure() }
             } message: {
-                Text(failureMessage)
+                Text("This file doesn't appear to be a valid Practicing Prayer backup.")
             }
     }
 
@@ -68,18 +65,8 @@ private struct RestorePresentation: ViewModifier {
         Binding(get: { flow?.phase == .promptingPassphrase }, set: { _ in })
     }
 
-    private var restoringBinding: Binding<Bool> {
-        Binding(get: { flow?.phase == .restoring }, set: { _ in })
-    }
-
     private var failureBinding: Binding<Bool> {
         Binding(get: { flow?.failure != nil }, set: { if !$0 { flow?.acknowledgeFailure() } })
-    }
-
-    private var failureMessage: LocalizedStringKey {
-        flow?.failure == .afterSwap
-            ? "Restore failed. Please restart the app."
-            : "This file doesn't appear to be a valid Practicing Prayer backup."
     }
 }
 

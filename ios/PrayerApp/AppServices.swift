@@ -20,6 +20,8 @@ final class AppServices {
     let clipboardHandoff: ClipboardHandoffCoordinator
     let confidential: ConfidentialSession
     var prayerSession: PrayerSession?
+    /// Lives here and not on `RestoreFlow`, because `didReplaceDatabase()` destroys the screen that owns the flow.
+    var restoreFailed = false
 
     @ObservationIgnored private var openedDatabase: PrayerDatabase?
     @ObservationIgnored private let databasePath: String

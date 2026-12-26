@@ -41,6 +41,31 @@ private struct Harness {
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM PrayerCard WHERE Id = 2") == 1
         }
     }
+
+    func markOriginalData() throws {
+        try services.database.dbQueue.write { db in
+            try db.execute(sql: "UPDATE PrayerCard SET Title = 'Original' WHERE Id = 1")
+        }
+    }
+
+    func cardOneTitle() throws -> String? {
+        try services.database.dbQueue.read { db in
+            try String.fetchOne(db, sql: "SELECT Title FROM PrayerCard WHERE Id = 1")
+        }
+    }
+
+    // The swap then throws before it moves the live file.
+    func removeStagedArchive() throws {
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("imports/restore-import.pcrd"))
+    }
+
+    // A directory at the database path makes the reopen fail.
+    func blockReopen() throws {
+        try services.database.close()
+        let live = directory.appendingPathComponent("live.db")
+        try FileManager.default.removeItem(at: live)
+        try FileManager.default.createDirectory(at: live, withIntermediateDirectories: false)
+    }
 }
 
 @Suite struct RestoreFlowTests {
@@ -65,10 +90,56 @@ private struct Harness {
 
     @Test func validArchiveRestores() async throws {
         let harness = try await Harness()
+        let generation = harness.services.databaseGeneration
         await harness.flow.picked(.success(repoRoot.appendingPathComponent("contracts/backup/maui-made.pcrd")))
         #expect(harness.flow.phase == .idle)
         #expect(harness.flow.failure == nil)
         #expect(harness.services.phase == .open)
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(harness.services.restoreFailed == false)
+    }
+
+    @Test func failedSwapResetsOnTheOriginalData() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        try harness.removeStagedArchive()
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.restore(passphrase: nil)
+
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(try harness.cardOneTitle() == "Original")
+        #expect(harness.services.restoreFailed)
+        #expect(harness.flow.phase == .idle)
+    }
+
+    @Test func failedReopenReportsWithoutReadingTheDatabase() async throws {
+        let harness = try await Harness()
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        try harness.removeStagedArchive()
+        try harness.blockReopen()
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.restore(passphrase: nil)
+
+        #expect(harness.services.phase == .failed)
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(harness.services.restoreFailed)
+    }
+
+    @Test func nothingStagedDoesNotReset() async throws {
+        let harness = try await Harness()
+        let generation = harness.services.databaseGeneration
+
+        harness.flow.start()
+        harness.flow.cancel()
+        await harness.flow.picked(.failure(CocoaError(.userCancelled)))
+        await harness.flow.restore(passphrase: nil)
+
+        #expect(harness.services.databaseGeneration == generation)
+        #expect(harness.flow.phase == .idle)
+        #expect(harness.flow.failure == nil)
     }
 
     @Test func wrongOrNoPassphraseRestoresMainOnly() async throws {
