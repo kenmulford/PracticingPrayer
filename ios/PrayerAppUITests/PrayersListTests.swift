@@ -225,4 +225,178 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10), "New Prayer editor missing")
         XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
     }
+
+    // MARK: - Fold (`Dev Duo`)
+
+    /// A closed Duo on Prayers, with one active prayer so no list needs scrolling.
+    @MainActor
+    private func launchClosedDuo(_ test: String, prayer: String) throws -> XCUIApplication {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.hinge?.angle = 0
+        return launch(
+            database: try prepareDatabase([
+                insertCard("Card \(test)"), insertRequest(for: "Card \(test)", prayer),
+                "UPDATE PrayerRequest SET IsAnswered = 1 WHERE Title != '\(prayer)'",
+            ]))
+    }
+
+    @MainActor
+    private func setHinge(_ angle: CGFloat, _ app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        let before = window.frame.size
+        XCUIDevice.shared.hinge?.angle = angle
+        let deadline = Date().addingTimeInterval(10)
+        while window.frame.size == before, Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertNotEqual(window.frame.size, before, "the hinge did not change the display")
+        // The new layout settles after the window has its size, and an early read would see the old one.
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    @MainActor
+    private func listRow(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    /// A row of the open prayer's page, which no list row matches.
+    @MainActor
+    private func cardLink(_ app: XCUIApplication, _ test: String) -> XCUIElement {
+        app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Card' AND label CONTAINS %@", "Card \(test)")
+        ).firstMatch
+    }
+
+    // A closed Duo can collapse the search field to a toolbar button.
+    @MainActor
+    private func searchField(_ app: XCUIApplication) -> XCUIElement {
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 5) { app.buttons["Search"].firstMatch.tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "search field missing")
+        return field
+    }
+
+    @MainActor
+    func testHeldWideShowsListAndPrayerOnEitherSideOfTheFold() throws {
+        let test = "HeldWide"
+        let title = "Wide Prayer \(test)"
+        let app = try launchClosedDuo(test, prayer: title)
+        setHinge(.pi, app)
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let empty = app.staticTexts["Select a Prayer"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertLessThanOrEqual(row.frame.maxX, middle, "the list crosses the fold")
+        XCTAssertGreaterThanOrEqual(empty.frame.minX, middle, "the empty side crosses the fold")
+
+        row.tap()
+        let link = cardLink(app, test)
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
+        XCTAssertGreaterThanOrEqual(link.frame.minX, middle, "the prayer crosses the fold")
+        XCTAssertTrue(app.buttons["New Prayer"].firstMatch.isHittable)
+    }
+
+    @MainActor
+    func testHalfFoldedHeldTallShowsListAboveAndPrayerBelow() throws {
+        let test = "HeldTall"
+        let title = "Tall Prayer \(test)"
+        let app = try launchClosedDuo(test, prayer: title)
+        setHinge(.pi, app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5)
+        // Flat and half folded share one window size, so `setHinge` can't move between them.
+        XCUIDevice.shared.hinge?.angle = 2.0
+        Thread.sleep(forTimeInterval: 1.5)
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let empty = app.staticTexts["Select a Prayer"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        let middle = app.windows.firstMatch.frame.midY
+        XCTAssertLessThanOrEqual(row.frame.maxY, middle - 20, "the list crosses the fold")
+        XCTAssertGreaterThanOrEqual(empty.frame.minY, middle + 20, "the empty side crosses the fold")
+
+        row.tap()
+        let link = cardLink(app, test)
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
+        XCTAssertGreaterThanOrEqual(link.frame.minY, middle + 20, "the prayer is not below the fold")
+        let edit = app.buttons["Edit Prayer"].firstMatch
+        XCTAssertGreaterThanOrEqual(edit.frame.minY, middle + 20, "the prayer's toolbar is not below the fold")
+        XCTAssertTrue(row.isHittable, "the list left the upper side")
+        XCTAssertTrue(app.buttons["New Prayer"].firstMatch.isHittable)
+    }
+
+    @MainActor
+    func testFoldingReturnsToTheListOrTheOpenPrayer() throws {
+        let test = "FoldReturn"
+        let title = "Kept Prayer \(test)"
+        let app = try launchClosedDuo(test, prayer: title)
+        let row = listRow(app, title)
+        let link = cardLink(app, test)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+
+        setHinge(.pi, app)
+        setHinge(0, app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "no prayer was open, so the list shows")
+        XCTAssertFalse(link.exists)
+
+        row.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        setHinge(.pi, app)
+        setHinge(0, app)
+        XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the prayer opened closed is gone")
+
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable)
+        setHinge(.pi, app)
+        setHinge(0, app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "Back left a prayer open")
+        XCTAssertFalse(link.exists)
+        setHinge(.pi, app)
+        row.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        setHinge(0, app)
+        XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the prayer opened unfolded is gone")
+    }
+
+    @MainActor
+    func testFoldingKeepsTheSegmentAndSearchText() throws {
+        let test = "FoldSearch"
+        let title = "Found Prayer \(test)"
+        let app = try launchClosedDuo(test, prayer: title)
+        XCTAssertTrue(listRow(app, title).waitForExistence(timeout: 20))
+        segment(app, "All").tap()
+        let field = searchField(app)
+        field.tap()
+        field.typeText(title)
+
+        for angle in [CGFloat.pi, 0] {
+            setHinge(angle, app)
+            XCTAssertEqual(searchField(app).value as? String, title)
+            XCTAssertTrue(segment(app, "All").waitForExistence(timeout: 10))
+            XCTAssertTrue(segment(app, "All").isSelected, "the segment changed")
+            XCTAssertTrue(listRow(app, title).waitForExistence(timeout: 10))
+        }
+    }
+
+    @MainActor
+    func testNewPrayerFromTheListKeepsItsTextThroughFolding() throws {
+        let test = "FoldNewPrayer"
+        let app = try launchClosedDuo(test, prayer: "Listed Prayer \(test)")
+        let newPrayer = app.buttons["New Prayer"].firstMatch
+        XCTAssertTrue(newPrayer.waitForExistence(timeout: 20))
+        newPrayer.tap()
+        let field = app.textFields["PrayerEditor_Title"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "editor missing")
+        field.typeText("Typed")
+
+        for angle in [CGFloat.pi, 0] {
+            setHinge(angle, app)
+            XCTAssertTrue(field.waitForExistence(timeout: 10), "editor closed")
+            XCTAssertEqual(field.value as? String, "Typed")
+        }
+    }
 }

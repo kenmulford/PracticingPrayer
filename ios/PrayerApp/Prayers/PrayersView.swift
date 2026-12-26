@@ -1,13 +1,66 @@
 import PrayerKit
 import SwiftUI
 
+/// The layout Prayers builds, from the view's size, the width class and a Duo's fold.
+nonisolated struct PrayersSplit: Equatable, Sendable {
+    enum Arrangement: Equatable, Sendable { case columns, stack, aboveAndBelow }
+
+    /// Compact width, iPad and a Duo held wide share the split view, so a fold between them never swaps it.
+    var arrangement = Arrangement.columns
+    /// Nil leaves the width to the system.
+    var leadingWidth: CGFloat?
+    /// What each column adds to the system's 16 pt margin beside the fold.
+    var foldMargin: CGFloat = 0
+    /// The system's style can lay the list over the open prayer, across a Duo's fold. iPad keeps that style.
+    var isBalanced = false
+
+    static func pick(
+        size: CGSize, horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?
+    ) -> PrayersSplit {
+        guard let fold else { return PrayersSplit() }
+        var split = PrayersSplit(isBalanced: true)
+        switch FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: fold).arrangement {
+        case .splitAboveAndBelow:
+            split.arrangement = .aboveAndBelow
+        case .oneColumn:
+            // A split view shows two columns on any regular width, and collapses itself on a compact one.
+            if horizontalSizeClass == .regular { split.arrangement = .stack }
+        case .twoColumns:
+            if fold.runsTopToBottom, horizontalSizeClass == .regular {
+                (split.leadingWidth, split.foldMargin) = (fold.frame.midX, 20 - 16)
+            }
+        }
+        return split
+    }
+
+    /// Once balanced it stays so, because changing the style rebuilds both columns.
+    func following(_ shown: PrayersSplit?) -> PrayersSplit {
+        var next = self
+        next.isBalanced = isBalanced || shown?.isBalanced == true
+        return next
+    }
+
+    func rebuilds(_ shown: PrayersSplit?) -> Bool {
+        guard let shown else { return false }
+        return arrangement != shown.arrangement || isBalanced != shown.isBalanced
+    }
+}
+
 struct PrayersView: View {
     @Binding var path: [PrayersRoute]
     @Environment(AppServices.self) private var services
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
 
     @State private var selection: PrayersRoute?
+    @State private var compactColumn = NavigationSplitViewColumn.sidebar
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @State private var geometry: FoldGeometry?
+    // Nil until the first geometry, so no layout is built to be swapped at once.
+    @State private var split: PrayersSplit?
+    // Above the choice of layouts, so each side comes back where it was.
+    @State private var scrollPlaces = ScrollPlaces()
     @State private var segment: PrayerSegment = .active
     @State private var searchText = ""
     @State private var selectedTagIds: Set<Int64> = []
@@ -29,64 +82,173 @@ struct PrayersView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selectedTagIds.isEmpty
     }
 
+    private var picked: PrayersSplit? {
+        geometry.map { .pick(size: $0.size, horizontalSizeClass: horizontalSizeClass, fold: $0.fold) }
+    }
+
     var body: some View {
-        NavigationSplitView {
-            content
-                .accessibilityIdentifier("Shell_Root_prayers")
-                .pageColor()
-                .navigationTitle(Text(AppTab.prayers.title))
-                .navigationBarTitleDisplayMode(.large)
-                .searchable(text: $searchText, prompt: Text("Search Prayers"))
-                .safeAreaBar(edge: .top) {
-                    Picker("Prayers", selection: $segment) {
-                        Text("Active").tag(PrayerSegment.active)
-                        Text("Answered").tag(PrayerSegment.answered)
-                        Text("All").tag(PrayerSegment.all)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
+        // A container of its own, so the sheets and tasks stay while the layout is swapped.
+        ZStack {
+            if let split {
+                switch split.arrangement {
+                case .columns: columns(split)
+                case .stack: oneColumn
+                case .aboveAndBelow: halfFolded
                 }
-                .toolbar {
-                    PrayersToolbar(
-                        tags: tags, selectedTagIds: $selectedTagIds, prayerTime: toolbarScope,
-                        startPrayerTime: { prayScope = $0 }, newPrayer: { editingPrayer = .new },
-                        isUnlocked: isSessionUnlocked, toggleConfidential: services.confidential.toggle)
-                }
-                .prayerTimeStart($prayScope)
-                .onChange(of: isSessionUnlocked) {
-                    reload()
-                    reloadTags()
-                }
-                .sheet(item: $editingPrayer, onDismiss: reload) { target in
-                    PrayerEditorView(
-                        prayerId: target.prayerId, database: services.database, isSessionUnlocked: isSessionUnlocked)
-                }
-                .deletePrayerDialog(isPresented: deleteBinding, title: pendingDelete?.record.title ?? "") {
-                    if let item = pendingDelete {
-                        perform {
-                            try store.delete(id: item.record.id)
-                            services.reconcileReminders()
-                            deselect(item.record.id)
-                        }
-                    }
-                }
-                .alert("Couldn't Update Prayer", isPresented: errorBinding) {
-                    Button("OK") {}
-                } message: {
-                    Text(errorMessage ?? "")
-                }
-        } detail: {
-            NavigationStack(path: $path) {
-                detailRoot
-                    .navigationDestination(for: PrayersRoute.self) { destination($0) }
             }
         }
+        .environment(\.scrollPlaces, scrollPlaces)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // The whole window, because the split view measures its columns from the window's edges.
+            Color.clear
+                .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
+                .ignoresSafeArea()
+        }
+        .onChange(of: picked) { _, picked in
+            if let picked { arrange(picked) }
+        }
+        .onChange(of: horizontalSizeClass) { showPlace() }
         .detailEditorSheets()
+        // Above the choice of layouts, so folding a Duo keeps the typed text.
+        .foldSheet(item: $editingPrayer, onDismiss: reload) { target in
+            PrayerEditorView(
+                prayerId: target.prayerId, database: services.database, isSessionUnlocked: isSessionUnlocked
+            ) { outcome in
+                if outcome == .deleted, let id = target.prayerId { deselect(id) }
+            }
+        }
         .onAppear { reloadTags() }
+        .onChange(of: isSessionUnlocked) {
+            reload()
+            reloadTags()
+        }
         .task(id: Query(segment: segment, searchText: searchText, tagIds: selectedTagIds)) { reload() }
-        .onChange(of: selection) { path = [] }
+        .onChange(of: selection) {
+            path = []
+            showPlace()
+        }
+    }
+
+    private func arrange(_ picked: PrayersSplit) {
+        let next = picked.following(split)
+        if next.rebuilds(split) { scrollPlaces.keep() }
+        showPlace()
+        split = next
+    }
+
+    // A collapsed split view shows the open prayer, or the card or tag page opened from it, and else the list.
+    private func showPlace() {
+        compactColumn = selection == nil ? .sidebar : .detail
+    }
+
+    @ViewBuilder
+    private func columns(_ split: PrayersSplit) -> some View {
+        if split.isBalanced {
+            splitView(split).navigationSplitViewStyle(.balanced)
+        } else {
+            splitView(split)
+        }
+    }
+
+    private func splitView(_ split: PrayersSplit) -> some View {
+        NavigationSplitView(
+            columnVisibility: split.leadingWidth == nil ? $columnVisibility : .constant(.doubleColumn),
+            preferredCompactColumn: $compactColumn
+        ) {
+            listColumn
+                .safeAreaPadding(.trailing, split.foldMargin)
+                .toolbar(removing: split.leadingWidth == nil ? nil : .sidebarToggle)
+                .navigationSplitViewColumnWidth(
+                    min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
+                    max: split.leadingWidth)
+        } detail: {
+            detailStack
+                .safeAreaPadding(.leading, split.foldMargin)
+        }
+    }
+
+    // A tap on a row in a stack sets the selection and pushes nothing, so the selection is the first page.
+    private var oneColumn: some View {
+        NavigationStack(path: stackPath) {
+            listColumn
+                .navigationDestination(for: PrayersRoute.self) { destination($0) }
+        }
+    }
+
+    private var halfFolded: some View {
+        HalfFoldedArrangement {
+            NavigationStack { listColumn }
+        } lower: {
+            detailStack
+        }
+    }
+
+    private var detailStack: some View {
+        NavigationStack(path: $path) {
+            detailRoot
+                .navigationDestination(for: PrayersRoute.self) { destination($0) }
+        }
+    }
+
+    private var stackPath: Binding<[PrayersRoute]> {
+        Binding(
+            get: { (selection.map { [$0] } ?? []) + path },
+            set: { pages in
+                selection = pages.first
+                path = Array(pages.dropFirst())
+            })
+    }
+
+    // The list sets the selection again on a tap on the selected row, which must show it again.
+    private var listedSelection: Binding<PrayersRoute?> {
+        Binding(
+            get: { selection },
+            set: {
+                selection = $0
+                showPlace()
+            })
+    }
+
+    private var listColumn: some View {
+        content
+            .accessibilityIdentifier("Shell_Root_prayers")
+            .pageColor()
+            .navigationTitle(Text(AppTab.prayers.title))
+            .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $searchText, prompt: Text("Search Prayers"))
+            .safeAreaBar(edge: .top) {
+                Picker("Prayers", selection: $segment) {
+                    Text("Active").tag(PrayerSegment.active)
+                    Text("Answered").tag(PrayerSegment.answered)
+                    Text("All").tag(PrayerSegment.all)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+            }
+            .toolbar {
+                PrayersToolbar(
+                    tags: tags, selectedTagIds: $selectedTagIds, prayerTime: toolbarScope,
+                    startPrayerTime: { prayScope = $0 }, newPrayer: { editingPrayer = .new },
+                    isUnlocked: isSessionUnlocked, toggleConfidential: services.confidential.toggle)
+            }
+            .prayerTimeStart($prayScope)
+            .deletePrayerDialog(isPresented: deleteBinding, title: pendingDelete?.record.title ?? "") {
+                if let item = pendingDelete {
+                    perform {
+                        try store.delete(id: item.record.id)
+                        services.reconcileReminders()
+                        deselect(item.record.id)
+                    }
+                }
+            }
+            .alert("Couldn't Update Prayer", isPresented: errorBinding) {
+                Button("OK") {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
     }
 
     @ViewBuilder
@@ -161,7 +323,7 @@ struct PrayersView: View {
                 }
             }
         case .success(let items):
-            List(selection: $selection) {
+            List(selection: listedSelection) {
                 ForEach(items, id: \.record.id) { item in
                     NavigationLink(value: PrayersRoute.prayer(id: item.record.id)) {
                         PrayerListRow(
@@ -182,8 +344,10 @@ struct PrayersView: View {
                         pray: { prayScope = .prayers([item.record.id]) },
                         edit: { editingPrayer = .edit(item.record.id) },
                         requestDelete: { pendingDelete = item })
+                    .scrollRow(item.record.id)
                 }
             }
+            .keepsScroll("prayers", rows: items.map(\.record.id))
         }
     }
 

@@ -16,6 +16,11 @@ struct PrayerDetailView<CardLink: Hashable>: View {
     @State private var model: PrayerDetailModel?
     @State private var confirmDelete = false
 
+    /// The rows from the top, which the list is put back on after a Duo's fold rebuilds it.
+    private enum Row: Int64, CaseIterable {
+        case title, details, card, started, reminder, answered, prayed, source, tags, status, delete
+    }
+
     var body: some View {
         Group {
             if let model {
@@ -66,8 +71,10 @@ struct PrayerDetailView<CardLink: Hashable>: View {
         List {
             Section {
                 Text(verbatim: prayer.title).font(.title2.bold())
+                    .scrollRow(Row.title.rawValue)
                 if let details = prayer.details, !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(verbatim: details).font(.body)
+                        .scrollRow(Row.details.rawValue)
                 }
             }
             Section {
@@ -75,23 +82,29 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                     LabeledContent("Card", value: model.cardTitle)
                 }
                 .accessibilityElement(children: .combine)
+                .scrollRow(Row.card.rawValue)
                 LabeledContent("Started", value: date(prayer.createdAtTicks))
                     .accessibilityElement(children: .combine)
+                    .scrollRow(Row.started.rawValue)
                 LabeledContent("Reminder", value: PrayerDetailModel.reminderSummary(prayer))
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("PrayerDetail_Reminder")
+                    .scrollRow(Row.reminder.rawValue)
                 if prayer.isAnswered, let answered = prayer.answeredAtTicks {
                     LabeledContent("Answered", value: date(answered))
                         .accessibilityElement(children: .combine)
+                        .scrollRow(Row.answered.rawValue)
                 }
                 if let summary = model.prayedSummary {
                     LabeledContent("Prayed", value: summary)
                         .monospacedDigit()
                         .accessibilityElement(children: .combine)
+                        .scrollRow(Row.prayed.rawValue)
                 }
                 if prayer.isImported == true {
                     LabeledContent("Source", value: String(localized: "Imported"))
                         .accessibilityElement(children: .combine)
+                        .scrollRow(Row.source.rawValue)
                 }
             }
             if !model.tags.isEmpty {
@@ -109,6 +122,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                             .accessibilityIdentifier("PrayerDetail_Tag_\(tag.id)")
                         }
                     }
+                    .scrollRow(Row.tags.rawValue)
                 } header: {
                     Text("Tags")
                         .foregroundStyle(.secondaryText)
@@ -120,16 +134,20 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                     Button("Mark Active", systemImage: "arrow.uturn.backward.circle") {
                         perform { await model.markActive() }
                     }
+                    .scrollRow(Row.status.rawValue)
                 } else {
                     Button("Mark Answered", systemImage: "checkmark.circle") {
                         perform { await model.markAnswered() }
                     }
+                    .scrollRow(Row.status.rawValue)
                 }
                 Button("Delete Prayer", role: .destructive) { confirmDelete = true }
+                    .scrollRow(Row.delete.rawValue)
             }
             .disabled(model.isMutating)
         }
         .listStyle(.insetGrouped)
+        .keepsScroll("prayer-\(prayer.id)", rows: Row.allCases.map(\.rawValue))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if model.canShowShare {
