@@ -13,19 +13,39 @@ final class HomeModel {
     /// The day Home shows. It moves only with a read, so the date and the counts agree.
     private(set) var readAt = Date.now
     private(set) var loadFailed = false
-    private var hasLoaded = false
+    private(set) var hasLoaded = false
+    /// Whether the values held were read with protected prayers showing.
+    private var holdsUnlocked = false
+    private var latestLoad = 0
 
-    func load(_ read: @escaping @Sendable () throws -> HomeRead) async {
-        do {
-            let result = try await Task.detached { try read() }.value
+    func load(isSessionUnlocked: Bool = false, _ read: @escaping @Sendable () throws -> HomeRead) async {
+        latestLoad += 1
+        let thisLoad = latestLoad
+        // Before the read, so a slow or failed one never leaves a protected prayer behind a relock.
+        if holdsUnlocked, !isSessionUnlocked { dropValues() }
+        let result = await Task.detached { Result { try read() } }.value
+        // An overtaken read may come from a session that has since locked.
+        guard thisLoad == latestLoad else { return }
+        switch result {
+        case .success(let result):
             metrics = result.metrics
             active = result.active
             readAt = .now
             hasLoaded = true
+            holdsUnlocked = isSessionUnlocked
             loadFailed = false
-        } catch {
+        case .failure:
             loadFailed = true
         }
+    }
+
+    /// The last prayed day stays, because it is the same in a locked session.
+    private func dropValues() {
+        metrics = HomeMetrics(
+            overdue: [], activeCards: 0, unanswered: 0, lastPrayed: metrics.lastPrayed, answeredOnThisDay: [])
+        active = []
+        hasLoaded = false
+        holdsUnlocked = false
     }
 
     /// Empty until a load finishes, so no card says there is nothing before anything was read.
@@ -127,6 +147,7 @@ struct HomeView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { reload() }
             }
+            .onChange(of: services.confidential.isUnlocked) { reload() }
     }
 
     private var quickAddButton: some View {
@@ -289,15 +310,17 @@ struct HomeView: View {
         _ route: HomeRoute, _ title: LocalizedStringResource, systemImage: String, count: Int,
         unit: HomeCountUnit = .prayers
     ) -> some View {
-        let countText = HomeModel.countText(count, of: unit)
+        // No number until a read lands, because a zero says there is nothing.
+        let shownCount = model.hasLoaded ? count : nil
+        let countText = shownCount.map { HomeModel.countText($0, of: unit) }
         return NavigationLink(value: route) {
-            HomeLineLabel(title: title, systemImage: systemImage, count: count, countText: countText)
+            HomeLineLabel(title: title, systemImage: systemImage, count: shownCount, countText: countText)
         }
         // The system's arrow keeps growing with the text size, so the line draws its own.
         .navigationLinkIndicatorVisibility(.hidden)
         .indexCardControl()
         .accessibilityLabel(Text(title))
-        .accessibilityValue(Text(verbatim: countText))
+        .accessibilityValue(Text(verbatim: countText ?? ""))
     }
 
     private func reload() {
@@ -305,7 +328,7 @@ struct HomeView: View {
         let threshold = services.preferences.overdueDayThreshold
         let isUnlocked = services.confidential.isUnlocked
         Task {
-            await model.load {
+            await model.load(isSessionUnlocked: isUnlocked) {
                 try HomeRead(
                     database: database, now: .now, overdueDayThreshold: threshold, isSessionUnlocked: isUnlocked)
             }
@@ -418,8 +441,8 @@ private struct TodayHeader: View {
 private struct HomeLineLabel: View {
     let title: LocalizedStringResource
     let systemImage: String
-    let count: Int
-    let countText: String
+    let count: Int?
+    let countText: String?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -433,14 +456,14 @@ private struct HomeLineLabel: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading) {
                     Text(title)
-                    if isLargeText {
+                    if isLargeText, let countText {
                         Text(verbatim: countText)
                             .foregroundStyle(.secondaryText)
                     }
                 }
             }
             Spacer(minLength: 0)
-            if !isLargeText {
+            if !isLargeText, let count {
                 Text(count, format: .number)
                     .foregroundStyle(.secondaryText)
                     .monospacedDigit()

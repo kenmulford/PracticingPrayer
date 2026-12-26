@@ -54,6 +54,7 @@ final class AppServices {
 
     init(preferences: AppPreferences = AppServices.defaultPreferences, databasePath: String = AppServices.defaultDatabasePath,
          inboundShare: InboundShareHandler = .shared, reminderCenter: any ReminderCenter = SystemReminderCenter(),
+         authenticator: any DeviceOwnerAuthenticating = AppServices.defaultAuthenticator,
          openStep: @escaping OpenStep = { try AppServices.openPrepared(path: $0) }) {
         self.openStep = openStep
         self.reminderCenter = reminderCenter
@@ -63,7 +64,7 @@ final class AppServices {
             preferences: preferences, pasteboard: Self.defaultPasteboard, inboundShare: inboundShare)
         onboarding = OnboardingCoordinator(preferences: preferences, isSuppressed: Self.suppressesOnboarding)
         self.databasePath = databasePath
-        confidential = ConfidentialSession(authenticator: Self.defaultAuthenticator)
+        confidential = ConfidentialSession(authenticator: authenticator)
         let pinStore = Self.defaultPinStore
         let pinFlow = PinFallbackFlow(
             record: PinRecord(store: pinStore),

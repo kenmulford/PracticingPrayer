@@ -160,6 +160,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
     @State private var hasTags = false
     @State private var hasCollections = false
     @State private var errorMessage: String?
+    @State private var refreshTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
@@ -206,10 +207,13 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
     private func refresh() {
         let launcher = launcher
         let isUnlocked = services.confidential.isUnlocked
-        Task {
+        refreshTask?.cancel()
+        refreshTask = Task {
             let result = await Task.detached {
                 Result { (try launcher.tagOptions(isSessionUnlocked: isUnlocked).isEmpty == false, try launcher.collectionOptions(isSessionUnlocked: isUnlocked).isEmpty == false) }
             }.value
+            // An overtaken read may come from a session that has since locked.
+            guard !Task.isCancelled else { return }
             switch result {
             case .success(let flags): (hasTags, hasCollections) = flags
             case .failure(let error): errorMessage = error.localizedDescription

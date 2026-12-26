@@ -16,8 +16,36 @@ private func openFixture() throws -> (PrayerDatabase, URL) {
     return (try PrayerDatabase(path: copy.path), copy)
 }
 
-private nonisolated func homeRead(_ database: PrayerDatabase, now: Date = .now) throws -> HomeRead {
-    try HomeRead(database: database, now: now, overdueDayThreshold: 30, isSessionUnlocked: false)
+private nonisolated func homeRead(
+    _ database: PrayerDatabase, now: Date = .now, isSessionUnlocked: Bool = false
+) throws -> HomeRead {
+    try HomeRead(database: database, now: now, overdueDayThreshold: 30, isSessionUnlocked: isSessionUnlocked)
+}
+
+/// Starts a load whose read stays unfinished until the returned closure is called.
+@MainActor
+private func heldLoad(
+    _ model: HomeModel, isSessionUnlocked: Bool, _ read: @escaping @Sendable () throws -> HomeRead
+) async -> () async -> Void {
+    let release = DispatchSemaphore(value: 0)
+    let (started, continuation) = AsyncStream<Void>.makeStream()
+    let task = Task {
+        await model.load(isSessionUnlocked: isSessionUnlocked) {
+            continuation.yield()
+            release.wait()
+            return try read()
+        }
+    }
+    for await _ in started { break }
+    return {
+        release.signal()
+        await task.value
+    }
+}
+
+@MainActor
+private final class PassingAuthenticator: DeviceOwnerAuthenticating {
+    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome { .success }
 }
 
 /// Prayers in the order given, each on its own card named after it.
@@ -261,6 +289,124 @@ struct HomeViewTests {
 
             #expect(model.trailingCards(limit: 3) == [HomeTrailingCard(kind: .unanswered, rows: [], moreCount: 0)])
         }
+    }
+
+    // MARK: - Reads and the lock
+
+    @Test(arguments: [false, true])
+    func `A read that finishes after a newer one is discarded`(olderFails: Bool) async throws {
+        try await withPrayers(["A"], protectionMode: .hidden) { database, _ in
+            let model = HomeModel()
+            let finishUnlocked = await heldLoad(model, isSessionUnlocked: true) {
+                if olderFails { throw PrayerDatabaseError.notADatabase }
+                return try homeRead(database, isSessionUnlocked: true)
+            }
+            await model.load { try homeRead(database) }
+            await finishUnlocked()
+
+            #expect(model.active.isEmpty)
+            #expect(model.metrics.unanswered == 0)
+            #expect(!model.loadFailed)
+        }
+    }
+
+    @Test func `A failed locked read leaves no unlocked prayer`() async throws {
+        try await withPrayers(["A"], protectionMode: .hidden) { database, _ in
+            let model = HomeModel()
+            await model.load(isSessionUnlocked: true) { try homeRead(database, isSessionUnlocked: true) }
+            #expect(model.active.map(\.record.title) == ["A"])
+
+            await model.load { throw PrayerDatabaseError.notADatabase }
+
+            #expect(model.loadFailed)
+            #expect(model.active.isEmpty)
+            #expect(model.metrics.unanswered == 0)
+            #expect(model.metrics.activeCards == 0)
+        }
+    }
+
+    // Until the locked read lands nothing may say there is nothing: no cards, and the same last prayed day.
+    @Test func `A locked session drops unlocked values before it reads again`() async throws {
+        try await withPrayers(["A"], protectionMode: .hidden) { database, records in
+            _ = try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: records[0].id, now: .now)
+            let model = HomeModel()
+            await model.load(isSessionUnlocked: true) { try homeRead(database, isSessionUnlocked: true) }
+            let lastPrayed = try #require(model.metrics.lastPrayed)
+
+            let finish = await heldLoad(model, isSessionUnlocked: false) { try homeRead(database) }
+
+            #expect(model.active.isEmpty)
+            #expect(model.metrics.unanswered == 0)
+            #expect(model.metrics.activeCards == 0)
+            #expect(model.metrics.lastPrayed == lastPrayed)
+            #expect(!model.hasLoaded)
+            #expect(model.trailingCards(limit: 5).isEmpty)
+
+            await finish()
+            #expect(model.hasLoaded)
+        }
+    }
+
+    @Test(arguments: [(false, false), (false, true), (true, true)])
+    func `A read that is not a relock keeps the values it replaces`(wasUnlocked: Bool, isUnlocked: Bool) async throws {
+        try await withPrayers(["A"]) { database, _ in
+            let model = HomeModel()
+            await model.load(isSessionUnlocked: wasUnlocked) { try homeRead(database, isSessionUnlocked: wasUnlocked) }
+
+            let finish = await heldLoad(model, isSessionUnlocked: isUnlocked) {
+                try homeRead(database, isSessionUnlocked: isUnlocked)
+            }
+
+            #expect(model.active.map(\.record.title) == ["A"])
+            #expect(model.hasLoaded)
+            await finish()
+        }
+    }
+
+    @Test func `Home on screen reads again when the session unlocks and relocks`() async throws {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HomeViewTests-\(UUID().uuidString).db").path
+        defer {
+            for suffix in ["", "-journal", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        let services = AppServices(
+            preferences: AppPreferences(defaults: UserDefaults(suiteName: "HomeViewTests-\(UUID().uuidString)")!),
+            databasePath: path, authenticator: PassingAuthenticator())
+        await services.open()
+        defer { try? services.database.close() }
+        let card = try CardMutations(database: services.database, preferences: services.preferences)
+            .create(CardDraft(title: "Hidden", protectionMode: .hidden), now: .now)
+        for title in ["A", "B", "C"] {
+            _ = try PrayerStore(database: services.database)
+                .create(PrayerDraft(prayerCardId: card.id, title: title), now: .now)
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1032, height: 1032)
+        window.rootViewController = UIHostingController(
+            rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
+                .environment(\.horizontalSizeClass, .regular))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        // The second column holds the Unanswered card alone: its header, then a row per prayer or the empty line.
+        func rows() -> Int {
+            views(UICollectionView.self, in: window)
+                .flatMap { list in list.visibleCells.map { $0.convert($0.bounds, to: window) } }
+                .filter { $0.minX > 516 }.count
+        }
+        func waitForRows(_ count: Int) async throws {
+            for _ in 0..<100 where rows() != count {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(rows() == count)
+        }
+        try await waitForRows(2)
+
+        #expect(await services.confidential.authenticate(reason: "Show confidential cards"))
+        try await waitForRows(4)
+
+        services.confidential.relock()
+        try await waitForRows(2)
     }
 
     // MARK: - Columns
