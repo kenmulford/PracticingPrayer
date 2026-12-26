@@ -83,6 +83,19 @@ struct PassphraseSheet: View {
                 .accessibilityIdentifier(fieldIdentifier)
         }
         .onSubmit(confirm)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) {
+            turnOffSmartPunctuation($0.object)
+        }
+    }
+
+    // The key comes from the exact bytes, so a curly quote or a long dash typed in the shown field
+    // would not match the hidden one. SwiftUI has no modifier for either trait.
+    private func turnOffSmartPunctuation(_ object: Any?) {
+        guard let field = object as? UITextField, !field.isSecureTextEntry else { return }
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        // The keyboard has already read the traits by the time editing begins.
+        field.reloadInputViews()
     }
 
     private var showButton: some View {
