@@ -128,7 +128,7 @@ struct AppShell: View {
         .alert("Restore Failed", isPresented: Bindable(services).restoreFailed) {
             Button("OK") {}
         } message: {
-            Text("Restore failed. Please restart the app.")
+            Text("Your data wasn't changed. Restart the app and try again.")
         }
         .task(id: isReadyForNotificationPrompt) {
             guard isReadyForNotificationPrompt else { return }

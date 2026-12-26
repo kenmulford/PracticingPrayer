@@ -67,17 +67,98 @@ private let upgradedFixture = URL(fileURLWithPath: #filePath)
     }
 
     @Test func reopenRefreshesArchivedFolderId() async throws {
-        let path = tempPath("reopen.db")
-        try FileManager.default.copyItem(at: upgradedFixture, to: URL(fileURLWithPath: path))
-        defer { try? FileManager.default.removeItem(atPath: path) }
+        let folder = try ownFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("prayer_app.db")
+        try FileManager.default.copyItem(at: upgradedFixture, to: path)
+        let copy = folder.appendingPathComponent("copy.db")
+        try FileManager.default.copyItem(at: upgradedFixture, to: copy)
         let preferences = isolatedPreferences()
-        let services = AppServices(preferences: preferences, databasePath: path, reminderCenter: RecordingCenter())
+        let services = AppServices(preferences: preferences, databasePath: path.path, reminderCenter: RecordingCenter())
         await services.open()
         preferences.archivedFolderId = 0
 
-        try await services.reopenDatabase { _ in }
+        try await services.replaceDatabase(with: copy)
 
         #expect(preferences.archivedFolderId != 0)
+    }
+
+    @Test func `Open recovers a leftover when the database is missing`() async throws {
+        let folder = try ownFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = folder.appendingPathComponent("prayer_app.db")
+        let leftover = folder.appendingPathComponent("prayer_app_backup.tmp")
+        try makeLeftover(at: leftover, title: "Leftover")
+        let services = AppServices(
+            preferences: isolatedPreferences(), databasePath: database.path, reminderCenter: RecordingCenter())
+
+        await services.open()
+
+        try #require(services.phase == .open)
+        #expect(try cardOneTitle(services) == "Leftover")
+        #expect(!FileManager.default.fileExists(atPath: leftover.path))
+    }
+
+    @Test func `Open fails and creates nothing when a leftover cannot be put back`() async throws {
+        let folder = try ownFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = folder.appendingPathComponent("prayer_app.db")
+        let leftover = folder.appendingPathComponent("prayer_app_backup.tmp")
+        try makeLeftover(at: leftover, title: "Leftover")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: leftover.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: leftover.path) }
+        let services = AppServices(
+            preferences: isolatedPreferences(), databasePath: database.path, reminderCenter: RecordingCenter())
+
+        await services.open()
+
+        #expect(services.phase == .failed)
+        #expect(!FileManager.default.fileExists(atPath: database.path))
+        #expect(FileManager.default.fileExists(atPath: leftover.path))
+    }
+
+    @Test(arguments: [false, true])
+    func `Open sets aside a kept leftover`(renameFails: Bool) async throws {
+        let folder = try ownFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = folder.appendingPathComponent("prayer_app.db")
+        let leftover = folder.appendingPathComponent("prayer_app_backup.tmp")
+        try FileManager.default.copyItem(at: upgradedFixture, to: database)
+        try makeLeftover(at: leftover, title: "Leftover")
+        try FileManager.default.setAttributes([.immutable: renameFails], ofItemAtPath: leftover.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: leftover.path) }
+        let services = AppServices(
+            preferences: isolatedPreferences(), databasePath: database.path, reminderCenter: RecordingCenter())
+
+        await services.open()
+
+        try #require(services.phase == .open)
+        #expect(try cardOneTitle(services) != "Leftover")
+        #expect(FileManager.default.fileExists(atPath: leftover.path) == renameFails)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .filter { $0.hasPrefix("prayer_app_kept_") }
+        #expect(kept.count == (renameFails ? 0 : 1))
+    }
+
+    private func ownFolder() throws -> URL {
+        let folder = URL(fileURLWithPath: tempPath("folder"), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func makeLeftover(at url: URL, title: String) throws {
+        try FileManager.default.copyItem(at: upgradedFixture, to: url)
+        let database = try PrayerDatabase(path: url.path)
+        try database.dbQueue.write { db in
+            try db.execute(sql: "UPDATE PrayerCard SET Title = ? WHERE Id = 1", arguments: [title])
+        }
+        try database.close()
+    }
+
+    private func cardOneTitle(_ services: AppServices) throws -> String? {
+        try services.database.dbQueue.read { db in
+            try String.fetchOne(db, sql: "SELECT Title FROM PrayerCard WHERE Id = 1")
+        }
     }
 
     @Test func openReconcilesRemindersOnce() async throws {
