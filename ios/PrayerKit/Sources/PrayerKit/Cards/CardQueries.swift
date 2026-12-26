@@ -133,8 +133,11 @@ public extension PrayerDatabase {
     func effectiveProtectionMode(ofCard id: Int64) throws -> CardProtectionMode? {
         try dbQueue.read { db in
             guard let card = try PrayerCardRecord.fetchOne(db, key: id) else { return nil }
-            let box = try card.boxId.flatMap { try CardBoxRecord.fetchOne(db, key: $0) }
-            return ProtectionPolicy.effectiveMode(of: card, box: box)
+            return ProtectionPolicy.effectiveMode(of: card, box: try Self.collection(of: card, db))
         }
+    }
+
+    internal static func collection(of card: PrayerCardRecord, _ db: Database) throws -> CardBoxRecord? {
+        try card.boxId.flatMap { try CardBoxRecord.fetchOne(db, key: $0) }
     }
 }

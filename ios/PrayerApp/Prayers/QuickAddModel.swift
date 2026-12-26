@@ -104,7 +104,8 @@ final class QuickAddModel {
             let system = try QuickAddSaver(database: database).systemCard()
             systemCardId = system?.card.id
             systemCardTitle = system.map {
-                isSessionUnlocked || $0.effectiveMode == .unprotected ? $0.card.title : ProtectionPolicy.maskedTitle
+                ProtectionPolicy.isAccessBlocked($0.card, box: $0.box, isSessionUnlocked: isSessionUnlocked)
+                    ? ProtectionPolicy.maskedTitle : $0.card.title
             }
         } catch {
             // The title read before may be one a locked session must not show.

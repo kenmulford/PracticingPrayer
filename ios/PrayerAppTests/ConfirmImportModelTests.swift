@@ -64,13 +64,13 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
         }
     }
 
-    @Test func singlePrayerTitleStartsCardTitle() async throws {
+    @Test func `A single prayer title starts Card Title`() async throws {
         try await withModel(.request(SharedPrayer(title: "Safe travel", notes: nil))) { model, _ in
             #expect(model.form.cardTitle == "Safe travel")
         }
     }
 
-    @Test func curlyQuotesInTitleBecomeStraight() async throws {
+    @Test func `Curly quotes in the title become straight`() async throws {
         let curly = SharePayload.card(title: "\u{201C}Jo\u{2019}s\u{201D} \u{2018}Family\u{2019}", requests: [])
         try await withModel(curly) { model, _ in
             #expect(model.form.cardTitle == "\"Jo's\" 'Family'")
@@ -78,13 +78,13 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
     }
 
     @Test(arguments: ["", " \n\t "])
-    func blankSharedTitleFallsBackToDefault(title: String) async throws {
+    func `A blank shared title falls back to the default`(title: String) async throws {
         try await withModel(.card(title: title, requests: [])) { model, _ in
             #expect(model.form.cardTitle == "Imported Mar 5")
         }
     }
 
-    @Test func textSelectionWithoutHeaderKeepsDefaultTitle() async throws {
+    @Test func `A text selection without a header keeps the default title`() async throws {
         let parsed = TextSelectionParser.parse("Mom's surgery\nDad's new job", now: try marchFifth(), locale: posix)
         let shared = SharePayload.card(title: parsed.suggestedCardTitle, requests: parsed.prayers)
         try await withModel(shared, cardTitle: parsed.suggestedCardTitle) { model, _ in
@@ -92,13 +92,13 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
         }
     }
 
-    @Test func handedInTitleWinsOverPayloadTitle() async throws {
+    @Test func `A handed-in title wins over the payload title`() async throws {
         try await withModel(cardTitle: "Church Family") { model, _ in
             #expect(model.form.cardTitle == "Church Family")
         }
     }
 
-    @Test func cardLinkFixtureStartsWithItsTitle() async throws {
+    @Test func `The card link fixture starts with its title`() async throws {
         let text = try String(
             contentsOf: repoRootURL.appendingPathComponent("contracts/share/card.url"), encoding: .utf8)
         let decoded = ShareCodec.decode(link: text.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -111,7 +111,7 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
         }
     }
 
-    @Test func savingUntouchedFormCreatesCardWithWholeTrimmedTitle() async throws {
+    @Test func `Saving the untouched form creates a card with the whole trimmed title`() async throws {
         let long = String(repeating: "Family ", count: 40) + "end"
         let shared = SharePayload.card(
             title: "  \(long) \n", requests: [SharedPrayer(title: "New One", notes: nil)])

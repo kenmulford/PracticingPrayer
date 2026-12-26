@@ -159,7 +159,7 @@ private struct Harness {
         _ = await task.value
     }
 
-    @Test func footerReadsRuleOrMismatch() throws {
+    @Test func `The footer reads the rule or the mismatch`() throws {
         let flow = try Harness().flow
         let rule = "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode."
         #expect(PinFallbackFlow.rule == rule)
@@ -169,7 +169,7 @@ private struct Harness {
         #expect(flow.footerText(pin: "123456", confirm: "123456") == rule)
     }
 
-    @Test func footerReadsSaveFailureUnlessMismatched() async throws {
+    @Test func `The footer reads the save failure unless the PINs mismatch`() async throws {
         let h = try Harness()
         let task = await h.start()
         h.store.failure = errSecInteractionNotAllowed

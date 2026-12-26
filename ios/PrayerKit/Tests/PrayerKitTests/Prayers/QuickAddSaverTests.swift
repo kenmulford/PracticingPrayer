@@ -160,7 +160,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func systemCardIsFoundByKeyNotTitle() throws {
+    @Test func `The system card is found by its key, not its title`() throws {
         try withCopy("long-upgraded.db") { database in
             try execute(database, "UPDATE PrayerCard SET Title = 'Renamed' WHERE Id = 4")
             let result = try QuickAddSaver(database: database).saveToSystemCard(
@@ -173,7 +173,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func lowestIdWinsAmongSystemCards() throws {
+    @Test func `The lowest Id wins among system cards`() throws {
         try withCopy("long-upgraded.db") { database in
             try execute(database, "UPDATE PrayerCard SET SystemKey = 'quick_add' WHERE Id = 2")
             let saver = QuickAddSaver(database: database)
@@ -182,7 +182,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func ownQuickAddCardIsNeverUsed() throws {
+    @Test func `A person's own Quick Add card is never used`() throws {
         try withCopy("long-upgraded.db") { database in
             try execute(database, "UPDATE PrayerCard SET SystemKey = NULL, IsSystem = 0 WHERE Id = 4")
             let own = try #require(try record(database, 4))
@@ -195,7 +195,24 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func missingSystemCardIsCreated() throws {
+    @Test func `Launch upkeep leaves a person's own Quick Add card alone once the system card exists`() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            let saver = QuickAddSaver(database: database)
+            let ownId = try saver.save(
+                QuickAddRequest(target: .newCard(title: "Quick Add", boxId: 0), prayers: [QuickAddPrayer(title: "A")]),
+                now: now
+            ).cardId
+            let first = try saver.saveToSystemCard([QuickAddPrayer(title: "B")], now: now)
+            let own = try #require(try record(database, ownId))
+            try SchemaUpkeep.run(on: database, now: now)
+            #expect(try record(database, ownId) == own)
+            #expect(try saver.systemCard()?.card.id == first.cardId)
+            #expect(try saver.saveToSystemCard([QuickAddPrayer(title: "C")], now: now).cardId == first.cardId)
+        }
+    }
+
+    @Test func `A missing system card is created`() throws {
         try withCopy("long-upgraded.db") { database in
             try removeSystemCard(database)
             let result = try QuickAddSaver(database: database)
@@ -210,7 +227,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func createdSystemCardHasNoCollectionWithoutASystemBox() throws {
+    @Test func `A created system card has no collection without a System box`() throws {
         try withCopy("long-upgraded.db") { database in
             try removeSystemCard(database)
             try execute(database, "DELETE FROM CardBox WHERE SystemKey = 'system'")
@@ -220,7 +237,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func twoSavesCreateOneSystemCard() throws {
+    @Test func `Two saves create one system card`() throws {
         try withCopy("long-upgraded.db") { database in
             try removeSystemCard(database)
             let saver = QuickAddSaver(database: database)
@@ -232,7 +249,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func failedSaveLeavesNoSystemCard() throws {
+    @Test func `A failed save leaves no system card`() throws {
         try withCopy("long-upgraded.db") { database in
             try removeSystemCard(database)
             try failPrayerInserts(titled: "Boom", in: database)
@@ -245,7 +262,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func blankSaveCreatesNoSystemCard() throws {
+    @Test func `A blank save creates no system card`() throws {
         try withCopy("long-upgraded.db") { database in
             try removeSystemCard(database)
             #expect(throws: PrayerStoreError.emptyTitle) {
@@ -256,7 +273,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func readingAMissingSystemCardWritesNothing() throws {
+    @Test func `Reading a missing system card writes nothing`() throws {
         try withCopy("long-upgraded.db") { database in
             try removeSystemCard(database)
             #expect(try QuickAddSaver(database: database).systemCard() == nil)
@@ -264,7 +281,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func readReturnsTheStoredSystemCard() throws {
+    @Test func `The read returns the stored system card`() throws {
         try withCopy("long-upgraded.db") { database in
             let stored = try #require(try record(database, 4))
             let found = try #require(try QuickAddSaver(database: database).systemCard())
@@ -275,7 +292,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
     }
 
     @Test(arguments: [CardProtectionMode.lockedVisible, .hidden], [false, true])
-    func protectedSystemCardIsReadAndSavedTo(mode: CardProtectionMode, fromCollection: Bool) throws {
+    func `A protected system card is read and saved to`(mode: CardProtectionMode, fromCollection: Bool) throws {
         try withCopy("long-upgraded.db") { database in
             if fromCollection {
                 try execute(database, """

@@ -15,7 +15,7 @@ private let catalogURL = URL(fileURLWithPath: #filePath)
     /// Names no screen, so it has no label to quote.
     private static let privacyQuestion = "Is my data private?"
 
-    @Test func quotedLabelsAreCatalogKeys() throws {
+    @Test func `Quoted labels are catalog keys`() throws {
         let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL))
 
         for item in FaqItem.all {

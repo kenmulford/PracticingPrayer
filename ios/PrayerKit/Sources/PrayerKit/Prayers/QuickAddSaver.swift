@@ -33,7 +33,8 @@ public struct QuickAddResult: Sendable, Equatable {
 
 public struct QuickAddSystemCard: Sendable, Equatable {
     public let card: PrayerCardRecord
-    public let effectiveMode: CardProtectionMode
+    public let box: CardBoxRecord?
+    public var effectiveMode: CardProtectionMode { ProtectionPolicy.effectiveMode(of: card, box: box) }
 }
 
 public struct QuickAddSaver: Sendable {
@@ -87,8 +88,7 @@ public struct QuickAddSaver: Sendable {
     public func systemCard() throws -> QuickAddSystemCard? {
         try database.dbQueue.read { db in
             guard let card = try Self.keyedCard(db) else { return nil }
-            let box = try card.boxId.flatMap { try CardBoxRecord.fetchOne(db, key: $0) }
-            return QuickAddSystemCard(card: card, effectiveMode: ProtectionPolicy.effectiveMode(of: card, box: box))
+            return QuickAddSystemCard(card: card, box: try PrayerDatabase.collection(of: card, db))
         }
     }
 
