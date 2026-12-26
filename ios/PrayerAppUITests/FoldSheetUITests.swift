@@ -191,9 +191,12 @@ final class FoldSheetUITests: XCTestCase {
         }
     }
 
+    // The closed Duo collapses the search field to a toolbar button until it is tapped.
     @MainActor
     private func searchCards(_ app: XCUIApplication) -> XCUIElement {
-        app.searchFields.matching(NSPredicate(format: "placeholderValue == 'Search Cards'")).firstMatch
+        let field = app.searchFields.matching(NSPredicate(format: "placeholderValue == 'Search Cards'")).firstMatch
+        if !field.waitForExistence(timeout: 5) { tap(app.buttons["Search"].firstMatch) }
+        return field
     }
 
     @MainActor
@@ -247,7 +250,9 @@ final class FoldSheetUITests: XCTestCase {
     private func checkCardEditor(from origin: Origin) throws {
         let app = try launch(origin)
         openCardPage(app, from: origin)
-        tap(app.navigationBars[card].buttons["More"].firstMatch)
+        // The closed Duo moves the toolbar buttons out of the navigation bar, so the card page's bar is the
+        // toolbar that also holds New Prayer.
+        tap(app.toolbars.containing(.button, identifier: "New Prayer").buttons["More"].firstMatch)
         tap(app.buttons["Edit"].firstMatch)
         let locked = app.segmentedControls.buttons["Locked"].firstMatch
         tap(locked)
