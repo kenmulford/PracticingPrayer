@@ -1,0 +1,133 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import PrayerApp
+
+@MainActor
+struct FoldLayoutTests {
+    // An open Duo held wide and held tall, each with its fold across the middle.
+    private static let openWide = CGSize(width: 951, height: 669)
+    private static let openTall = CGSize(width: 669, height: 951)
+    private static let topToBottom = CGRect(x: 455, y: 0, width: 40, height: 669)
+    private static let leftToRight = CGRect(x: 0, y: 455, width: 669, height: 40)
+
+    @Test func `Nothing is read before the first geometry`() {
+        #expect(FoldLayout() == FoldLayout(arrangement: .oneColumn, fold: nil))
+    }
+
+    @Test(
+        arguments: [CGSize(width: 440, height: 956), CGSize(width: 466, height: 678)],
+        [UserInterfaceSizeClass.compact, nil])
+    func `A compact or unknown width is one column`(size: CGSize, sizeClass: UserInterfaceSizeClass?) {
+        let layout = FoldLayout.pick(size: size, horizontalSizeClass: sizeClass, fold: nil)
+
+        #expect(layout == FoldLayout(arrangement: .oneColumn, fold: nil))
+    }
+
+    // A compact width stays one column however wide the view is.
+    @Test func `A wide view at a compact width is one column`() {
+        let layout = FoldLayout.pick(
+            size: CGSize(width: 1032, height: 1376), horizontalSizeClass: .compact, fold: nil)
+
+        #expect(layout.arrangement == .oneColumn)
+    }
+
+    @Test(arguments: [
+        (CGSize(width: 1032, height: 1376), FoldLayout.Arrangement.twoColumns),
+        (CGSize(width: 1376, height: 1032), .twoColumns),
+        (CGSize(width: 800, height: 1000), .twoColumns),
+        (CGSize(width: 799, height: 1000), .oneColumn),
+    ])
+    func `A regular width takes two columns from 800 pt`(size: CGSize, arrangement: FoldLayout.Arrangement) {
+        let layout = FoldLayout.pick(size: size, horizontalSizeClass: .regular, fold: nil)
+
+        #expect(layout == FoldLayout(arrangement: arrangement, fold: nil))
+    }
+
+    // Without a fold there is nothing to split, so the screen's rule for an open Duo stays out of it.
+    @Test func `A screen's rule is ignored without a fold`() {
+        let layout = FoldLayout.pick(
+            size: Self.openTall, horizontalSizeClass: .regular, fold: nil, openTallRule: .splitAboveAndBelow)
+
+        #expect(layout == FoldLayout(arrangement: .oneColumn, fold: nil))
+    }
+
+    @Test(arguments: [false, true], [UserInterfaceSizeClass.compact, .regular, nil])
+    func `A top to bottom fold gives two columns`(isHalfFolded: Bool, sizeClass: UserInterfaceSizeClass?) {
+        let fold = FoldLayout.Fold(frame: Self.topToBottom, isHalfFolded: isHalfFolded)
+
+        let layout = FoldLayout.pick(
+            size: Self.openWide, horizontalSizeClass: sizeClass, fold: fold, openTallRule: .splitAboveAndBelow)
+
+        #expect(layout == FoldLayout(arrangement: .twoColumns, fold: fold))
+    }
+
+    @Test(arguments: [nil, FoldLayout.Arrangement.oneColumn, .twoColumns, .splitAboveAndBelow])
+    func `A half folded left to right fold splits above and below`(rule: FoldLayout.Arrangement?) {
+        let fold = FoldLayout.Fold(frame: Self.leftToRight, isHalfFolded: true)
+
+        let layout = FoldLayout.pick(
+            size: Self.openTall, horizontalSizeClass: .regular, fold: fold, openTallRule: rule)
+
+        #expect(layout == FoldLayout(arrangement: .splitAboveAndBelow, fold: fold))
+    }
+
+    @Test(arguments: [
+        (nil, FoldLayout.Arrangement.oneColumn),
+        (FoldLayout.Arrangement.splitAboveAndBelow, .splitAboveAndBelow),
+        (.twoColumns, .twoColumns),
+    ])
+    func `A flat left to right fold gives the screen's rule`(
+        rule: FoldLayout.Arrangement?, arrangement: FoldLayout.Arrangement
+    ) {
+        let fold = FoldLayout.Fold(frame: Self.leftToRight, isHalfFolded: false)
+
+        let layout = FoldLayout.pick(
+            size: Self.openTall, horizontalSizeClass: .regular, fold: fold, openTallRule: rule)
+
+        #expect(layout == FoldLayout(arrangement: arrangement, fold: fold))
+    }
+
+    @Test func `The reported layout follows the view's width and size class`() async throws {
+        let input = ReaderInput()
+        var reported: [FoldLayout] = []
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ReaderHost(input: input) { reported.append($0) })
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func expectReported(_ arrangement: FoldLayout.Arrangement) async throws {
+            for _ in 0..<100 where reported.last?.arrangement != arrangement {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(reported.last?.arrangement == arrangement)
+        }
+
+        try await expectReported(.twoColumns)
+        input.width = 700
+        try await expectReported(.oneColumn)
+        input.width = 900
+        try await expectReported(.twoColumns)
+        input.sizeClass = .compact
+        try await expectReported(.oneColumn)
+    }
+}
+
+@MainActor @Observable
+private final class ReaderInput {
+    var width: CGFloat = 900
+    var sizeClass: UserInterfaceSizeClass? = .regular
+}
+
+private struct ReaderHost: View {
+    let input: ReaderInput
+    let report: (FoldLayout) -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: input.width, height: 400)
+            .onFoldLayoutChange(action: report)
+            .environment(\.horizontalSizeClass, input.sizeClass)
+    }
+}
