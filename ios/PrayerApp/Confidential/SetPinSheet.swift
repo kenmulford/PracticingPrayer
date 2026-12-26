@@ -30,6 +30,11 @@ struct SetPinSheet: View {
                 let clean = PinFallbackFlow.sanitized(new)
                 if clean != new { confirm = clean }
             }
+            .onChange(of: PinFallbackFlow.isMismatch(pin: pin, confirm: confirm)) { _, mismatch in
+                if mismatch {
+                    AccessibilityNotification.Announcement(String(localized: "PINs don't match.")).post()
+                }
+            }
             .navigationTitle("Set PIN")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

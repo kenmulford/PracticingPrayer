@@ -116,6 +116,8 @@ final class RestoreFlow {
             phase = .readyToRestore
         case .failure(ConfidentialBackupError.authenticationFailed):
             isWrongPassphrase = true
+            AccessibilityNotification.Announcement(
+                String(localized: "That passphrase isn't right. Nothing was replaced. Try again.")).post()
         case .failure(let error):
             Self.log.error("Protected part unreadable: \(error.localizedDescription, privacy: .public)")
             phase = .damagedBackup
