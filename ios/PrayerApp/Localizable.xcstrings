@@ -29,6 +29,9 @@
     "%@ %lld of %lld" : {
 
     },
+    "%@ marked as active" : {
+
+    },
     "%@ marked as answered" : {
 
     },
@@ -187,6 +190,9 @@
     "Answered" : {
 
     },
+    "Answered, %@" : {
+
+    },
     "Answered %@" : {
 
     },
@@ -306,6 +312,12 @@
 
     },
     "Card" : {
+
+    },
+    "Card %lld of %lld" : {
+
+    },
+    "Card %lld of %lld. %@" : {
 
     },
     "Card Title" : {
@@ -731,6 +743,9 @@
     "Mark Answered" : {
 
     },
+    "Mark Answered, %@" : {
+
+    },
     "Monthly" : {
 
     },
@@ -938,9 +953,6 @@
 
     },
     "Prayer %lld" : {
-
-    },
-    "Prayer %lld of %lld. %@" : {
 
     },
     "Prayer Not Found" : {

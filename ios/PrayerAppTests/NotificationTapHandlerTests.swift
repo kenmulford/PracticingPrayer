@@ -82,7 +82,12 @@ private func notifiedTagCount(_ database: PrayerDatabase, prayerId: Int64) throw
             let tagId = try #require(try tags.recentlyNotifiedTagId())
             let store = PrayerStore(database: database)
             let a = try store.create(PrayerDraft(prayerCardId: 2, title: "clearA", tagIds: [tagId]), now: .now)
-            let b = try store.create(PrayerDraft(prayerCardId: 2, title: "clearB", tagIds: [tagId]), now: .now)
+            // On a second card, so one Next leaves it behind.
+            let preferences = AppPreferences(
+                defaults: UserDefaults(suiteName: "NotificationTapHandlerTests-\(UUID().uuidString)")!)
+            let other = try CardMutations(database: database, preferences: preferences)
+                .create(CardDraft(title: "clearOther"), now: .now)
+            let b = try store.create(PrayerDraft(prayerCardId: other.id, title: "clearB", tagIds: [tagId]), now: .now)
             let items = NotificationTapHandler.recentlyNotifiedPrayers(database: database)
                 .filter { [a, b].contains($0.record.id) }
             let session = try #require(PrayerSession(items: items, database: database))

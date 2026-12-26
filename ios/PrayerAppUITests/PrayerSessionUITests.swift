@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 
 final class PrayerSessionUITests: XCTestCase {
@@ -16,6 +17,14 @@ final class PrayerSessionUITests: XCTestCase {
             .appendingPathComponent("PrayerSessionUITests-\(UUID().uuidString).db")
         try FileManager.default.copyItem(at: source, to: copy)
         fixtureCopy = copy
+        // The session takes three prayers, so a second one on the first card leaves it two cards.
+        run(
+            "INSERT INTO PrayerRequest (PrayerCardId, Title, Details, CanNotify, PrayerFrequency, IsAnswered, AnsweredAt, "
+                + "CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported) "
+                + "SELECT PrayerCardId, 'Fixture Prayer 1b', Details, CanNotify, PrayerFrequency, 0, AnsweredAt, CreatedAt, "
+                + "UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported "
+                + "FROM PrayerRequest WHERE Id = 5",
+            at: copy.path)
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
         app.launchArguments = ["-prayerSession", "-ResetTips"]
@@ -24,20 +33,43 @@ final class PrayerSessionUITests: XCTestCase {
         return app
     }
 
+    private func run(_ statement: String, at path: String) {
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        XCTAssertEqual(sqlite3_exec(handle, statement, nil, nil, nil), SQLITE_OK, statement)
+    }
+
     func testNextAndPreviousUpdateTitle() throws {
         let app = try launch()
         let title = app.staticTexts["PrayerSession_Title"]
-        XCTAssertEqual(title.label, "1 of 3")
+        XCTAssertEqual(title.label, "Card 1 of 2")
         app.buttons["Next"].tap()
-        XCTAssertEqual(title.label, "2 of 3")
+        XCTAssertEqual(title.label, "Card 2 of 2")
         app.buttons["Previous"].tap()
-        XCTAssertEqual(title.label, "1 of 3")
+        XCTAssertEqual(title.label, "Card 1 of 2")
+    }
+
+    func testCircleMarksAndUnmarksOnTheSameCard() throws {
+        let app = try launch()
+        let title = app.staticTexts["PrayerSession_Title"]
+        let active = app.buttons["Mark Answered, Fixture Prayer 1"]
+        let answered = app.buttons["Answered, Fixture Prayer 1"]
+        XCTAssertTrue(active.waitForExistence(timeout: 5))
+        active.tap()
+        XCTAssertTrue(answered.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Card 1 of 2")
+        answered.tap()
+        XCTAssertTrue(active.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Card 1 of 2")
     }
 
     func testCompletionDoneDismisses() throws {
         let app = try launch()
-        for _ in 0..<3 { app.buttons["Next"].tap() }
-        XCTAssertTrue(app.staticTexts["You've prayed through all your prayers!"].waitForExistence(timeout: 5))
+        let completion = app.staticTexts["You've prayed through all your prayers!"]
+        // A card can take more than one face, so the number of taps depends on the screen.
+        for _ in 0..<3 where !completion.exists { app.buttons["Next"].tap() }
+        XCTAssertTrue(completion.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
     }
