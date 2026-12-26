@@ -3,9 +3,8 @@ import SwiftUI
 import UIKit
 
 /// The 1.7.2 MAUI build persisted its scene session with the delegate class name `SceneDelegate`, and the
-/// system restores that session after an in-place update. SwiftUI attaches its own window only to sessions it
-/// creates (`UIHostingSceneDelegate` leaves a restored session without a window), so this class (exported to the
-/// ObjC runtime under the old name) hosts the same root for restored ones.
+/// system restores that session after an in-place update, so this class is exported to the ObjC runtime under
+/// the old name. It opens a window with the same root only when SwiftUI gave the scene none.
 @objc(SceneDelegate)
 final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -14,12 +13,24 @@ final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         connectionOptions.urlContexts.forEach { InboundShareHandler.shared.handle($0.url) }
         connectionOptions.userActivities.forEach { InboundShareHandler.shared.handle(userActivity: $0) }
+        // SwiftUI may attach its window only after this returns, so the windows are read a turn later.
+        Task { openWindowIfNeeded(in: windowScene) }
+        Logger(subsystem: "com.multithreadedllc.prayercards", category: "UpgradeGate")
+            .debug("legacy scene session connected")
+    }
+
+    /// Overlay windows sit above `.normal`, so they never count. An unsure answer is `true`, because a blank
+    /// screen is worse than a second copy of the interface.
+    static func shouldOpenWindow(among windows: [UIWindow]) -> Bool {
+        !windows.contains { $0.windowLevel == .normal && !$0.isHidden && $0.rootViewController != nil }
+    }
+
+    private func openWindowIfNeeded(in windowScene: UIWindowScene) {
+        guard Self.shouldOpenWindow(among: windowScene.windows) else { return }
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(rootView: LegacySceneRoot(scene: windowScene))
         self.window = window
         window.makeKeyAndVisible()
-        Logger(subsystem: "com.multithreadedllc.prayercards", category: "UpgradeGate")
-            .debug("legacy scene session connected")
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
