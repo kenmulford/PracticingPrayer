@@ -35,6 +35,15 @@ private let catalogURL = URL(fileURLWithPath: #filePath)
         }
     }
 
+    @Test func `Answers are catalog keys`() throws {
+        let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL))
+
+        for item in FaqItem.all {
+            let question = String(localized: item.question)
+            #expect(catalog.strings[item.answer.key] != nil, "\(question) has an answer that is not in the catalog")
+        }
+    }
+
     @Test func `Quoted labels are catalog keys`() throws {
         let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL))
 
