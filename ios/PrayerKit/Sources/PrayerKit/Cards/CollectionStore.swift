@@ -98,7 +98,7 @@ public struct CollectionStore: Sendable {
     private func renameHiddenCollection(named name: String, saving id: Int64?, ticks: Int64, _ db: Database) throws {
         // Matched in SQL so that names compare as CardBox_Name compares them, not by Swift's Unicode equivalence.
         guard let hidden = try CardBoxRecord.fetchOne(db, sql: "SELECT * FROM CardBox WHERE Name = ?", arguments: [name]),
-            hidden.id != id, !hidden.isSystem, hidden.protectAllCards, hidden.cardProtectionMode == .hidden
+            hidden.id != id, ProtectionPolicy.collectionMode(of: hidden) == .hidden
         else { return }
         var number = 2
         var candidate: String

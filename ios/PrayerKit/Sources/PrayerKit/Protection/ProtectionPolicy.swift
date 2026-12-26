@@ -10,6 +10,11 @@ public enum ProtectionPolicy {
         return .unprotected
     }
 
+    /// What a collection protects as a whole. A system collection is never protected.
+    public static func collectionMode(of box: CardBoxRecord) -> CardProtectionMode {
+        !box.isSystem && box.protectAllCards ? box.cardProtectionMode : .unprotected
+    }
+
     /// Lowering is the change that exposes cards, so it needs a fresh owner check.
     public static func isLowering(from old: CardProtectionMode, to new: CardProtectionMode) -> Bool {
         rank(new) < rank(old)

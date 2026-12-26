@@ -31,8 +31,8 @@ nonisolated enum CollectionProtection {
     }
 
     static func rootState(of box: CardBoxRecord?, isSessionUnlocked: Bool) -> CollectionRootState {
-        guard !isSessionUnlocked, let box, !box.isSystem, box.protectAllCards else { return .normal }
-        switch box.cardProtectionMode {
+        guard !isSessionUnlocked, let box else { return .normal }
+        switch ProtectionPolicy.collectionMode(of: box) {
         case .lockedVisible: return .locked
         case .hidden: return .hidden
         case .unprotected: return .normal
