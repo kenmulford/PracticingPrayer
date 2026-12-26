@@ -22,6 +22,12 @@ private func withDatabase(_ body: (PrayerDatabase) async throws -> Void) async t
     try await body(database)
 }
 
+private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -> Int64 {
+    let id = try store.create(name: name, now: .now).id
+    try store.setProtection(id: id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: false)
+    return id
+}
+
 @MainActor
 @Suite struct CollectionEditorModelTests {
     @Test func canSaveNeedsTrimmedNameUpToFifty() async throws {
@@ -77,6 +83,35 @@ private func withDatabase(_ body: (PrayerDatabase) async throws -> Void) async t
             #expect(!model.save())
             #expect(model.alert == .duplicateName("Family"))
             #expect(model.name == "Family")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func saveWhileLockedWithAHiddenNameSetsNoAlert(editing: Bool) async throws {
+        try await withDatabase { database in
+            let store = CollectionStore(database: database)
+            let hidden = try hiddenCollection(store, "Family")
+            let box = editing ? try store.create(name: "Home", now: .now) : nil
+            let model = CollectionEditorModel(database: database, collection: box)
+            model.name = "Family"
+            #expect(model.save())
+            #expect(model.alert == nil)
+            let saved = try store.collections()
+            #expect(saved.first { $0.id == hidden }?.name == "Family 2")
+            #expect(saved.contains { $0.name == "Family" && $0.id != hidden })
+        }
+    }
+
+    @Test func saveWhileUnlockedWithAHiddenNameSetsDuplicateAlert() async throws {
+        try await withDatabase { database in
+            let store = CollectionStore(database: database)
+            _ = try hiddenCollection(store, "Family")
+            let before = try store.collections()
+            let model = CollectionEditorModel(database: database, collection: nil)
+            model.name = "Family"
+            #expect(!model.save(isSessionUnlocked: true))
+            #expect(model.alert == .duplicateName("Family"))
+            #expect(try store.collections() == before)
         }
     }
 

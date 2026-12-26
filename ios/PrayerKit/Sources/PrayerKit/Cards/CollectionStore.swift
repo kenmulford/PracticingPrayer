@@ -24,11 +24,12 @@ public struct CollectionStore: Sendable {
         }
     }
 
-    public func create(name: String, now: Date) throws -> CardBoxRecord {
+    public func create(name: String, now: Date, isSessionUnlocked: Bool = false) throws -> CardBoxRecord {
         let trimmed = try validated(name)
         let ticks = now.ticks
         return try mappingDuplicate {
             try database.dbQueue.write { db in
+                if !isSessionUnlocked { try renameHiddenCollection(named: trimmed, saving: nil, ticks: ticks, db) }
                 // Raw insert: the record's encode always writes Id, which would pin it to 0.
                 try db.execute(
                     sql: """
@@ -42,11 +43,12 @@ public struct CollectionStore: Sendable {
         }
     }
 
-    public func rename(id: Int64, to name: String, now: Date) throws {
+    public func rename(id: Int64, to name: String, now: Date, isSessionUnlocked: Bool = false) throws {
         let trimmed = try validated(name)
         try mappingDuplicate {
             try database.dbQueue.write { db in
                 guard var record = try CardBoxRecord.fetchOne(db, key: id), !record.isSystem else { return }
+                if !isSessionUnlocked { try renameHiddenCollection(named: trimmed, saving: id, ticks: now.ticks, db) }
                 record.name = trimmed
                 record.updatedAtTicks = now.ticks
                 try record.update(db)
@@ -89,6 +91,27 @@ public struct CollectionStore: Sendable {
             }
             _ = try CardBoxRecord.deleteOne(db, key: id)
         }
+    }
+
+    // A "duplicate name" error would reveal a Hidden collection while locked, so that collection gives up the name.
+    // It has to do so before the saved collection is written, because CardBox_Name allows one row per name.
+    private func renameHiddenCollection(named name: String, saving id: Int64?, ticks: Int64, _ db: Database) throws {
+        // Matched in SQL so that names compare as CardBox_Name compares them, not by Swift's Unicode equivalence.
+        guard let hidden = try CardBoxRecord.fetchOne(db, sql: "SELECT * FROM CardBox WHERE Name = ?", arguments: [name]),
+            hidden.id != id, !hidden.isSystem, hidden.protectAllCards, hidden.cardProtectionMode == .hidden
+        else { return }
+        var number = 2
+        var candidate: String
+        repeat {
+            let suffix = " \(number)"
+            var base = hidden.name.prefix(Self.maxNameLength - suffix.count)
+            while base.last?.isWhitespace == true { base.removeLast() }
+            candidate = base + suffix
+            number += 1
+        } while try Bool.fetchOne(
+            db, sql: "SELECT EXISTS(SELECT 1 FROM CardBox WHERE Name = ?)", arguments: [candidate]) == true
+        try db.execute(
+            sql: "UPDATE CardBox SET Name = ?, UpdatedAt = ? WHERE Id = ?", arguments: [candidate, ticks, hidden.id])
     }
 
     private func validated(_ name: String) throws -> String {

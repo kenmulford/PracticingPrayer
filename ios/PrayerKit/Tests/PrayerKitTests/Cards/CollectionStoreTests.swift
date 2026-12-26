@@ -47,6 +47,18 @@ private func box(_ database: PrayerDatabase, _ id: Int64) throws -> CardBoxRecor
     try database.dbQueue.read { try CardBoxRecord.fetchOne($0, key: id) }
 }
 
+private func hiddenCollection(
+    _ database: PrayerDatabase, _ store: CollectionStore, _ name: String, now: Date
+) throws -> CardBoxRecord {
+    let id = try store.create(name: name, now: now).id
+    try store.setProtection(id: id, protectAllCards: true, mode: .hidden, now: now, ownerVerified: false)
+    return try #require(try box(database, id))
+}
+
+private func isAbortedWrite(_ error: any Error) -> Bool {
+    (error as? DatabaseError)?.message == "aborted"
+}
+
 @Suite struct CollectionStoreTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let later = Date(timeIntervalSince1970: 1_800_100_000)
@@ -107,6 +119,159 @@ private func box(_ database: PrayerDatabase, _ id: Int64) throws -> CardBoxRecor
             try #expect(box(database, first.id) == first)
             try #expect(box(database, second.id) == second)
             try #expect(count(database, "CardBox") == 4)
+        }
+    }
+
+    @Test func createWhileLockedRenamesOnlyTheHiddenCollection() throws {
+        try withCopy("long-upgraded.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+            try run(database, "UPDATE CardBox SET SortOrder = 7 WHERE Id = \(hidden.id)")
+            try run(database, "UPDATE PrayerCard SET BoxId = \(hidden.id) WHERE Id IN (2, 3)")
+            let cards = try [card(database, 2), card(database, 3)]
+            var expected = try #require(try box(database, hidden.id))
+
+            let created = try store.create(name: "  Family ", now: later)
+
+            expected.name = "Family 2"
+            expected.updatedAtTicks = later.ticks
+            #expect(created.name == "Family")
+            try #expect(box(database, hidden.id) == expected)
+            try #expect([card(database, 2), card(database, 3)] == cards)
+        }
+    }
+
+    @Test func renameWhileLockedRenamesTheHiddenCollection() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+            let home = try store.create(name: "Home", now: now)
+
+            try store.rename(id: home.id, to: "Family", now: later)
+
+            try #expect(box(database, home.id)?.name == "Family")
+            try #expect(box(database, hidden.id)?.name == "Family 2")
+        }
+    }
+
+    @Test func takenNumbersAreSkipped() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+            _ = try store.create(name: "Family 2", now: now)
+            _ = try store.create(name: "Family 3", now: now)
+
+            _ = try store.create(name: "Family", now: later)
+
+            try #expect(box(database, hidden.id)?.name == "Family 4")
+        }
+    }
+
+    @Test func theNameOfTheCollectionBeingRenamedCountsAsTaken() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+            let renamed = try store.create(name: "Family 2", now: now)
+
+            try store.rename(id: renamed.id, to: "Family", now: later)
+
+            try #expect(box(database, renamed.id)?.name == "Family")
+            try #expect(box(database, hidden.id)?.name == "Family 3")
+        }
+    }
+
+    @Test(arguments: [
+        (String(repeating: "a", count: 50), String(repeating: "a", count: 48) + " 2"),
+        (String(repeating: "a", count: 47) + " bb", String(repeating: "a", count: 47) + " 2"),
+    ])
+    func longHiddenNameIsShortenedToTheLimit(name: String, expected: String) throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, name, now: now)
+
+            _ = try store.create(name: name, now: later)
+
+            try #expect(box(database, hidden.id)?.name == expected)
+        }
+    }
+
+    @Test func nameOfACollectionThatShowsStillThrowsWhileLocked() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let locked = try store.create(name: "Locked", now: now)
+            try store.setProtection(
+                id: locked.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: false)
+            _ = try store.create(name: "Open", now: now)
+            try run(database, "UPDATE CardBox SET CardProtectionMode = 2 WHERE Name = 'Open'")
+            try run(database, "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = 2 WHERE IsSystem = 1")
+            let other = try store.create(name: "Other", now: now)
+            let before = try store.collections()
+
+            for name in ["Locked", "Open", "System", "Archived"] {
+                #expect(throws: CollectionError.duplicateName) { try store.create(name: name, now: later) }
+                #expect(throws: CollectionError.duplicateName) {
+                    try store.rename(id: other.id, to: name, now: later)
+                }
+            }
+            try #expect(store.collections() == before)
+        }
+    }
+
+    @Test func hiddenNameStillThrowsWhileUnlocked() throws {
+        try withCopy("fresh-install.db") { database, store in
+            _ = try hiddenCollection(database, store, "Family", now: now)
+            let home = try store.create(name: "Home", now: now)
+            let before = try store.collections()
+
+            #expect(throws: CollectionError.duplicateName) {
+                try store.create(name: "Family", now: later, isSessionUnlocked: true)
+            }
+            #expect(throws: CollectionError.duplicateName) {
+                try store.rename(id: home.id, to: "Family", now: later, isSessionUnlocked: true)
+            }
+            try #expect(store.collections() == before)
+        }
+    }
+
+    @Test func nameDifferingOnlyInCaseLeavesTheHiddenCollection() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+
+            let created = try store.create(name: "family", now: later)
+
+            #expect(created.name == "family")
+            try #expect(box(database, hidden.id) == hidden)
+        }
+    }
+
+    @Test func failedWriteRollsBackTheHiddenRename() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+            let home = try store.create(name: "Home", now: now)
+            try run(database, """
+                CREATE TRIGGER abort_insert BEFORE INSERT ON CardBox BEGIN SELECT RAISE(ABORT, 'aborted'); END
+                """)
+            try run(database, """
+                CREATE TRIGGER abort_update BEFORE UPDATE ON CardBox WHEN OLD.Id = \(home.id)
+                BEGIN SELECT RAISE(ABORT, 'aborted'); END
+                """)
+            let before = try store.collections()
+
+            #expect { try store.create(name: "Family", now: later) } throws: { isAbortedWrite($0) }
+            #expect { try store.rename(id: home.id, to: "Family", now: later) } throws: { isAbortedWrite($0) }
+
+            try #expect(store.collections() == before)
+            try #expect(box(database, hidden.id) == hidden)
+        }
+    }
+
+    @Test func rejectedSaveLeavesTheHiddenCollection() throws {
+        try withCopy("fresh-install.db") { database, store in
+            let hidden = try hiddenCollection(database, store, "Family", now: now)
+            let before = try store.collections()
+
+            for name in ["", "   ", String(repeating: "a", count: 51)] {
+                #expect(throws: CollectionError.emptyName) { try store.create(name: name, now: later) }
+                #expect(throws: CollectionError.emptyName) { try store.rename(id: hidden.id, to: name, now: later) }
+            }
+            try store.rename(id: 999, to: "Family", now: later)
+            try store.rename(id: 1, to: "Family", now: later)
+
+            try #expect(store.collections() == before)
         }
     }
 
