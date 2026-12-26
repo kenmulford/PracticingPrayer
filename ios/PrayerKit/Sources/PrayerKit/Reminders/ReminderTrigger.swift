@@ -75,15 +75,17 @@ public enum ReminderTrigger {
         }
     }
 
-    static func request(
+    /// Empty when nothing is due; otherwise the prayer's main reminder comes first.
+    static func requests(
         for record: PrayerRequestRecord, hour: Int, minute: Int, now: Date, calendar: Calendar
-    ) throws -> ReminderRequest? {
+    ) throws -> [ReminderRequest] {
         let createdAt = try Date(ticks: record.createdAtTicks)
         var notifyDate: Date?
         if let ticks = record.notifyDateTicks { notifyDate = try Date(ticks: ticks) }
 
         let components: DateComponents
         let repeats: Bool
+        var monthDay: Int?
         switch record.prayerFrequency {
         case .daily:
             components = DateComponents(hour: hour, minute: minute)
@@ -104,9 +106,10 @@ public enum ReminderTrigger {
             let day = configured > 0 ? configured : calendar.component(.day, from: createdAt)
             components = DateComponents(day: day, hour: hour, minute: minute)
             repeats = true
+            monthDay = day
         case .oneTime:
             let fire = oneTimeFire(notifyDate: notifyDate, createdAt: createdAt, hour: hour, minute: minute, calendar: calendar)
-            guard fire > now else { return nil }
+            guard fire > now else { return [] }
             components = fullComponents(fire, calendar: calendar)
             repeats = false
         case .yearly:
@@ -116,9 +119,51 @@ public enum ReminderTrigger {
             components = fullComponents(fire, calendar: calendar)
             repeats = false
         }
-        return ReminderRequest(
+        let main = ReminderRequest(
             identifier: identifier(for: record), title: notificationTitle, body: record.title,
             dateComponents: components, repeats: repeats)
+        guard let monthDay else { return [main] }
+        return [main] + shortMonthRequests(main, day: monthDay, hour: hour, minute: minute, now: now, calendar: calendar)
+    }
+
+    // A repeating day trigger skips every month that lacks the day. Each shorter month gets its own reminder rather
+    // than all twelve, because iOS keeps only 64 pending per app. February's length changes by year, so it is dated
+    // for one February at a time and a later rebuild moves it on.
+    private static func shortMonthRequests(
+        _ main: ReminderRequest, day: Int, hour: Int, minute: Int, now: Date, calendar: Calendar
+    ) -> [ReminderRequest] {
+        guard (29...31).contains(day) else { return [] }
+        let year = calendar.component(.year, from: now)
+        return (1...12).compactMap { month in
+            var request = main
+            request.identifier = "\(main.identifier)_\(month)"
+            if month == 2 {
+                guard let fire = nextEndOfFebruary(hour: hour, minute: minute, now: now, calendar: calendar),
+                    calendar.component(.day, from: fire) < day
+                else { return nil }
+                request.dateComponents = fullComponents(fire, calendar: calendar)
+                request.repeats = false
+            } else {
+                let length = daysInMonth(year: year, month: month, calendar: calendar)
+                guard length < day else { return nil }
+                request.dateComponents = DateComponents(month: month, day: length, hour: hour, minute: minute)
+            }
+            return request
+        }
+    }
+
+    /// The next last day of February at the reminder time, strictly after `now`.
+    private static func nextEndOfFebruary(hour: Int, minute: Int, now: Date, calendar: Calendar) -> Date? {
+        let year = calendar.component(.year, from: now)
+        for candidate in [year, year + 1] {
+            let day = daysInMonth(year: candidate, month: 2, calendar: calendar)
+            if let fire = calendar.date(from: DateComponents(year: candidate, month: 2, day: day, hour: hour, minute: minute)),
+                fire > now
+            {
+                return fire
+            }
+        }
+        return nil
     }
 
     /// Ids of notifying, unanswered prayers whose scheduled fire fell within the last 24 hours.

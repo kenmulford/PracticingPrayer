@@ -94,11 +94,12 @@ public struct ReminderScheduler {
             do {
                 let hour = record.notifyHour ?? preferences.defaultNotifyHour
                 let minute = record.notifyMinute ?? preferences.defaultNotifyMinute
-                guard var request = try ReminderTrigger.request(
+                for var request in try ReminderTrigger.requests(
                     for: record, hour: hour, minute: minute, now: now, calendar: calendar)
-                else { continue }
-                if protectedCardIds.contains(record.prayerCardId) { request.body = ReminderScheduler.protectedBody }
-                requests.append(request)
+                {
+                    if protectedCardIds.contains(record.prayerCardId) { request.body = ReminderScheduler.protectedBody }
+                    requests.append(request)
+                }
             } catch {
                 log("Scheduling prayer \(record.id) failed: \(error)")
             }
