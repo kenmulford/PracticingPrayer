@@ -50,8 +50,7 @@ nonisolated struct HomeTrailingCard: Identifiable, Equatable, Sendable {
 
     /// The rows keep the order of each card's full list.
     static func pick(metrics: HomeMetrics, active: [PrayerListItem], limit: Int) -> [HomeTrailingCard] {
-        let byId = Dictionary(active.map { ($0.record.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let overdue = metrics.overdue.compactMap { byId[$0.id] }
+        let overdue = active.items(withIds: metrics.overdue.map(\.id))
         let first = (overdue.isEmpty ? active : overdue).map {
             Row(id: $0.record.id, title: $0.record.title, detail: $0.cardTitle)
         }

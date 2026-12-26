@@ -44,10 +44,10 @@ final class HomeListModel {
             case .overdue:
                 let overdue = try database.overduePrayers(
                     now: now(), overdueDayThreshold: overdueDayThreshold, isSessionUnlocked: isSessionUnlocked())
-                sections = [HomeListSection(id: 0, title: nil, items: items(for: overdue, in: listed))]
+                sections = [HomeListSection(id: 0, title: nil, items: listed.items(withIds: overdue.map(\.id)))]
             case .answeredOnThisDay:
                 let answered = try database.answeredOnThisDay(now: now(), isSessionUnlocked: isSessionUnlocked())
-                sections = [HomeListSection(id: 0, title: nil, items: items(for: answered, in: listed))]
+                sections = [HomeListSection(id: 0, title: nil, items: listed.items(withIds: answered.map(\.id)))]
             case .unanswered:
                 sections = [HomeListSection(id: 0, title: nil, items: listed)]
             case .activeCards:
@@ -86,11 +86,6 @@ final class HomeListModel {
     }
 
     private var store: PrayerStore { PrayerStore(database: database) }
-
-    private func items(for records: [PrayerRequestRecord], in listed: [PrayerListItem]) -> [PrayerListItem] {
-        let byId = Dictionary(uniqueKeysWithValues: listed.map { ($0.record.id, $0) })
-        return records.compactMap { byId[$0.id] }
-    }
 
     private func perform(_ change: () throws -> Void) {
         do {

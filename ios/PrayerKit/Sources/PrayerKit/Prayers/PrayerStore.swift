@@ -60,6 +60,14 @@ public struct PrayerListItem: Sendable, Equatable {
     public var tagIds: [Int64]
 }
 
+extension [PrayerListItem] {
+    /// The items with these ids, in the order of `ids`. An id with no item is left out.
+    public func items(withIds ids: [Int64]) -> [PrayerListItem] {
+        let byId = Dictionary(map { ($0.record.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byId[$0] }
+    }
+}
+
 public struct PrayerStore: Sendable {
     private let database: PrayerDatabase
 

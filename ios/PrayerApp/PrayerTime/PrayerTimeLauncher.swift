@@ -45,10 +45,7 @@ nonisolated struct PrayerTimeLauncher: Sendable {
             let cards = list.sections.flatMap(\.cards).filter { ids.contains($0.card.id) && !$0.isMasked }
             return try activePrayers(of: cards, store: store)
         case .prayers(let ids):
-            let active = Dictionary(
-                try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked).map { ($0.record.id, $0) },
-                uniquingKeysWith: { first, _ in first })
-            return ids.compactMap { active[$0] }
+            return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked).items(withIds: ids)
         case .collection(let id):
             let cards = try eligibleCards(search: "", isSessionUnlocked: isSessionUnlocked).filter { $0.boxId == id }.flatMap(\.cards)
             return try activePrayers(of: cards, store: store)
