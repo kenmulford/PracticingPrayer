@@ -44,13 +44,8 @@ struct PrayersToolbar: ToolbarContent {
         }
     }
 
-    @ViewBuilder
     private var confidentialButton: some View {
-        if isUnlocked {
-            Button("Hide Confidential", systemImage: "lock.open", action: toggleConfidential)
-        } else {
-            Button("Show Confidential", systemImage: "lock", action: toggleConfidential)
-        }
+        ConfidentialButton(isUnlocked: isUnlocked, toggle: toggleConfidential)
     }
 
     private var addButton: some View {

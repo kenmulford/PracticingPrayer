@@ -41,13 +41,8 @@ struct CardsToolbar: ToolbarContent {
         TagFilterMenu(tags: tags, selection: $selectedTagIds)
     }
 
-    @ViewBuilder
     private var confidentialButton: some View {
-        if isUnlocked {
-            Button("Hide Confidential", systemImage: "lock.open", action: toggleConfidential)
-        } else {
-            Button("Show Confidential", systemImage: "lock", action: toggleConfidential)
-        }
+        ConfidentialButton(isUnlocked: isUnlocked, toggle: toggleConfidential)
     }
 
     private var addMenu: some View {
@@ -56,6 +51,19 @@ struct CardsToolbar: ToolbarContent {
             Button("New Collection", systemImage: "folder.badge.plus", action: addCollection)
         }
         .accessibilityIdentifier("Cards_Add")
+    }
+}
+
+struct ConfidentialButton: View {
+    let isUnlocked: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        if isUnlocked {
+            Button("Hide Confidential", systemImage: "lock.open", action: toggle)
+        } else {
+            Button("Show Confidential", systemImage: "lock", action: toggle)
+        }
     }
 }
 
