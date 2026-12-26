@@ -5,9 +5,11 @@ import UIKit
 /// The 1.7.2 MAUI build persisted its scene session with the delegate class name `SceneDelegate`, and the
 /// system restores that session after an in-place update, so this class is exported to the ObjC runtime under
 /// the old name. It opens a window with the same root only when SwiftUI gave the scene none.
+/// Before iOS 27.3 neither SwiftUI's window nor its `scenePhase` was measured, so the window opens every time there.
 @objc(SceneDelegate)
 final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var hasLookedAgain = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -21,8 +23,27 @@ final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     /// Overlay windows sit above `.normal`, so they never count. An unsure answer is `true`, because a blank
     /// screen is worse than a second copy of the interface.
-    static func shouldOpenWindow(among windows: [UIWindow]) -> Bool {
-        !windows.contains { $0.windowLevel == .normal && !$0.isHidden && $0.rootViewController != nil }
+    static func shouldOpenWindow(among windows: [UIWindow], isMeasured: Bool = isSwiftUIWindowMeasured) -> Bool {
+        !isMeasured || !windows.contains { $0.windowLevel == .normal && !$0.isHidden && $0.rootViewController != nil }
+    }
+
+    static var isSwiftUIWindowMeasured: Bool {
+        if #available(iOS 27.3, *) { true } else { false }
+    }
+
+    /// SwiftUI may attach its window even later than the read after connection, so the windows are read once
+    /// more when the scene first becomes active.
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        guard !hasLookedAgain, window != nil, let windowScene = scene as? UIWindowScene else { return }
+        hasLookedAgain = true
+        dropWindowIfRedundant(among: windowScene.windows)
+    }
+
+    func dropWindowIfRedundant(among windows: [UIWindow]) {
+        guard let window, !Self.shouldOpenWindow(among: windows.filter { $0 !== window }) else { return }
+        window.isHidden = true
+        window.rootViewController = nil
+        self.window = nil
     }
 
     private func openWindowIfNeeded(in windowScene: UIWindowScene) {

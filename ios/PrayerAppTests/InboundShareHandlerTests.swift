@@ -129,6 +129,18 @@ private struct Unreadable: Error {}
         }
     }
 
+    @Test func `The same link delivered twice queues one item until it is dismissed`() throws {
+        let handler = InboundShareHandler()
+        let link = try fixtureLink("request.url")
+        handler.handle(link)
+        handler.handle(link)
+        #expect(handler.queue.count == 1)
+
+        handler.dismissHead()
+        handler.handle(link)
+        #expect(handler.queue.count == 1)
+    }
+
     @Test func fileOverTheCapIsRejectedWithoutReadingItAll() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("cap-\(UUID().uuidString).prayercard")
         try Data(count: ShareCodec.maxFileBytes + 1).write(to: url)

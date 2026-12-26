@@ -100,7 +100,9 @@ final class InboundShareHandler {
         }
     }
 
+    // A scene on the legacy route can receive one opened URL twice, from its delegate and from `onOpenURL`.
     private func enqueue(_ content: Content, cardTitle: String? = nil) {
+        guard queue.last?.content != content else { return }
         queue.append(Item(id: UUID(), content: content, cardTitle: cardTitle))
     }
 }

@@ -10,7 +10,7 @@ final class SingleWindowTests: XCTestCase {
         super.tearDown()
     }
 
-    private func copyFixture() throws -> URL {
+    private func prepareDatabase(_ statements: [String] = []) throws -> URL {
         let source = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("contracts/db/long-upgraded.db")
@@ -18,12 +18,8 @@ final class SingleWindowTests: XCTestCase {
             .appendingPathComponent("SingleWindowTests-\(UUID().uuidString).db")
         try FileManager.default.copyItem(at: source, to: copy)
         fixtureCopy = copy
-        return copy
-    }
-
-    private func execute(_ statements: [String], on database: URL) {
         var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        XCTAssertEqual(sqlite3_open(copy.path, &handle), SQLITE_OK)
         defer { sqlite3_close(handle) }
         for statement in statements {
             var message: UnsafeMutablePointer<CChar>?
@@ -31,12 +27,22 @@ final class SingleWindowTests: XCTestCase {
             XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
             sqlite3_free(message)
         }
+        return copy
+    }
+
+    /// An iPad keeps the collections column hidden until the split view's button shows it.
+    @MainActor
+    private func showCollectionsColumn(_ app: XCUIApplication) {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let button = app.buttons["Show Sidebar"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "Show Sidebar missing")
+        button.tap()
     }
 
     @MainActor
     func testEachOfFourLaunchesShowsOneQuickAddButton() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["PRAYER_DB_PATH"] = try copyFixture().path
+        app.launchEnvironment["PRAYER_DB_PATH"] = try prepareDatabase().path
 
         for launch in 1...4 {
             app.launch()
@@ -50,8 +56,7 @@ final class SingleWindowTests: XCTestCase {
     func testRelaunchedAppLiftsCoverAndRelocksAfterReturningFromBackground() throws {
         let collection = "A SingleWindowRelock"
         let title = "SingleWindowLockedCard"
-        let database = try copyFixture()
-        execute([
+        let database = try prepareDatabase([
             "INSERT INTO CardBox (Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, UpdatedAt) "
                 + "VALUES ('\(collection)', 0, 10, 0, 1, 1, 1)",
             "INSERT INTO PrayerCard (Title, CanNotify, PrayerFrequency, IsAnswered, IsFavorite, CreatedAt, UpdatedAt, "
@@ -59,7 +64,7 @@ final class SingleWindowTests: XCTestCase {
                 + "SELECT '\(title)', CanNotify, PrayerFrequency, IsAnswered, 0, CreatedAt, UpdatedAt, "
                 + "IsSystem, IsImported, 1, (SELECT Id FROM CardBox WHERE Name = '\(collection)'), PreArchiveBoxId, "
                 + "SystemKey FROM PrayerCard WHERE Id = 2",
-        ], on: database)
+        ])
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = database.path
         app.launchEnvironment["CONFIDENTIAL_AUTH_STUB"] = "success"
@@ -71,13 +76,15 @@ final class SingleWindowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.cardsTab.waitForExistence(timeout: 20), "Cards tab missing after the relaunch")
         app.cardsTab.tap()
-        app.openCollection(collection)
+        showCollectionsColumn(app)
+        // Unlocked from the Cards root, because a collection's More menu has no Show Confidential.
         let more = app.buttons["More"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10))
         more.tap()
         let show = app.buttons["Show Confidential"].firstMatch
         XCTAssertTrue(show.waitForExistence(timeout: 5), "Show Confidential missing")
         show.tap()
+        app.openCollection(collection)
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed")
 
         XCUIDevice.shared.press(.home)
@@ -86,6 +93,7 @@ final class SingleWindowTests: XCTestCase {
 
         XCTAssertTrue(app.otherElements["PrivacyCover_Root"].waitForNonExistence(timeout: 10), "cover still shown")
         // The relock rebuilds the tabs, so the collection is opened again from the Cards root.
+        showCollectionsColumn(app)
         app.openCollection(collection)
         XCTAssertTrue(app.staticTexts["Protected"].firstMatch.waitForExistence(timeout: 10), "card not locked again")
         XCTAssertFalse(app.staticTexts[title].exists)
