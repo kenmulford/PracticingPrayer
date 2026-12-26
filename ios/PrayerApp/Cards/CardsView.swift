@@ -420,14 +420,12 @@ private struct LockedCollectionRow: View {
     let section: CardSection
 
     var body: some View {
-        let name = section.box?.name ?? ""
         HStack {
-            Label(name, systemImage: "lock.fill")
+            CollectionNameLabel(name: section.box?.name ?? "", isLocked: true)
             Spacer()
         }
         .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(name), locked"))
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("Collections_Row_\(section.boxId)")
     }
 }
