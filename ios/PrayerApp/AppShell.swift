@@ -273,7 +273,7 @@ struct AppShell: View {
     private func root(for tab: AppTab) -> some View {
         switch tab {
         case .home:
-            NavigationStack(path: $homePath) { HomeView() }
+            NavigationStack(path: $homePath) { HomeView(path: $homePath) }
                 .detailEditorSheets()
         case .cards:
             CardsView(path: $cardsPath)

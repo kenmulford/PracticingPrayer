@@ -330,7 +330,8 @@ struct HomeViewTests {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: width, height: 1032)
         window.rootViewController = UIHostingController(
-            rootView: NavigationStack { HomeView() }.environment(services).environment(\.horizontalSizeClass, .regular))
+            rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
+                .environment(\.horizontalSizeClass, .regular))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         func cards() -> [CGRect] {

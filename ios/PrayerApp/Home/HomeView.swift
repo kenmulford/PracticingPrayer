@@ -58,6 +58,7 @@ final class HomeModel {
 }
 
 struct HomeView: View {
+    @Binding var path: [HomeRoute]
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -96,8 +97,14 @@ struct HomeView: View {
                 case .unanswered: HomeListView(scope: .unanswered)
                 case .activeCards: HomeListView(scope: .activeCards)
                 case .answeredOnThisDay: HomeListView(scope: .answeredOnThisDay)
-                case .prayer(let id): PushedPrayerDetail(prayerId: id, cardRoute: HomeRoute.card(id:))
+                case .prayer(let id):
+                    PushedPrayerDetail(
+                        prayerId: id, cardRoute: HomeRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) })
                 case .card(let id): PushedCardDetail(cardId: id, prayerRoute: HomeRoute.prayer(id:))
+                case .tagPrayers(let id):
+                    TagPrayersView(
+                        tagId: id, path: $path, tagRoute: HomeRoute.tagPrayers(id:),
+                        prayerRoute: HomeRoute.prayer(id:), onChange: {})
                 }
             }
             .toolbar {

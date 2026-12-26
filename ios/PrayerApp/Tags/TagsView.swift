@@ -18,8 +18,13 @@ struct TagsView: View {
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }
             .navigationDestination(for: TagsRoute.self) { route in
                 switch route {
-                case .tagPrayers(let id): TagPrayersView(tagId: id, path: $path)
-                case .prayer(let id): PushedPrayerDetail(prayerId: id, cardRoute: TagsRoute.card(id:))
+                case .tagPrayers(let id):
+                    TagPrayersView(
+                        tagId: id, path: $path, tagRoute: TagsRoute.tagPrayers(id:),
+                        prayerRoute: TagsRoute.prayer(id:), onChange: {})
+                case .prayer(let id):
+                    PushedPrayerDetail(
+                        prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) })
                 case .card(let id): PushedCardDetail(cardId: id, prayerRoute: TagsRoute.prayer(id:))
                 }
             }

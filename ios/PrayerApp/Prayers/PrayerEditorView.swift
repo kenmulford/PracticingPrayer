@@ -15,6 +15,7 @@ enum PrayerEditorTarget: Identifiable {
 struct PrayerEditorView: View {
     @State private var model: PrayerEditorModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var titleFocused: Bool
     @State private var showingDiscard = false
     @State private var showingDelete = false
@@ -154,17 +155,8 @@ struct PrayerEditorView: View {
         if model.selectedTags.isEmpty {
             Text("Tags").foregroundStyle(.secondary)
         } else {
-            TagFlowLayout {
-                ForEach(model.selectedTags, id: \.id) { tag in
-                    Text(verbatim: tag.name)
-                        .font(.subheadline)
-                        .foregroundStyle(
-                            PrayerDetailModel.prefersDarkText(onTagHex: tag.color) ? Color.black : Color.white
-                        )
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.tag(tag.color), in: Capsule())
-                }
+            TagFlowLayout(isOnePerLine: dynamicTypeSize.isAccessibilitySize) {
+                ForEach(model.selectedTags, id: \.id) { TagChip(tag: $0) }
             }
             .accessibilityElement(children: .combine)
         }

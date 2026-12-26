@@ -33,11 +33,15 @@ extension AppTab {
     }
 }
 
-enum HomeRoute: Hashable { case overdue, unanswered, activeCards, answeredOnThisDay; case prayer(id: Int64), card(id: Int64) }
+enum HomeRoute: Hashable {
+    case overdue, unanswered, activeCards, answeredOnThisDay
+    case prayer(id: Int64), card(id: Int64), tagPrayers(id: Int64)
+}
 enum CardsRoute: Hashable {
     case card(id: Int64)
     case prayer(id: Int64)
+    case tagPrayers(id: Int64)
 }
-enum PrayersRoute: Hashable { case prayer(id: Int64), card(id: Int64) }
+enum PrayersRoute: Hashable { case prayer(id: Int64), card(id: Int64), tagPrayers(id: Int64) }
 enum TagsRoute: Hashable { case tagPrayers(id: Int64), prayer(id: Int64), card(id: Int64) }
 enum SettingsRoute: Hashable { case appSettings, collections, backup, help, about }

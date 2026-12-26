@@ -4,11 +4,13 @@ import SwiftUI
 struct PrayerDetailView<CardLink: Hashable>: View {
     let prayerId: Int64
     let cardRoute: (Int64) -> CardLink
+    let openTag: (Int64) -> Void
     let onChange: () -> Void
     let onClose: () -> Void
 
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var model: PrayerDetailModel?
     @State private var confirmDelete = false
 
@@ -91,14 +93,17 @@ struct PrayerDetailView<CardLink: Hashable>: View {
             }
             if !model.tags.isEmpty {
                 Section {
-                    TagFlowLayout {
+                    // The 44 pt button frames already keep the lines apart.
+                    TagFlowLayout(lineSpacing: 0, isOnePerLine: dynamicTypeSize.isAccessibilitySize) {
                         ForEach(model.tags, id: \.id) { tag in
-                            Text(verbatim: tag.name)
-                                .font(.subheadline)
-                                .foregroundStyle(PrayerDetailModel.prefersDarkText(onTagHex: tag.color) ? Color.black : Color.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Color.tag(tag.color), in: Capsule())
+                            // Not a `NavigationLink`: several in one `List` row act as the whole row.
+                            Button { openTag(tag.id) } label: {
+                                TagChip(tag: tag, opensPage: true)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("PrayerDetail_Tag_\(tag.id)")
                         }
                     }
                 } header: {
@@ -180,10 +185,12 @@ struct PrayerDetailView<CardLink: Hashable>: View {
 struct PushedPrayerDetail<CardLink: Hashable>: View {
     let prayerId: Int64
     let cardRoute: (Int64) -> CardLink
+    let openTag: (Int64) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PrayerDetailView(prayerId: prayerId, cardRoute: cardRoute, onChange: {}, onClose: { dismiss() })
+        PrayerDetailView(
+            prayerId: prayerId, cardRoute: cardRoute, openTag: openTag, onChange: {}, onClose: { dismiss() })
     }
 }
 
@@ -197,8 +204,35 @@ struct PushedCardDetail<PrayerLink: Hashable>: View {
     }
 }
 
+struct TagChip: View {
+    let tag: PrayerTagRecord
+    var opensPage = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: tag.name)
+                .multilineTextAlignment(.leading)
+            if opensPage {
+                Image(systemName: "chevron.forward")
+                    .imageScale(.small)
+                    .fontWeight(.semibold)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(PrayerDetailModel.prefersDarkText(onTagHex: tag.color) ? Color.black : Color.white)
+        .padding(.leading, opensPage ? 14 : 10)
+        .padding(.trailing, 10)
+        .padding(.vertical, opensPage ? 8 : 4)
+        // Not a capsule, whose round ends would cut into a name that wraps.
+        .background(Color.tag(tag.color), in: RoundedRectangle(cornerRadius: opensPage ? 16 : 14))
+    }
+}
+
 struct TagFlowLayout: Layout {
     var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+    var isOnePerLine = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         arrange(width: proposal.width ?? .infinity, subviews: subviews).size
@@ -210,21 +244,30 @@ struct TagFlowLayout: Layout {
         let result = arrange(width: bounds.width, subviews: subviews)
         for (index, origin) in result.origins.enumerated() {
             subviews[index].place(
-                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }
 
     private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        // A subview asked for its ideal size never wraps, so each is offered the row's width.
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        return Self.arrange(
+            sizes: sizes, width: width, spacing: spacing, lineSpacing: lineSpacing, isOnePerLine: isOnePerLine)
+    }
+
+    static func arrange(
+        sizes: [CGSize], width: CGFloat, spacing: CGFloat, lineSpacing: CGFloat, isOnePerLine: Bool
+    ) -> (size: CGSize, origins: [CGPoint]) {
         var origins: [CGPoint] = []
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
         var maxX: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
+        for size in sizes {
+            if x > 0, isOnePerLine || x + size.width > width {
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + lineSpacing
                 rowHeight = 0
             }
             origins.append(CGPoint(x: x, y: y))

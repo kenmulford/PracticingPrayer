@@ -5,18 +5,21 @@ import SwiftUI
 enum DetailPage: Hashable {
     case prayer(Int64)
     case card(Int64)
+    case tag(Int64)
 }
 
 enum DetailEditorRequest: Identifiable {
     case editPrayer(Int64)
     case addPrayer(cardId: Int64, card: PrayerCardRecord?)
     case editCard(cardId: Int64, card: PrayerCardRecord?)
+    case editTag(tagId: Int64, tag: PrayerTagRecord?)
 
     var id: String {
         switch self {
         case .editPrayer(let id): "editPrayer \(id)"
         case .addPrayer(let id, _): "addPrayer \(id)"
         case .editCard(let id, _): "editCard \(id)"
+        case .editTag(let id, _): "editTag \(id)"
         }
     }
 
@@ -24,6 +27,7 @@ enum DetailEditorRequest: Identifiable {
         switch self {
         case .editPrayer(let id): .prayer(id)
         case .addPrayer(let id, _), .editCard(let id, _): .card(id)
+        case .editTag(let id, _): .tag(id)
         }
     }
 }
@@ -41,8 +45,8 @@ final class DetailEditorPresenter {
     @ObservationIgnored private var openedFrom: DetailPage?
     @ObservationIgnored private var actions: DetailPageActions?
 
-    func open(_ request: DetailEditorRequest, actions: DetailPageActions) {
-        openedFrom = request.page
+    func open(_ request: DetailEditorRequest, from page: DetailPage? = nil, actions: DetailPageActions) {
+        openedFrom = page ?? request.page
         self.actions = actions
         self.request = request
     }
@@ -91,6 +95,8 @@ private struct DetailEditorSheetsModifier: ViewModifier {
             ) { outcome in
                 if outcome == .deleted || outcome == .archived { presenter.closePage() }
             }
+        case .editTag(_, let tag):
+            TagEditorView(database: services.database, tag: tag)
         }
     }
 }

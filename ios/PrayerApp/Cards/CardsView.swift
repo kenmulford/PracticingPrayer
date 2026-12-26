@@ -374,7 +374,16 @@ struct CardsView: View {
                 cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
                 onClose: closeDetail)
         case .prayer(let id):
-            PrayerDetailView(prayerId: id, cardRoute: CardsRoute.card(id:), onChange: reload, onClose: closeDetail)
+            PrayerDetailView(
+                prayerId: id, cardRoute: CardsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
+                onChange: reload, onClose: closeDetail)
+        case .tagPrayers(let id):
+            TagPrayersView(
+                tagId: id, path: $path, tagRoute: CardsRoute.tagPrayers(id:), prayerRoute: CardsRoute.prayer(id:),
+                onChange: {
+                    reloadTags()
+                    reload()
+                })
         }
     }
 

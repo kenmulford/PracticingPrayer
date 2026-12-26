@@ -103,9 +103,18 @@ struct PrayersView: View {
     private func destination(_ route: PrayersRoute) -> some View {
         switch route {
         case .prayer(let id):
-            PrayerDetailView(prayerId: id, cardRoute: PrayersRoute.card(id:), onChange: reload, onClose: closeDetail)
+            PrayerDetailView(
+                prayerId: id, cardRoute: PrayersRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
+                onChange: reload, onClose: closeDetail)
         case .card(let id):
             CardDetailView(cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload, onClose: closeDetail)
+        case .tagPrayers(let id):
+            TagPrayersView(
+                tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:), prayerRoute: PrayersRoute.prayer(id:),
+                onChange: {
+                    reloadTags()
+                    reload()
+                })
         }
     }
 

@@ -60,12 +60,36 @@ struct DetailEditorPresenterTests {
         #expect(log.entries == ["reload first"])
     }
 
+    @Test func `A result reaches the tag page its prayer editor was opened from`() {
+        let log = Log()
+        let presenter = DetailEditorPresenter()
+
+        presenter.open(.editPrayer(10), from: .tag(3), actions: log.actions("tag"))
+        presenter.pageAppeared(.prayer(10), actions: log.actions("prayer"))
+        presenter.closePage()
+        presenter.editorDismissed()
+
+        #expect(log.entries == ["close tag", "reload tag"])
+    }
+
+    @Test func `A tag page rebuilt under Edit Tag takes over the result`() {
+        let log = Log()
+        let presenter = DetailEditorPresenter()
+
+        presenter.open(.editTag(tagId: 3, tag: nil), actions: log.actions("first"))
+        presenter.pageAppeared(.tag(3), actions: log.actions("rebuilt"))
+        presenter.editorDismissed()
+
+        #expect(log.entries == ["reload rebuilt"])
+    }
+
     @Test func `Each editor asks for its own sheet`() {
         let requests: [DetailEditorRequest] = [
             .editPrayer(5), .addPrayer(cardId: 5, card: nil), .editCard(cardId: 5, card: nil),
+            .editTag(tagId: 5, tag: nil),
         ]
 
-        #expect(Set(requests.map(\.id)).count == 3)
-        #expect(requests.map(\.page) == [.prayer(5), .card(5), .card(5)])
+        #expect(Set(requests.map(\.id)).count == 4)
+        #expect(requests.map(\.page) == [.prayer(5), .card(5), .card(5), .tag(5)])
     }
 }
