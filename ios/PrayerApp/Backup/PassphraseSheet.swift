@@ -207,7 +207,11 @@ private struct PassphraseSheetPresentation: ViewModifier {
     // A branch on the fold itself would give the sheet a new identity and lose the typed text.
     @ViewBuilder private var placedSheet: some View {
         if #available(iOS 27.1, *) {
-            sheet().presentationPlacement(hasVerticalFold ? .trailing : .automatic)
+            // .large is already the default. Stating it makes a trailing sheet lay out its toolbar again
+            // once it is in place; without it Close often stays under the status bar of an open Duo.
+            sheet()
+                .presentationPlacement(hasVerticalFold ? .trailing : .automatic)
+                .presentationDetents([.large])
         } else {
             sheet()
         }

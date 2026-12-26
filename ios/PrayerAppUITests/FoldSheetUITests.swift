@@ -20,6 +20,8 @@ final class FoldSheetUITests: XCTestCase {
     override func setUp() async throws {
         let hinge = XCUIDevice.shared.hinge
         try XCTSkipIf(hinge == nil, "Needs a device with a hinge")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
     }
 
     override func tearDown() {
@@ -29,7 +31,7 @@ final class FoldSheetUITests: XCTestCase {
 
     // MARK: - Fixture
 
-    private func prepareDatabase() throws -> URL {
+    private func prepareDatabase(_ extra: [String] = []) throws -> URL {
         let source = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("contracts/db/long-upgraded.db")
@@ -40,7 +42,7 @@ final class FoldSheetUITests: XCTestCase {
         var handle: OpaquePointer?
         XCTAssertEqual(sqlite3_open(copy.path, &handle), SQLITE_OK)
         defer { sqlite3_close(handle) }
-        for statement in fixtureStatements {
+        for statement in fixtureStatements + extra {
             var message: UnsafeMutablePointer<CChar>?
             let result = sqlite3_exec(handle, statement, nil, nil, &message)
             XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
@@ -204,6 +206,157 @@ final class FoldSheetUITests: XCTestCase {
         tap(app.buttons["Home_PrayerTimeButton"].firstMatch)
         tap(app.buttons[title].firstMatch)
     }
+
+    // MARK: - Passphrase sheet
+
+    private enum PassphraseUse {
+        case protectBackup, enterPassphrase
+
+        var field: String { self == .protectBackup ? "backup.passphraseField" : "backup.restorePassphraseField" }
+        var confirm: String { self == .protectBackup ? "backup.protectBackup" : "backup.restorePassphraseRestore" }
+    }
+
+    @MainActor
+    private func launchBackup(
+        _ use: PassphraseUse, angle: CGFloat, orientation: UIDeviceOrientation = .portrait, arguments: [String] = []
+    ) throws -> XCUIApplication {
+        XCUIDevice.shared.orientation = orientation
+        XCUIDevice.shared.hinge?.angle = angle
+        let app = XCUIApplication()
+        app.launchEnvironment["PRAYER_DB_PATH"] = try prepareDatabase(
+            ["UPDATE PrayerCard SET ProtectionMode = 1 WHERE Title = '\(card)'"]).path
+        if use == .enterPassphrase {
+            app.launchEnvironment["PRAYER_RESTORE_IMPORT_URL"] = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().appendingPathComponent("Fixtures/protected-backup.pcrd").path
+        }
+        app.launchArguments = ["-ResetTips"] + arguments
+        app.launch()
+        tap(app.buttons["Settings"].firstMatch)
+        tap(app.descendants(matching: .any)["settings.row.backup"].firstMatch)
+        return app
+    }
+
+    @MainActor
+    private func openPassphraseSheet(_ app: XCUIApplication, _ use: PassphraseUse) -> XCUIElement {
+        switch use {
+        case .protectBackup:
+            tap(app.buttons["backup.backUpNow"].firstMatch)
+            tap(app.buttons["backup.protectChoice"].firstMatch)
+        case .enterPassphrase:
+            tap(app.buttons["backup.restore"].firstMatch)
+            tap(app.alerts.buttons["backup.restoreConfirm"].firstMatch)
+        }
+        let field = app.secureTextFields[use.field]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "passphrase sheet missing")
+        return field
+    }
+
+    /// A button under the status bar exists and reads as enabled, so only hittability shows it can't be tapped.
+    @MainActor
+    private func expectTappable(_ app: XCUIApplication, _ use: PassphraseUse, _ context: String) {
+        // The sheet is still moving to its place when its field first exists.
+        Thread.sleep(forTimeInterval: 1.5)
+        let close = app.buttons["Close"].firstMatch
+        let confirm = app.buttons[use.confirm].firstMatch
+        XCTAssertTrue(close.isHittable, "\(context): Close can't be tapped at \(close.frame)")
+        XCTAssertTrue(confirm.isHittable, "\(context): the checkmark can't be tapped at \(confirm.frame)")
+        let window = app.windows.firstMatch.frame
+        guard window.width > window.height else { return }
+        // A flat Duo's trailing sheet is wider than its half, so the field's middle tells the side.
+        let field = app.secureTextFields[use.field].frame
+        XCTAssertGreaterThan(field.midX, window.midX, "\(context): a sheet held wide left the trailing side")
+    }
+
+    // The placement fails in most openings and not all, so one opening proves nothing.
+    @MainActor
+    private func checkOpenings(
+        _ use: PassphraseUse, angle: CGFloat, orientation: UIDeviceOrientation = .portrait, count: Int = 4
+    ) throws {
+        let app = try launchBackup(use, angle: angle, orientation: orientation)
+        for opening in 1...count {
+            let field = openPassphraseSheet(app, use)
+            // No tap before typing: the sheet's field has focus when it opens.
+            field.typeText("abcdefghijkl")
+            expectTappable(app, use, "opening \(opening)")
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(field.waitForNonExistence(timeout: 10), "opening \(opening): the sheet didn't close")
+        }
+    }
+
+    @MainActor
+    func testProtectBackupOpenedFlat() throws { try checkOpenings(.protectBackup, angle: .pi) }
+
+    @MainActor
+    func testProtectBackupOpenedHalfFolded() throws { try checkOpenings(.protectBackup, angle: 2.0) }
+
+    @MainActor
+    func testEnterPassphraseOpenedFlat() throws { try checkOpenings(.enterPassphrase, angle: .pi) }
+
+    @MainActor
+    func testEnterPassphraseOpenedHalfFolded() throws { try checkOpenings(.enterPassphrase, angle: 2.0) }
+
+    @MainActor
+    func testProtectBackupClosedAndHeldTall() throws {
+        try checkOpenings(.protectBackup, angle: 0, count: 2)
+        try checkOpenings(.protectBackup, angle: .pi, orientation: .landscapeLeft, count: 2)
+    }
+
+    @MainActor
+    func testEnterPassphraseClosedAndHeldTall() throws {
+        try checkOpenings(.enterPassphrase, angle: 0, count: 2)
+        try checkOpenings(.enterPassphrase, angle: .pi, orientation: .landscapeLeft, count: 2)
+    }
+
+    @MainActor
+    func testPassphraseSheetKeepsTextThroughFold() throws {
+        let app = try launchBackup(.enterPassphrase, angle: 0)
+        let field = openPassphraseSheet(app, .enterPassphrase)
+        field.typeText("abc")
+        // A secure field reads as one bullet per character.
+        unfoldThenFold(app, typingInto: field, ["•", "•"]) {
+            expectTappable(app, .enterPassphrase, "after a fold")
+        }
+    }
+
+    /// Drags the sheet up and expects its last text to end above the keyboard. A `swipeUp` on the list starts
+    /// low enough to land on the keyboard, which takes the touch even when the screenshot doesn't draw it.
+    @MainActor
+    private func checkScrollsToEnd(_ use: PassphraseUse, angle: CGFloat) throws {
+        let app = try launchBackup(use, angle: angle, arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        _ = openPassphraseSheet(app, use)
+        let list = app.collectionViews.containing(.secureTextField, identifier: use.field).firstMatch
+        let start = use == .protectBackup ? "At least 12 characters" : "Replaces all your current data"
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+        // Read before the first drag, because the field that identifies the list scrolls out of it.
+        let middle = list.frame.midX
+        let window = app.windows.firstMatch
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? keyboard.frame.minY : window.frame.maxY
+        let origin = window.coordinate(withNormalizedOffset: .zero)
+        var drags = 0
+        while !(last.exists && last.frame.maxY <= bottom), drags < 10 {
+            let from = origin.withOffset(CGVector(dx: middle, dy: bottom * 0.8))
+            let to = origin.withOffset(CGVector(dx: middle, dy: bottom * 0.2))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+            drags += 1
+        }
+        XCTAssertTrue(last.exists, "the last text never came on screen")
+        XCTAssertLessThanOrEqual(last.frame.maxY, bottom, "the last text can't be scrolled into view: \(last.frame)")
+    }
+
+    @MainActor
+    func testProtectBackupScrollsAtLargestTextClosed() throws { try checkScrollsToEnd(.protectBackup, angle: 0) }
+
+    @MainActor
+    func testProtectBackupScrollsAtLargestTextOpen() throws { try checkScrollsToEnd(.protectBackup, angle: .pi) }
+
+    @MainActor
+    func testEnterPassphraseScrollsAtLargestTextClosed() throws { try checkScrollsToEnd(.enterPassphrase, angle: 0) }
+
+    @MainActor
+    func testEnterPassphraseScrollsAtLargestTextOpen() throws { try checkScrollsToEnd(.enterPassphrase, angle: .pi) }
 
     // MARK: - Editors
 

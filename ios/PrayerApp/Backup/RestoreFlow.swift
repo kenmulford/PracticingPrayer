@@ -54,7 +54,9 @@ final class RestoreFlow {
     func confirm() {
         #if DEBUG
         if let path = ProcessInfo.processInfo.environment["PRAYER_RESTORE_IMPORT_URL"] {
-            phase = .picking
+            // Never .picking here: a file picker asked for and withdrawn before it has appeared makes
+            // SwiftUI drop whatever this flow presents next.
+            phase = .idle
             Task { await picked(.success(URL(fileURLWithPath: path))) }
             return
         }
