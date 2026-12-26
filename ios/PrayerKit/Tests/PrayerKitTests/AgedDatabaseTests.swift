@@ -95,8 +95,10 @@ private func withAgedDatabase(upkeep: Bool, _ body: (PrayerDatabase) throws -> V
 
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("pk_aged_export_\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        _ = try BackupExporter.export(
-            database: database, passphrase: "correct horse battery staple", to: directory, now: now)
+        _ = try scrubFileLock.withLock {
+            try BackupExporter.export(
+                database: database, passphrase: "correct horse battery staple", to: directory, now: now)
+        }
     }
 
     @Test func decodesNullColumnsWithoutUpkeep() throws {
