@@ -33,6 +33,14 @@ final class PinFallbackFlow {
         }
     }
 
+    static let rule = String(
+        localized: "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode.")
+
+    func footerText(pin: String, confirm: String) -> String {
+        if Self.isMismatch(pin: pin, confirm: confirm) { return String(localized: "PINs don't match.") }
+        return messageText ?? Self.rule
+    }
+
     func run() async -> Bool {
         guard continuation == nil else { return false }
         message = nil

@@ -58,6 +58,8 @@ final class PinFallbackTests: XCTestCase {
 
         tapMoreItem(app, "Show Confidential")
         XCTAssertTrue(app.navigationBars["Set PIN"].waitForExistence(timeout: 10), "Set PIN sheet missing")
+        let rule = "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode."
+        XCTAssertTrue(app.staticTexts[rule].waitForExistence(timeout: 5), "6-digit rule missing")
         for id in ["SetPin_Pin", "SetPin_Confirm"] {
             let field = app.secureTextFields[id]
             field.tap()

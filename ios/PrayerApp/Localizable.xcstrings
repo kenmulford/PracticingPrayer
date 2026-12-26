@@ -883,6 +883,9 @@
     "PINs don't match." : {
 
     },
+    "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode." : {
+
+    },
     "Passphrase" : {
 
     },

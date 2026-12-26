@@ -10,15 +10,12 @@ struct SetPinSheet: View {
             Form {
                 Section {
                     SecureField("PIN", text: $pin)
+                        .accessibilityHint(PinFallbackFlow.rule)
                         .accessibilityIdentifier("SetPin_Pin")
                     SecureField("Confirm PIN", text: $confirm)
                         .accessibilityIdentifier("SetPin_Confirm")
                 } footer: {
-                    if PinFallbackFlow.isMismatch(pin: pin, confirm: confirm) {
-                        Text("PINs don't match.").font(.footnote)
-                    } else if let text = flow.messageText {
-                        Text(text).font(.footnote)
-                    }
+                    Text(flow.footerText(pin: pin, confirm: confirm)).font(.footnote)
                 }
             }
             .keyboardType(.numberPad)
