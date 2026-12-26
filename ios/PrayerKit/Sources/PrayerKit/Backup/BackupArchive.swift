@@ -26,6 +26,13 @@ public struct BackupInspection: Equatable, Sendable {
     public let confidentialPayload: Data?
 }
 
+public enum LeftoverRecovery: Equatable, Sendable {
+    case noLeftover
+    case putBack
+    case keptBoth
+    case currentUnreadable
+}
+
 /// The `.pcrd` backup container, a ZIP archive shared with the MAUI app (`BackupService`).
 /// Hand-rolled so no third-party package is needed; DEFLATE and CRC-32 come from `Gzip`.
 public enum BackupArchive {
@@ -113,7 +120,7 @@ public enum BackupArchive {
     /// The caller has closed the live database. On a throw the copy is removed.
     public static func swapIn(preparedURL: URL, databaseURL: URL) throws -> BackupSwap {
         let fileManager = FileManager.default
-        let backupURL = databaseURL.deletingLastPathComponent().appendingPathComponent(backupName)
+        let backupURL = leftoverURL(beside: databaseURL)
         do {
             // A leftover can be the only copy of someone's data.
             if fileManager.fileExists(atPath: backupURL.path) { _ = try moveToKeptName(backupURL) }
@@ -162,6 +169,66 @@ public enum BackupArchive {
             .appendingPathComponent("prayer_app_kept_\(UUID().uuidString).db")
         try FileManager.default.moveItem(at: url, to: kept)
         return kept
+    }
+
+    private static func leftoverURL(beside databaseURL: URL) -> URL {
+        databaseURL.deletingLastPathComponent().appendingPathComponent(backupName)
+    }
+
+    // MARK: Launch recovery
+
+    /// Run before anything opens or creates the database. A leftover replaces the current database
+    /// only when that is missing, or holds nothing the person added while the leftover does.
+    public static func recoverLeftover(databaseURL: URL) throws -> LeftoverRecovery {
+        let fileManager = FileManager.default
+        let leftover = leftoverURL(beside: databaseURL)
+        guard fileManager.fileExists(atPath: leftover.path) else { return .noLeftover }
+        let hasCurrent = fileManager.fileExists(atPath: databaseURL.path)
+        if hasCurrent {
+            guard let currentHoldsContent = try holdsAddedContent(at: databaseURL) else { return .currentUnreadable }
+            if currentHoldsContent { return .keptBoth }
+            guard try holdsAddedContent(at: leftover, checkingIntegrity: true) == true else { return .keptBoth }
+        }
+        do {
+            // A stop between the two moves leaves no database, so the next run puts the leftover back.
+            if hasCurrent { _ = try moveToKeptName(databaseURL) }
+            try fileManager.moveItem(at: leftover, to: databaseURL)
+        } catch {
+            throw BackupArchiveError.putBackFailed
+        }
+        return .putBack
+    }
+
+    /// Sets a leftover aside so that no later run puts it back. Run it only after `keptBoth`, once
+    /// the current database has opened.
+    public static func keepLeftover(databaseURL: URL) throws {
+        let leftover = leftoverURL(beside: databaseURL)
+        if FileManager.default.fileExists(atPath: leftover.path) { _ = try moveToKeptName(leftover) }
+    }
+
+    /// Nil when the file can't be opened or read. A failed close throws, because no file may move
+    /// under an open connection.
+    private static func holdsAddedContent(at url: URL, checkingIntegrity: Bool = false) throws -> Bool? {
+        guard let database = try? PrayerDatabase(path: url.path) else { return nil }
+        let holds = try? database.dbQueue.read { db -> Bool in
+            if checkingIntegrity, try String.fetchAll(db, sql: "PRAGMA integrity_check") != ["ok"] {
+                throw BackupArchiveError.invalidBackup
+            }
+            // No upkeep has run yet, so a table or its IsSystem column can be missing.
+            let prayers = PrayerRequestRecord.databaseTableName
+            if try db.tableExists(prayers), try Row.fetchOne(db, sql: "SELECT 1 FROM \(prayers)") != nil {
+                return true
+            }
+            for table in [PrayerCardRecord.databaseTableName, CardBoxRecord.databaseTableName]
+            where try db.tableExists(table) {
+                let hasFlag = try db.columns(in: table).contains { $0.name == "IsSystem" }
+                let filter = hasFlag ? " WHERE IsSystem IS NOT 1" : ""
+                if try Row.fetchOne(db, sql: "SELECT 1 FROM \(table)\(filter)") != nil { return true }
+            }
+            return false
+        }
+        try database.close()
+        return holds
     }
 
     // MARK: Prepare
