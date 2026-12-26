@@ -59,15 +59,9 @@ struct WelcomeSheet: View {
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
-            Button(action: skip) {
-                // Bold because the light accent measures 4.40:1 on the page color.
-                Text("Skip Tour")
-                    .bold()
-                    .foregroundStyle(.tint)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
+            PageActionButton(title: "Skip Tour", action: skip)
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
         }
     }
 }
