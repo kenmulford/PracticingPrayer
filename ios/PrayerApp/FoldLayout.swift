@@ -9,6 +9,12 @@ nonisolated struct FoldLayout: Equatable, Sendable {
         let isHalfFolded: Bool
 
         var runsTopToBottom: Bool { frame.height > frame.width }
+
+        /// The leading column's width in a split at a top to bottom fold.
+        var leadingColumnWidth: CGFloat { frame.midX }
+        /// What each column of that split adds to the system's 16 pt margin. Content stays 20 pt from the middle of
+        /// the fold, which keeps both columns off a 40 pt one.
+        static let columnMargin: CGFloat = 20 - 16
     }
 
     var arrangement = Arrangement.oneColumn

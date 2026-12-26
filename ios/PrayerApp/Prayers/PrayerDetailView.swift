@@ -202,29 +202,6 @@ struct PrayerDetailView<CardLink: Hashable>: View {
     }
 }
 
-/// Detail screens for stacks whose route enum holds no selection state: closing pops the pushed screen.
-struct PushedPrayerDetail<CardLink: Hashable>: View {
-    let prayerId: Int64
-    let cardRoute: (Int64) -> CardLink
-    let openTag: (Int64) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        PrayerDetailView(
-            prayerId: prayerId, cardRoute: cardRoute, openTag: openTag, onChange: {}, onClose: { dismiss() })
-    }
-}
-
-struct PushedCardDetail<PrayerLink: Hashable>: View {
-    let cardId: Int64
-    let prayerRoute: (Int64) -> PrayerLink
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        CardDetailView(cardId: cardId, prayerRoute: prayerRoute, onChange: {}, onClose: { dismiss() })
-    }
-}
-
 struct TagChip: View {
     let tag: PrayerTagRecord
     var opensPage = false

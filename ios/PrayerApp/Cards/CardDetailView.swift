@@ -26,6 +26,11 @@ struct CardDetailView<PrayerLink: Hashable>: View {
             // The task runs again when the page reappears. A new model would drop the search text, and a
             // card whose collection turned Hidden in the meantime would not load into it at all.
             if let model, model.cardId == cardId {
+                // A page that was covered when the app locked closes as one on screen does.
+                if model.isSessionUnlocked, !services.confidential.isUnlocked, model.isProtected {
+                    onClose()
+                    return
+                }
                 model.setSessionUnlocked(services.confidential.isUnlocked)
                 model.load()
                 if model.isCardDeleted { onClose() }
@@ -223,6 +228,10 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             }
         }
         .onAppear { editors.pageAppeared(.card(model.cardId), actions: editorActions) }
+        // By card and not on appearing, because another card can take over a page that stays on screen.
+        .onChange(of: model.cardId, initial: true) {
+            editors.onLock(.card(model.cardId)) { if model.isProtected { onClose() } }
+        }
         .confirmationDialog(
             Text("Delete “\(model.card?.title ?? "")”?"), isPresented: $confirmDelete, titleVisibility: .visible
         ) {
@@ -437,7 +446,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
 
     private func chooseCollection() {
         // With no card loaded its collection is unknown, so no row is checked.
-        let move = CardMove(currentBoxId: model.card.map { $0.boxId ?? 0 }, collections: model.moveTargets) { boxId in
+        let move = CardMove(currentBoxId: model.card.map { $0.boxId ?? 0 }) { boxId in
             perform { model.move(toBox: boxId) }
         }
         editors.open(.moveCards(move), from: .card(model.cardId), actions: editorActions)

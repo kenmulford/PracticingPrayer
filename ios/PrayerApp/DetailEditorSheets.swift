@@ -13,7 +13,6 @@ enum DetailPage: Hashable {
 struct CardMove {
     /// Nil checks no row.
     let currentBoxId: Int64?
-    let collections: [ListedCollection]
     let select: (Int64) -> Void
 }
 
@@ -56,6 +55,7 @@ final class DetailEditorPresenter {
     var request: DetailEditorRequest?
     @ObservationIgnored private var openedFrom: DetailPage?
     @ObservationIgnored private var actions: DetailPageActions?
+    @ObservationIgnored private var lockActions: [DetailPage: () -> Void] = [:]
 
     func open(_ request: DetailEditorRequest, from page: DetailPage? = nil, actions: DetailPageActions) {
         openedFrom = page ?? request.page
@@ -70,6 +70,15 @@ final class DetailEditorPresenter {
 
     func closePage() {
         actions?.close()
+    }
+
+    /// Held here, above the stack, because a page covered by another is told nothing of a lock.
+    func onLock(_ page: DetailPage, perform action: @escaping () -> Void) {
+        lockActions[page] = action
+    }
+
+    func sessionLocked() {
+        for action in lockActions.values { action() }
     }
 
     func editorDismissed() {
@@ -87,6 +96,9 @@ private struct DetailEditorSheetsModifier: ViewModifier {
         content
             .environment(presenter)
             .foldSheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
+            .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
+                if !isUnlocked { presenter.sessionLocked() }
+            }
     }
 
     @ViewBuilder
@@ -110,7 +122,11 @@ private struct DetailEditorSheetsModifier: ViewModifier {
         case .editTag(_, let tag):
             TagEditorView(database: services.database, tag: tag)
         case .moveCards(let move):
-            MoveToCollectionSheet(collections: move.collections, currentBoxId: move.currentBoxId, select: move.select)
+            // Read while the sheet renders, so a lock takes Hidden names out of an open one.
+            MoveToCollectionSheet(
+                collections: CardRowActionsHost<EmptyView>.moveTargets(
+                    services.database, isSessionUnlocked: services.confidential.isUnlocked),
+                currentBoxId: move.currentBoxId, select: move.select)
         }
     }
 }

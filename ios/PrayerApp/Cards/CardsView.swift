@@ -35,14 +35,16 @@ nonisolated struct CardsSplit: Equatable, Sendable {
     /// A half folded Duo held tall shows its two sides in place of a split view.
     var isAboveAndBelow = false
 
+    /// Only compact width leaves the two columns' widths to the system.
+    var isCompact: Bool { hasTwoColumns && !isAboveAndBelow && leadingWidth == nil }
+
     static func pick(horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?) -> CardsSplit {
         let arrangement = FoldLayout.pick(size: .zero, horizontalSizeClass: horizontalSizeClass, fold: fold).arrangement
         if arrangement == .splitAboveAndBelow { return CardsSplit(isAboveAndBelow: true) }
         guard horizontalSizeClass == .regular else { return CardsSplit() }
         guard let fold else { return CardsSplit(hasTwoColumns: false) }
         guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
-        // Content stays 20 pt from the middle, which keeps both columns off a 40 pt fold.
-        return CardsSplit(leadingWidth: fold.frame.midX, foldMargin: 20 - 16)
+        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: FoldLayout.Fold.columnMargin)
     }
 }
 
@@ -209,7 +211,11 @@ struct CardsView: View {
     }
 
     private func arrange(_ next: CardsSplit) {
-        if let split, split.isAboveAndBelow != next.isAboveAndBelow { scrollPlaces.keep() }
+        if let split {
+            // An open result moves between the stack's root and a pushed page, which rebuilds its page.
+            let movesResult = isOpenedFromResults && selection != nil && split.isCompact != next.isCompact
+            if split.isAboveAndBelow != next.isAboveAndBelow || movesResult { scrollPlaces.keep() }
+        }
         split = next
     }
 
@@ -314,9 +320,10 @@ struct CardsView: View {
     }
 
     // A result opened in compact width is the stack's root, so Back returns to the results with no
-    // collection's cards between.
+    // collection's cards between. It goes by the columns and not the width class, which changes before the
+    // scroll places are kept.
     private var isResultAtRoot: Bool {
-        horizontalSizeClass == .compact && isOpenedFromResults && selection != nil
+        split?.isCompact == true && isOpenedFromResults && selection != nil
     }
 
     /// The open card and the pages pushed from it.
@@ -628,11 +635,11 @@ struct CardsView: View {
         case .card(let id):
             CardDetailView(
                 cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
-                onClose: closeDetail)
+                onClose: { closeDetail(route) })
         case .prayer(let id):
             PrayerDetailView(
                 prayerId: id, cardRoute: CardsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
-                onChange: reload, onClose: closeDetail)
+                onChange: reload, onClose: { closeDetail(route) })
         case .tagPrayers(let id):
             TagPrayersView(
                 tagId: id, path: $path, tagRoute: CardsRoute.tagPrayers(id:), prayerRoute: CardsRoute.prayer(id:),
@@ -643,9 +650,11 @@ struct CardsView: View {
         }
     }
 
-    private func closeDetail() {
+    private func closeDetail(_ route: CardsRoute) {
+        // A page already gone can still ask, and that is no tap of the person's.
+        guard pages.contains(route) else { return }
         place.personTapped()
-        if path.isEmpty { selection = nil } else { path.removeLast() }
+        path.close(route, under: &selection)
         reload()
     }
 

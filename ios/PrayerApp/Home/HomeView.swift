@@ -118,9 +118,12 @@ struct HomeView: View {
                 case .activeCards: HomeListView(scope: .activeCards)
                 case .answeredOnThisDay: HomeListView(scope: .answeredOnThisDay)
                 case .prayer(let id):
-                    PushedPrayerDetail(
-                        prayerId: id, cardRoute: HomeRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) })
-                case .card(let id): PushedCardDetail(cardId: id, prayerRoute: HomeRoute.prayer(id:))
+                    PrayerDetailView(
+                        prayerId: id, cardRoute: HomeRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
+                        onChange: {}, onClose: { path.close(route) })
+                case .card(let id):
+                    CardDetailView(
+                        cardId: id, prayerRoute: HomeRoute.prayer(id:), onChange: {}, onClose: { path.close(route) })
                 case .tagPrayers(let id):
                     TagPrayersView(
                         tagId: id, path: $path, tagRoute: HomeRoute.tagPrayers(id:),

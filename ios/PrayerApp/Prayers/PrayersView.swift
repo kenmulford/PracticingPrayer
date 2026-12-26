@@ -27,7 +27,7 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
             if horizontalSizeClass == .regular { split.arrangement = .stack }
         case .twoColumns:
             if fold.runsTopToBottom, horizontalSizeClass == .regular {
-                (split.leadingWidth, split.foldMargin) = (fold.frame.midX, 20 - 16)
+                (split.leadingWidth, split.foldMargin) = (fold.leadingColumnWidth, FoldLayout.Fold.columnMargin)
             }
         }
         return split
@@ -267,9 +267,11 @@ struct PrayersView: View {
         case .prayer(let id):
             PrayerDetailView(
                 prayerId: id, cardRoute: PrayersRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
-                onChange: reload, onClose: closeDetail)
+                onChange: reload, onClose: { closeDetail(route) })
         case .card(let id):
-            CardDetailView(cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload, onClose: closeDetail)
+            CardDetailView(
+                cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload,
+                onClose: { closeDetail(route) })
         case .tagPrayers(let id):
             TagPrayersView(
                 tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:), prayerRoute: PrayersRoute.prayer(id:),
@@ -280,8 +282,8 @@ struct PrayersView: View {
         }
     }
 
-    private func closeDetail() {
-        if path.isEmpty { selection = nil } else { path.removeLast() }
+    private func closeDetail(_ route: PrayersRoute) {
+        path.close(route, under: &selection)
         reload()
     }
 

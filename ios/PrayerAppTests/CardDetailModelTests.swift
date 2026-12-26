@@ -1,6 +1,7 @@
 import Foundation
 import PrayerKit
 import SQLite3
+import SwiftUI
 import Testing
 @testable import PrayerApp
 
@@ -78,30 +79,22 @@ private func withModel(
             _ = try store.create(name: "Zeta", now: .now)
             let alpha = try store.create(name: "Alpha", now: .now)
             model.load()
-            #expect(model.moveTargets.map(\.name) == ["Alpha", "Zeta"])
+            #expect(
+                CardRowActionsHost<EmptyView>.moveTargets(database, isSessionUnlocked: false).map(\.name)
+                    == ["Alpha", "Zeta"])
             model.move(toBox: alpha.id)
             #expect(model.collectionName == "Alpha")
         }
     }
 
-    @Test func `Move targets follow the session and keep the search`() async throws {
-        try await withModel { model, database in
-            let store = CollectionStore(database: database)
-            let locked = try store.create(name: "Detail Locked", now: .now)
-            try store.setProtection(
-                id: locked.id, protectAllCards: true, mode: .lockedVisible, now: .now, ownerVerified: true)
-            let hidden = try store.create(name: "Detail Hidden", now: .now)
-            try store.setProtection(
-                id: hidden.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+    @Test func `A session change keeps the search`() async throws {
+        try await withModel { model, _ in
             model.searchText = "zzz"
             model.load()
-            #expect(model.moveTargets.first { $0.id == locked.id }?.isLocked == true)
-            #expect(!model.moveTargets.contains { $0.id == hidden.id })
 
             model.setSessionUnlocked(true)
-            #expect(model.moveTargets.first { $0.id == locked.id }?.isLocked == false)
-            #expect(model.moveTargets.contains { $0.id == hidden.id })
             #expect(model.searchText == "zzz")
+            #expect(model.activePrayers.isEmpty)
         }
     }
 
@@ -179,7 +172,6 @@ private func withModel(
                 id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             model.load()
             #expect(model.collectionName == "")
-            #expect(!model.moveTargets.contains { $0.id == box.id })
         }
     }
 

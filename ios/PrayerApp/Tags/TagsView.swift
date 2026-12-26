@@ -8,8 +8,7 @@ nonisolated struct TagsColumns: Equatable, Sendable {
 
     static func pick(fold: FoldLayout.Fold?) -> TagsColumns {
         guard let fold, fold.runsTopToBottom else { return TagsColumns() }
-        // Content stays 20 pt from the middle, which keeps both columns off a 40 pt fold.
-        return TagsColumns(leadingWidth: fold.frame.midX, foldMargin: 20 - 16)
+        return TagsColumns(leadingWidth: fold.leadingColumnWidth, foldMargin: FoldLayout.Fold.columnMargin)
     }
 }
 
@@ -139,28 +138,31 @@ struct TagsView: View {
         switch route {
         case .tagPrayers(let id):
             // In one column the chosen tag's page is pushed, and keeps what the column beside the list shows.
-            tagPage(id, keptFilter: layout.arrangement == .oneColumn && route == path.first ? $filter : nil)
+            tagPage(id, keptFilter: layout.arrangement == .oneColumn ? $filter : nil)
+        case .openedTag(let id):
+            tagPage(id, tagRoute: TagsRoute.openedTag(id:), keptFilter: nil)
         case .prayer(let id):
             PrayerDetailView(
-                prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
-                revision: revision, onChange: reload, onClose: closePage)
+                prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.openedTag(id: $0)) },
+                revision: revision, onChange: reload, onClose: { closePage(route) })
         case .card(let id):
             CardDetailView(
                 cardId: id, prayerRoute: TagsRoute.prayer(id:), revision: revision, onChange: reload,
-                onClose: closePage)
+                onClose: { closePage(route) })
         }
     }
 
     private func tagPage(
-        _ id: Int64, keptFilter: Binding<TagPrayersFilter>?, isBesideTags: Bool = false
+        _ id: Int64, tagRoute: @escaping (Int64) -> TagsRoute = TagsRoute.tagPrayers(id:),
+        keptFilter: Binding<TagPrayersFilter>?, isBesideTags: Bool = false
     ) -> some View {
         TagPrayersView(
-            tagId: id, path: tagPagePath, tagRoute: TagsRoute.tagPrayers(id:), prayerRoute: TagsRoute.prayer(id:),
+            tagId: id, path: tagPagePath, tagRoute: tagRoute, prayerRoute: TagsRoute.prayer(id:),
             onChange: reload, revision: revision, keptFilter: keptFilter, isBesideTags: isBesideTags)
     }
 
-    private func closePage() {
-        if path.count > 1 { path.removeLast() }
+    private func closePage(_ route: TagsRoute) {
+        path.close(route)
         reload()
     }
 

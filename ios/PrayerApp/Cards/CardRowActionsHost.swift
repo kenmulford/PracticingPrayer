@@ -67,10 +67,7 @@ struct CardRowActionsHost<Content: View>: View {
                 .editCard(cardId: item.card.id, card: item.card), from: .list,
                 actions: DetailPageActions(reload: onChange, close: { onRemoved(item.card.id) }))
         case .moveTo:
-            let move = CardMove(
-                currentBoxId: item.card.boxId ?? 0,
-                collections: Self.moveTargets(services.database, isSessionUnlocked: isSessionUnlocked)
-            ) { moveCard(item.card.id, toBox: $0) }
+            let move = CardMove(currentBoxId: item.card.boxId ?? 0) { moveCard(item.card.id, toBox: $0) }
             editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
         case .delete:
             cardToDelete = item

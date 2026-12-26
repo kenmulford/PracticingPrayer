@@ -273,7 +273,7 @@ struct CollectionCardsView: View {
     }
 
     private func chooseCollection() {
-        let move = CardMove(currentBoxId: nil, collections: moveTargets, select: moveSelected)
+        let move = CardMove(currentBoxId: nil, select: moveSelected)
         editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
     }
 
