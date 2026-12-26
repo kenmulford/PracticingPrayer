@@ -94,6 +94,18 @@ final class CardsListTests: XCTestCase {
         XCTAssertTrue(collectionRow(app, "Archived").waitForExistence(timeout: 20), "collections list did not load")
     }
 
+    /// A match in the first column only, because the second column shows the selected collection's cards too.
+    private func inFirstColumn(_ app: XCUIApplication, labelStartingWith prefix: String) -> XCUIElement {
+        let column = app.collectionViews
+            .containing(
+                NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' OR label BEGINSWITH 'Loose Cards · '")
+            )
+            .firstMatch
+        XCTAssertTrue(column.waitForExistence(timeout: 5), "first column missing")
+        return column.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
     // MARK: - Tests
 
     func testSectionsInOrderWithFavoritesFirst() throws {
@@ -149,17 +161,28 @@ final class CardsListTests: XCTestCase {
         let database = try prepareDatabase([insertCard("SearchNeedleCard")])
         let app = launch(database: database, arguments: standardArguments())
         waitForList(app)
-        XCTAssertFalse(element(app, labelStartingWith: "SearchNeedleCard").exists)
+        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "SearchNeedleCard").exists)
 
         let search = app.searchFields["Search Cards"]
         search.tap()
         search.typeText("Needle")
-        XCTAssertTrue(element(app, labelStartingWith: "SearchNeedleCard").waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, labelStartingWith: "General").exists)
+        XCTAssertTrue(inFirstColumn(app, labelStartingWith: "SearchNeedleCard").waitForExistence(timeout: 5))
+        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "General").exists)
 
         app.buttons["Clear text"].tap()
         XCTAssertTrue(collectionRow(app, "Archived").waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, labelStartingWith: "SearchNeedleCard").exists)
+        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "SearchNeedleCard").exists)
+    }
+
+    func testRegularWidthOpensOnFirstCollection() throws {
+        // Landscape is wide enough for all three columns.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(database: try prepareDatabase(), arguments: standardArguments())
+
+        XCTAssertTrue(app.navigationBars["Loose Cards"].waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, labelStartingWith: "Fixture Card 1").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Select a Prayer Card"].exists)
     }
 
     func testSearchNoMatchShowsUnavailable() throws {

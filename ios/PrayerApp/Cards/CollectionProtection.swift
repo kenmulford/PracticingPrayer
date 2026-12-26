@@ -47,6 +47,20 @@ nonisolated enum CollectionProtection {
         }
     }
 
+    /// The collection open beside the list: the current one while its row stays unlocked, else the first unlocked
+    /// row after its former place, else the first unlocked row. Both row lists are in the order shown.
+    static func selection(
+        among rows: [CardSection], shownBefore: [CardSection], current: Int64?, isSessionUnlocked: Bool
+    ) -> Int64? {
+        let unlocked = rows
+            .filter { rootState(of: $0.box, isSessionUnlocked: isSessionUnlocked) == .normal }
+            .map(\.boxId)
+        guard let current else { return unlocked.first }
+        if unlocked.contains(current) { return current }
+        let following = shownBefore.map(\.boxId).drop { $0 != current }
+        return following.first(where: unlocked.contains) ?? unlocked.first
+    }
+
     static func rootSections(_ sections: [CardSection], isSessionUnlocked: Bool) -> CollectionRootSections {
         CollectionRootSections(
             user: sections.filter {

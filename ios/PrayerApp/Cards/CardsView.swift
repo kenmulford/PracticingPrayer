@@ -2,9 +2,33 @@ import PrayerKit
 import SwiftUI
 import TipKit
 
+/// The columns Cards shows on a regular width, from the width of the Cards view and the tab sidebar.
+nonisolated struct CardsColumns: Equatable, Sendable {
+    var visibility = NavigationSplitViewVisibility.automatic
+    // nil leaves a width to the system.
+    var collectionsWidth: CGFloat?
+    var cardsWidth: CGFloat?
+
+    static func pick(width: CGFloat, isTabSidebarOpen: Bool) -> CardsColumns {
+        var columns = CardsColumns()
+        // 1372 pt holds both columns beside a 600 pt card with 16 pt on each side. 1032 pt is the portrait width of a
+        // 13-inch iPad.
+        if width >= 1372 {
+            (columns.collectionsWidth, columns.cardsWidth) = (320, 420)
+        } else if width >= 1032 {
+            (columns.collectionsWidth, columns.cardsWidth) = (300, 370)
+        }
+        // The tab sidebar is a column of its own, and Cards shows three at most.
+        columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
+        return columns
+    }
+}
+
 struct CardsView: View {
     @Binding var path: [CardsRoute]
     @Environment(AppServices.self) private var services
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.tabBarPlacement) private var tabBarPlacement
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
     private let tip = CollectionsTip()
@@ -14,7 +38,16 @@ struct CardsView: View {
     @State private var collectionSelection: Int64?
     @State private var listRevision = 0
     @State private var rootSections = CollectionRootSections()
+    // The rows of the last list with no search or filter, because a narrowed list can leave out a row that is
+    // still there.
+    @State private var collectionRows: [CardSection] = []
+    @State private var hasNoCards = false
+    // Set when the app fills an empty selection, which must not close what the person is reading.
+    @State private var keepsOpenPages = false
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @State private var columnRequest: Task<Void, Never>?
+    @State private var width: CGFloat = 0
     @State private var isAddingCard = false
     @State private var load: Result<CardList, any Error>?
     @State private var tags: [PrayerTagRecord] = []
@@ -38,8 +71,14 @@ struct CardsView: View {
 
     private var isNarrowed: Bool { isSearching || !selectedTagIds.isEmpty }
 
+    private var isTabSidebarOpen: Bool { tabBarPlacement == .sidebar }
+
+    private var columns: CardsColumns { .pick(width: width, isTabSidebarOpen: isTabSidebarOpen) }
+
+    private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
+
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $compactColumn) {
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
             sidebar
                 .pageColor()
                 .navigationTitle(Text(AppTab.cards.title))
@@ -63,9 +102,16 @@ struct CardsView: View {
                     ) { _ in }
                 }
                 .prayerTimeStart($collectionPrayScope)
+                .toolbar(removing: removedToggle)
+                // The automatic dimension is the system's own width. A conditional modifier would rebuild the
+                // column when the width crosses 1032 pt and lose its scroll position and unsaved text.
+                .navigationSplitViewColumnWidth(
+                    ideal: columns.collectionsWidth ?? UISplitViewController.automaticDimension)
         } content: {
             contentColumn
                 .pageColor()
+                .toolbar(removing: removedToggle)
+                .navigationSplitViewColumnWidth(ideal: columns.cardsWidth ?? UISplitViewController.automaticDimension)
         } detail: {
             NavigationStack(path: $path) {
                 detailRoot
@@ -74,6 +120,12 @@ struct CardsView: View {
                     }
             }
         }
+        .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // Set only on these changes, so a column the person hides stays hidden.
+        .onChange(of: width) { showColumns() }
+        .onChange(of: isTabSidebarOpen, initial: true) { showColumns() }
+        .onChange(of: horizontalSizeClass) { selectCollection(shownBefore: collectionRows) }
         .detailEditorSheets()
         // On the split view and not in a column, so folding a Duo keeps the typed name.
         .sheet(item: $collectionEditor, onDismiss: reloadAfterCollectionChange) { target in
@@ -91,19 +143,27 @@ struct CardsView: View {
             if selection != nil { compactColumn = .detail }
         }
         .onChange(of: collectionSelection) {
-            selection = nil
-            path = []
+            if !keepsOpenPages {
+                selection = nil
+                path = []
+            }
+            keepsOpenPages = false
         }
         .onChange(of: isSessionUnlocked) {
             reload()
-            if !isSessionUnlocked, let id = collectionSelection,
-                case .success(let list) = load,
-                let section = list.sections.first(where: { $0.boxId == id }),
-                CollectionProtection.rootState(of: section.box, isSessionUnlocked: false) != .normal
-            {
-                collectionSelection = nil
-            }
             reloadTags()
+        }
+    }
+
+    // With no column beside the detail, as after a narrow window, the split view writes .doubleColumn back over the
+    // first .all, so the value is asked for once more.
+    private func showColumns() {
+        let visibility = columns.visibility
+        columnVisibility = visibility
+        columnRequest?.cancel()
+        columnRequest = Task {
+            guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+            columnVisibility = visibility
         }
     }
 
@@ -356,15 +416,40 @@ struct CardsView: View {
         } else {
             rootSections = CollectionRootSections()
         }
-        if let id = collectionSelection, case .success = load, !rootSections.contains(id) {
-            collectionSelection = nil
-            // Compact width would otherwise stay on the empty cards column.
-            compactColumn = .sidebar
-        }
+        let everything = isNarrowed
+            ? try? services.database.cardList(isSessionUnlocked: isSessionUnlocked) : try? load?.get()
+        if let everything { updateCollectionRows(everything) }
         prayableCollectionIds = Set(
             ((try? PrayerTimeLauncher(database: services.database).collectionOptions(isSessionUnlocked: isSessionUnlocked)) ?? [])
                 .map(\.id))
         listRevision &+= 1
+    }
+
+    private func updateCollectionRows(_ list: CardList) {
+        let sections = CollectionProtection.rootSections(list.sections, isSessionUnlocked: isSessionUnlocked)
+        let shownBefore = collectionRows
+        collectionRows = sections.user + sections.system
+        hasNoCards = list.totalMatchCount == 0
+        selectCollection(shownBefore: shownBefore)
+    }
+
+    // More than one column fills the second column without a tap. One column only drops a selection that is gone.
+    private func selectCollection(shownBefore: [CardSection]) {
+        let wasSelected = collectionSelection != nil
+        if horizontalSizeClass == .regular {
+            let chosen = CollectionProtection.selection(
+                among: hasNoCards ? [] : collectionRows, shownBefore: shownBefore, current: collectionSelection,
+                isSessionUnlocked: isSessionUnlocked)
+            if collectionSelection == nil, chosen != nil { keepsOpenPages = true }
+            collectionSelection = chosen
+        } else if let id = collectionSelection,
+            CollectionProtection.selection(
+                among: collectionRows, shownBefore: [], current: id, isSessionUnlocked: isSessionUnlocked) != id
+        {
+            collectionSelection = nil
+        }
+        // Compact width would otherwise stay on the empty cards column.
+        if wasSelected, collectionSelection == nil { compactColumn = .sidebar }
     }
 
     private func reloadTags() {
