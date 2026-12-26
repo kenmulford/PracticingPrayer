@@ -47,3 +47,7 @@ Does the project follow semantic versioning? If so, **where the version lives** 
 ## Collection lists under protection
 How the native app names collections while protection is on.
 > A list or picker that names collections builds them with `CollectionProtection.listed` and draws each name with `CollectionNameLabel` (`ios/PrayerApp/Cards/MoveToCollectionSheet.swift`), so Hidden ones are left out and Locked ones are marked while locked.
+
+## Sheets that survive a fold
+Where the native app attaches sheets that hold unsaved work.
+> An editor or choice sheet opened from a page or button that folding a Duo rebuilds is presented from the screen's root, as `detailEditorSheets()` does (`ios/PrayerApp/DetailEditorSheets.swift`), so it keeps its unsaved text and selections.

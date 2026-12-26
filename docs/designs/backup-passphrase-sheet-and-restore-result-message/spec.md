@@ -68,7 +68,7 @@ Held wide 951 by 669 pt and held tall 669 by 951 pt. Held wide, the alert is on 
 
 The restore result message on a half folded Duo.
 
-Held wide 951 by 669 pt and held tall 669 by 951 pt. Held wide, the alert is on the trailing side of the fold. Held tall, it is above the fold. Cases: everything restored, protected cards left out, failed. Each in light, dark and the largest text size.
+Held wide 951 by 669 pt and held tall 669 by 951 pt. The system places the alert. Held wide, it is on the leading side of the fold. Held tall, it is below the fold. Cases: everything restored, protected cards left out, failed. Each in light, dark and the largest text size.
 
 ## Required states
 
@@ -145,6 +145,7 @@ The frames fix layout and words, and the app's own pattern decides navigation.
 | A protected part that is damaged, not a wrong passphrase | Nothing is replaced, and today's invalid backup alert shows |
 | Right passphrase, but the protected cards can't be added | The message for protected cards left out |
 | Other prompts while the result shows | They wait until OK |
-| Where the system puts the sheet and the alert on a Duo held tall and half folded | Drawn above the fold. unverified: check on Dev Duo during the build |
+| Where the system puts the alert on a half folded Duo | Checked on Dev Duo with iOS 27.3: on the leading side of the fold held wide and below the fold held tall. The drawings show that, and the app doesn't force a position |
+| Where the system puts the sheet on a Duo held tall and half folded | Drawn above the fold, with the keyboard below it |
 | A mistyped passphrase in Protect Backup | The show and hide button, in both uses (the maintainer, 2026-12-25) |
 | Text under Restore Without Protected Cards | "Replaces all your current data, including protected cards, with everything else in this backup." (the maintainer, 2026-12-25) |
