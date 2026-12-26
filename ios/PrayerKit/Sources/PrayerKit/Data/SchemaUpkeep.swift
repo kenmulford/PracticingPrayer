@@ -12,11 +12,17 @@ public enum SchemaUpkeep {
         "#2E5A9A", "#663C8C", "#8C3860", "#505050",
     ]
 
-    public static func run(on database: PrayerDatabase, now: Date = Date(), log: (String) -> Void = SchemaUpkeep.logError) throws {
+    public static func run(
+        on database: PrayerDatabase, now: Date = Date(), log: (String) -> Void = SchemaUpkeep.logError,
+        failed: (any Error) -> Void = { _ in }
+    ) throws {
         let queue = database.dbQueue
 
         func step(_ name: String, _ body: (Database) throws -> Void) {
-            do { try queue.write(body) } catch { log("\(name): \(error)") }
+            do { try queue.write(body) } catch {
+                log("\(name): \(error)")
+                failed(error)
+            }
         }
         func column(_ table: String, _ name: String, _ definition: String) {
             step("\(table).\(name)") { try addColumnIfMissing($0, table: table, column: name, definition: definition) }
@@ -179,8 +185,9 @@ public enum SchemaUpkeep {
             let id: Int64 = row["Id"]
             let createdValue: DatabaseValue = row["CreatedAt"]
             let created = try TicksDate.decodeTicks(createdValue, column: "CreatedAt") ?? now.ticks
-            let hour: Int64 = row["NotifyHour"] ?? 9
-            let minute: Int64 = row["NotifyMinute"] ?? 0
+            // `row[...]` traps on text that isn't a number; throwing only fails this step.
+            let hour = try row.decode(Int64?.self, forColumn: "NotifyHour") ?? 9
+            let minute = try row.decode(Int64?.self, forColumn: "NotifyMinute") ?? 0
             let day = created - created % ticksPerDay
             let sameDay = day + (hour * 3600 + minute * 60) * 10_000_000
             let fire = created < sameDay ? sameDay : sameDay + ticksPerDay

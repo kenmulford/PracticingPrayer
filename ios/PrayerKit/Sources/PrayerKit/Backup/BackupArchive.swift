@@ -1,11 +1,18 @@
 import Foundation
+import GRDB
 
 public enum BackupArchiveError: Error, Equatable {
     case invalidBackup
+    case insufficientStorage
 }
 
 public struct BackupRestoreResult: Equatable, Sendable {
     public let confidentialPayload: Data?
+}
+
+public struct BackupPrepareResult: Equatable, Sendable {
+    public let copyURL: URL
+    public let protectedCardsLeftOut: Bool
 }
 
 public struct BackupInspection: Equatable, Sendable {
@@ -56,14 +63,17 @@ public enum BackupArchive {
 
     /// Validates the archive and returns its confidential blob without touching any database.
     public static func inspect(archiveURL: URL) throws -> BackupInspection {
-        let parsed: [String: Data]
+        let parsed = try entries(at: archiveURL)
+        guard parsed[databaseEntry] != nil else { throw BackupArchiveError.invalidBackup }
+        return BackupInspection(confidentialPayload: parsed[confidentialEntry])
+    }
+
+    private static func entries(at archiveURL: URL) throws -> [String: Data] {
         do {
-            parsed = try entries(of: Data(contentsOf: archiveURL))
+            return try entries(of: Data(contentsOf: archiveURL))
         } catch {
             throw BackupArchiveError.invalidBackup
         }
-        guard parsed[databaseEntry] != nil else { throw BackupArchiveError.invalidBackup }
-        return BackupInspection(confidentialPayload: parsed[confidentialEntry])
     }
 
     public static func restore(
@@ -71,12 +81,7 @@ public enum BackupArchive {
         databaseURL: URL,
         upkeep: (PrayerDatabase) throws -> Void = { try SchemaUpkeep.run(on: $0) }
     ) throws -> BackupRestoreResult {
-        let parsed: [String: Data]
-        do {
-            parsed = try entries(of: Data(contentsOf: archiveURL))
-        } catch {
-            throw BackupArchiveError.invalidBackup
-        }
+        let parsed = try entries(at: archiveURL)
         guard let database = parsed[databaseEntry] else { throw BackupArchiveError.invalidBackup }
 
         let fileManager = FileManager.default
@@ -108,6 +113,123 @@ public enum BackupArchive {
         }
         try? fileManager.removeItem(at: backupURL)
         return BackupRestoreResult(confidentialPayload: parsed[confidentialEntry])
+    }
+
+    // MARK: Prepare
+
+    /// Builds a checked and upgraded copy of the backup beside `databaseURL`, which is only ever
+    /// measured. On a throw the copy is removed.
+    public static func prepare(
+        archiveURL: URL,
+        databaseURL: URL,
+        confidential: ConfidentialExportPayload? = nil,
+        availableBytes: Int64,
+        upkeep: (PrayerDatabase) throws -> Void = BackupArchive.prepareUpkeep
+    ) throws -> BackupPrepareResult {
+        let copyURL = databaseURL.deletingLastPathComponent().appendingPathComponent(restoreName)
+        // Before the write: SQLite would replay a leftover journal into the new copy.
+        removeDatabaseFiles(at: copyURL)
+        let parsed = try entries(at: archiveURL)
+        guard let database = parsed[databaseEntry] else { throw BackupArchiveError.invalidBackup }
+
+        // The copy and the current data exist together during the swap.
+        var required = Int64(database.count)
+        if FileManager.default.fileExists(atPath: databaseURL.path) {
+            let attributes = try FileManager.default.attributesOfItem(atPath: databaseURL.path)
+            required += (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        }
+        guard availableBytes >= required else { throw BackupArchiveError.insufficientStorage }
+
+        do {
+            try database.write(to: copyURL)
+            let copy = try PrayerDatabase(path: copyURL.path)
+            do {
+                try check(copy)
+                // A write-ahead-log file keeps its -wal and -shm after close. Both apps write DELETE.
+                try copy.dbQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = DELETE") }
+                try upkeep(copy)
+                try readEveryRow(of: copy)
+                let leftOut = try !add(confidential, to: copy)
+                try copy.close()
+                // Apple's SQLite leaves this index behind after a write-ahead log; it holds no data.
+                try? FileManager.default.removeItem(atPath: copyURL.path + "-shm")
+                return BackupPrepareResult(copyURL: copyURL, protectedCardsLeftOut: leftOut)
+            } catch {
+                try? copy.close()
+                throw error
+            }
+        } catch {
+            removeDatabaseFiles(at: copyURL)
+            throw prepareError(error)
+        }
+    }
+
+    /// What launch runs on the database, except that a step which ran out of storage throws.
+    @usableFromInline
+    static func prepareUpkeep(_ database: PrayerDatabase) throws {
+        var fullStorage: (any Error)?
+        try SchemaUpkeep.run(on: database, failed: { error in
+            if fullStorage == nil, isFullStorage(error) { fullStorage = error }
+        })
+        if let fullStorage { throw fullStorage }
+        let now = Date()
+        try TagStore(database: database).seedSystemTags(now: now)
+        try UserColorStore(database: database).seedDefaults(now: now)
+    }
+
+    /// Runs before upkeep, which would create a missing table and hide that the data is gone.
+    private static func check(_ database: PrayerDatabase) throws {
+        try database.dbQueue.read { db in
+            guard try String.fetchAll(db, sql: "PRAGMA integrity_check") == ["ok"],
+                  try db.tableExists(PrayerCardRecord.databaseTableName),
+                  try db.tableExists(PrayerRequestRecord.databaseTableName)
+            else { throw BackupArchiveError.invalidBackup }
+        }
+    }
+
+    private static func readEveryRow(of database: PrayerDatabase) throws {
+        try database.dbQueue.read { db in
+            _ = try PrayerCardRecord.fetchAll(db)
+            _ = try PrayerRequestRecord.fetchAll(db)
+            _ = try PrayerTagRecord.fetchAll(db)
+            _ = try PrayerCardTagRecord.fetchAll(db)
+            _ = try PrayerInteractionRecord.fetchAll(db)
+            _ = try UserColorRecord.fetchAll(db)
+            _ = try CardBoxRecord.fetchAll(db)
+        }
+    }
+
+    /// False when the protected cards could not be added; the insert is one transaction, so none stay.
+    private static func add(_ confidential: ConfidentialExportPayload?, to database: PrayerDatabase) throws -> Bool {
+        guard let confidential else { return true }
+        do {
+            try ConfidentialBackupImporter.insert(confidential, into: database)
+            return true
+        } catch {
+            if isFullStorage(error) { throw error }
+            return false
+        }
+    }
+
+    private static func isFullStorage(_ error: any Error) -> Bool {
+        (error as? DatabaseError)?.resultCode == .SQLITE_FULL
+            || (error as? CocoaError)?.code == .fileWriteOutOfSpace
+    }
+
+    private static func prepareError(_ error: any Error) -> any Error {
+        if isFullStorage(error) { return BackupArchiveError.insufficientStorage }
+        switch error {
+        case is DatabaseError, is RowDecodingError, is RecordDecodingError, PrayerDatabaseError.notADatabase:
+            return BackupArchiveError.invalidBackup
+        default:
+            return error
+        }
+    }
+
+    private static func removeDatabaseFiles(at url: URL) {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
     }
 
     // MARK: ZIP writer
