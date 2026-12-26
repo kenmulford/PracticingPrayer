@@ -50,12 +50,20 @@ private func run(_ database: PrayerDatabase, _ sql: String) throws {
     try database.dbQueue.write { try $0.execute(sql: sql) }
 }
 
-private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
+private func addBox(
+    _ database: PrayerDatabase, _ id: Int64, protecting mode: CardProtectionMode = .unprotected
+) throws {
     let ticks = Date(timeIntervalSince1970: 1_700_000_000).ticks
+    let protectsAll = mode != .unprotected
     try run(
         database,
-        "INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, UpdatedAt) VALUES (\(id), 'Box\(id)', 0, 1, 0, 0, \(ticks), \(ticks))"
+        "INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, UpdatedAt) VALUES (\(id), 'Box\(id)', 0, 1, \(protectsAll), \(mode.rawValue), \(ticks), \(ticks))"
     )
+}
+
+// SQL, because no store call protects the Archived collection.
+private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionMode) throws {
+    try run(database, "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = \(mode.rawValue) WHERE Id = 2")
 }
 
 @Suite struct CardMutationsTests {
@@ -126,9 +134,9 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
     @Test func moveSetsBoxIdAndZeroMakesLoose() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10)
-            try mutations.move(id: 2, toBox: 10, now: now)
+            try mutations.move(id: 2, toBox: 10, now: now, ownerVerified: false)
             #expect(try card(database, 2).boxId == 10)
-            try mutations.move(id: 2, toBox: 0, now: now)
+            try mutations.move(id: 2, toBox: 0, now: now, ownerVerified: false)
             #expect(try card(database, 2).boxId == 0)
         }
     }
@@ -136,12 +144,12 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
     @Test func archiveStashesBoxAndUnarchiveRestores() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10)
-            try mutations.move(id: 2, toBox: 10, now: now)
-            try mutations.archive(id: 2, now: now)
+            try mutations.move(id: 2, toBox: 10, now: now, ownerVerified: false)
+            try mutations.archive(id: 2, now: now, ownerVerified: false)
             var record = try card(database, 2)
             #expect(record.boxId == 2)
             #expect(record.preArchiveBoxId == 10)
-            try mutations.unarchive(id: 2, now: now)
+            try mutations.unarchive(id: 2, now: now, ownerVerified: false)
             record = try card(database, 2)
             #expect(record.boxId == 10)
             #expect(record.preArchiveBoxId == nil)
@@ -188,7 +196,7 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
         for stash in ["NULL", "0", "99"] {
             try withCopy("long-upgraded.db") { database, mutations in
                 try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = \(stash) WHERE Id = 2")
-                try mutations.unarchive(id: 2, now: now)
+                try mutations.unarchive(id: 2, now: now, ownerVerified: false)
                 let record = try card(database, 2)
                 #expect(record.boxId == 0)
                 #expect(record.preArchiveBoxId == nil)
@@ -199,8 +207,12 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
     @Test func systemCardRejectsArchiveUnarchiveDelete() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             let before = try card(database, 4)
-            #expect(throws: CardMutationError.systemCard(4)) { try mutations.archive(id: 4, now: now) }
-            #expect(throws: CardMutationError.systemCard(4)) { try mutations.unarchive(id: 4, now: now) }
+            #expect(throws: CardMutationError.systemCard(4)) {
+                try mutations.archive(id: 4, now: now, ownerVerified: false)
+            }
+            #expect(throws: CardMutationError.systemCard(4)) {
+                try mutations.unarchive(id: 4, now: now, ownerVerified: false)
+            }
             #expect(throws: CardMutationError.systemCard(4)) { try mutations.delete(id: 4) }
             #expect(try card(database, 4) == before)
         }
@@ -210,7 +222,9 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             let cards = try count(database, "PrayerCard")
             let before = try card(database, 2)
-            #expect(throws: CardMutationError.boxNotFound(99)) { try mutations.move(id: 2, toBox: 99, now: now) }
+            #expect(throws: CardMutationError.boxNotFound(99)) {
+                try mutations.move(id: 2, toBox: 99, now: now, ownerVerified: false)
+            }
             #expect(throws: CardMutationError.boxNotFound(99)) {
                 try mutations.create(CardDraft(title: "X", boxId: 99), now: now)
             }
@@ -225,7 +239,9 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
     @Test func archiveWithUnsetFolderThrows() throws {
         try withCopy("long-upgraded.db", archivedFolderId: 0) { database, mutations in
             let before = try card(database, 2)
-            #expect(throws: CardMutationError.archivedFolderUnset) { try mutations.archive(id: 2, now: now) }
+            #expect(throws: CardMutationError.archivedFolderUnset) {
+                try mutations.archive(id: 2, now: now, ownerVerified: false)
+            }
             #expect(try card(database, 2) == before)
         }
     }
@@ -233,11 +249,11 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
     @Test func archiveTwiceAndUnarchiveLooseAreNoOps() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             let loose = try card(database, 3)
-            try mutations.unarchive(id: 3, now: now)
+            try mutations.unarchive(id: 3, now: now, ownerVerified: false)
             #expect(try card(database, 3) == loose)
-            try mutations.archive(id: 2, now: now)
+            try mutations.archive(id: 2, now: now, ownerVerified: false)
             let archived = try card(database, 2)
-            try mutations.archive(id: 2, now: now.addingTimeInterval(60))
+            try mutations.archive(id: 2, now: now.addingTimeInterval(60), ownerVerified: false)
             #expect(try card(database, 2) == archived)
         }
     }
@@ -247,9 +263,9 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
             let error = CardMutationError.cardNotFound(999)
             #expect(throws: error) { try mutations.update(id: 999, with: CardDraft(title: "X"), now: now, ownerVerified: false) }
             #expect(throws: error) { try mutations.setFavorite(id: 999, true, now: now) }
-            #expect(throws: error) { try mutations.move(id: 999, toBox: 0, now: now) }
-            #expect(throws: error) { try mutations.archive(id: 999, now: now) }
-            #expect(throws: error) { try mutations.unarchive(id: 999, now: now) }
+            #expect(throws: error) { try mutations.move(id: 999, toBox: 0, now: now, ownerVerified: false) }
+            #expect(throws: error) { try mutations.archive(id: 999, now: now, ownerVerified: false) }
+            #expect(throws: error) { try mutations.unarchive(id: 999, now: now, ownerVerified: false) }
             #expect(throws: error) { try mutations.delete(id: 999) }
         }
     }
@@ -271,14 +287,184 @@ private func addBox(_ database: PrayerDatabase, _ id: Int64) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10)
             try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 2")
-            try mutations.unarchive(id: 2, now: now)
+            try mutations.unarchive(id: 2, now: now, ownerVerified: false)
             var record = try card(database, 2)
             #expect(record.boxId == 10)
             #expect(record.preArchiveBoxId == nil)
-            try mutations.archive(id: 2, now: now)
+            try mutations.archive(id: 2, now: now, ownerVerified: false)
             record = try card(database, 2)
             #expect(record.boxId == 2)
             #expect(record.preArchiveBoxId == 10)
+        }
+    }
+
+    @Test(arguments: [
+        (CardProtectionMode.hidden, CardProtectionMode.lockedVisible), (.hidden, .unprotected),
+        (.lockedVisible, .unprotected),
+    ])
+    func moveThatLowersProtectionNeedsOwnerVerification(from: CardProtectionMode, to: CardProtectionMode) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: from)
+            try addBox(database, 11, protecting: to)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
+            let before = try card(database, 2)
+            #expect(try mutations.moveLowersProtection(id: 2, toBox: 11))
+            #expect(try card(database, 2) == before)
+            #expect(throws: ProtectionError.ownerVerificationRequired) {
+                try mutations.move(id: 2, toBox: 11, now: now, ownerVerified: false)
+            }
+            #expect(try card(database, 2) == before)
+            try mutations.move(id: 2, toBox: 11, now: now, ownerVerified: true)
+            #expect(try card(database, 2).boxId == 11)
+        }
+    }
+
+    @Test func quickAddMoveThatLowersProtectionNeedsOwnerVerification() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .lockedVisible)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 4")
+            let before = try card(database, 4)
+            #expect(try mutations.moveLowersProtection(id: 4, toBox: 0))
+            #expect(throws: ProtectionError.ownerVerificationRequired) {
+                try mutations.move(id: 4, toBox: 0, now: now, ownerVerified: false)
+            }
+            #expect(try card(database, 4) == before)
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func archiveOutOfAProtectedCollectionNeedsOwnerVerification(mode: CardProtectionMode) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: mode)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
+            let before = try card(database, 2)
+            #expect(try mutations.archiveLowersProtection(id: 2))
+            #expect(throws: ProtectionError.ownerVerificationRequired) {
+                try mutations.archive(id: 2, now: now, ownerVerified: false)
+            }
+            #expect(try card(database, 2) == before)
+            try mutations.archive(id: 2, now: now, ownerVerified: true)
+            #expect(try card(database, 2).boxId == 2)
+            #expect(try card(database, 2).preArchiveBoxId == 10)
+        }
+    }
+
+    // A stored collection that is gone, or none, sends the card to Loose Cards.
+    @Test(arguments: [("10", Int64(10)), ("99", 0), ("NULL", 0)])
+    func unarchiveThatLowersProtectionNeedsOwnerVerification(stash: String, destination: Int64) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10)
+            try protectArchived(database, .lockedVisible)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = \(stash) WHERE Id = 2")
+            let before = try card(database, 2)
+            #expect(try mutations.unarchiveLowersProtection(id: 2))
+            #expect(throws: ProtectionError.ownerVerificationRequired) {
+                try mutations.unarchive(id: 2, now: now, ownerVerified: false)
+            }
+            #expect(try card(database, 2) == before)
+            try mutations.unarchive(id: 2, now: now, ownerVerified: true)
+            #expect(try card(database, 2).boxId == destination)
+        }
+    }
+
+    @Test(arguments: [
+        (CardProtectionMode.unprotected, CardProtectionMode.unprotected), (.unprotected, .lockedVisible),
+        (.unprotected, .hidden), (.lockedVisible, .lockedVisible), (.lockedVisible, .hidden), (.hidden, .hidden),
+    ])
+    func moveThatKeepsOrRaisesProtectionAsksNothing(from: CardProtectionMode, to: CardProtectionMode) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: from)
+            try addBox(database, 11, protecting: to)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
+            #expect(try !mutations.moveLowersProtection(id: 2, toBox: 11))
+            try mutations.move(id: 2, toBox: 11, now: now, ownerVerified: false)
+            #expect(try card(database, 2).boxId == 11)
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func aCardWithItsOwnProtectionAsksNothing(own: CardProtectionMode) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10, ProtectionMode = \(own.rawValue) WHERE Id = 2")
+            #expect(try !mutations.moveLowersProtection(id: 2, toBox: 0))
+            #expect(try !mutations.archiveLowersProtection(id: 2))
+            try mutations.move(id: 2, toBox: 0, now: now, ownerVerified: false)
+            try mutations.move(id: 2, toBox: 10, now: now, ownerVerified: false)
+            try mutations.archive(id: 2, now: now, ownerVerified: false)
+            try protectArchived(database, .hidden)
+            #expect(try !mutations.unarchiveLowersProtection(id: 2))
+            try mutations.unarchive(id: 2, now: now, ownerVerified: false)
+            #expect(try card(database, 2).boxId == 10)
+        }
+    }
+
+    @Test func moveToTheCardsOwnCollectionAsksNothing() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
+            #expect(try !mutations.moveLowersProtection(id: 2, toBox: 10))
+            try mutations.move(id: 2, toBox: 10, now: now, ownerVerified: false)
+            #expect(try card(database, 2).boxId == 10)
+        }
+    }
+
+    @Test func archivingAnArchivedCardAndUnarchivingAnActiveOneAskNothing() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 3")
+            let active = try card(database, 2)
+            let archived = try card(database, 3)
+            #expect(try !mutations.unarchiveLowersProtection(id: 2))
+            #expect(try !mutations.archiveLowersProtection(id: 3))
+            try mutations.unarchive(id: 2, now: now, ownerVerified: false)
+            try mutations.archive(id: 3, now: now, ownerVerified: false)
+            #expect(try card(database, 2) == active)
+            #expect(try card(database, 3) == archived)
+        }
+    }
+
+    @Test(arguments: ["10", "99", "NULL"])
+    func unarchiveFromAnUnprotectedArchivedCollectionAsksNothing(stash: String) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = \(stash) WHERE Id = 2")
+            #expect(try !mutations.unarchiveLowersProtection(id: 2))
+            try mutations.unarchive(id: 2, now: now, ownerVerified: false)
+            #expect(try card(database, 2).boxId != 2)
+        }
+    }
+
+    @Test func unarchiveIntoACollectionAsProtectedAsArchivedAsksNothing() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .lockedVisible)
+            try protectArchived(database, .lockedVisible)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 2")
+            #expect(try !mutations.unarchiveLowersProtection(id: 2))
+            try mutations.unarchive(id: 2, now: now, ownerVerified: false)
+            #expect(try card(database, 2).boxId == 10)
+        }
+    }
+
+    @Test func aRefusedChangeThrowsFromTheAnswerAsFromTheWrite() throws {
+        try withCopy("long-upgraded.db") { _, mutations in
+            let missing = CardMutationError.cardNotFound(999)
+            #expect(throws: missing) { try mutations.moveLowersProtection(id: 999, toBox: 0) }
+            #expect(throws: missing) { try mutations.archiveLowersProtection(id: 999) }
+            #expect(throws: missing) { try mutations.unarchiveLowersProtection(id: 999) }
+            #expect(throws: CardMutationError.boxNotFound(99)) {
+                try mutations.moveLowersProtection(id: 2, toBox: 99)
+            }
+            #expect(throws: CardMutationError.systemCard(4)) { try mutations.archiveLowersProtection(id: 4) }
+            #expect(throws: CardMutationError.systemCard(4)) { try mutations.unarchiveLowersProtection(id: 4) }
+        }
+        try withCopy("long-upgraded.db", archivedFolderId: 0) { database, mutations in
+            try addBox(database, 10, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
+            #expect(throws: CardMutationError.archivedFolderUnset) { try mutations.archiveLowersProtection(id: 2) }
+            // With no folder set nothing is archived, so Unarchive writes nothing.
+            #expect(try !mutations.unarchiveLowersProtection(id: 2))
         }
     }
 }

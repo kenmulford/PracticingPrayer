@@ -333,11 +333,9 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             Button("Move To…", systemImage: "folder", action: chooseCollection)
             if !model.isSystem {
                 if model.isArchived {
-                    Button("Unarchive", systemImage: "tray.and.arrow.up") { perform { model.unarchive() } }
+                    Button("Unarchive", systemImage: "tray.and.arrow.up", action: unarchive)
                 } else {
-                    Button("Archive", systemImage: "archivebox") {
-                        if model.archive() { onClose() }
-                    }
+                    Button("Archive", systemImage: "archivebox", action: archive)
                 }
                 Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
@@ -447,9 +445,24 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     private func chooseCollection() {
         // With no card loaded its collection is unknown, so no row is checked.
         let move = CardMove(currentBoxId: model.card.map { $0.boxId ?? 0 }) { boxId in
-            perform { model.move(toBox: boxId) }
+            let lowers = model.moveRequiresOwnerVerification(toBox: boxId)
+            services.confidential.changeCard(lowering: lowers) { verified in
+                perform { model.move(toBox: boxId, ownerVerified: verified) }
+            }
         }
         editors.open(.moveCards(move), from: .card(model.cardId), actions: editorActions)
+    }
+
+    private func archive() {
+        services.confidential.changeCard(lowering: model.archiveRequiresOwnerVerification) { verified in
+            if model.archive(ownerVerified: verified) { onClose() }
+        }
+    }
+
+    private func unarchive() {
+        services.confidential.changeCard(lowering: model.unarchiveRequiresOwnerVerification) { verified in
+            perform { model.unarchive(ownerVerified: verified) }
+        }
     }
 
     private var editorActions: DetailPageActions {

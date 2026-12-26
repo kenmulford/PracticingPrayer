@@ -110,6 +110,47 @@ private func model(
         }
     }
 
+    @Test func `A row change that would lower protection asks, and leaves the card without the check`() async throws {
+        try await withDatabase(archivedFolderId: 2) { database, preferences in
+            let locked = try makeCollection("Row Locked", .lockedVisible, in: database)
+            @MainActor func stored() -> Int64? {
+                let m = CardDetailModel(
+                    cardId: 2, database: database, preferences: preferences, isSessionUnlocked: true)
+                m.load()
+                return m.card?.boxId
+            }
+            @MainActor func asks(_ action: CardRowAction) -> Bool {
+                CardRowActionModel.requiresOwnerVerification(
+                    action, cardId: 2, database: database, preferences: preferences)
+            }
+            @MainActor func move(toBox boxId: Int64, ownerVerified: Bool = false) -> String? {
+                CardRowActionModel.move(
+                    cardId: 2, toBox: boxId, database: database, preferences: preferences, isSessionUnlocked: false,
+                    ownerVerified: ownerVerified)
+            }
+            #expect(move(toBox: locked) == nil)
+
+            #expect(CardRowActionModel.moveRequiresOwnerVerification(
+                cardId: 2, toBox: 0, database: database, preferences: preferences))
+            #expect(asks(.archive))
+            for action in CardRowAction.allCases where action != .archive {
+                #expect(!asks(action))
+            }
+
+            #expect(move(toBox: 0) != nil)
+            #expect(CardRowActionModel.perform(
+                .archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false) != nil)
+            #expect(stored() == locked)
+
+            #expect(CardRowActionModel.perform(
+                .archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false,
+                ownerVerified: true) == nil)
+            #expect(stored() == 2)
+            // Going back into the Locked collection raises protection.
+            #expect(!asks(.unarchive))
+        }
+    }
+
     @Test func performFailureReturnsMessage() async throws {
         try await withDatabase { database, preferences in
             #expect(CardRowActionModel.perform(.delete, cardId: 999_999, database: database, preferences: preferences, isSessionUnlocked: false) != nil)

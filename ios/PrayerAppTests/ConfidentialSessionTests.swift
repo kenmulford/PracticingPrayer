@@ -67,6 +67,26 @@ private final class CountingAuthenticator: DeviceOwnerAuthenticating {
         #expect(!session.isUnlocked)
     }
 
+    @Test func `A lowering card change runs only after the check passes`() async {
+        for (outcome, expected) in [(DeviceOwnerAuthOutcome.success, [true]), (.failed, [])] {
+            let authenticator = CountingAuthenticator(outcome)
+            let session = ConfidentialSession(authenticator: authenticator)
+            var changes: [Bool] = []
+            await session.changeCard(lowering: true) { changes.append($0) }?.value
+            #expect(changes == expected)
+            #expect(authenticator.calls == 1)
+        }
+    }
+
+    @Test func `A card change that lowers nothing runs at once and asks nothing`() {
+        let authenticator = CountingAuthenticator(.failed)
+        let session = ConfidentialSession(authenticator: authenticator)
+        var changes: [Bool] = []
+        session.changeCard(lowering: false) { changes.append($0) }
+        #expect(changes == [false])
+        #expect(authenticator.calls == 0)
+    }
+
     @Test func relockClearsUnlock() async {
         let session = ConfidentialSession(authenticator: CountingAuthenticator(.success))
         #expect(await session.authenticate(reason: "Open protected card"))

@@ -98,7 +98,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let empty = try cards.create(CardDraft(title: "Empty eligible"), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: kept.id, title: "k"), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: archived.id, title: "x"), now: now)
-            try cards.archive(id: archived.id, now: now)
+            try cards.archive(id: archived.id, now: now, ownerVerified: false)
             let found = try launcher.eligibleCards(search: "").flatMap(\.cards).map(\.card.id)
             #expect(found.contains(kept.id))
             #expect(!found.contains(archived.id))
@@ -264,7 +264,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             _ = try store.create(PrayerDraft(prayerCardId: open.id, title: "o", tagIds: [shared.id, uncolored.id]), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: locked.id, title: "s", tagIds: [shared.id, lockedOnly.id]), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: archived.id, title: "a", tagIds: [archivedOnly.id]), now: now)
-            try cards.archive(id: archived.id, now: now)
+            try cards.archive(id: archived.id, now: now, ownerVerified: false)
 
             for isUnlocked in [false, true] {
                 let tabRows = try tags.tags(isSessionUnlocked: isUnlocked).filter { $0.prayerCount > 0 }
@@ -317,7 +317,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let archived = try cards.create(CardDraft(title: "Archived cardsScope"), now: now)
             let onSystem = try store.create(PrayerDraft(prayerCardId: 4, title: "on system"), now: now)
             let onArchived = try store.create(PrayerDraft(prayerCardId: archived.id, title: "on archived"), now: now)
-            try cards.archive(id: archived.id, now: now)
+            try cards.archive(id: archived.id, now: now, ownerVerified: false)
             #expect(ids(try launcher.items(for: .cards([4, archived.id]))).isSuperset(of: [onSystem, onArchived]))
         }
     }
@@ -342,7 +342,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let archived = try cards.create(CardDraft(title: "Archived allScope"), now: now)
             let keptPrayer = try store.create(PrayerDraft(prayerCardId: kept.id, title: "k"), now: now)
             let archivedPrayer = try store.create(PrayerDraft(prayerCardId: archived.id, title: "x"), now: now)
-            try cards.archive(id: archived.id, now: now)
+            try cards.archive(id: archived.id, now: now, ownerVerified: false)
             let found = ids(try launcher.items(for: .all))
             #expect(found.contains(keptPrayer))
             #expect(!found.contains(archivedPrayer))
@@ -472,7 +472,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let locked = try cards.create(CardDraft(title: "Secret tagsArchived", protectionMode: .lockedVisible), now: now)
             let done = try store.create(PrayerDraft(prayerCardId: locked.id, title: "done", tagIds: [tag.id]), now: now)
             try store.markAnswered(id: done, now: now)
-            try cards.archive(id: locked.id, now: now)
+            try cards.archive(id: locked.id, now: now, ownerVerified: false)
             let authenticator = CountingOwnerAuthenticator(.success)
             let items = try await launcher.items(for: .tags([tag.id]), session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == [openPrayer])

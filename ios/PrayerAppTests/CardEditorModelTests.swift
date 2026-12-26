@@ -202,7 +202,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let mutations = CardMutations(database: database, preferences: preferences)
             let made = try mutations.create(
                 CardDraft(title: "Legacy", boxId: box.id, protectionMode: .hidden), now: .now)
-            try mutations.archive(id: made.id, now: .now)
+            try mutations.archive(id: made.id, now: .now, ownerVerified: false)
             let stored = try #require(try cardRecord(made.id, database))
             #expect(stored.preArchiveBoxId == box.id)
             let model = CardEditorModel(card: stored, database: database, preferences: preferences)
@@ -226,6 +226,57 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             #expect(model.unarchive())
             #expect(!model.isArchived)
             #expect(model.boxId == 0)
+        }
+    }
+
+    @Test func `Archive Card judges the stored card, not the pickers`() async throws {
+        try await withEditor(cardId: nil) { _, database in
+            let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            preferences.archivedFolderId = 2
+            let locked = try makeCollection("Editor Archive", .lockedVisible, in: database)
+            let made = try CardMutations(database: database, preferences: preferences)
+                .create(CardDraft(title: "Stored", boxId: locked), now: .now)
+            let model = CardEditorModel(card: made, database: database, preferences: preferences)
+            model.load()
+            model.boxId = 0
+            model.protectionMode = .hidden
+            #expect(model.archiveRequiresOwnerVerification)
+            #expect(!model.archive())
+            #expect(model.alert != nil)
+            #expect(try cardRecord(made.id, database)?.boxId == locked)
+
+            #expect(model.archive(ownerVerified: true))
+            #expect(try cardRecord(made.id, database)?.boxId == 2)
+        }
+    }
+
+    @Test func `An unsaved protected collection does not make Archive Card ask`() async throws {
+        try await withEditor { model, database in
+            let locked = try makeCollection("Editor Unsaved", .lockedVisible, in: database)
+            model.load()
+            model.boxId = locked
+            #expect(!model.archiveRequiresOwnerVerification)
+            #expect(!model.unarchiveRequiresOwnerVerification)
+        }
+    }
+
+    @Test func `Unarchive Card asks when the card would be lowered, and waits for the check`() async throws {
+        try await withEditor(cardId: nil) { _, database in
+            // A Locked collection stands in for a protected Archived one, which no store call can make.
+            let locked = try makeCollection("Editor Unarchive", .lockedVisible, in: database)
+            let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            preferences.archivedFolderId = Int(locked)
+            let made = try CardMutations(database: database, preferences: preferences)
+                .create(CardDraft(title: "Archived", boxId: locked), now: .now)
+            let model = CardEditorModel(card: made, database: database, preferences: preferences)
+            model.load()
+            #expect(model.unarchiveRequiresOwnerVerification)
+            #expect(!model.unarchive())
+            #expect(model.alert != nil)
+            #expect(try cardRecord(made.id, database)?.boxId == locked)
+
+            #expect(model.unarchive(ownerVerified: true))
+            #expect(try cardRecord(made.id, database)?.boxId == 0)
         }
     }
 

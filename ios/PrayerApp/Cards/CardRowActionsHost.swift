@@ -72,18 +72,26 @@ struct CardRowActionsHost<Content: View>: View {
         case .delete:
             cardToDelete = item
         case .favorite, .unfavorite, .archive, .unarchive:
-            rowError = CardRowActionModel.perform(
-                action, cardId: item.card.id, database: services.database, preferences: services.preferences,
-                isSessionUnlocked: isSessionUnlocked)
-            if rowError == nil, action == .archive { onRemoved(item.card.id) }
-            onChange()
+            let lowers = CardRowActionModel.requiresOwnerVerification(
+                action, cardId: item.card.id, database: services.database, preferences: services.preferences)
+            services.confidential.changeCard(lowering: lowers) { verified in
+                rowError = CardRowActionModel.perform(
+                    action, cardId: item.card.id, database: services.database, preferences: services.preferences,
+                    isSessionUnlocked: isSessionUnlocked, ownerVerified: verified)
+                if rowError == nil, action == .archive { onRemoved(item.card.id) }
+                onChange()
+            }
         }
     }
 
     private func moveCard(_ cardId: Int64, toBox boxId: Int64) {
-        rowError = CardRowActionModel.move(
-            cardId: cardId, toBox: boxId, database: services.database, preferences: services.preferences,
-            isSessionUnlocked: isSessionUnlocked)
-        onChange()
+        let lowers = CardRowActionModel.moveRequiresOwnerVerification(
+            cardId: cardId, toBox: boxId, database: services.database, preferences: services.preferences)
+        services.confidential.changeCard(lowering: lowers) { verified in
+            rowError = CardRowActionModel.move(
+                cardId: cardId, toBox: boxId, database: services.database, preferences: services.preferences,
+                isSessionUnlocked: isSessionUnlocked, ownerVerified: verified)
+            onChange()
+        }
     }
 }

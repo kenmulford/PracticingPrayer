@@ -106,7 +106,7 @@ private func withModel(
             let mutations = CardMutations(database: database, preferences: AppPreferences(
                 defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!))
             let card = try #require(model.card)
-            try mutations.move(id: card.id, toBox: box.id, now: .now)
+            try mutations.move(id: card.id, toBox: box.id, now: .now, ownerVerified: false)
             try store.setProtection(
                 id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             model.load()
@@ -190,6 +190,62 @@ private func withModel(
             #expect(!model.archive())
             #expect(model.errorMessage != nil)
             #expect(model.card?.boxId == before)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A lowering Move To and Archive ask, and leave the card without the check`(
+        isSessionUnlocked: Bool
+    ) async throws {
+        try await withModel(archivedFolderId: 2) { model, database in
+            let locked = try makeCollection("Detail Lowering", .lockedVisible, in: database)
+            #expect(!model.moveRequiresOwnerVerification(toBox: locked))
+            model.move(toBox: locked)
+            model.setSessionUnlocked(isSessionUnlocked)
+            #expect(model.moveRequiresOwnerVerification(toBox: 0))
+            #expect(!model.moveRequiresOwnerVerification(toBox: locked))
+            #expect(model.archiveRequiresOwnerVerification)
+            #expect(!model.unarchiveRequiresOwnerVerification)
+
+            model.move(toBox: 0)
+            #expect(model.errorMessage != nil)
+            #expect(!model.archive())
+            model.load()
+            #expect(model.card?.boxId == locked)
+
+            model.errorMessage = nil
+            model.move(toBox: 0, ownerVerified: true)
+            #expect(model.card?.boxId == 0)
+            model.move(toBox: locked)
+            #expect(model.archive(ownerVerified: true))
+            #expect(model.isArchived)
+            #expect(model.errorMessage == nil)
+        }
+    }
+
+    @Test func `A lowering Unarchive asks, and leaves the card without the check`() async throws {
+        // SQL, because no store call protects the Archived collection.
+        let protectedArchive = "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = 1 WHERE Id = 2; "
+            + "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = NULL WHERE Id = 2"
+        try await withModel(archivedFolderId: 2, sql: protectedArchive) { model, _ in
+            model.setSessionUnlocked(true)
+            #expect(model.unarchiveRequiresOwnerVerification)
+            model.unarchive()
+            #expect(model.errorMessage != nil)
+            #expect(model.isArchived)
+
+            model.errorMessage = nil
+            model.unarchive(ownerVerified: true)
+            #expect(model.card?.boxId == 0)
+        }
+    }
+
+    @Test func `A change the write would refuse asks for no check`() async throws {
+        try await withModel { model, database in
+            model.move(toBox: try makeCollection("Detail Refused", .lockedVisible, in: database))
+            #expect(!model.moveRequiresOwnerVerification(toBox: 999))
+            // No Archived folder is set here.
+            #expect(!model.archiveRequiresOwnerVerification)
         }
     }
 

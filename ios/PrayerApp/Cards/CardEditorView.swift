@@ -71,9 +71,9 @@ struct CardEditorView: View {
                 } else {
                     Section {
                         if model.isArchived {
-                            Button("Unarchive Card") { run(.unarchived) { model.unarchive() } }
+                            Button("Unarchive Card", action: unarchive)
                         } else {
-                            Button("Archive Card") { run(.archived) { model.archive() } }
+                            Button("Archive Card", action: archive)
                         }
                         Button("Delete Card", role: .destructive) { showingDelete = true }
                     }
@@ -90,9 +90,7 @@ struct CardEditorView: View {
                     .accessibilityIdentifier("CardEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
-                        Task { await save() }
-                    }
+                    Button("Save", systemImage: "checkmark", role: .confirm, action: save)
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("CardEditor_Confirm")
                 }
@@ -136,13 +134,22 @@ struct CardEditorView: View {
         }
     }
 
-    private func save() async {
-        var verified = false
-        if model.requiresOwnerVerification {
-            guard await services.confidential.verifyOwner(reason: "Change card protection") else { return }
-            verified = true
+    private func save() {
+        services.confidential.changeCard(lowering: model.requiresOwnerVerification) { verified in
+            run(.saved) { model.save(ownerVerified: verified) }
         }
-        run(.saved) { model.save(ownerVerified: verified) }
+    }
+
+    private func archive() {
+        services.confidential.changeCard(lowering: model.archiveRequiresOwnerVerification) { verified in
+            run(.archived) { model.archive(ownerVerified: verified) }
+        }
+    }
+
+    private func unarchive() {
+        services.confidential.changeCard(lowering: model.unarchiveRequiresOwnerVerification) { verified in
+            run(.unarchived) { model.unarchive(ownerVerified: verified) }
+        }
     }
 
     private func run(_ outcome: CardEditorModel.Outcome, _ work: () -> Bool) {

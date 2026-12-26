@@ -42,6 +42,18 @@ final class ConfidentialSession {
         return await task.value
     }
 
+    /// Runs a card change at once when it lowers no protection, and otherwise only after the owner check passes.
+    @discardableResult
+    func changeCard(lowering: Bool, _ change: @escaping (_ ownerVerified: Bool) -> Void) -> Task<Void, Never>? {
+        guard lowering else {
+            change(false)
+            return nil
+        }
+        return Task {
+            if await verifyOwner(reason: "Change card protection") { change(true) }
+        }
+    }
+
     func toggle() {
         if isUnlocked {
             relock()

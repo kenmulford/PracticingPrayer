@@ -125,18 +125,29 @@ final class CardEditorModel {
         }
     }
 
-    func archive(now: Date = .now) -> Bool {
+    // Archive Card and Unarchive Card write the stored card, so the pickers' unsaved values have no part here.
+    var archiveRequiresOwnerVerification: Bool {
+        guard let original else { return false }
+        return (try? mutations.archiveLowersProtection(id: original.id)) ?? false
+    }
+
+    var unarchiveRequiresOwnerVerification: Bool {
+        guard let original else { return false }
+        return (try? mutations.unarchiveLowersProtection(id: original.id)) ?? false
+    }
+
+    func archive(now: Date = .now, ownerVerified: Bool = false) -> Bool {
         guard let original else { return false }
         return perform {
-            try mutations.archive(id: original.id, now: now)
+            try mutations.archive(id: original.id, now: now, ownerVerified: ownerVerified)
             try refreshStoredBox(id: original.id)
         }
     }
 
-    func unarchive(now: Date = .now) -> Bool {
+    func unarchive(now: Date = .now, ownerVerified: Bool = false) -> Bool {
         guard let original else { return false }
         return perform {
-            try mutations.unarchive(id: original.id, now: now)
+            try mutations.unarchive(id: original.id, now: now, ownerVerified: ownerVerified)
             try refreshStoredBox(id: original.id)
         }
     }

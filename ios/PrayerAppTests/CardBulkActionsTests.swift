@@ -59,4 +59,28 @@ private func boxId(of cardId: Int64, in database: PrayerDatabase) throws -> Int6
             #expect(!remaining.contains(2))
         }
     }
+
+    @Test func `One card that would be lowered asks for the whole selection`() async throws {
+        try await withActions { actions, database in
+            let locked = try makeCollection("Bulk Locked", .lockedVisible, in: database)
+            #expect(!actions.moveRequiresOwnerVerification([2, 3], toBox: locked))
+            _ = actions.move([2], toBox: locked)
+
+            #expect(actions.moveRequiresOwnerVerification([2, 3], toBox: 0))
+            #expect(actions.archiveRequiresOwnerVerification([2, 3]))
+            #expect(!actions.moveRequiresOwnerVerification([3], toBox: 0))
+            #expect(!actions.archiveRequiresOwnerVerification([3]))
+            #expect(!actions.archiveRequiresOwnerVerification([]))
+
+            for unverified in [actions.move([2, 3], toBox: 0), actions.archive([2, 3])] {
+                #expect(unverified.succeeded.isEmpty)
+                #expect(unverified.errorMessage != nil)
+            }
+            #expect(try boxId(of: 2, in: database) == locked)
+
+            #expect(actions.move([2, 3], toBox: 0, ownerVerified: true).succeeded == [2, 3])
+            _ = actions.move([2], toBox: locked)
+            #expect(actions.archive([2, 3], ownerVerified: true).succeeded == [2, 3])
+        }
+    }
 }

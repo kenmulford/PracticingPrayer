@@ -103,16 +103,30 @@ final class CardDetailModel {
         mutate { try mutations.setFavorite(id: cardId, !card.isFavorite, now: now) }
     }
 
-    func move(toBox boxId: Int64, now: Date = .now) {
-        mutate { try mutations.move(id: cardId, toBox: boxId, now: now) }
+    // A change the write would refuse answers false, so its error shows without a prompt.
+    func moveRequiresOwnerVerification(toBox boxId: Int64) -> Bool {
+        (try? mutations.moveLowersProtection(id: cardId, toBox: boxId)) ?? false
     }
 
-    func archive(now: Date = .now) -> Bool {
-        mutate { try mutations.archive(id: cardId, now: now) }
+    var archiveRequiresOwnerVerification: Bool {
+        (try? mutations.archiveLowersProtection(id: cardId)) ?? false
     }
 
-    func unarchive(now: Date = .now) {
-        mutate { try mutations.unarchive(id: cardId, now: now) }
+    var unarchiveRequiresOwnerVerification: Bool {
+        (try? mutations.unarchiveLowersProtection(id: cardId)) ?? false
+    }
+
+    func move(toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false) {
+        mutate { try mutations.move(id: cardId, toBox: boxId, now: now, ownerVerified: ownerVerified) }
+    }
+
+    @discardableResult
+    func archive(now: Date = .now, ownerVerified: Bool = false) -> Bool {
+        mutate { try mutations.archive(id: cardId, now: now, ownerVerified: ownerVerified) }
+    }
+
+    func unarchive(now: Date = .now, ownerVerified: Bool = false) {
+        mutate { try mutations.unarchive(id: cardId, now: now, ownerVerified: ownerVerified) }
     }
 
     func delete() -> Bool {
