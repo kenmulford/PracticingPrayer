@@ -65,10 +65,6 @@ private func withServices(_ body: (AppServices, Seeded) async throws -> Void) as
     try await body(services, seeded)
 }
 
-private func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
-    ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
-}
-
 @MainActor
 private func controllers(under controller: UIViewController) -> [UIViewController] {
     [controller] + controller.children.flatMap { controllers(under: $0) }
@@ -80,17 +76,10 @@ private struct Hosted {
     let window: UIWindow
 
     init(_ view: some View, services: AppServices, isCompact: Bool) throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        window = UIWindow(windowScene: scene)
-        if isCompact { Self.makeCompact(window) }
-        window.rootViewController = UIHostingController(
-            rootView: view.environment(services).environment(services.onboarding))
-        window.makeKeyAndVisible()
-    }
-
-    static func makeCompact(_ window: UIWindow) {
-        window.traitOverrides.horizontalSizeClass = .compact
-        window.frame = CGRect(x: 0, y: 0, width: 440, height: 956)
+        window = try hostedWindow(
+            UIHostingController(rootView: view.environment(services).environment(services.onboarding)),
+            frame: isCompact ? CGRect(x: 0, y: 0, width: 440, height: 956) : nil,
+            sizeClass: isCompact ? .compact : nil)
     }
 
     func makeRegular() {

@@ -89,9 +89,13 @@ private func answered(_ record: PrayerRequestRecord, in year: Int) throws -> Pra
 
 /// Shows `root` in a window of the app's scene. The caller hides the window when done.
 @MainActor
-func hostedWindow(_ root: UIViewController, frame: CGRect? = nil) throws -> UIWindow {
+func hostedWindow(
+    _ root: UIViewController, frame: CGRect? = nil, sizeClass: UIUserInterfaceSizeClass? = nil
+) throws -> UIWindow {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
+    // Set ahead of the root, so the first layout already has the width.
+    if let sizeClass { window.traitOverrides.horizontalSizeClass = sizeClass }
     if let frame { window.frame = frame }
     window.rootViewController = root
     window.makeKeyAndVisible()
@@ -380,13 +384,11 @@ struct HomeViewTests {
             _ = try PrayerStore(database: services.database)
                 .create(PrayerDraft(prayerCardId: card.id, title: title), now: .now)
         }
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 1032, height: 1032)
-        window.rootViewController = UIHostingController(
-            rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
-                .environment(\.horizontalSizeClass, .regular))
-        window.makeKeyAndVisible()
+        let window = try hostedWindow(
+            UIHostingController(
+                rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
+                    .environment(\.horizontalSizeClass, .regular)),
+            frame: CGRect(x: 0, y: 0, width: 1032, height: 1032))
         defer { window.isHidden = true }
         // The second column holds the Unanswered card alone: its header, then a row per prayer or the empty line.
         func rows() -> Int {
