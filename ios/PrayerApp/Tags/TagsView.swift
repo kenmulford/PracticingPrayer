@@ -12,6 +12,7 @@ struct TagsView: View {
     var body: some View {
         content
             .accessibilityIdentifier("Shell_Root_tags")
+            .pageColor()
             .navigationTitle(Text(AppTab.tags.title))
             .navigationBarTitleDisplayMode(.large)
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }

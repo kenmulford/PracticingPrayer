@@ -43,8 +43,9 @@ struct ScopeLoadView<Value: Sendable, Loaded: View>: View {
                 Label("Unable to Load", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(message)
+                    .foregroundStyle(.secondaryText)
             } actions: {
-                Button("Retry", action: retry)
+                PageActionButton(title: "Retry", action: retry)
             }
         case .loaded(let value):
             loaded(value)

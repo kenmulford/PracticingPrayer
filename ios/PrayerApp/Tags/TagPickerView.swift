@@ -27,6 +27,7 @@ struct TagPickerView: View {
                 list
             }
         }
+        .pageColor()
         .navigationTitle("Tags")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -60,9 +61,10 @@ struct TagPickerView: View {
             if visible.isEmpty {
                 if searchText.isEmpty {
                     ContentUnavailableView(
-                        "No Tags", systemImage: "tag", description: Text("Type a name to create a tag."))
+                        "No Tags", systemImage: "tag",
+                        description: Text("Type a name to create a tag.").foregroundStyle(.secondaryText))
                 } else if candidate == nil {
-                    ContentUnavailableView.search(text: searchText)
+                    PageSearchEmptyState(text: searchText)
                 }
             }
         }

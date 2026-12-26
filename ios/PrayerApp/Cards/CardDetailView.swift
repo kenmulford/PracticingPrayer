@@ -19,6 +19,7 @@ struct CardDetailView: View {
                 Color.clear
             }
         }
+        .pageColor()
         .onChange(of: revision) { model?.load() }
         .task(id: cardId) {
             // The task runs again when the page reappears. A new model would drop the search text, and a
@@ -62,7 +63,9 @@ private struct CardDetailContent: View {
                 Section {
                     ForEach(model.activePrayers, id: \.id) { prayerRow($0) }
                 } header: {
-                    Text("Prayers").accessibilityAddTraits(.isHeader)
+                    Text("Prayers")
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
             if !model.answeredPrayers.isEmpty {
@@ -73,13 +76,14 @@ private struct CardDetailContent: View {
             if model.isSystem {
                 Section {} footer: {
                     Text("This is the Quick Add card, so it can't be edited, favorited, archived, or deleted.")
+                        .foregroundStyle(.secondaryText)
                 }
             }
         }
         .overlay { emptyState }
         .navigationTitle(model.card?.title ?? "")
         .prayerTimeStart($prayScope)
-        .navigationSubtitle(model.collectionName)
+        .pageSubtitle(model.collectionName)
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: searchBinding, prompt: Text("Search Prayers"))
         .toolbar { toolbar }
@@ -234,12 +238,13 @@ private struct CardDetailContent: View {
                     Label("No Prayers", systemImage: "list.bullet")
                 } description: {
                     Text("Add a prayer to this card.")
+                        .foregroundStyle(.secondaryText)
                 } actions: {
-                    Button("New Prayer", action: addPrayer)
+                    PageActionButton(title: "New Prayer", action: addPrayer)
                 }
             }
         } else if isSearching && model.activePrayers.isEmpty && model.answeredPrayers.isEmpty {
-            ContentUnavailableView.search(text: model.searchText)
+            PageSearchEmptyState(text: model.searchText)
         }
     }
 

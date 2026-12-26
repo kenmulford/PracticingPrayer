@@ -22,20 +22,25 @@ struct WelcomeSheet: View {
                     .multilineTextAlignment(.center)
                 Text("Got a shared prayer? Tap the link again to open it here.")
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .multilineTextAlignment(.center)
                 Button("Get Started", action: getStarted)
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
                     .padding(.top, 8)
-                Button("Skip Tour", action: skip)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                Button(action: skip) {
+                    Text("Skip Tour")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondaryText)
             }
             .padding(24)
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
+        .pageColor()
         .interactiveDismissDisabled()
     }
 }

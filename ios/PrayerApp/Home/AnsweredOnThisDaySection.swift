@@ -15,7 +15,7 @@ struct AnsweredOnThisDaySection: View {
                     if let year = answeredYear(record) {
                         Text(year)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -40,10 +40,11 @@ struct CardsView: View {
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $compactColumn) {
             sidebar
+                .pageColor()
                 .navigationTitle(Text(AppTab.cards.title))
                 .navigationBarTitleDisplayMode(.large)
                 .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search Cards"))
-                .navigationSubtitle(Text(filterSubtitle))
+                .pageSubtitle(filterSubtitle)
                 .toolbar {
                     CardsToolbar(
                         tags: tags,
@@ -67,6 +68,7 @@ struct CardsView: View {
                 .prayerTimeStart($collectionPrayScope)
         } content: {
             contentColumn
+                .pageColor()
         } detail: {
             NavigationStack(path: $path) {
                 detailRoot
@@ -121,14 +123,15 @@ struct CardsView: View {
                 }
             case .success(let list) where list.totalMatchCount == 0:
                 if isSearching {
-                    ContentUnavailableView.search(text: searchText)
+                    PageSearchEmptyState(text: searchText)
                 } else if !selectedTagIds.isEmpty {
                     ContentUnavailableView {
                         Label("No Matching Cards", systemImage: "line.3.horizontal.decrease.circle")
                     } description: {
                         Text("No cards have a prayer with the selected tags.")
+                            .foregroundStyle(.secondaryText)
                     } actions: {
-                        Button("Clear Filter") { selectedTagIds = [] }
+                        PageActionButton(title: "Clear Filter") { selectedTagIds = [] }
                     }
                 } else {
                     VStack {
@@ -136,7 +139,7 @@ struct CardsView: View {
                         ContentUnavailableView {
                             Label("No Prayer Cards", systemImage: "rectangle.stack")
                         } actions: {
-                            Button("Add Card", action: addCard)
+                            PageActionButton(title: "Add Card", action: addCard)
                         }
                     }
                 }
@@ -261,6 +264,7 @@ struct CardsView: View {
                         }
                     } header: {
                         Text("\(sectionName(section)) · \(section.cards.count)")
+                            .foregroundStyle(.secondaryText)
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -286,9 +290,9 @@ struct CardsView: View {
         }
     }
 
-    private var filterSubtitle: LocalizedStringKey {
+    private var filterSubtitle: String {
         let names = TagFilterMenu.selectedNames(selectedTagIds, in: tags).joined(separator: ", ")
-        return names.isEmpty ? "" : "Filtered by \(names)"
+        return names.isEmpty ? "" : String(localized: "Filtered by \(names)")
     }
 
     private func sectionName(_ section: CardSection) -> String {
@@ -301,6 +305,7 @@ struct CardsView: View {
             destination(selection)
         } else {
             ContentUnavailableView("Select a Prayer Card", systemImage: "rectangle.stack")
+                .pageColor()
         }
     }
 
@@ -408,7 +413,7 @@ private struct CollectionRow: View {
             Spacer()
             Text(section.cards.count, format: .number)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .secondaryRowStyle()
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

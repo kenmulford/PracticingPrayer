@@ -30,6 +30,7 @@ struct ChooseCollectionSheet: View {
                     .accessibilityIdentifier("PrayerTimeScope_CollectionList")
                 }
             }
+            .pageColor()
             .navigationTitle("By Collection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

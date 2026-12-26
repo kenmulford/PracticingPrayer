@@ -33,7 +33,9 @@ struct AppSettingsView: View {
                         .accessibilityIdentifier("appSettings.reminderTime")
                 }
             } header: {
-                Text("Notifications").accessibilityAddTraits(.isHeader)
+                Text("Notifications")
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
             } footer: {
                 notificationsFooter
             }
@@ -43,30 +45,35 @@ struct AppSettingsView: View {
                     Text("Overdue After \(overdueDays) Days").monospacedDigit()
                 }
             } header: {
-                Text("Overdue").accessibilityAddTraits(.isHeader)
+                Text("Overdue")
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
             } footer: {
                 Text("Prayers not prayed within this many days appear in your overdue list on the home page.")
+                    .foregroundStyle(.secondaryText)
             }
 
             Section {
                 Toggle("Allow Landscape", isOn: $allowLandscape)
                     .accessibilityIdentifier("appSettings.allowLandscape")
             } header: {
-                Text("Prayer Time").accessibilityAddTraits(.isHeader)
+                Text("Prayer Time")
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
             }
 
             #if DEBUG
             Section {
                 DeveloperSettingsRows()
             } header: {
-                Text(verbatim: "Developer").accessibilityAddTraits(.isHeader)
+                Text(verbatim: "Developer")
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
             }
             #endif
         }
-        .scrollContentBackground(.hidden)
         .frame(maxWidth: 700)
-        .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .pageColor()
         .navigationTitle("App Settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { authorization = await NotificationAuthorization.status() }
@@ -97,7 +104,8 @@ struct AppSettingsView: View {
         if authorization == .denied {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Notifications are turned off in Settings.")
-                Button("Open Settings") {
+                    .foregroundStyle(.secondaryText)
+                PageActionButton(title: "Open Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                         openURL(url)
                     }
@@ -106,6 +114,7 @@ struct AppSettingsView: View {
             }
         } else if allowNotifications {
             Text("New reminders start at this time.")
+                .foregroundStyle(.secondaryText)
         }
     }
 }

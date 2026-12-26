@@ -30,9 +30,11 @@ struct ConfirmImportView: View {
             } header: {
                 Text("Already on This Card (\(model.alreadyOnCard.count))")
                     .monospacedDigit()
+                    .foregroundStyle(.secondaryText)
                     .accessibilityAddTraits(.isHeader)
             } footer: {
                 Text("These won't be added.")
+                    .foregroundStyle(.secondaryText)
             }
         }
     }

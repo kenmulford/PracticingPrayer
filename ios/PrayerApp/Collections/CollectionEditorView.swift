@@ -36,6 +36,7 @@ struct CollectionEditorView: View {
                     }
                 } footer: {
                     Text("Cards with no protection of their own take the collection's setting.")
+                        .foregroundStyle(.secondaryText)
                 }
                 if !model.isNew {
                     Section {
@@ -43,6 +44,7 @@ struct CollectionEditorView: View {
                     }
                 }
             }
+            .pageColor()
             .navigationTitle(model.isNew ? "New Collection" : "Edit Collection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

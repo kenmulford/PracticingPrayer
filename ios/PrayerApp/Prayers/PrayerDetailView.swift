@@ -20,6 +20,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                 ProgressView()
             }
         }
+        .pageColor()
         .task(id: prayerId) {
             let loaded = PrayerDetailModel(
                 prayerId: prayerId, database: services.database, reminders: services.reminders,
@@ -101,7 +102,9 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                         }
                     }
                 } header: {
-                    Text("Tags").accessibilityAddTraits(.isHeader)
+                    Text("Tags")
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
             Section {

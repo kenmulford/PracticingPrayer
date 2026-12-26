@@ -71,7 +71,7 @@ struct CollectionCardsView: View {
     var body: some View {
         content
             .navigationTitle(isSelecting ? selectionTitle : Text(verbatim: name))
-            .navigationSubtitle(isSelecting ? Text(verbatim: name) : Text(verbatim: ""))
+            .pageSubtitle(isSelecting ? name : "")
             .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {

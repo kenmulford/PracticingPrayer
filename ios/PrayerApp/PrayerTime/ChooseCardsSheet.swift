@@ -18,6 +18,7 @@ struct ChooseCardsSheet: View {
     var body: some View {
         NavigationStack {
             ScopeLoadView(loader: loader, retry: { Task { await load() } }) { list($0) }
+            .pageColor()
             .navigationTitle("Choose Cards")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Search Cards")
@@ -55,11 +56,14 @@ struct ChooseCardsSheet: View {
                         .accessibilityElement(children: .combine)
                     }
                 } header: {
-                    if section.boxId == 0 {
-                        Text("Loose Cards")
-                    } else {
-                        Text(section.box?.name ?? "")
+                    Group {
+                        if section.boxId == 0 {
+                            Text("Loose Cards")
+                        } else {
+                            Text(section.box?.name ?? "")
+                        }
                     }
+                    .foregroundStyle(.secondaryText)
                 }
             }
         }
@@ -67,7 +71,7 @@ struct ChooseCardsSheet: View {
         .accessibilityIdentifier("PrayerTimeScope_CardsList")
         .overlay {
             if sections.isEmpty, !searchText.isEmpty {
-                ContentUnavailableView.search(text: searchText)
+                PageSearchEmptyState(text: searchText)
             } else if sections.isEmpty {
                 ContentUnavailableView("No Cards", systemImage: "rectangle.stack")
             }

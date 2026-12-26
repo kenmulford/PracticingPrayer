@@ -37,6 +37,7 @@ struct HomeView: View {
 
     var body: some View {
         content
+            .pageColor()
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: HomeRoute.self) { route in
@@ -74,7 +75,7 @@ struct HomeView: View {
                     ContentUnavailableView {
                         Label("Unable to Load Home", systemImage: "exclamationmark.triangle")
                     } actions: {
-                        Button("Retry", action: reload)
+                        PageActionButton(title: "Retry", action: reload)
                     }
                 } else {
                     prayerTimeButton

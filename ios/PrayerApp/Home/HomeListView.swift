@@ -12,6 +12,7 @@ struct HomeListView: View {
 
     var body: some View {
         content
+            .pageColor()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { model?.load() }
@@ -85,7 +86,9 @@ struct HomeListView: View {
                     }
                 } header: {
                     if let title = section.title {
-                        Text(verbatim: title).accessibilityAddTraits(.isHeader)
+                        Text(verbatim: title)
+                            .foregroundStyle(.secondaryText)
+                            .accessibilityAddTraits(.isHeader)
                     }
                 }
             }

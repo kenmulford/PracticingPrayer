@@ -17,10 +17,8 @@ struct SettingsView: View {
         }
         .listStyle(.insetGrouped)
         .accessibilityIdentifier("Shell_Root_settings")
-        .scrollContentBackground(.hidden)
         .frame(maxWidth: 700)
-        .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .pageColor()
         .navigationTitle(Text(AppTab.settings.title))
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(for: SettingsRoute.self) { route in

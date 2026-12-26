@@ -21,6 +21,7 @@ struct AppShell: View {
             switch services.phase {
             case .opening:
                 ProgressView()
+                    .pageColor()
             case .failed:
                 ContentUnavailableView {
                     Label("Can't Open Your Prayers", systemImage: "exclamationmark.triangle")
@@ -31,6 +32,7 @@ struct AppShell: View {
                     .buttonStyle(.borderedProminent)
                     .prominentLabel()
                 }
+                .pageColor()
             case .open, .restoring:
                 tabs
                     .accessibilityHidden(services.phase == .restoring)

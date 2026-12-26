@@ -24,7 +24,7 @@ struct PrayerListRow: View {
                     }
                 }
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .secondaryRowStyle()
             }
             if prayer.isAnswered {
                 Spacer()
@@ -33,7 +33,7 @@ struct PrayerListRow: View {
                 if let answeredDate {
                     Text(verbatim: answeredDate)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .secondaryRowStyle()
                 }
             }
         }

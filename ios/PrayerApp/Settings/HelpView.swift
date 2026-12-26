@@ -13,10 +13,8 @@ struct HelpView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .frame(maxWidth: 700)
-        .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .pageColor()
         .navigationTitle("Help")
         .navigationBarTitleDisplayMode(.inline)
     }

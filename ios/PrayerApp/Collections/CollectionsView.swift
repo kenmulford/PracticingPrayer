@@ -23,6 +23,7 @@ struct CollectionsView: View {
 
     var body: some View {
         content
+            .pageColor()
             .navigationTitle("Collections")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

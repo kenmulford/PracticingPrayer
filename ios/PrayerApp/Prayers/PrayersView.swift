@@ -33,6 +33,7 @@ struct PrayersView: View {
         NavigationSplitView {
             content
                 .accessibilityIdentifier("Shell_Root_prayers")
+                .pageColor()
                 .navigationTitle(Text(AppTab.prayers.title))
                 .navigationBarTitleDisplayMode(.large)
                 .searchable(text: $searchText, prompt: Text("Search Prayers"))
@@ -94,6 +95,7 @@ struct PrayersView: View {
             destination(selection)
         } else {
             ContentUnavailableView("Select a Prayer", systemImage: "list.bullet")
+                .pageColor()
         }
     }
 
@@ -141,7 +143,7 @@ struct PrayersView: View {
             }
         case .success(let items) where items.isEmpty:
             if isNarrowed {
-                ContentUnavailableView.search(text: searchText)
+                PageSearchEmptyState(text: searchText)
             } else {
                 switch segment {
                 case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")

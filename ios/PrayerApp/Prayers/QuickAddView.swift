@@ -34,6 +34,7 @@ struct QuickAddView<Extra: View>: View {
                         .accessibilityIdentifier("QuickAdd_AddPrayer")
                 }
             }
+            .pageColor()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -90,7 +91,7 @@ struct QuickAddView<Extra: View>: View {
     }
 
     private var targetSection: some View {
-        Section("Add To") {
+        Section {
             Picker("Add To", selection: $model.addTo) {
                 Text("New Card").tag(QuickAddModel.AddTo.newCard)
                 Text("Existing Card").tag(QuickAddModel.AddTo.existingCard)
@@ -121,6 +122,10 @@ struct QuickAddView<Extra: View>: View {
                 }
                 .accessibilityIdentifier("QuickAdd_CardRow")
             }
+        } header: {
+            Text("Add To")
+                .foregroundStyle(.secondaryText)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -138,6 +143,7 @@ struct QuickAddView<Extra: View>: View {
             TextField("Details", text: entry.details, axis: .vertical)
         } header: {
             Text("Prayer \(number)")
+                .foregroundStyle(.secondaryText)
                 .accessibilityAddTraits(.isHeader)
         }
     }

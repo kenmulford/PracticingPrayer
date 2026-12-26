@@ -82,7 +82,9 @@ struct PrayerEditorView: View {
                         .accessibilityIdentifier("PrayerEditor_AnsweredOn")
                     }
                 } header: {
-                    Text("Status").accessibilityAddTraits(.isHeader)
+                    Text("Status")
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 Section {
                     NavigationLink {
@@ -92,7 +94,9 @@ struct PrayerEditorView: View {
                     }
                     .accessibilityIdentifier("PrayerEditor_Tags")
                 } header: {
-                    Text("Tags").accessibilityAddTraits(.isHeader)
+                    Text("Tags")
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 if model.isNew {
                     Section {
@@ -108,6 +112,7 @@ struct PrayerEditorView: View {
                     }
                 }
             }
+            .pageColor()
             .navigationTitle(model.isNew ? "New Prayer" : "Edit Prayer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

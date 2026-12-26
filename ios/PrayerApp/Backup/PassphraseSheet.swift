@@ -42,6 +42,7 @@ struct PassphraseSheet: View {
                     restoreWithoutProtectedSection
                 }
             }
+            .pageColor()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -122,12 +123,15 @@ struct PassphraseSheet: View {
             }
             .foregroundStyle(Color(.errorRed))
         } else {
-            switch use {
-            case .protectBackup:
-                Text("At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
-            case .enterPassphrase:
-                Text("This backup includes protected cards. Enter its passphrase to restore everything.")
+            Group {
+                switch use {
+                case .protectBackup:
+                    Text("At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
+                case .enterPassphrase:
+                    Text("This backup includes protected cards. Enter its passphrase to restore everything.")
+                }
             }
+            .foregroundStyle(.secondaryText)
         }
     }
 
@@ -141,6 +145,7 @@ struct PassphraseSheet: View {
             .accessibilityIdentifier("backup.restoreWithoutProtected")
         } footer: {
             Text("Replaces all your current data, including protected cards, with everything else in this backup.")
+                .foregroundStyle(.secondaryText)
         }
     }
 

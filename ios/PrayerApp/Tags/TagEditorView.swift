@@ -37,7 +37,9 @@ struct TagEditorView: View {
                             .accessibilityIdentifier("TagEditor_Custom")
                     }
                 } header: {
-                    Text("Color").accessibilityAddTraits(.isHeader)
+                    Text("Color")
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 if model.canDelete {
                     Section {
@@ -46,6 +48,7 @@ struct TagEditorView: View {
                     }
                 }
             }
+            .pageColor()
             .navigationTitle(model.isNew ? "New Tag" : "Edit Tag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

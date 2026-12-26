@@ -2,10 +2,12 @@ import SwiftUI
 
 struct RestoreOverlay: View {
     var body: some View {
-        ProgressView("Restoring\u{2026}")
-            .controlSize(.large)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.background)
-            .accessibilityIdentifier("backup.restoreOverlay")
+        ProgressView {
+            Text("Restoring\u{2026}")
+                .foregroundStyle(.secondaryText)
+        }
+        .controlSize(.large)
+        .pageColor()
+        .accessibilityIdentifier("backup.restoreOverlay")
     }
 }

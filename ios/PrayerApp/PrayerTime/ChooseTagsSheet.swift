@@ -28,6 +28,7 @@ struct ChooseTagsSheet: View {
                     .accessibilityIdentifier("PrayerTimeScope_TagsList")
                 }
             }
+            .pageColor()
             .navigationTitle("By Tags")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

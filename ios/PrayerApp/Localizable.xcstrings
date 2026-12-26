@@ -329,6 +329,9 @@
     "Check that \"Allow Notifications\" is on in \"App Settings\" and that \"Remind Me\" is on for the prayer. If \"App Settings\" says notifications are turned off, tap \"Open Settings\" and allow them. Also check that a Focus isn't silencing them." : {
 
     },
+    "Check the spelling or try a new search." : {
+
+    },
     "Choose Cards" : {
 
     },
@@ -793,6 +796,12 @@
 
     },
     "No Prayers" : {
+
+    },
+    "No Results" : {
+
+    },
+    "No Results for “%@”" : {
 
     },
     "No Shared Prayer Found" : {

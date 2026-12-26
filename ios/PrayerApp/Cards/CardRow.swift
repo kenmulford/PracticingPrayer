@@ -12,7 +12,7 @@ struct CardRow: View {
         HStack {
             if item.isMasked {
                 Image(systemName: "lock.fill")
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
                     .accessibilityHidden(true)
                 Text("Protected")
             } else {
@@ -20,7 +20,7 @@ struct CardRow: View {
             }
             if isHidden {
                 Image(systemName: "eye.slash")
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
                     .accessibilityHidden(true)
             }
             if item.card.isFavorite {
@@ -30,7 +30,7 @@ struct CardRow: View {
             if count > 0 {
                 Text(count, format: .number)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
             }
         }
         .contentShape(Rectangle())

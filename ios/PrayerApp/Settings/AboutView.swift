@@ -49,10 +49,8 @@ struct AboutView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .frame(maxWidth: 700)
-        .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .pageColor()
         .navigationTitle(Text("About"))
         .navigationBarTitleDisplayMode(.inline)
         .task {

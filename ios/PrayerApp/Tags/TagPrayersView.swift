@@ -28,6 +28,7 @@ struct TagPrayersView: View {
     var body: some View {
         content
             .accessibilityIdentifier("TagPrayers_Root")
+            .pageColor()
             .navigationTitle(tag?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: Text("Search Prayers"))
@@ -109,7 +110,7 @@ struct TagPrayersView: View {
             }
         case .success(let items) where items.isEmpty:
             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ContentUnavailableView.search(text: searchText)
+                PageSearchEmptyState(text: searchText)
             } else {
                 switch segment {
                 case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")
