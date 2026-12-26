@@ -52,6 +52,18 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
         }
     }
 
+    @Test func `Opens on New Card and Existing Card starts with no card`() async throws {
+        try await withModel { model, _ in
+            model.form.loadSystemCard()
+            #expect(model.form.addTo == .newCard)
+            #expect(model.form.selectedCardId == nil)
+            model.form.addTo = .existingCard
+            #expect(model.form.selectedCardId == nil)
+            #expect(model.form.selectedCardTitle == nil)
+            #expect(!model.form.canSave)
+        }
+    }
+
     @Test func singlePrayerTitleStartsCardTitle() async throws {
         try await withModel(.request(SharedPrayer(title: "Safe travel", notes: nil))) { model, _ in
             #expect(model.form.cardTitle == "Safe travel")

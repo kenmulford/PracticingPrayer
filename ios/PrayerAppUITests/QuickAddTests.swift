@@ -16,8 +16,19 @@ final class QuickAddTests: XCTestCase {
             .appendingPathComponent("QuickAddTests-\(UUID().uuidString).db")
         try FileManager.default.copyItem(at: source, to: copy)
         fixtureCopy = copy
+        return launch(database: copy)
+    }
+
+    private func launchOnNewDatabase() -> XCUIApplication {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuickAddTests-new-\(UUID().uuidString).db")
+        fixtureCopy = path
+        return launch(database: path)
+    }
+
+    private func launch(database: URL) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
+        app.launchEnvironment["PRAYER_DB_PATH"] = database.path
         app.launch()
         return app
     }
@@ -40,6 +51,9 @@ final class QuickAddTests: XCTestCase {
         let before = try XCTUnwrap(unansweredCount(app))
         openQuickAdd(app)
 
+        let newCard = app.segmentedControls.buttons["New Card"].firstMatch
+        XCTAssertTrue(newCard.waitForExistence(timeout: 5))
+        newCard.tap()
         let cardTitle = app.textFields["Card Title"]
         XCTAssertTrue(cardTitle.waitForExistence(timeout: 5))
         cardTitle.tap()
@@ -57,6 +71,32 @@ final class QuickAddTests: XCTestCase {
             for: NSPredicate { _, _ in self.unansweredCount(app) == before + 1 },
             evaluatedWith: nil)
         wait(for: [expectation], timeout: 10)
+    }
+
+    func testPrayerTitleAloneSavesToQuickAddCardOnNewDatabase() throws {
+        let app = launchOnNewDatabase()
+        openQuickAdd(app)
+
+        let prayerTitle = app.textFields["Title"].firstMatch
+        XCTAssertTrue(prayerTitle.waitForExistence(timeout: 5))
+        prayerTitle.tap()
+        prayerTitle.typeText("First Prayer")
+
+        let save = app.buttons["QuickAdd_Confirm"].firstMatch
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.buttons["QuickAdd_Cancel"].firstMatch.waitForNonExistence(timeout: 10))
+
+        app.cardsTab.tap()
+        app.openCollection("System")
+        // The Home tab's "Quick Add" toolbar button shares the system card's label, so look only at list cells.
+        let card = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "Quick Add")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "Quick Add card missing")
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Quick Add"].waitForExistence(timeout: 10))
+        let prayer = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "First Prayer")).firstMatch
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10), "saved prayer missing from the Quick Add card")
     }
 
     func testCancelWithEditsAsksToDiscard() throws {
