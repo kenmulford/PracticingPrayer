@@ -4,10 +4,17 @@ import GRDB
 public enum BackupArchiveError: Error, Equatable {
     case invalidBackup
     case insufficientStorage
+    case putBackFailed
 }
 
 public struct BackupRestoreResult: Equatable, Sendable {
     public let confidentialPayload: Data?
+}
+
+public struct BackupSwap: Equatable, Sendable {
+    let databaseURL: URL
+    /// Nil when there was no live database.
+    let oldURL: URL?
 }
 
 public struct BackupPrepareResult: Equatable, Sendable {
@@ -76,43 +83,85 @@ public enum BackupArchive {
         }
     }
 
+    /// The caller has closed the live database. It is replaced only once `upkeep` has run on the
+    /// restored one.
     public static func restore(
         archiveURL: URL,
         databaseURL: URL,
         upkeep: (PrayerDatabase) throws -> Void = { try SchemaUpkeep.run(on: $0) }
     ) throws -> BackupRestoreResult {
-        let parsed = try entries(at: archiveURL)
-        guard let database = parsed[databaseEntry] else { throw BackupArchiveError.invalidBackup }
-
-        let fileManager = FileManager.default
-        let directory = databaseURL.deletingLastPathComponent()
-        let restoreURL = directory.appendingPathComponent(restoreName)
-        let backupURL = directory.appendingPathComponent(backupName)
-        try? fileManager.removeItem(at: restoreURL)
-        try? fileManager.removeItem(at: backupURL)
-        try database.write(to: restoreURL)
-
-        let hadLive = fileManager.fileExists(atPath: databaseURL.path)
-        var opened: PrayerDatabase?
+        let inspection = try inspect(archiveURL: archiveURL)
+        // This signature carries no free-space figure; a full disk still fails the write of the copy.
+        let prepared = try prepare(archiveURL: archiveURL, databaseURL: databaseURL, availableBytes: .max)
+        let swap = try swapIn(preparedURL: prepared.copyURL, databaseURL: databaseURL)
         do {
-            if hadLive { try fileManager.moveItem(at: databaseURL, to: backupURL) }
-            try fileManager.moveItem(at: restoreURL, to: databaseURL)
             let restored = try PrayerDatabase(path: databaseURL.path)
-            opened = restored
+            defer { try? restored.close() }
             try upkeep(restored)
             try restored.close()
-            opened = nil
         } catch {
-            try? opened?.close()
-            try? fileManager.removeItem(at: restoreURL)
-            if hadLive, fileManager.fileExists(atPath: backupURL.path) {
-                try? fileManager.removeItem(at: databaseURL)
-                try? fileManager.moveItem(at: backupURL, to: databaseURL)
-            }
+            try putBack(swap)
             throw error
         }
-        try? fileManager.removeItem(at: backupURL)
-        return BackupRestoreResult(confidentialPayload: parsed[confidentialEntry])
+        finish(swap)
+        return BackupRestoreResult(confidentialPayload: inspection.confidentialPayload)
+    }
+
+    // MARK: Swap
+
+    /// Puts the closed copy at `databaseURL` and keeps the old file until `finish` or `putBack`.
+    /// The caller has closed the live database. On a throw the copy is removed.
+    public static func swapIn(preparedURL: URL, databaseURL: URL) throws -> BackupSwap {
+        let fileManager = FileManager.default
+        let backupURL = databaseURL.deletingLastPathComponent().appendingPathComponent(backupName)
+        do {
+            // A leftover can be the only copy of someone's data.
+            if fileManager.fileExists(atPath: backupURL.path) { _ = try moveToKeptName(backupURL) }
+            let oldURL = fileManager.fileExists(atPath: databaseURL.path) ? backupURL : nil
+            if let oldURL { try fileManager.moveItem(at: databaseURL, to: oldURL) }
+            let swap = BackupSwap(databaseURL: databaseURL, oldURL: oldURL)
+            do {
+                try fileManager.moveItem(at: preparedURL, to: databaseURL)
+            } catch {
+                if oldURL != nil { try putBack(swap) }
+                throw error
+            }
+            return swap
+        } catch {
+            removeDatabaseFiles(at: preparedURL)
+            throw error
+        }
+    }
+
+    /// Removes the old file. Call it once the restored database has opened.
+    public static func finish(_ swap: BackupSwap) {
+        if let oldURL = swap.oldURL { try? FileManager.default.removeItem(at: oldURL) }
+    }
+
+    /// Removes the restored database, which the caller has closed, and returns the old file to its
+    /// place. When the move fails the database path stays empty and the old file keeps its name.
+    public static func putBack(_ swap: BackupSwap) throws {
+        let fileManager = FileManager.default
+        do {
+            if let oldURL = swap.oldURL, !fileManager.fileExists(atPath: oldURL.path) {
+                throw BackupArchiveError.putBackFailed
+            }
+            // A journal left by the restored database would be replayed into the old one.
+            for suffix in ["-journal", "-wal", "-shm", ""] {
+                let path = swap.databaseURL.path + suffix
+                if fileManager.fileExists(atPath: path) { try fileManager.removeItem(atPath: path) }
+            }
+            if let oldURL = swap.oldURL { try fileManager.moveItem(at: oldURL, to: swap.databaseURL) }
+        } catch {
+            throw BackupArchiveError.putBackFailed
+        }
+    }
+
+    static func moveToKeptName(_ url: URL) throws -> URL {
+        let kept = url.deletingLastPathComponent()
+            .appendingPathComponent("prayer_app_kept_\(UUID().uuidString).db")
+        try FileManager.default.moveItem(at: url, to: kept)
+        return kept
     }
 
     // MARK: Prepare
