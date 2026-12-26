@@ -34,6 +34,26 @@ private func count(_ database: PrayerDatabase, _ table: String, where clause: St
     try database.dbQueue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM \(table) WHERE \(clause)") ?? 0 }
 }
 
+private func record(_ database: PrayerDatabase, _ id: Int64) throws -> PrayerCardRecord? {
+    try database.dbQueue.read { try PrayerCardRecord.fetchOne($0, key: id) }
+}
+
+private func execute(_ database: PrayerDatabase, _ sql: String, _ arguments: StatementArguments = []) throws {
+    try database.dbQueue.write { try $0.execute(sql: sql, arguments: arguments) }
+}
+
+private func failPrayerInserts(titled title: String, in database: PrayerDatabase) throws {
+    try execute(database, """
+        CREATE TRIGGER boom BEFORE INSERT ON PrayerRequest WHEN NEW.Title = '\(title)'
+        BEGIN SELECT RAISE(ABORT, 'boom'); END
+        """)
+}
+
+// long-upgraded.db holds one card with the quick_add key, as Id 4 in the system collection.
+private func removeSystemCard(_ database: PrayerDatabase) throws {
+    try execute(database, "DELETE FROM PrayerCard WHERE SystemKey = 'quick_add'")
+}
+
 @Suite struct QuickAddSaverTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -50,9 +70,10 @@ private func count(_ database: PrayerDatabase, _ table: String, where clause: St
             #expect(result.savedCount == 2)
             try #expect(count(database, "PrayerCard") == 5)
             try #expect(count(database, "PrayerRequest") == 9)
-            let card = try #require(
-                try database.dbQueue.read { try PrayerCardRecord.fetchOne($0, key: result.cardId) })
+            let card = try #require(try record(database, result.cardId))
             #expect(card.title == "Family")
+            #expect(card.isSystem == false)
+            #expect(card.systemKey == nil)
             let details = try database.dbQueue.read {
                 try String?.fetchAll(
                     $0, sql: "SELECT Details FROM PrayerRequest WHERE PrayerCardId = ? ORDER BY Id",
@@ -74,12 +95,7 @@ private func count(_ database: PrayerDatabase, _ table: String, where clause: St
 
     @Test func prayerInsertFailureLeavesNoCard() throws {
         try withCopy("long-upgraded.db") { database in
-            try database.dbQueue.write {
-                try $0.execute(sql: """
-                    CREATE TRIGGER boom BEFORE INSERT ON PrayerRequest WHEN NEW.Title = 'Boom'
-                    BEGIN SELECT RAISE(ABORT, 'boom'); END
-                    """)
-            }
+            try failPrayerInserts(titled: "Boom", in: database)
             let request = QuickAddRequest(
                 target: .newCard(title: "Family", boxId: 0),
                 prayers: [QuickAddPrayer(title: "A"), QuickAddPrayer(title: "Boom")])
@@ -141,6 +157,140 @@ private func count(_ database: PrayerDatabase, _ table: String, where clause: St
             #expect(
                 try count(database, "PrayerRequest", where: "PrayerCardId = \(result.cardId) AND IsImported = 0") == 1)
             try #expect(count(database, "PrayerCard", where: "Id = \(result.cardId) AND IsImported = 0") == 1)
+        }
+    }
+
+    @Test func systemCardIsFoundByKeyNotTitle() throws {
+        try withCopy("long-upgraded.db") { database in
+            try execute(database, "UPDATE PrayerCard SET Title = 'Renamed' WHERE Id = 4")
+            let result = try QuickAddSaver(database: database).saveToSystemCard(
+                [QuickAddPrayer(title: " A ", details: " note "), QuickAddPrayer(title: "  ")], now: now)
+            #expect(result.cardId == 4)
+            #expect(result.savedCount == 1)
+            try #expect(count(database, "PrayerCard") == 4)
+            try #expect(
+                count(database, "PrayerRequest", where: "PrayerCardId = 4 AND Title = 'A' AND Details = 'note'") == 1)
+        }
+    }
+
+    @Test func lowestIdWinsAmongSystemCards() throws {
+        try withCopy("long-upgraded.db") { database in
+            try execute(database, "UPDATE PrayerCard SET SystemKey = 'quick_add' WHERE Id = 2")
+            let saver = QuickAddSaver(database: database)
+            #expect(try saver.systemCard()?.card.id == 2)
+            #expect(try saver.saveToSystemCard([QuickAddPrayer(title: "A")], now: now).cardId == 2)
+        }
+    }
+
+    @Test func ownQuickAddCardIsNeverUsed() throws {
+        try withCopy("long-upgraded.db") { database in
+            try execute(database, "UPDATE PrayerCard SET SystemKey = NULL, IsSystem = 0 WHERE Id = 4")
+            let own = try #require(try record(database, 4))
+            let saver = QuickAddSaver(database: database)
+            #expect(try saver.systemCard() == nil)
+            let result = try saver.saveToSystemCard([QuickAddPrayer(title: "A")], now: now)
+            #expect(result.cardId != 4)
+            #expect(try record(database, 4) == own)
+            try #expect(count(database, "PrayerRequest", where: "PrayerCardId = 4") == 0)
+        }
+    }
+
+    @Test func missingSystemCardIsCreated() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            let result = try QuickAddSaver(database: database)
+                .saveToSystemCard([QuickAddPrayer(title: "A")], now: now)
+            let expected = PrayerCardRecord(
+                id: result.cardId, title: "Quick Add", canNotify: false, prayerFrequency: .weekly,
+                isAnswered: false, isFavorite: false, isSystem: true, isImported: false,
+                protectionMode: .unprotected, boxId: 1, preArchiveBoxId: nil, systemKey: "quick_add",
+                createdAtTicks: now.ticks, updatedAtTicks: now.ticks)
+            #expect(try record(database, result.cardId) == expected)
+            try #expect(count(database, "PrayerRequest", where: "PrayerCardId = \(result.cardId)") == 1)
+        }
+    }
+
+    @Test func createdSystemCardHasNoCollectionWithoutASystemBox() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            try execute(database, "DELETE FROM CardBox WHERE SystemKey = 'system'")
+            let result = try QuickAddSaver(database: database)
+                .saveToSystemCard([QuickAddPrayer(title: "A")], now: now)
+            #expect(try record(database, result.cardId)?.boxId == 0)
+        }
+    }
+
+    @Test func twoSavesCreateOneSystemCard() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            let saver = QuickAddSaver(database: database)
+            let first = try saver.saveToSystemCard([QuickAddPrayer(title: "A")], now: now)
+            let second = try saver.saveToSystemCard([QuickAddPrayer(title: "B")], now: now)
+            #expect(first.cardId == second.cardId)
+            try #expect(count(database, "PrayerCard", where: "SystemKey = 'quick_add'") == 1)
+            try #expect(count(database, "PrayerRequest", where: "PrayerCardId = \(first.cardId)") == 2)
+        }
+    }
+
+    @Test func failedSaveLeavesNoSystemCard() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            try failPrayerInserts(titled: "Boom", in: database)
+            #expect(throws: (any Error).self) {
+                try QuickAddSaver(database: database).saveToSystemCard(
+                    [QuickAddPrayer(title: "A"), QuickAddPrayer(title: "Boom")], now: now)
+            }
+            try #expect(count(database, "PrayerCard") == 3)
+            try #expect(count(database, "PrayerRequest") == 7)
+        }
+    }
+
+    @Test func blankSaveCreatesNoSystemCard() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            #expect(throws: PrayerStoreError.emptyTitle) {
+                try QuickAddSaver(database: database).saveToSystemCard([QuickAddPrayer(title: " ")], now: now)
+            }
+            try #expect(count(database, "PrayerCard") == 3)
+            try #expect(count(database, "PrayerRequest") == 7)
+        }
+    }
+
+    @Test func readingAMissingSystemCardWritesNothing() throws {
+        try withCopy("long-upgraded.db") { database in
+            try removeSystemCard(database)
+            #expect(try QuickAddSaver(database: database).systemCard() == nil)
+            try #expect(count(database, "PrayerCard") == 3)
+        }
+    }
+
+    @Test func readReturnsTheStoredSystemCard() throws {
+        try withCopy("long-upgraded.db") { database in
+            let stored = try #require(try record(database, 4))
+            let found = try #require(try QuickAddSaver(database: database).systemCard())
+            #expect(found.card == stored)
+            #expect(found.effectiveMode == .unprotected)
+            #expect(try record(database, 4) == stored)
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden], [false, true])
+    func protectedSystemCardIsReadAndSavedTo(mode: CardProtectionMode, fromCollection: Bool) throws {
+        try withCopy("long-upgraded.db") { database in
+            if fromCollection {
+                try execute(database, """
+                    INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode,
+                        CreatedAt, UpdatedAt)
+                    VALUES (50, 'Private', 0, 1, 1, ?, 0, 0)
+                    """, [mode.rawValue])
+                try execute(database, "UPDATE PrayerCard SET BoxId = 50 WHERE Id = 4")
+            } else {
+                try execute(database, "UPDATE PrayerCard SET ProtectionMode = ? WHERE Id = 4", [mode.rawValue])
+            }
+            let saver = QuickAddSaver(database: database)
+            #expect(try saver.systemCard()?.effectiveMode == mode)
+            #expect(try saver.saveToSystemCard([QuickAddPrayer(title: "A")], now: now).cardId == 4)
+            try #expect(count(database, "PrayerRequest", where: "PrayerCardId = 4") == 1)
         }
     }
 }
