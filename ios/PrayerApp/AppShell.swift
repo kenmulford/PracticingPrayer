@@ -117,9 +117,13 @@ struct AppShell: View {
             initial: true
         ) { _, ready in
             guard ready else { return }
-            NotificationTapHandler.shared.hasPendingTap = false
-            notifiedPrayers = NotificationTapHandler.recentlyNotifiedPrayers(database: services.database)
-            showsPrayerTimeAlert = !notifiedPrayers.isEmpty
+            let tap = NotificationTapHandler.shared
+            tap.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
+            // Not `.task(id:)` on the pending flag: taking the tap clears it, which would cancel the task.
+            Task {
+                notifiedPrayers = await tap.prayersToOffer(services)
+                showsPrayerTimeAlert = !notifiedPrayers.isEmpty
+            }
         }
         .alert("Prayer Time", isPresented: $showsPrayerTimeAlert) {
             Button("Cancel", role: .cancel) {}
@@ -199,6 +203,7 @@ struct AppShell: View {
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
         services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
+            && !NotificationTapHandler.shared.holdsImports
             && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
     }
 

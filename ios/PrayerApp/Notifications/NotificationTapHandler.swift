@@ -7,11 +7,26 @@ final class NotificationTapHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationTapHandler()
 
     var hasPendingTap = false
+    /// An import that presented while a taken tap rebuilds would come ahead of the tap's alert.
+    private(set) var holdsImports = false
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
         await MainActor.run { hasPendingTap = true }
+    }
+
+    func takeTap(isImportOnScreen: Bool) {
+        hasPendingTap = false
+        holdsImports = !isImportOnScreen
+    }
+
+    /// Rebuilds first, because the Recently Notified tag is only as current as the last rebuild.
+    func prayersToOffer(_ services: AppServices) async -> [PrayerListItem] {
+        defer { holdsImports = false }
+        await services.reconcileReminders().value
+        guard services.phase == .open else { return [] }
+        return Self.recentlyNotifiedPrayers(database: services.database)
     }
 
     static func recentlyNotifiedPrayers(database: PrayerDatabase) -> [PrayerListItem] {
