@@ -2,6 +2,15 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Missing Pieces
+
+- #486 Save prayers to the system Quick Add card from PrayerKit
+- #487 Open Quick Add with the Quick Add card preselected
+- #488 Keep the shared title when Confirm Import opens
+- #489 State the 6-digit rule on the Set PIN sheet
+- #490 Say "prayer" instead of "request" in all visible and spoken text
+- #491 Rewrite the Help answers to match the native app
+
 ## 2.0.0 Data Loss and Privacy
 
 - #473 Reset the app from RestoreFlow.restore so a restore never leaves the tabs on a closed database
