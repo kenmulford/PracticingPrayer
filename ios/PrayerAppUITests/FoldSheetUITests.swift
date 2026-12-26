@@ -205,6 +205,25 @@ final class FoldSheetUITests: XCTestCase {
         tap(app.buttons[title].firstMatch)
     }
 
+    // MARK: - Scrolling
+
+    /// The keyboard's top, or the window's bottom without one.
+    @MainActor
+    private func visibleBottom(_ app: XCUIApplication) -> CGFloat {
+        let keyboard = app.keyboards.firstMatch
+        return keyboard.exists ? keyboard.frame.minY : app.windows.firstMatch.frame.maxY
+    }
+
+    /// A `swipeUp` on a list starts low enough to land on the keyboard, which takes the touch even when the
+    /// screenshot doesn't draw it, so the drag stays above `bottom`.
+    @MainActor
+    private func dragUp(_ app: XCUIApplication, at x: CGFloat, above bottom: CGFloat) {
+        let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: x, dy: bottom * 0.8))
+        let to = origin.withOffset(CGVector(dx: x, dy: bottom * 0.2))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
     // MARK: - Passphrase sheet
 
     private enum PassphraseUse {
@@ -316,8 +335,7 @@ final class FoldSheetUITests: XCTestCase {
         }
     }
 
-    /// Drags the sheet up and expects its last text to end above the keyboard. A `swipeUp` on the list starts
-    /// low enough to land on the keyboard, which takes the touch even when the screenshot doesn't draw it.
+    /// Drags the sheet up and expects its last text to end above the keyboard.
     @MainActor
     private func checkScrollsToEnd(_ use: PassphraseUse, angle: CGFloat) throws {
         let app = try launchBackup(use, angle: angle, arguments: [
@@ -329,15 +347,10 @@ final class FoldSheetUITests: XCTestCase {
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
         // Read before the first drag, because the field that identifies the list scrolls out of it.
         let middle = list.frame.midX
-        let window = app.windows.firstMatch
-        let keyboard = app.keyboards.firstMatch
-        let bottom = keyboard.exists ? keyboard.frame.minY : window.frame.maxY
-        let origin = window.coordinate(withNormalizedOffset: .zero)
+        let bottom = visibleBottom(app)
         var drags = 0
         while !(last.exists && last.frame.maxY <= bottom), drags < 10 {
-            let from = origin.withOffset(CGVector(dx: middle, dy: bottom * 0.8))
-            let to = origin.withOffset(CGVector(dx: middle, dy: bottom * 0.2))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+            dragUp(app, at: middle, above: bottom)
             drags += 1
         }
         XCTAssertTrue(last.exists, "the last text never came on screen")
@@ -355,6 +368,136 @@ final class FoldSheetUITests: XCTestCase {
 
     @MainActor
     func testEnterPassphraseScrollsAtLargestTextOpen() throws { try checkScrollsToEnd(.enterPassphrase, angle: .pi) }
+
+    // MARK: - Bar buttons on a closed Duo
+
+    /// A closed Duo's sheet can lose its bar's buttons once a field has focus and the form scrolls, so they are
+    /// read before the first drag and after each one. The drags only go up, because a downward one can close an
+    /// unchanged sheet.
+    @MainActor
+    private func expectBarKept(
+        _ app: XCUIApplication, typing text: String = "a", into field: XCUIElement, _ buttons: [String]
+    ) {
+        type(text, into: field)
+        // The sheet is still moving to make room for the keyboard.
+        Thread.sleep(forTimeInterval: 1.5)
+        // Read before the first drag, because the field can scroll out of the sheet.
+        let middle = field.frame.midX
+        let bottom = visibleBottom(app)
+        for drags in 0...3 {
+            if drags > 0 { dragUp(app, at: middle, above: bottom) }
+            for name in buttons {
+                XCTAssertTrue(app.buttons[name].firstMatch.isHittable, "after \(drags) drags: \(name) can't be tapped")
+            }
+        }
+    }
+
+    // A prayer's title field, found by its placeholder because its value changes as it is typed in.
+    @MainActor
+    private func prayerTitle(_ app: XCUIApplication) -> XCUIElement {
+        app.textFields.matching(NSPredicate(format: "placeholderValue == 'Title'")).firstMatch
+    }
+
+    @MainActor
+    func testQuickAddKeepsItsBarClosed() throws {
+        let app = try launch(.home)
+        tap(app.buttons["Quick Add"].firstMatch)
+        expectBarKept(app, into: prayerTitle(app), ["QuickAdd_Cancel", "QuickAdd_Confirm"])
+    }
+
+    @MainActor
+    func testConfirmImportKeepsItsBarClosed() throws {
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = XCUIApplication()
+        app.launchEnvironment["PRAYER_DB_PATH"] = try prepareDatabase().path
+        app.launchArguments = ["-confirmImportHarness"]
+        app.launch()
+        expectBarKept(app, into: prayerTitle(app), ["QuickAdd_Cancel", "QuickAdd_Confirm"])
+    }
+
+    @MainActor
+    func testCollectionEditorKeepsItsBarClosed() throws {
+        let app = try launch(.cards)
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH %@", collection))
+            .firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "\(collection) missing")
+        row.press(forDuration: 1)
+        tap(app.buttons["Edit Collection"].firstMatch)
+        expectBarKept(
+            app, into: app.textFields["CollectionEditor_Name"],
+            ["CollectionEditor_Cancel", "CollectionEditor_Confirm"])
+    }
+
+    @MainActor
+    func testCardEditorKeepsItsBarClosed() throws {
+        let app = try launch(.cards)
+        openCardPage(app, from: .cards)
+        openCardEditor(app)
+        expectBarKept(app, into: app.textFields["CardEditor_Title"], ["CardEditor_Cancel", "CardEditor_Confirm"])
+    }
+
+    @MainActor
+    func testPrayerEditorKeepsItsBarClosed() throws {
+        let app = try launch(.prayers)
+        openPrayerPage(app, from: .prayers)
+        tap(app.buttons["Edit Prayer"].firstMatch)
+        expectBarKept(
+            app, into: app.textFields["PrayerEditor_Title"], ["PrayerEditor_Cancel", "PrayerEditor_Confirm"])
+    }
+
+    @MainActor
+    func testTagEditorKeepsItsBarClosed() throws {
+        let app = try launch(.tags)
+        tap(app.buttons["New Tag"].firstMatch)
+        expectBarKept(app, into: app.textFields["TagEditor_Name"], ["TagEditor_Cancel", "TagEditor_Confirm"])
+    }
+
+    @MainActor
+    func testPinSheetsKeepTheirBarsClosed() throws {
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = XCUIApplication()
+        app.launchEnvironment["PRAYER_DB_PATH"] = try prepareDatabase(
+            ["UPDATE PrayerCard SET ProtectionMode = 1 WHERE Title = '\(card)'"]).path
+        app.launchEnvironment["CONFIDENTIAL_AUTH_STUB"] = "passcodeNotSet"
+        app.launchEnvironment["CONFIDENTIAL_PIN_STORE"] = "memory"
+        app.launchArguments = ["-ResetTips", "-CollectionsBannerDismissed", "YES"]
+        app.launch()
+        tap(app.cardsTab)
+
+        tap(app.buttons["Show Confidential"].firstMatch)
+        type("123456", into: app.secureTextFields["SetPin_Pin"])
+        expectBarKept(
+            app, typing: "123456", into: app.secureTextFields["SetPin_Confirm"], ["SetPin_Cancel", "SetPin_Save"])
+        tap(app.buttons["SetPin_Save"].firstMatch)
+
+        tap(app.buttons["Hide Confidential"].firstMatch)
+        tap(app.buttons["Show Confidential"].firstMatch)
+        // Six digits would submit the PIN and close the sheet.
+        expectBarKept(app, typing: "12", into: app.secureTextFields["EnterPin_Field"], ["EnterPin_Cancel"])
+    }
+
+    @MainActor
+    func testChooseCardsKeepsItsBarClosed() throws {
+        let app = try launch(.home)
+        chooseScope(app, "Choose Cards…")
+        tap(row(app, card))
+        expectBarKept(
+            app, typing: "Fold", into: searchCards(app), ["PrayerTimeScope_Cancel", "PrayerTimeScope_Start"])
+    }
+
+    @MainActor
+    private func checkPassphraseBar(_ use: PassphraseUse) throws {
+        let app = try launchBackup(use, angle: 0)
+        let field = openPassphraseSheet(app, use)
+        expectBarKept(app, typing: "abcdefghijkl", into: field, ["Close", use.confirm])
+    }
+
+    @MainActor
+    func testProtectBackupKeepsItsBarClosed() throws { try checkPassphraseBar(.protectBackup) }
+
+    @MainActor
+    func testEnterPassphraseKeepsItsBarClosed() throws { try checkPassphraseBar(.enterPassphrase) }
 
     // MARK: - Editors
 
@@ -427,7 +570,7 @@ final class FoldSheetUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             expect(title, "\(card) typed")
         }
-        tap(app.buttons["Cancel"].firstMatch)
+        tap(app.buttons["CardEditor_Cancel"].firstMatch)
         tap(app.buttons["Discard Changes"].firstMatch)
         XCTAssertTrue(app.buttons["Back"].firstMatch.waitForExistence(timeout: 10), "no half folded split")
         XCTAssertTrue(app.navigationBars[card].exists, "card page missing")
@@ -493,12 +636,13 @@ final class FoldSheetUITests: XCTestCase {
         chooseScope(app, "Choose Cards…")
         tap(row(app, card))
         let selected = app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", card)).firstMatch
-        let start = app.buttons["PrayerTimeScope_Start"].firstMatch
+        let count = app.staticTexts["1 selected"].firstMatch
         let search = searchCards(app)
         type("Fold", into: search)
+        XCTAssertTrue(count.waitForExistence(timeout: 10) && count.isHittable, "count hidden while searching")
         unfoldThenFold(app, typingInto: search, [" ", "C"]) {
             expectSelected(selected)
-            XCTAssertEqual(start.label, "Start (1)")
+            XCTAssertTrue(count.waitForExistence(timeout: 10) && count.isHittable, "count hidden while searching")
         }
     }
 

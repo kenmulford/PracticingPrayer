@@ -118,7 +118,7 @@ struct PrayerEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) {
+                    Button(role: .close) {
                         if model.isDirty { showingDiscard = true } else { finish(.saved) }
                     }
                     .accessibilityIdentifier("PrayerEditor_Cancel")

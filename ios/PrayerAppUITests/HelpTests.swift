@@ -21,13 +21,13 @@ final class HelpTests: XCTestCase {
     private static let favoritesQuestion = "What does the star icon do?"
     private static let remindersQuestion = "How do I set up prayer reminders?"
     private static let addPrayerAnswer =
-        "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card."
+        "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap the checkmark, \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card."
     private static let tagsAnswer =
         "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap the checkmark, \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want. On a prayer's page, tap a tag to open that tag's prayers. To edit or delete your tags, use the \"Tags\" tab."
     private static let favoritesAnswer =
         "The star marks a card as a favorite. Open a collection on the \"Cards\" tab, then swipe a card to the right, or touch and hold it, and choose \"Favorite\". Choose \"Unfavorite\" the same way to remove the star. Favorite cards sort to the top of their collection."
     private static let remindersAnswer =
-        "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap \"Save\"."
+        "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap the checkmark, \"Save\"."
 
     private var fixtureCopy: URL?
 

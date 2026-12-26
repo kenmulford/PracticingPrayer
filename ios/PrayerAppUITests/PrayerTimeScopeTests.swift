@@ -120,7 +120,8 @@ final class PrayerTimeScopeTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(startButton.isEnabled)
-        XCTAssertEqual(startButton.label, "Start (1)")
+        XCTAssertEqual(startButton.label, "Start")
+        XCTAssertTrue(app.staticTexts["1 selected"].firstMatch.waitForExistence(timeout: 5), "count missing")
     }
 
     func testByTagsStartsSession() throws {

@@ -15,26 +15,29 @@ struct ChooseCardsSheet: View {
         self.onStart = onStart
     }
 
+    static func subtitle(forSelected count: Int) -> String {
+        count == 0 ? "" : String(localized: "\(count) selected")
+    }
+
     var body: some View {
         NavigationStack {
             ScopeLoadView(loader: loader, retry: { Task { await load() } }) { list($0) }
             .pageColor()
             .navigationTitle("Choose Cards")
+            .pageSubtitle(Self.subtitle(forSelected: selected.count))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Search Cards")
-            // Search otherwise hides the navigation bar on iPhone Duo, and the Start count with it.
+            // Search otherwise hides the navigation bar on iPhone Duo, and the selected count with it.
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(role: .close) { dismiss() }
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { onStart(.cards(selected)) } label: {
-                        Text("Start (\(selected.count))").monospacedDigit()
-                    }
-                    .disabled(selected.isEmpty)
-                    .accessibilityIdentifier("PrayerTimeScope_Start")
+                    Button("Start", systemImage: "checkmark", role: .confirm) { onStart(.cards(selected)) }
+                        .disabled(selected.isEmpty)
+                        .accessibilityIdentifier("PrayerTimeScope_Start")
                 }
             }
             .task(id: searchText) { await load() }

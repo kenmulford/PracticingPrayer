@@ -108,6 +108,9 @@ final class QuickAddTests: XCTestCase {
         prayerTitle.tap()
         prayerTitle.typeText("Unsaved")
 
+        XCTAssertEqual(app.buttons["QuickAdd_Cancel"].firstMatch.label, "Close")
+        XCTAssertEqual(app.buttons["QuickAdd_Confirm"].firstMatch.label, "Save")
+
         app.buttons["QuickAdd_Cancel"].firstMatch.tap()
         // On iPad the dialog is a popover that omits the cancel-role "Keep Editing" button.
         let discard = app.buttons["Discard Changes"]

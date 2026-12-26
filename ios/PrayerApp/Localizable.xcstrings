@@ -103,6 +103,9 @@
     "%lld prayers saved" : {
 
     },
+    "%lld selected" : {
+
+    },
     "%lld times since %@" : {
 
     },
@@ -898,7 +901,7 @@
     "Open Settings" : {
 
     },
-    "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card." : {
+    "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap the checkmark, \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card." : {
 
     },
     "Open protected card" : {
@@ -1147,9 +1150,6 @@
     "Start" : {
 
     },
-    "Start (%lld)" : {
-
-    },
     "Start Prayer Time with protected prayers" : {
 
     },
@@ -1180,10 +1180,10 @@
     "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. Prayers show one at a time. Tap \"Next\" and \"Previous\" to move between them, \"Mark Answered\" when a prayer is answered, and \"Close\" to leave. At the end, tap \"Done\". On iPhone, Prayer Time can rotate to landscape while \"Allow Landscape\" is on in \"App Settings\" on the \"Settings\" tab." : {
 
     },
-    "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later." : {
+    "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap the checkmark, \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later." : {
 
     },
-    "Tap the \"Cards\" tab, tap the plus button, \"Add\", then choose \"New Card\". Inside a collection, tap \"Add Card\" instead. Enter a \"Title\" for a person, topic or place, then tap \"Save\". Tap \"Save and Add Another\" to save it and start another card in the same collection." : {
+    "Tap the \"Cards\" tab, tap the plus button, \"Add\", then choose \"New Card\". Inside a collection, tap \"Add Card\" instead. Enter a \"Title\" for a person, topic or place, then tap the checkmark, \"Save\". Tap \"Save and Add Another\" to save it and start another card in the same collection." : {
 
     },
     "Tap the link you received to open it." : {
@@ -1355,7 +1355,7 @@
     "What text should I save?" : {
 
     },
-    "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap \"Save\"." : {
+    "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap the checkmark, \"Save\"." : {
 
     },
     "White" : {
@@ -1379,10 +1379,10 @@
     "Yes. All your data stays on your device. There are no accounts, no cloud sync, and no way for anyone else to see your prayers. Backups are files you control." : {
 
     },
-    "Yes. On the \"Home\" tab, tap \"Prayer Time\" and choose \"By Tags…\". Select one or more tags, then tap \"Start\". \"By Tags…\" appears once at least one unanswered prayer has a tag." : {
+    "Yes. On the \"Home\" tab, tap \"Prayer Time\" and choose \"By Tags…\". Select one or more tags, then tap the checkmark, \"Start\". \"By Tags…\" appears once at least one unanswered prayer has a tag." : {
 
     },
-    "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap \"Save\"." : {
+    "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"." : {
 
     },
     "You've prayed through all your prayers!" : {

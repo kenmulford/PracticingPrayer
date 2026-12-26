@@ -49,13 +49,13 @@ struct CollectionEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(role: .close) {
                         if model.isDirty { showingDiscard = true } else { finish() }
                     }
                     .accessibilityIdentifier("CollectionEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", role: .confirm) {
+                    Button("Save", systemImage: "checkmark", role: .confirm) {
                         failureTitle = "Couldn't Save"
                         Task { await save() }
                     }

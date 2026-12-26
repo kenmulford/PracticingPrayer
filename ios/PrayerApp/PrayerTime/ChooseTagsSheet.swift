@@ -35,11 +35,11 @@ struct ChooseTagsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(role: .close) { dismiss() }
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") { onStart(.tags(selected)) }
+                    Button("Start", systemImage: "checkmark", role: .confirm) { onStart(.tags(selected)) }
                         .disabled(selected.isEmpty || !loader.isLoaded)
                         .accessibilityIdentifier("PrayerTimeScope_Start")
                 }

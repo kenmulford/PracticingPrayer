@@ -39,7 +39,7 @@ struct EnterPinSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) { flow.cancel() }
+                    Button(role: .close) { flow.cancel() }
                         .accessibilityIdentifier("EnterPin_Cancel")
                 }
             }
