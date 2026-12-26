@@ -6,6 +6,8 @@ struct CollectionCardsView: View {
     @Binding var selection: CardsRoute?
     let revision: Int
     let onChange: () -> Void
+    let onEdit: (CardBoxRecord) -> Void
+    let onDelete: (CardBoxRecord) -> Void
 
     @Environment(AppServices.self) private var services
     @State private var load: Result<CardList, any Error>?
@@ -15,18 +17,22 @@ struct CollectionCardsView: View {
     @State private var isWorking = false
     @State private var bulkError: String?
     @State private var isMoving = false
-    @State private var confirmArchive = false
     @State private var confirmDelete = false
     @State private var prayScope: PrayerTimeScope?
     @State private var isAddingCard = false
     @State private var canPrayCollection = false
     @State private var seededSelectMode = false
 
-    init(boxId: Int64, selection: Binding<CardsRoute?>, revision: Int, onChange: @escaping () -> Void) {
+    init(
+        boxId: Int64, selection: Binding<CardsRoute?>, revision: Int, onChange: @escaping () -> Void,
+        onEdit: @escaping (CardBoxRecord) -> Void, onDelete: @escaping (CardBoxRecord) -> Void
+    ) {
         self.boxId = boxId
         _selection = selection
         self.revision = revision
         self.onChange = onChange
+        self.onEdit = onEdit
+        self.onDelete = onDelete
     }
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
@@ -58,7 +64,11 @@ struct CollectionCardsView: View {
             isSelecting: isSelecting, canSelect: canSelect, hasSelection: !selectedIds.isEmpty,
             hasMutable: !mutableItems.isEmpty, isWorking: isWorking,
             start: { isSelecting = true }, done: endSelecting,
-            moveTo: { isMoving = true }, archive: { confirmArchive = true }, delete: { confirmDelete = true })
+            moveTo: { isMoving = true }, archive: archiveSelected, delete: { confirmDelete = true })
+    }
+
+    private var collectionMenu: CollectionMenuState? {
+        isUserCollection ? CollectionMenuState(box: section?.box, edit: onEdit, delete: onDelete) : nil
     }
 
     private var selectionTitle: Text {
@@ -72,7 +82,8 @@ struct CollectionCardsView: View {
             .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                CollectionCardsToolbar(canPray: canPray, pray: pray, addCard: addCard, select: selectState)
+                CollectionCardsToolbar(
+                    canPray: canPray, pray: pray, addCard: addCard, menu: collectionMenu, select: selectState)
             }
             .prayerTimeStart($prayScope)
             .sheet(isPresented: $isAddingCard, onDismiss: onChange) {
@@ -83,12 +94,6 @@ struct CollectionCardsView: View {
             }
             .sheet(isPresented: $isMoving) {
                 MoveToCollectionSheet(collections: moveTargets, currentBoxId: nil, select: moveSelected)
-            }
-            .confirmationDialog("Archive Cards?", isPresented: $confirmArchive, titleVisibility: .visible) {
-                Button("Archive Cards") { archiveSelected() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Archive \(mutableItems.count) cards? You can find them in your Archived Cards collection.")
             }
             .confirmationDialog(
                 Text("Delete \(mutableItems.count) Cards?"), isPresented: $confirmDelete, titleVisibility: .visible

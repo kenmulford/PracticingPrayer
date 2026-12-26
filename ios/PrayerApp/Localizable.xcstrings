@@ -205,35 +205,7 @@
     "Archive" : {
 
     },
-    "Archive %lld cards? You can find them in your Archived Cards collection." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Archive %lld card? You can find it in your Archived Cards collection."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Archive %lld cards? You can find them in your Archived Cards collection."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Archive Card" : {
-
-    },
-    "Archive Cards" : {
-
-    },
-    "Archive Cards?" : {
 
     },
     "Archived %lld cards" : {

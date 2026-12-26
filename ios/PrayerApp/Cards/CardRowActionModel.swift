@@ -25,6 +25,9 @@ extension CardRowAction {
         }
     }
 
+    /// The long press menu's Delete asks first, so it ends in an ellipsis. The swipe button keeps the short word.
+    var menuTitle: LocalizedStringResource { self == .delete ? "Delete…" : title }
+
     var icon: CardRowIcon {
         switch self {
         case .pray: .prayingHands
@@ -44,14 +47,16 @@ final class CardRowActionModel {
     private let title: String
     private let isFavorite: Bool
     private let isArchived: Bool
-    private let isLocked: Bool
+    private let isSystem: Bool
+    private let isMasked: Bool
     private let activePrayerCount: Int
 
     init(title: String, isFavorite: Bool, isArchived: Bool, isSystem: Bool, isMasked: Bool, activePrayerCount: Int) {
         self.title = title
         self.isFavorite = isFavorite
         self.isArchived = isArchived
-        self.isLocked = isSystem || isMasked
+        self.isSystem = isSystem
+        self.isMasked = isMasked
         self.activePrayerCount = activePrayerCount
     }
 
@@ -66,15 +71,19 @@ final class CardRowActionModel {
     private var favoriteAction: CardRowAction { isFavorite ? .unfavorite : .favorite }
     private var archiveAction: CardRowAction { isArchived ? .unarchive : .archive }
 
+    /// An unavailable item is left out, not disabled. The Quick Add card can only be prayed for and moved.
     var menuActions: [CardRowAction] {
-        isLocked ? [] : [.pray, favoriteAction, .edit, .moveTo, archiveAction, .delete]
+        guard !isMasked else { return [] }
+        let pray: [CardRowAction] = activePrayerCount > 0 ? [.pray] : []
+        let rest: [CardRowAction] = isSystem ? [.moveTo] : [.edit, favoriteAction, .moveTo, archiveAction, .delete]
+        return pray + rest
     }
 
-    var canPray: Bool { activePrayerCount > 0 }
+    private var hasSwipeActions: Bool { !isSystem && !isMasked }
 
-    var leadingActions: [CardRowAction] { isLocked ? [] : [favoriteAction] }
+    var leadingActions: [CardRowAction] { hasSwipeActions ? [favoriteAction] : [] }
 
-    var trailingActions: [CardRowAction] { isLocked ? [] : [archiveAction, .delete] }
+    var trailingActions: [CardRowAction] { hasSwipeActions ? [archiveAction, .delete] : [] }
 
     var deleteMessage: String {
         switch activePrayerCount {

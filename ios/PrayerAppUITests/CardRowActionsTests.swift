@@ -113,6 +113,40 @@ final class CardRowActionsTests: XCTestCase {
         XCTAssertTrue(element(app, labelStartingWith: "RowSwipeDelete").waitForNonExistence(timeout: 10))
     }
 
+    private func openMenu(_ app: XCUIApplication, row title: String) throws {
+        let row = element(app, labelStartingWith: title)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) row missing")
+        let framesBefore = app.collectionViewFrames()
+        row.press(forDuration: 1.0)
+        _ = try XCTUnwrap(app.openedMenuCollectionView(excluding: framesBefore), "Row menu did not open")
+    }
+
+    // With no active prayer, Pray is left out and Share leads the menu, disabled.
+    func testLongPressMenuOrderWithoutActivePrayers() throws {
+        let database = try prepareDatabase([insertCard("RowMenu")])
+        let app = launch(database: database, arguments: rowArguments())
+        waitForList(app)
+        try openMenu(app, row: "RowMenu")
+        let items = ["Share", "Edit", "Favorite", "Move To…", "Archive", "Delete…"].map { app.buttons[$0].firstMatch }
+        XCTAssertTrue(items[0].waitForExistence(timeout: 5))
+        XCTAssertTrue(items.allSatisfy { $0.exists }, "missing menu item")
+        let positions = items.map { $0.frame.minY }
+        XCTAssertEqual(positions, positions.sorted(), "menu out of order: \(positions)")
+        XCTAssertFalse(items[0].isEnabled, "there is no active prayer to share")
+        XCTAssertFalse(app.buttons["Pray"].exists, "Pray must be left out")
+    }
+
+    func testQuickAddMenuHasNoEditArchiveOrDelete() throws {
+        let database = try prepareDatabase()
+        let app = launch(database: database, arguments: rowArguments())
+        waitForList(app, collection: "System")
+        try openMenu(app, row: "Quick Add")
+        XCTAssertTrue(app.buttons["Move To…"].waitForExistence(timeout: 5))
+        for hidden in ["Edit", "Favorite", "Unfavorite", "Archive", "Delete…"] {
+            XCTAssertFalse(app.buttons[hidden].exists, "\(hidden) must be left out")
+        }
+    }
+
     func testSystemCardHasNoSwipe() throws {
         let database = try prepareDatabase()
         let app = launch(database: database, arguments: rowArguments())

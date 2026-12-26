@@ -62,9 +62,6 @@ struct CardsView: View {
                         isSessionUnlocked: isSessionUnlocked
                     ) { _ in }
                 }
-                .sheet(item: $collectionEditor, onDismiss: reloadAfterCollectionChange) { target in
-                    CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
-                }
                 .prayerTimeStart($collectionPrayScope)
         } content: {
             contentColumn
@@ -78,6 +75,10 @@ struct CardsView: View {
             }
         }
         .detailEditorSheets()
+        // On the split view and not in a column, so folding a Duo keeps the typed name.
+        .sheet(item: $collectionEditor, onDismiss: reloadAfterCollectionChange) { target in
+            CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
+        }
         .collectionDeleteFlow(target: $collectionToDelete, onDeleted: reloadAfterCollectionChange)
         .onAppear {
             bannerDismissed = services.preferences.collectionsBannerDismissed
@@ -224,7 +225,10 @@ struct CardsView: View {
     @ViewBuilder
     private var contentColumn: some View {
         if let id = collectionSelection {
-            CollectionCardsView(boxId: id, selection: $selection, revision: listRevision, onChange: reload)
+            CollectionCardsView(
+                boxId: id, selection: $selection, revision: listRevision, onChange: reload,
+                onEdit: { collectionEditor = CollectionEditorTarget(record: $0) },
+                onDelete: { collectionToDelete = $0 })
         } else {
             ContentUnavailableView("Select a Collection", systemImage: "folder")
         }
@@ -354,6 +358,8 @@ struct CardsView: View {
         }
         if let id = collectionSelection, case .success = load, !rootSections.contains(id) {
             collectionSelection = nil
+            // Compact width would otherwise stay on the empty cards column.
+            compactColumn = .sidebar
         }
         prayableCollectionIds = Set(
             ((try? PrayerTimeLauncher(database: services.database).collectionOptions(isSessionUnlocked: isSessionUnlocked)) ?? [])

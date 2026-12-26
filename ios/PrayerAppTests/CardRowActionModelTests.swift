@@ -38,35 +38,46 @@ private func model(
 @MainActor
 @Suite struct CardRowActionModelTests {
     @Test func activeCardActions() {
-        let m = model()
-        #expect(m.menuActions == [.pray, .favorite, .edit, .moveTo, .archive, .delete])
+        let m = model(count: 1)
+        #expect(m.menuActions == [.pray, .edit, .favorite, .moveTo, .archive, .delete])
         #expect(m.leadingActions == [.favorite])
         #expect(m.trailingActions == [.archive, .delete])
     }
 
     @Test func favoritedArchivedCardActions() {
-        let m = model(favorite: true, archived: true)
-        #expect(m.menuActions == [.pray, .unfavorite, .edit, .moveTo, .unarchive, .delete])
+        let m = model(favorite: true, archived: true, count: 1)
+        #expect(m.menuActions == [.pray, .edit, .unfavorite, .moveTo, .unarchive, .delete])
         #expect(m.leadingActions == [.unfavorite])
         #expect(m.trailingActions == [.unarchive, .delete])
     }
 
-    @Test func prayDisabledWithoutActivePrayers() {
-        #expect(!model(count: 0).canPray)
-        #expect(model(count: 1).canPray)
+    @Test func `A card with no active prayers leaves Pray out of its menu`() {
+        #expect(model(count: 0).menuActions == [.edit, .favorite, .moveTo, .archive, .delete])
+    }
+
+    @Test func `Only the menu's delete item ends in an ellipsis`() {
+        #expect(String(localized: CardRowAction.delete.menuTitle) == "Delete…")
+        #expect(String(localized: CardRowAction.delete.title) == "Delete")
+        #expect(String(localized: CardRowAction.moveTo.menuTitle) == "Move To…")
+        #expect(String(localized: CardRowAction.edit.menuTitle) == "Edit")
     }
 
     @Test func `Pray is the only card action with the praying hands`() {
         #expect(CardRowAction.allCases.filter { $0.icon == .prayingHands } == [.pray])
     }
 
-    @Test func systemCardHasNoActions() {
-        let m = model(system: true)
-        #expect(m.menuActions.isEmpty && m.leadingActions.isEmpty && m.trailingActions.isEmpty)
+    @Test(arguments: [(0, [CardRowAction.moveTo]), (2, [.pray, .moveTo])])
+    func `The Quick Add card offers Move To, and Pray with an active prayer, and no swipe action`(
+        count: Int, menu: [CardRowAction]
+    ) {
+        let m = model(system: true, count: count)
+        #expect(m.menuActions == menu)
+        #expect(m.leadingActions.isEmpty && m.trailingActions.isEmpty)
     }
 
-    @Test func maskedCardHasNoActions() {
-        let m = model(masked: true)
+    @Test(arguments: [false, true])
+    func `A masked card has no actions`(system: Bool) {
+        let m = model(system: system, masked: true, count: 1)
         #expect(m.menuActions.isEmpty && m.leadingActions.isEmpty && m.trailingActions.isEmpty)
     }
 

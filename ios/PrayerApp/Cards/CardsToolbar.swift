@@ -59,10 +59,20 @@ struct CardsToolbar: ToolbarContent {
     }
 }
 
+/// What More offers in a person's own collection, beside Select Cards.
+struct CollectionMenuState {
+    /// Nil until the collection loads, which disables both items.
+    let box: CardBoxRecord?
+    let edit: (CardBoxRecord) -> Void
+    let delete: (CardBoxRecord) -> Void
+}
+
 struct CollectionCardsToolbar: ToolbarContent {
     let canPray: Bool
     let pray: () -> Void
     let addCard: () -> Void
+    /// Nil for Loose Cards and system collections, which get a Select Cards button in place of More.
+    let menu: CollectionMenuState?
     let select: CardsSelectState
 
     var body: some ToolbarContent {
@@ -77,31 +87,30 @@ struct CollectionCardsToolbar: ToolbarContent {
         } else if #available(iOS 27, *) {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 prayButton
-                moreMenu
+                moreItem
             }
             .visibilityPriority(.high)
-            ToolbarItem(placement: .topBarTrailing) { addButton }
-                .visibilityPriority(.high)
+            ToolbarItem(placement: .topBarPinnedTrailing) { addButton }
         } else {
             ToolbarItem(placement: .topBarTrailing) { prayButton }
-            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            ToolbarItem(placement: .topBarTrailing) { moreItem }
             ToolbarItem(placement: .topBarTrailing) { addButton }
         }
     }
 
     private var doneItem: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
-            Button("Done", action: select.done).disabled(select.isWorking)
+            Button("Done", role: .confirm, action: select.done).disabled(select.isWorking)
         }
     }
 
     @ViewBuilder
     private var bulkButtons: some View {
-        Button("Move To…", systemImage: "folder", action: select.moveTo)
+        Button("Move To…", action: select.moveTo)
             .disabled(!select.hasSelection || select.isWorking)
-        Button("Archive", systemImage: "archivebox", action: select.archive)
+        Button("Archive", action: select.archive)
             .disabled(!select.hasMutable || select.isWorking)
-        Button("Delete", systemImage: "trash", role: .destructive, action: select.delete)
+        Button("Delete", role: .destructive, action: select.delete)
             .disabled(!select.hasMutable || select.isWorking)
     }
 
@@ -110,11 +119,28 @@ struct CollectionCardsToolbar: ToolbarContent {
             .disabled(!canPray)
     }
 
-    private var moreMenu: some View {
-        Menu("More", systemImage: "ellipsis.circle") {
-            Button("Select Cards", systemImage: "checkmark.circle", action: select.start)
-                .disabled(!select.canSelect)
+    @ViewBuilder
+    private var moreItem: some View {
+        if let menu {
+            Menu("More", systemImage: "ellipsis") {
+                selectButton
+                Button("Edit Collection", systemImage: "pencil") {
+                    if let box = menu.box { menu.edit(box) }
+                }
+                .disabled(menu.box == nil)
+                Button("Delete Collection…", systemImage: "trash", role: .destructive) {
+                    if let box = menu.box { menu.delete(box) }
+                }
+                .disabled(menu.box == nil)
+            }
+        } else {
+            selectButton
         }
+    }
+
+    private var selectButton: some View {
+        Button("Select Cards", systemImage: "checkmark.circle", action: select.start)
+            .disabled(!select.canSelect)
     }
 
     private var addButton: some View {

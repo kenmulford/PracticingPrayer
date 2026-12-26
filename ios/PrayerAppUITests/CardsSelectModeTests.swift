@@ -142,6 +142,16 @@ final class CardsSelectModeTests: XCTestCase {
         XCTAssertFalse(button(app, "Delete").isEnabled, "a system card cannot be deleted")
     }
 
+    func testArchiveDoesNotAsk() throws {
+        let database = try prepareDatabase([insertCard("SelectArchive")])
+        let app = launch(database: database, arguments: standardArguments())
+        waitForList(app, row: "SelectArchive")
+        tap(app, row: "SelectArchive")
+        button(app, "Archive").tap()
+        XCTAssertTrue(element(app, labelStartingWith: "SelectArchive").waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Archive Cards?"].exists)
+    }
+
     func testDeleteNamesCounts() throws {
         let database = try prepareDatabase([
             insertCard("SelectDelete One"), insertCard("SelectDelete Two"),

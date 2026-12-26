@@ -130,6 +130,61 @@ final class CollectionCardsTests: XCTestCase {
         XCTAssertLessThan(more.frame.minX, add.frame.minX)
     }
 
+    private func openCollectionMore(_ app: XCUIApplication) throws -> XCUIElement {
+        let more = app.buttons["More"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        let framesBefore = app.collectionViewFrames()
+        more.tap()
+        return try XCTUnwrap(app.openedMenuCollectionView(excluding: framesBefore), "More menu did not open")
+    }
+
+    func testMoreHoldsSelectEditAndDeleteInOrder() throws {
+        let app = launch(database: try prepareDatabase([insertBox("A CollectionCardsMore")]))
+        app.openCollection("A CollectionCardsMore")
+        _ = try openCollectionMore(app)
+        let items = ["Select Cards", "Edit Collection", "Delete Collection…"].map { app.buttons[$0].firstMatch }
+        XCTAssertTrue(items[0].waitForExistence(timeout: 5))
+        XCTAssertTrue(items.allSatisfy { $0.exists }, "missing menu item")
+        let positions = items.map { $0.frame.minY }
+        XCTAssertEqual(positions, positions.sorted(), "menu out of order: \(positions)")
+        XCTAssertFalse(items[0].isEnabled, "an empty collection has no card to select")
+        XCTAssertTrue(items[1].isEnabled)
+        XCTAssertTrue(items[2].isEnabled)
+    }
+
+    func testLooseCardsHasSelectButtonAndNoMore() throws {
+        let app = launch(database: try prepareDatabase([insertCard("SelectButtonCard")]))
+        app.openCollection("Loose Cards")
+        XCTAssertTrue(app.buttons["Select Cards"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["More"].exists)
+    }
+
+    func testEditCollectionShowsNewName() throws {
+        let app = launch(database: try prepareDatabase([insertBox("A CollectionCardsRename")]))
+        app.openCollection("A CollectionCardsRename")
+        _ = try openCollectionMore(app)
+        app.buttons["Edit Collection"].firstMatch.tap()
+        let name = app.textFields["CollectionEditor_Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        // A tap at the trailing edge puts the caret after the old name.
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        name.typeText(" Renamed")
+        app.buttons["CollectionEditor_Confirm"].tap()
+        XCTAssertTrue(app.navigationBars["A CollectionCardsRename Renamed"].waitForExistence(timeout: 10))
+    }
+
+    func testDeleteCollectionReturnsToCollections() throws {
+        let app = launch(database: try prepareDatabase([insertBox("A CollectionCardsDelete")]))
+        app.openCollection("A CollectionCardsDelete")
+        _ = try openCollectionMore(app)
+        app.buttons["Delete Collection…"].firstMatch.tap()
+        let unassign = app.buttons["Unassign Cards"]
+        XCTAssertTrue(unassign.waitForExistence(timeout: 10))
+        unassign.tap()
+        XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, labelStartingWith: "A CollectionCardsDelete").exists)
+    }
+
     func testPrayStartsCollectionSession() throws {
         let app = launch(database: try prepareDatabase([
             insertBox("A CollectionCardsPray"), insertCard("PrayCard", box: "A CollectionCardsPray"),
