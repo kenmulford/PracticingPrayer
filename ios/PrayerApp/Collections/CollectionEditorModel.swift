@@ -59,16 +59,18 @@ final class CollectionEditorModel {
         box.protectAllCards && box.cardProtectionMode != .unprotected
     }
 
-    func save(now: Date = .now, ownerVerified: Bool = false) -> Bool {
+    func save(now: Date = .now, ownerVerified: Bool = false, isSessionUnlocked: Bool = false) -> Bool {
         guard canSave else { return false }
         let store = CollectionStore(database: database)
         do {
             let id: Int64
             if let original {
                 id = original.id
-                if isNameDirty { try store.rename(id: id, to: name, now: now) }
+                if isNameDirty {
+                    try store.rename(id: id, to: name, now: now, isSessionUnlocked: isSessionUnlocked)
+                }
             } else {
-                id = try store.create(name: name, now: now).id
+                id = try store.create(name: name, now: now, isSessionUnlocked: isSessionUnlocked).id
             }
             if isNew ? protectAllCards : isProtectionDirty {
                 try store.setProtection(

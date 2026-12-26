@@ -5,8 +5,8 @@ struct CollectionsView: View {
     @Environment(AppServices.self) private var services
     var onChange: () -> Void = {}
 
-    private struct Loaded {
-        let collections: [CardBoxRecord]
+    struct Loaded {
+        let collections: [ListedCollection]
         let counts: [Int64: Int]
     }
 
@@ -44,7 +44,7 @@ struct CollectionsView: View {
             } message: {
                 Text(deleteError ?? "")
             }
-            .task { reload() }
+            .task(id: services.confidential.isUnlocked) { reload() }
     }
 
     private var addButton: some View {
@@ -70,15 +70,16 @@ struct CollectionsView: View {
     }
 
     private func list(_ loaded: Loaded) -> some View {
-        let user = loaded.collections.filter { !$0.isSystem }
+        let user = loaded.collections.filter { !$0.box.isSystem }
         return List {
             Section {
-                ForEach(loaded.collections, id: \.id) { box in
+                ForEach(loaded.collections) { collection in
+                    let box = collection.box
                     if box.isSystem {
-                        row(box, trailing: Text("System"))
+                        row(collection, trailing: Text("System"))
                     } else {
                         Button { editor = EditorTarget(record: box) } label: {
-                            row(box, trailing: Text("\(loaded.counts[box.id] ?? 0) cards"))
+                            row(collection, trailing: Text("\(loaded.counts[box.id] ?? 0) cards"))
                         }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing) {
@@ -101,9 +102,9 @@ struct CollectionsView: View {
         }
     }
 
-    private func row(_ box: CardBoxRecord, trailing: Text) -> some View {
+    private func row(_ collection: ListedCollection, trailing: Text) -> some View {
         HStack {
-            Text(box.name)
+            CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
             Spacer()
             trailing
                 .foregroundStyle(.secondary)
@@ -140,13 +141,17 @@ struct CollectionsView: View {
         showingDelete = true
     }
 
+    static func loaded(_ database: PrayerDatabase, isSessionUnlocked: Bool) throws -> Loaded {
+        let boxes = try CollectionStore(database: database).collections()
+        let sections = try database.cardList(isSessionUnlocked: isSessionUnlocked).sections
+        return Loaded(
+            collections: CollectionProtection.listed(boxes, isSessionUnlocked: isSessionUnlocked),
+            counts: Dictionary(sections.map { ($0.boxId, $0.cards.count) }, uniquingKeysWith: +))
+    }
+
     private func reload() {
         load = Result {
-            let collections = try CollectionStore(database: services.database).collections()
-            let sections = try services.database.cardList(isSessionUnlocked: services.confidential.isUnlocked).sections
-            return Loaded(
-                collections: collections,
-                counts: Dictionary(sections.map { ($0.boxId, $0.cards.count) }, uniquingKeysWith: +))
+            try Self.loaded(services.database, isSessionUnlocked: services.confidential.isUnlocked)
         }
     }
 

@@ -145,7 +145,7 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         if: steps.changes.outputs.swift == 'true'
         with:
-          xcode-version: '27.0'
+          xcode-version: '27.1' # reservedRegions needs the iOS 27.1 SDK to compile
 
       - name: Build native app (Release, unsigned)
         if: steps.changes.outputs.swift == 'true'

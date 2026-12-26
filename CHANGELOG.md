@@ -2,6 +2,20 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Data Loss and Privacy
+
+- #473 Reset the app from RestoreFlow.restore so a restore never leaves the tabs on a closed database
+- #474 Declare the .pcrd backup type so backup files can be selected in the restore picker
+- #476 Check and prepare a backup on a separate copy in PrayerKit before the current data is touched
+- #477 Keep the old database file through the swap and put it back when the restored one doesn't open
+- #478 Add launch recovery of a leftover database file to PrayerKit
+- #479 Use the safe restore and launch recovery in the app so a failed restore never loses data
+- #480 Ask for the backup passphrase in a sheet and open the share sheet when it closes
+- #481 Check the restore passphrase before replacing anything and show the restore result as a message
+- #482 Leave Hidden collections out of every list while locked and mark Locked ones with a lock
+- #483 Save a collection name that a Hidden collection uses without revealing it while locked
+- #484 Keep unsaved text, focus and selection when a Duo is unfolded or folded
+
 ## 2.0.0 UX Feedback
 
 **Theme:** Changes from hand use of TestFlight build 1001. The Cards tab opens on Collections in a three-column layout with 1.7.2-style card tiles, and protected collections stay locked on every surface. Lands on `ios-2.0-refactor`, not a release.

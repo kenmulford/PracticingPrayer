@@ -4,10 +4,10 @@ import PrayerKit
 
 @Observable
 final class CardDetailModel {
-    @ObservationIgnored private let cardId: Int64
+    @ObservationIgnored let cardId: Int64
     @ObservationIgnored private let database: PrayerDatabase
     @ObservationIgnored private let preferences: AppPreferences
-    @ObservationIgnored private let isSessionUnlocked: Bool
+    @ObservationIgnored private var isSessionUnlocked: Bool
 
     private(set) var card: PrayerCardRecord?
     private(set) var collectionName = ""
@@ -28,7 +28,9 @@ final class CardDetailModel {
     var canPray: Bool { activePrayerCount > 0 }
     private(set) var activePrayers: [PrayerRequestRecord] = []
     private(set) var answeredPrayers: [PrayerRequestRecord] = []
-    private(set) var moveTargets: [CardBoxRecord] = []
+    private(set) var moveTargets: [ListedCollection] = []
+    /// Set once a loaded card is gone from the database, so its page closes: a save from it would fail.
+    private(set) var isCardDeleted = false
 
     init(cardId: Int64, database: PrayerDatabase, preferences: AppPreferences, isSessionUnlocked: Bool = false) {
         self.isSessionUnlocked = isSessionUnlocked
@@ -37,17 +39,32 @@ final class CardDetailModel {
         self.preferences = preferences
     }
 
+    func setSessionUnlocked(_ unlocked: Bool) {
+        guard unlocked != isSessionUnlocked else { return }
+        isSessionUnlocked = unlocked
+        load()
+    }
+
     func load() {
         do {
             let id = cardId
-            let list = try database.cardList(isSessionUnlocked: isSessionUnlocked)
-            let found = list.sections.lazy.compactMap { section in
-                section.cards.first { $0.card.id == id }.map { (section, $0.card) }
-            }.first
-            guard let (section, record) = found else { return }
+            // Read before the card: a locked list leaves out the cards of a Hidden collection.
+            moveTargets = try CollectionProtection.moveTargets(database, isSessionUnlocked: isSessionUnlocked)
+            var found = find(id, in: try database.cardList(isSessionUnlocked: isSessionUnlocked))
+            // A page already showing the card keeps reading it once its collection turns Hidden. Stale or masked
+            // fields would otherwise be written back by the next save from this page.
+            if card != nil, found?.item.isMasked ?? true {
+                guard let stored = find(id, in: try database.cardList(isSessionUnlocked: true)) else {
+                    isCardDeleted = true
+                    return
+                }
+                if isHidden(stored.section.box) { found = stored }
+            }
+            guard let (section, item) = found else { return }
+            let record = item.card
             card = record
             isProtected = !ShareItemBuilder.isShareable(record, box: section.box)
-            collectionName = section.box?.name ?? String(localized: "Loose Cards")
+            collectionName = isHidden(section.box) ? "" : section.box?.name ?? String(localized: "Loose Cards")
 
             let all = try PrayerStore(database: database).prayers(cardId: cardId).map(\.record)
             prayerCount = all.count
@@ -62,13 +79,19 @@ final class CardDetailModel {
             let matching = query.isEmpty ? all : all.filter { $0.title.range(of: query, options: .caseInsensitive) != nil }
             activePrayers = matching.filter { !$0.isAnswered }
             answeredPrayers = matching.filter(\.isAnswered)
-
-            moveTargets = try CollectionStore(database: database).collections()
-                .filter { !$0.isSystem }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func isHidden(_ box: CardBoxRecord?) -> Bool {
+        CollectionProtection.rootState(of: box, isSessionUnlocked: isSessionUnlocked) == .hidden
+    }
+
+    private func find(_ id: Int64, in list: CardList) -> (section: CardSection, item: CardListItem)? {
+        list.sections.lazy.compactMap { section in
+            section.cards.first { $0.card.id == id }.map { (section: section, item: $0) }
+        }.first
     }
 
     private var mutations: CardMutations { CardMutations(database: database, preferences: preferences) }

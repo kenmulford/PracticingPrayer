@@ -1,15 +1,36 @@
 import Foundation
+import GRDB
 
 public enum BackupArchiveError: Error, Equatable {
     case invalidBackup
+    case insufficientStorage
+    case putBackFailed
 }
 
 public struct BackupRestoreResult: Equatable, Sendable {
     public let confidentialPayload: Data?
 }
 
+public struct BackupSwap: Equatable, Sendable {
+    let databaseURL: URL
+    /// Nil when there was no live database.
+    let oldURL: URL?
+}
+
+public struct BackupPrepareResult: Equatable, Sendable {
+    public let copyURL: URL
+    public let protectedCardsLeftOut: Bool
+}
+
 public struct BackupInspection: Equatable, Sendable {
     public let confidentialPayload: Data?
+}
+
+public enum LeftoverRecovery: Equatable, Sendable {
+    case noLeftover
+    case putBack
+    case keptBoth
+    case currentUnreadable
 }
 
 /// The `.pcrd` backup container, a ZIP archive shared with the MAUI app (`BackupService`).
@@ -56,58 +77,302 @@ public enum BackupArchive {
 
     /// Validates the archive and returns its confidential blob without touching any database.
     public static func inspect(archiveURL: URL) throws -> BackupInspection {
-        let parsed: [String: Data]
-        do {
-            parsed = try entries(of: Data(contentsOf: archiveURL))
-        } catch {
-            throw BackupArchiveError.invalidBackup
-        }
+        let parsed = try entries(at: archiveURL)
         guard parsed[databaseEntry] != nil else { throw BackupArchiveError.invalidBackup }
         return BackupInspection(confidentialPayload: parsed[confidentialEntry])
     }
 
+    private static func entries(at archiveURL: URL) throws -> [String: Data] {
+        do {
+            return try entries(of: Data(contentsOf: archiveURL))
+        } catch {
+            throw BackupArchiveError.invalidBackup
+        }
+    }
+
+    /// The caller has closed the live database. It is replaced only once `upkeep` has run on the
+    /// restored one.
     public static func restore(
         archiveURL: URL,
         databaseURL: URL,
         upkeep: (PrayerDatabase) throws -> Void = { try SchemaUpkeep.run(on: $0) }
     ) throws -> BackupRestoreResult {
-        let parsed: [String: Data]
+        let inspection = try inspect(archiveURL: archiveURL)
+        // This signature carries no free-space figure; a full disk still fails the write of the copy.
+        let prepared = try prepare(archiveURL: archiveURL, databaseURL: databaseURL, availableBytes: .max)
+        let swap = try swapIn(preparedURL: prepared.copyURL, databaseURL: databaseURL)
         do {
-            parsed = try entries(of: Data(contentsOf: archiveURL))
-        } catch {
-            throw BackupArchiveError.invalidBackup
-        }
-        guard let database = parsed[databaseEntry] else { throw BackupArchiveError.invalidBackup }
-
-        let fileManager = FileManager.default
-        let directory = databaseURL.deletingLastPathComponent()
-        let restoreURL = directory.appendingPathComponent(restoreName)
-        let backupURL = directory.appendingPathComponent(backupName)
-        try? fileManager.removeItem(at: restoreURL)
-        try? fileManager.removeItem(at: backupURL)
-        try database.write(to: restoreURL)
-
-        let hadLive = fileManager.fileExists(atPath: databaseURL.path)
-        var opened: PrayerDatabase?
-        do {
-            if hadLive { try fileManager.moveItem(at: databaseURL, to: backupURL) }
-            try fileManager.moveItem(at: restoreURL, to: databaseURL)
             let restored = try PrayerDatabase(path: databaseURL.path)
-            opened = restored
+            defer { try? restored.close() }
             try upkeep(restored)
             try restored.close()
-            opened = nil
         } catch {
-            try? opened?.close()
-            try? fileManager.removeItem(at: restoreURL)
-            if hadLive, fileManager.fileExists(atPath: backupURL.path) {
-                try? fileManager.removeItem(at: databaseURL)
-                try? fileManager.moveItem(at: backupURL, to: databaseURL)
-            }
+            try putBack(swap)
             throw error
         }
-        try? fileManager.removeItem(at: backupURL)
-        return BackupRestoreResult(confidentialPayload: parsed[confidentialEntry])
+        finish(swap)
+        return BackupRestoreResult(confidentialPayload: inspection.confidentialPayload)
+    }
+
+    // MARK: Swap
+
+    /// Puts the closed copy at `databaseURL` and keeps the old file until `finish` or `putBack`.
+    /// The caller has closed the live database. On a throw the copy is removed.
+    public static func swapIn(preparedURL: URL, databaseURL: URL) throws -> BackupSwap {
+        let fileManager = FileManager.default
+        let backupURL = leftoverURL(beside: databaseURL)
+        do {
+            // A leftover can be the only copy of someone's data.
+            if fileManager.fileExists(atPath: backupURL.path) { _ = try moveToKeptName(backupURL) }
+            try foldSidecars(into: databaseURL)
+            let oldURL = fileManager.fileExists(atPath: databaseURL.path) ? backupURL : nil
+            if let oldURL { try fileManager.moveItem(at: databaseURL, to: oldURL) }
+            let swap = BackupSwap(databaseURL: databaseURL, oldURL: oldURL)
+            do {
+                try fileManager.moveItem(at: preparedURL, to: databaseURL)
+            } catch {
+                if oldURL != nil { try putBack(swap) }
+                throw error
+            }
+            return swap
+        } catch {
+            removeDatabaseFiles(at: preparedURL)
+            throw error
+        }
+    }
+
+    /// Removes the old file. Call it once the restored database has opened.
+    public static func finish(_ swap: BackupSwap) {
+        if let oldURL = swap.oldURL { try? FileManager.default.removeItem(at: oldURL) }
+    }
+
+    /// Removes the restored database, which the caller has closed, and returns the old file to its
+    /// place. When the move fails the database path stays empty and the old file keeps its name.
+    public static func putBack(_ swap: BackupSwap) throws {
+        let fileManager = FileManager.default
+        do {
+            if let oldURL = swap.oldURL, !fileManager.fileExists(atPath: oldURL.path) {
+                throw BackupArchiveError.putBackFailed
+            }
+            // A journal left by the restored database would be replayed into the old one.
+            for suffix in ["-journal", "-wal", "-shm", ""] {
+                let path = swap.databaseURL.path + suffix
+                if fileManager.fileExists(atPath: path) { try fileManager.removeItem(atPath: path) }
+            }
+            if let oldURL = swap.oldURL { try fileManager.moveItem(at: oldURL, to: swap.databaseURL) }
+        } catch {
+            throw BackupArchiveError.putBackFailed
+        }
+    }
+
+    /// Only the main file of a closed database moves. A -wal or journal left at its path would be replayed
+    /// into the file that takes its place, so SQLite first writes what they hold into the main file.
+    private static func foldSidecars(into url: URL) throws {
+        let fileManager = FileManager.default
+        let sidecars = ["-journal", "-wal", "-shm"].map { url.path + $0 }
+        guard fileManager.fileExists(atPath: url.path), sidecars.contains(where: fileManager.fileExists) else { return }
+        let database = try PrayerDatabase(path: url.path)
+        do {
+            try database.dbQueue.writeWithoutTransaction { db in
+                // SQLite answers with the mode in force, which stays the old one when it can't switch.
+                guard try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE") == "delete" else {
+                    throw DatabaseError(resultCode: .SQLITE_BUSY)
+                }
+            }
+        } catch {
+            try? database.close()
+            throw error
+        }
+        try database.close()
+        for path in sidecars where fileManager.fileExists(atPath: path) { try fileManager.removeItem(atPath: path) }
+    }
+
+    static func moveToKeptName(_ url: URL) throws -> URL {
+        let kept = url.deletingLastPathComponent()
+            .appendingPathComponent("prayer_app_kept_\(UUID().uuidString).db")
+        try FileManager.default.moveItem(at: url, to: kept)
+        return kept
+    }
+
+    private static func leftoverURL(beside databaseURL: URL) -> URL {
+        databaseURL.deletingLastPathComponent().appendingPathComponent(backupName)
+    }
+
+    // MARK: Launch recovery
+
+    /// Run before anything opens or creates the database. A leftover replaces the current database
+    /// only when that is missing, or holds nothing the person added while the leftover does.
+    public static func recoverLeftover(databaseURL: URL) throws -> LeftoverRecovery {
+        let fileManager = FileManager.default
+        let leftover = leftoverURL(beside: databaseURL)
+        guard fileManager.fileExists(atPath: leftover.path) else { return .noLeftover }
+        let hasCurrent = fileManager.fileExists(atPath: databaseURL.path)
+        if hasCurrent {
+            guard let currentHoldsContent = try holdsAddedContent(at: databaseURL) else { return .currentUnreadable }
+            if currentHoldsContent { return .keptBoth }
+            guard try holdsAddedContent(at: leftover, checkingIntegrity: true) == true else { return .keptBoth }
+        }
+        do {
+            // A stop between the two moves leaves no database, so the next run puts the leftover back.
+            if hasCurrent {
+                try foldSidecars(into: databaseURL)
+                _ = try moveToKeptName(databaseURL)
+            }
+            try fileManager.moveItem(at: leftover, to: databaseURL)
+        } catch {
+            throw BackupArchiveError.putBackFailed
+        }
+        return .putBack
+    }
+
+    /// Sets a leftover aside so that no later run puts it back. Run it only after `keptBoth`, once
+    /// the current database has opened.
+    public static func keepLeftover(databaseURL: URL) throws {
+        let leftover = leftoverURL(beside: databaseURL)
+        if FileManager.default.fileExists(atPath: leftover.path) { _ = try moveToKeptName(leftover) }
+    }
+
+    /// Nil when the file can't be opened or read. A failed close throws, because no file may move
+    /// under an open connection.
+    private static func holdsAddedContent(at url: URL, checkingIntegrity: Bool = false) throws -> Bool? {
+        guard let database = try? PrayerDatabase(path: url.path) else { return nil }
+        let holds = try? database.dbQueue.read { db -> Bool in
+            if checkingIntegrity, try String.fetchAll(db, sql: "PRAGMA integrity_check") != ["ok"] {
+                throw BackupArchiveError.invalidBackup
+            }
+            // No upkeep has run yet, so a table or its IsSystem column can be missing.
+            let prayers = PrayerRequestRecord.databaseTableName
+            if try db.tableExists(prayers), try Row.fetchOne(db, sql: "SELECT 1 FROM \(prayers)") != nil {
+                return true
+            }
+            for table in [PrayerCardRecord.databaseTableName, CardBoxRecord.databaseTableName]
+            where try db.tableExists(table) {
+                let hasFlag = try db.columns(in: table).contains { $0.name == "IsSystem" }
+                let filter = hasFlag ? " WHERE IsSystem IS NOT 1" : ""
+                if try Row.fetchOne(db, sql: "SELECT 1 FROM \(table)\(filter)") != nil { return true }
+            }
+            return false
+        }
+        try database.close()
+        return holds
+    }
+
+    // MARK: Prepare
+
+    /// Builds a checked and upgraded copy of the backup beside `databaseURL`, which is only ever
+    /// measured. On a throw the copy is removed.
+    public static func prepare(
+        archiveURL: URL,
+        databaseURL: URL,
+        confidential: ConfidentialExportPayload? = nil,
+        availableBytes: Int64,
+        upkeep: (PrayerDatabase) throws -> Void = BackupArchive.prepareUpkeep
+    ) throws -> BackupPrepareResult {
+        let copyURL = databaseURL.deletingLastPathComponent().appendingPathComponent(restoreName)
+        // Before the write: SQLite would replay a leftover journal into the new copy.
+        removeDatabaseFiles(at: copyURL)
+        let parsed = try entries(at: archiveURL)
+        guard let database = parsed[databaseEntry] else { throw BackupArchiveError.invalidBackup }
+
+        // The copy and the current data exist together during the swap.
+        var required = Int64(database.count)
+        if FileManager.default.fileExists(atPath: databaseURL.path) {
+            let attributes = try FileManager.default.attributesOfItem(atPath: databaseURL.path)
+            required += (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        }
+        guard availableBytes >= required else { throw BackupArchiveError.insufficientStorage }
+
+        do {
+            try database.write(to: copyURL)
+            let copy = try PrayerDatabase(path: copyURL.path)
+            do {
+                try check(copy)
+                // A write-ahead-log file keeps its -wal and -shm after close. Both apps write DELETE.
+                try copy.dbQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = DELETE") }
+                try upkeep(copy)
+                try readEveryRow(of: copy)
+                let leftOut = try !add(confidential, to: copy)
+                try copy.close()
+                // Apple's SQLite leaves this index behind after a write-ahead log; it holds no data.
+                try? FileManager.default.removeItem(atPath: copyURL.path + "-shm")
+                return BackupPrepareResult(copyURL: copyURL, protectedCardsLeftOut: leftOut)
+            } catch {
+                try? copy.close()
+                throw error
+            }
+        } catch {
+            removeDatabaseFiles(at: copyURL)
+            throw prepareError(error)
+        }
+    }
+
+    /// What launch runs on the database, except that a step which ran out of storage throws.
+    @usableFromInline
+    static func prepareUpkeep(_ database: PrayerDatabase) throws {
+        var fullStorage: (any Error)?
+        try SchemaUpkeep.runAtLaunch(
+            on: database,
+            failed: { error in
+                if fullStorage == nil, isFullStorage(error) { fullStorage = error }
+            },
+            beforeSeeds: {
+                if let fullStorage { throw fullStorage }
+            })
+    }
+
+    /// Runs before upkeep, which would create a missing table and hide that the data is gone.
+    private static func check(_ database: PrayerDatabase) throws {
+        try database.dbQueue.read { db in
+            guard try String.fetchAll(db, sql: "PRAGMA integrity_check") == ["ok"],
+                  try db.tableExists(PrayerCardRecord.databaseTableName),
+                  try db.tableExists(PrayerRequestRecord.databaseTableName)
+            else { throw BackupArchiveError.invalidBackup }
+        }
+    }
+
+    private static func readEveryRow(of database: PrayerDatabase) throws {
+        try database.dbQueue.read { db in
+            _ = try PrayerCardRecord.fetchAll(db)
+            _ = try PrayerRequestRecord.fetchAll(db)
+            _ = try PrayerTagRecord.fetchAll(db)
+            _ = try PrayerCardTagRecord.fetchAll(db)
+            _ = try PrayerInteractionRecord.fetchAll(db)
+            _ = try UserColorRecord.fetchAll(db)
+            _ = try CardBoxRecord.fetchAll(db)
+        }
+    }
+
+    /// False when the protected cards could not be added; the insert is one transaction, so none stay.
+    private static func add(_ confidential: ConfidentialExportPayload?, to database: PrayerDatabase) throws -> Bool {
+        guard let confidential else { return true }
+        do {
+            try ConfidentialBackupImporter.insert(confidential, into: database)
+            return true
+        } catch {
+            if isFullStorage(error) { throw error }
+            return false
+        }
+    }
+
+    private static func isFullStorage(_ error: any Error) -> Bool {
+        (error as? DatabaseError)?.resultCode == .SQLITE_FULL
+            || (error as? CocoaError)?.code == .fileWriteOutOfSpace
+    }
+
+    private static func prepareError(_ error: any Error) -> any Error {
+        if isFullStorage(error) { return BackupArchiveError.insufficientStorage }
+        switch error {
+        case is DatabaseError, is RowDecodingError, is RecordDecodingError, PrayerDatabaseError.notADatabase:
+            return BackupArchiveError.invalidBackup
+        default:
+            return error
+        }
+    }
+
+    private static func removeDatabaseFiles(at url: URL) {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
     }
 
     // MARK: ZIP writer

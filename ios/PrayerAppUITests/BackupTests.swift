@@ -75,12 +75,12 @@ final class BackupTests: XCTestCase {
         XCTAssertTrue(app.buttons["backup.unencryptedChoice"].exists)
     }
 
+    // No tap before typing: the sheet's field has focus when it opens.
     func testPassphraseLengthGate() throws {
         let app = try openBackup(statements: [insertCard("BackupGate", protection: 1)])
         startProtectedBackup(app)
-        let field = app.alerts["Protect with a Passphrase"].secureTextFields.firstMatch
+        let field = app.secureTextFields["backup.passphraseField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
         field.typeText("abcdefghijk")
         XCTAssertFalse(app.buttons["backup.protectBackup"].firstMatch.isEnabled)
         field.typeText("l")
@@ -90,15 +90,36 @@ final class BackupTests: XCTestCase {
     func testCancelClearsField() throws {
         let app = try openBackup(statements: [insertCard("BackupCancel", protection: 1)])
         startProtectedBackup(app)
-        let field = app.alerts["Protect with a Passphrase"].secureTextFields.firstMatch
+        let field = app.secureTextFields["backup.passphraseField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
         field.typeText("abcdefghijkl")
-        app.alerts.buttons["Cancel"].tap()
+        app.navigationBars["Protect Backup"].buttons["Close"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["backup.backUpNow"].firstMatch.isEnabled)
 
         startProtectedBackup(app)
-        let reopened = app.alerts["Protect with a Passphrase"].secureTextFields.firstMatch
+        let reopened = app.secureTextFields["backup.passphraseField"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
-        XCTAssertTrue((reopened.value as? String ?? "").isEmpty || reopened.value as? String == "Passphrase (12+ characters)")
+        XCTAssertTrue((reopened.value as? String ?? "").isEmpty || reopened.value as? String == "Passphrase")
+    }
+
+    func testPassphraseBackupOpensShareSheetAndReenablesBackUpNow() throws {
+        let app = try openBackup(statements: [insertCard("BackupShare", protection: 1)])
+        startProtectedBackup(app)
+        let field = app.secureTextFields["backup.passphraseField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("abcdefghijkl")
+        app.buttons["backup.protectBackup"].firstMatch.tap()
+
+        let shareSheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 15))
+        let close = app.buttons["header.closeButton"].firstMatch
+        if close.waitForExistence(timeout: 5) {
+            close.tap()
+        } else {
+            app.buttons["Close"].firstMatch.tap()
+        }
+        XCTAssertTrue(shareSheet.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["backup.backUpNow"].firstMatch.isEnabled)
     }
 }

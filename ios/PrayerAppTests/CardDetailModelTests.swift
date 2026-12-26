@@ -76,6 +76,105 @@ private func withModel(
         }
     }
 
+    @Test func `Move targets follow the session and keep the search`() async throws {
+        try await withModel { model, database in
+            let store = CollectionStore(database: database)
+            let locked = try store.create(name: "Detail Locked", now: .now)
+            try store.setProtection(
+                id: locked.id, protectAllCards: true, mode: .lockedVisible, now: .now, ownerVerified: true)
+            let hidden = try store.create(name: "Detail Hidden", now: .now)
+            try store.setProtection(
+                id: hidden.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+            model.searchText = "zzz"
+            model.load()
+            #expect(model.moveTargets.first { $0.id == locked.id }?.isLocked == true)
+            #expect(!model.moveTargets.contains { $0.id == hidden.id })
+
+            model.setSessionUnlocked(true)
+            #expect(model.moveTargets.first { $0.id == locked.id }?.isLocked == false)
+            #expect(model.moveTargets.contains { $0.id == hidden.id })
+            #expect(model.searchText == "zzz")
+        }
+    }
+
+    // Stale fields would put the old title back on the next save from this page.
+    @Test func `An open page still reloads its card once the collection is Hidden`() async throws {
+        try await withModel { model, database in
+            let store = CollectionStore(database: database)
+            let box = try store.create(name: "Detail Reloads", now: .now)
+            let mutations = CardMutations(database: database, preferences: AppPreferences(
+                defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!))
+            let card = try #require(model.card)
+            try mutations.move(id: card.id, toBox: box.id, now: .now)
+            try store.setProtection(
+                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+            model.load()
+
+            try mutations.update(
+                id: card.id,
+                with: CardDraft(
+                    title: "Renamed while hidden", boxId: box.id,
+                    protectionMode: card.protectionMode ?? .unprotected),
+                now: .now, ownerVerified: false)
+            model.load()
+            #expect(model.card?.title == "Renamed while hidden")
+            #expect(model.card?.boxId == box.id)
+            #expect(model.collectionName == "")
+        }
+    }
+
+    @Test func `A loaded card that is deleted elsewhere is reported deleted`() async throws {
+        try await withModel { model, database in
+            #expect(!model.isCardDeleted)
+            try CardMutations(database: database, preferences: AppPreferences(
+                defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
+            ).delete(id: model.cardId)
+            model.load()
+            #expect(model.isCardDeleted)
+        }
+    }
+
+    @Test func `A new page loads nothing for a card in a Hidden collection`() async throws {
+        try await withModel { model, database in
+            let store = CollectionStore(database: database)
+            let box = try store.create(name: "Detail New Page", now: .now)
+            let card = try #require(model.card)
+            model.move(toBox: box.id)
+            try store.setProtection(
+                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+            let fresh = CardDetailModel(
+                cardId: card.id, database: database, preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!))
+            fresh.load()
+            #expect(fresh.card == nil)
+            #expect(fresh.collectionName == "")
+        }
+    }
+
+    // The second argument is the card's own setting: with its own Locked setting the card stays in the locked
+    // list, and with none the list leaves it out.
+    @Test(arguments: [CardProtectionMode.unprotected, .lockedVisible])
+    func `A collection that turns Hidden loses its name`(cardMode: CardProtectionMode) async throws {
+        try await withModel { model, database in
+            let store = CollectionStore(database: database)
+            let box = try store.create(name: "Detail Turns Hidden", now: .now)
+            let card = try #require(model.card)
+            try CardMutations(database: database, preferences: AppPreferences(
+                defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
+            ).update(
+                id: card.id, with: CardDraft(title: card.title, boxId: box.id, protectionMode: cardMode),
+                now: .now, ownerVerified: true)
+            model.load()
+            #expect(model.collectionName == "Detail Turns Hidden")
+
+            try store.setProtection(
+                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+            model.load()
+            #expect(model.collectionName == "")
+            #expect(!model.moveTargets.contains { $0.id == box.id })
+        }
+    }
+
     @Test func archiveThenUnarchive() async throws {
         try await withModel(archivedFolderId: 2) { model, _ in
             #expect(model.archive())

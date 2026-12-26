@@ -4,6 +4,7 @@ import SwiftUI
 struct QuickAddView<Extra: View>: View {
     @State private var model: QuickAddModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppServices.self) private var services
     @State private var showingDiscard = false
 
     private let database: PrayerDatabase
@@ -65,7 +66,9 @@ struct QuickAddView<Extra: View>: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
-        .task { model.loadCollections() }
+        .task(id: services.confidential.isUnlocked) {
+            model.loadCollections(isSessionUnlocked: services.confidential.isUnlocked)
+        }
     }
 
     private var errorBinding: Binding<Bool> {
@@ -85,9 +88,13 @@ struct QuickAddView<Extra: View>: View {
             case .newCard:
                 TextField("Card Title", text: $model.cardTitle)
                 Picker("Collection", selection: $model.collectionId) {
+                    if let hidden = model.hiddenCollectionId {
+                        Text(verbatim: "").tag(hidden).disabled(true)
+                    }
                     Text("Loose Cards").tag(Int64(0))
-                    ForEach(model.collections, id: \.id) { box in
-                        Text(box.name).tag(box.id)
+                    ForEach(model.collections) { collection in
+                        CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
+                            .tag(collection.id)
                     }
                 }
             case .existingCard:

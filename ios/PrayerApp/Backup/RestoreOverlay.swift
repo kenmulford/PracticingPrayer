@@ -6,7 +6,6 @@ struct RestoreOverlay: View {
             .controlSize(.large)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.background)
-            .interactiveDismissDisabled()
             .accessibilityIdentifier("backup.restoreOverlay")
     }
 }

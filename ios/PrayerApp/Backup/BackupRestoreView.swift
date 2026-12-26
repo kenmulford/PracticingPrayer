@@ -5,7 +5,6 @@ struct BackupRestoreView: View {
     @Environment(AppServices.self) private var services
     @State private var flow: BackupExportFlow?
     @State private var restore: RestoreFlow?
-    @State private var passphrase = ""
 
     var body: some View {
         Form {
@@ -44,27 +43,20 @@ struct BackupRestoreView: View {
             .accessibilityIdentifier("backup.unencryptedChoice")
             Button("Cancel", role: .cancel) { flow?.cancel() }
         }
-        .alert("Protect with a Passphrase", isPresented: promptingBinding) {
-            SecureField("Passphrase (12+ characters)", text: $passphrase)
-                .accessibilityLabel("Passphrase")
-                .accessibilityIdentifier("backup.passphraseField")
-            Button("Cancel", role: .cancel) {
-                passphrase = ""
-                flow?.cancel()
-            }
-            Button("Protect Backup") {
-                let entered = passphrase
-                passphrase = ""
-                guard let flow else { return }
-                Task { await flow.protect(passphrase: entered) }
-            }
-            .disabled(!PassphrasePolicy.meetsMinimumLength(passphrase))
-            .accessibilityIdentifier("backup.protectBackup")
-        } message: {
-            Text("Choose a passphrase to encrypt your confidential cards in this backup. You'll need it to restore them later \u{2014} we can't recover it for you.")
+        .passphraseSheet(
+            isPresented: Binding($flow)?.isPromptingPassphrase ?? .constant(false),
+            onDismiss: { Task { await flow?.passphraseSheetDismissed() } }
+        ) {
+            PassphraseSheet(
+                use: .protectBackup,
+                onConfirm: { flow?.confirmPassphrase($0) },
+                onClose: { flow?.cancel() })
         }
         .sheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
-            if case .sharing(let url)? = flow?.phase { ActivityView(url: url) }
+            if case .sharing(let url)? = flow?.phase {
+                ActivityView(url: url)
+                    .onAppear { flow?.shareSheetAppeared() }
+            }
         }
         .alert("Backup failed", isPresented: failureBinding) {
             Button("OK") {}
@@ -75,10 +67,6 @@ struct BackupRestoreView: View {
         Binding(
             get: { flow?.phase == .choosing },
             set: { if !$0, flow?.phase == .choosing { flow?.cancel() } })
-    }
-
-    private var promptingBinding: Binding<Bool> {
-        Binding(get: { flow?.phase == .promptingPassphrase }, set: { _ in })
     }
 
     private var sharingBinding: Binding<Bool> {

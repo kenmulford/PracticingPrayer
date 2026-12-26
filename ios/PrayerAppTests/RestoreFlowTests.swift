@@ -1,4 +1,6 @@
 import Foundation
+import GRDB
+import os
 import PrayerKit
 import Testing
 
@@ -7,39 +9,146 @@ import Testing
 private let repoRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 private let passphrase = "correct horse battery"
+private let mauiBackup = repoRoot.appendingPathComponent("contracts/backup/maui-made.pcrd")
+
+private nonisolated func setImmutable(_ immutable: Bool, _ path: String) throws {
+    try FileManager.default.setAttributes([.immutable: immutable], ofItemAtPath: path)
+}
+
+/// Lets a test change what the open step does for the first open after it is armed.
+private nonisolated final class OpenScript: Sendable {
+    private struct State {
+        var armed: (@Sendable (String) throws -> Void)?
+        var opens = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    var opens: Int { state.withLock { $0.opens } }
+
+    func arm(_ action: @escaping @Sendable (String) throws -> Void) {
+        state.withLock { $0.armed = action }
+    }
+
+    var step: AppServices.OpenStep {
+        { path in
+            let action = self.state.withLock { state in
+                state.opens += 1
+                defer { state.armed = nil }
+                return state.armed
+            }
+            try action?(path)
+            return try AppServices.openPrepared(path: path)
+        }
+    }
+}
 
 private struct Harness {
     let directory: URL
     let services: AppServices
     let flow: RestoreFlow
 
-    init() async throws {
+    var live: URL { directory.appendingPathComponent("live.db") }
+    var leftover: URL { directory.appendingPathComponent("prayer_app_backup.tmp") }
+    var preparedCopy: URL { directory.appendingPathComponent("prayer_app_restore.db") }
+
+    init(
+        openStep: @escaping AppServices.OpenStep = { try AppServices.openPrepared(path: $0) },
+        freeSpace: @escaping @Sendable (URL) -> Int64? = { RestoreFlow.availableCapacity(in: $0) }
+    ) async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("RestoreFlowTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let live = directory.appendingPathComponent("live.db")
         try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("contracts/db/fresh-install.db"), to: live)
-        services = AppServices(databasePath: live.path)
+        services = AppServices(databasePath: live.path, openStep: openStep)
         await services.open()
-        flow = RestoreFlow(services: services, importDirectory: directory.appendingPathComponent("imports"))
+        flow = RestoreFlow(
+            services: services, importDirectory: directory.appendingPathComponent("imports"), freeSpace: freeSpace)
+    }
+
+    func fixtureCopy(_ name: String) throws -> URL {
+        let copy = directory.appendingPathComponent("\(UUID().uuidString).db")
+        try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("contracts/db/\(name)"), to: copy)
+        return copy
+    }
+
+    func execute(_ sql: String, on url: URL) throws {
+        let database = try PrayerDatabase(path: url.path)
+        try database.dbQueue.write { db in try db.execute(sql: sql) }
+        try database.close()
+    }
+
+    func backup(of database: URL, confidential: Data? = nil) throws -> URL {
+        try BackupArchive.export(
+            databaseURL: database, confidential: confidential,
+            to: directory.appendingPathComponent("exports-\(UUID().uuidString)"))
     }
 
     func protectedExport() throws -> URL {
-        let source = directory.appendingPathComponent("source.db")
-        try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("contracts/db/long-upgraded.db"), to: source)
+        let source = try fixtureCopy("long-upgraded.db")
+        try execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2", on: source)
         let database = try PrayerDatabase(path: source.path)
         defer { try? database.close() }
-        try database.dbQueue.write { db in
-            try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
-        }
         return try BackupExporter.export(
             database: database, passphrase: passphrase, to: directory.appendingPathComponent("exports"))
+    }
+
+    func backup(protectedPart: Data) throws -> URL {
+        try backup(of: fixtureCopy("long-upgraded.db"), confidential: protectedPart)
+    }
+
+    // Enough key rounds that the check is still running while a second restore gets to its sheet.
+    func slowProtectedExport() throws -> URL {
+        let empty = ConfidentialExportPayload(cards: [], prayers: [], interactions: [], tagJunctions: [])
+        return try backup(
+            protectedPart: ConfidentialBackupCrypto.encrypt(
+                empty.toJSON(), passphrase: passphrase, iterations: 3_000_000))
+    }
+
+    func startCheck() async throws -> Task<Void, Never> {
+        let check = Task { await flow.check(passphrase: passphrase) }
+        while !flow.isChecking, flow.isPromptingPassphrase { await Task.yield() }
+        try #require(flow.isChecking)
+        return check
     }
 
     func hasCardTwo() throws -> Bool {
         try services.database.dbQueue.read { db in
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM PrayerCard WHERE Id = 2") == 1
         }
+    }
+
+    func markOriginalData() throws {
+        try services.database.dbQueue.write { db in
+            try db.execute(sql: "UPDATE PrayerCard SET Title = 'Original' WHERE Id = 1")
+        }
+    }
+
+    func cardOneTitle() throws -> String? {
+        try services.database.dbQueue.read { db in
+            try String.fetchOne(db, sql: "SELECT Title FROM PrayerCard WHERE Id = 1")
+        }
+    }
+
+    // An unfinalized statement makes `close()` throw.
+    func holdStatement() throws -> Any {
+        try services.database.dbQueue.read { db -> Any in
+            try db.makeStatement(sql: "SELECT * FROM PrayerCard")
+        }
+    }
+
+    func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path)
+    }
+
+    func expectOriginalDataUntouched(generation: Int) throws {
+        try #require(services.phase == .open)
+        #expect(services.databaseGeneration == generation)
+        #expect(try cardOneTitle() == "Original")
+        #expect(!exists(preparedCopy))
+        #expect(!exists(leftover))
+        #expect(flow.phase == .idle)
     }
 }
 
@@ -57,43 +166,378 @@ private struct Harness {
         #expect(harness.services.databaseGeneration == generation)
     }
 
+    @Test(arguments: [
+        "DROP TABLE PrayerTag; CREATE TABLE PrayerTag (Id integer primary key, Name varchar(100))",
+        "DROP TABLE UserColor; CREATE TABLE UserColor (Id integer primary key)",
+    ])
+    func `Backup that cannot open keeps the original cards`(damage: String) async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let source = try harness.fixtureCopy("long-upgraded.db")
+        try harness.execute(damage, on: source)
+        let archive = try harness.backup(of: source)
+        #expect(throws: (any Error).self) { try AppServices.openPrepared(path: source.path) }
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.picked(.success(archive))
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+    }
+
+    @Test func `Rejected backup changes nothing`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let source = try harness.fixtureCopy("long-upgraded.db")
+        try harness.execute("DROP TABLE PrayerRequest", on: source)
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.picked(.success(try harness.backup(of: source)))
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(harness.flow.failure == .invalidBackup)
+        #expect(!harness.services.restoreFailed)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test(arguments: [0, nil] as [Int64?])
+    func `Too little storage stops before the swap`(available: Int64?) async throws {
+        let harness = try await Harness(freeSpace: { _ in available })
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.picked(.success(mauiBackup))
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreCompletion == nil)
+        #expect(harness.flow.failure == nil)
+    }
+
+    @Test func `Restoring covers the prepare step`() async throws {
+        let harness = try await Harness(freeSpace: { _ in
+            Thread.sleep(forTimeInterval: 0.5)
+            return 0
+        })
+
+        let restore = Task { await harness.flow.picked(.success(mauiBackup)) }
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(harness.services.phase == .restoring)
+        await restore.value
+        #expect(harness.services.phase == .open)
+    }
+
+    @Test func `Failed close keeps the database open`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let live = harness.services.database
+        let statement = try harness.holdStatement()
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.picked(.success(mauiBackup))
+
+        try withExtendedLifetime(statement) {
+            try harness.expectOriginalDataUntouched(generation: generation)
+            #expect(harness.services.database === live)
+            #expect(harness.services.restoreFailed)
+        }
+    }
+
     @Test func confidentialArchiveAsksPassphrase() async throws {
         let harness = try await Harness()
         await harness.flow.picked(.success(try harness.protectedExport()))
         #expect(harness.flow.phase == .promptingPassphrase)
+        #expect(harness.flow.isBusy)
     }
 
     @Test func validArchiveRestores() async throws {
         let harness = try await Harness()
-        await harness.flow.picked(.success(repoRoot.appendingPathComponent("contracts/backup/maui-made.pcrd")))
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(mauiBackup))
         #expect(harness.flow.phase == .idle)
         #expect(harness.flow.failure == nil)
+        try #require(harness.services.phase == .open)
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(harness.services.restoreFailed == false)
+        #expect(harness.services.restoreCompletion == .everything)
+        #expect(try harness.cardOneTitle() != "Original")
+        #expect(!harness.exists(harness.preparedCopy))
+        #expect(!harness.exists(harness.leftover))
+    }
+
+    @Test func `Finish that fails still restores`() async throws {
+        let script = OpenScript()
+        let harness = try await Harness(openStep: script.step)
+        try harness.markOriginalData()
+        let leftover = harness.leftover.path
+        script.arm { _ in try setImmutable(true, leftover) }
+        defer { try? setImmutable(false, leftover) }
+
+        await harness.flow.picked(.success(mauiBackup))
+
+        try #require(harness.services.phase == .open)
+        #expect(!harness.services.restoreFailed)
+        #expect(try harness.cardOneTitle() != "Original")
+        #expect(harness.exists(harness.leftover))
+    }
+
+    @Test func `A failed swap resets on the original data`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        // A leftover that can't be renamed makes the swap throw, after the live database has closed.
+        try Data().write(to: harness.leftover)
+        try setImmutable(true, harness.leftover.path)
+        defer { try? setImmutable(false, harness.leftover.path) }
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.restore()
+
+        try #require(harness.services.phase == .open)
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(try harness.cardOneTitle() == "Original")
+        #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreCompletion == nil)
+        #expect(!harness.exists(harness.preparedCopy))
+        #expect(harness.flow.phase == .idle)
+    }
+
+    @Test func `Failed open puts the old data back`() async throws {
+        let script = OpenScript()
+        let harness = try await Harness(openStep: script.step)
+        try harness.markOriginalData()
+        script.arm { _ in throw CocoaError(.fileReadCorruptFile) }
+        let generation = harness.services.databaseGeneration
+
+        await harness.flow.picked(.success(mauiBackup))
+
+        try #require(harness.services.phase == .open)
+        #expect(try harness.cardOneTitle() == "Original")
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(harness.services.restoreFailed)
+        #expect(!harness.exists(harness.leftover))
+        #expect(harness.flow.phase == .idle)
+    }
+
+    @Test func `Failed put-back keeps the old file for the next open`() async throws {
+        let script = OpenScript()
+        let harness = try await Harness(openStep: script.step)
+        try harness.markOriginalData()
+        // A locked directory in the restored database's place can't be removed, so the put-back fails.
+        script.arm { path in
+            try FileManager.default.removeItem(atPath: path)
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false)
+            try setImmutable(true, path)
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        defer { try? setImmutable(false, harness.live.path) }
+        let generation = harness.services.databaseGeneration
+        let opens = script.opens
+
+        await harness.flow.picked(.success(mauiBackup))
+
+        #expect(harness.services.phase == .failed)
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(harness.services.restoreFailed)
+        #expect(harness.exists(harness.leftover))
+        #expect(script.opens == opens + 1)
+
+        try setImmutable(false, harness.live.path)
+        try FileManager.default.removeItem(at: harness.live)
+        await harness.services.open()
+
+        try #require(harness.services.phase == .open)
+        #expect(try harness.cardOneTitle() == "Original")
+        #expect(!harness.exists(harness.leftover))
+    }
+
+    @Test func `Nothing staged does not reset`() async throws {
+        let harness = try await Harness()
+        let generation = harness.services.databaseGeneration
+
+        harness.flow.start()
+        harness.flow.cancel()
+        await harness.flow.picked(.failure(CocoaError(.userCancelled)))
+        await harness.flow.restore()
+
+        #expect(harness.services.databaseGeneration == generation)
         #expect(harness.services.phase == .open)
+        #expect(!harness.exists(harness.preparedCopy))
+        #expect(harness.flow.phase == .idle)
+        #expect(harness.flow.failure == nil)
     }
 
-    @Test func wrongOrNoPassphraseRestoresMainOnly() async throws {
+    @Test func `Restore without protected cards reports them left out`() async throws {
         let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
         await harness.flow.picked(.success(try harness.protectedExport()))
-        await harness.flow.restore(passphrase: nil)
+
+        harness.flow.restoreWithoutProtected()
+        #expect(!harness.flow.isPromptingPassphrase)
+        #expect(harness.flow.isBusy)
+        #expect(harness.services.databaseGeneration == generation)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(try harness.cardOneTitle() != "Original")
         #expect(try harness.hasCardTwo() == false)
+        #expect(harness.services.restoreCompletion == .protectedCardsLeftOut)
         #expect(harness.flow.failure == nil)
         #expect(harness.flow.phase == .idle)
-        #expect(harness.flow.skippedProtectedCards == false)
     }
 
-    @Test func wrongPassphraseFlagsSkippedProtectedCards() async throws {
+    @Test func `Wrong passphrase replaces nothing and a right one then restores everything`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.protectedExport()))
+
+        await harness.flow.check(passphrase: "not the right passphrase")
+
+        #expect(harness.flow.isWrongPassphrase)
+        #expect(harness.flow.isPromptingPassphrase)
+        #expect(!harness.flow.isChecking)
+        #expect(harness.services.databaseGeneration == generation)
+        #expect(try harness.cardOneTitle() == "Original")
+
+        await harness.flow.check(passphrase: passphrase)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(try harness.hasCardTwo())
+        #expect(harness.services.restoreCompletion == .everything)
+    }
+
+    @Test(arguments: [false, true])
+    func `Closing the sheet replaces nothing`(swiped: Bool) async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.protectedExport()))
+
+        if swiped {
+            harness.flow.isPromptingPassphrase = false
+        } else {
+            harness.flow.cancel()
+        }
+        await harness.flow.passphraseSheetDismissed()
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(!harness.flow.isBusy)
+        #expect(harness.flow.failure == nil)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test func `Late sheet dismissal keeps a new restore`() async throws {
         let harness = try await Harness()
         await harness.flow.picked(.success(try harness.protectedExport()))
-        await harness.flow.restore(passphrase: "not the right passphrase")
-        #expect(try harness.hasCardTwo() == false)
-        #expect(harness.flow.skippedProtectedCards)
+        harness.flow.cancel()
+        harness.flow.start()
+
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.flow.phase == .confirming)
     }
 
-    @Test func swapHoldsRestoringPhase() async throws {
+    @Test func `Check that ends after X restores nothing`() async throws {
         let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        let check = try await harness.startCheck()
+
+        harness.flow.cancel()
+        #expect(!harness.flow.isChecking)
+        await check.value
+        await harness.flow.passphraseSheetDismissed()
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test func `Check from a closed sheet leaves a new restore alone`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.slowProtectedExport()))
+        let oldCheck = try await harness.startCheck()
+        harness.flow.cancel()
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        try #require(harness.flow.isPromptingPassphrase)
+
+        await oldCheck.value
+
+        #expect(harness.flow.isPromptingPassphrase)
+        #expect(!harness.flow.isWrongPassphrase)
+        #expect(harness.services.databaseGeneration == generation)
+        #expect(try harness.cardOneTitle() == "Original")
+    }
+
+    @Test(arguments: [false, true])
+    func `Damaged protected part replaces nothing`(decrypts: Bool) async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        let damaged = decrypts
+            ? try ConfidentialBackupCrypto.encrypt("not a payload", passphrase: passphrase)
+            : Data([1, 2, 3])
+        await harness.flow.picked(.success(try harness.backup(protectedPart: damaged)))
+
+        await harness.flow.check(passphrase: passphrase)
+
+        #expect(!harness.flow.isPromptingPassphrase)
+        #expect(!harness.flow.isWrongPassphrase)
+        // The alert waits for the sheet to close.
+        #expect(harness.flow.failure == nil)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.flow.failure == .invalidBackup)
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test func `OK clears the restore result`() async throws {
+        let harness = try await Harness()
+        await harness.flow.picked(.success(mauiBackup))
+        #expect(harness.services.showsRestoreCompletion)
+        #expect(harness.services.isShowingRestoreResult)
+
+        harness.services.showsRestoreCompletion = false
+
+        #expect(harness.services.restoreCompletion == nil)
+        #expect(!harness.services.isShowingRestoreResult)
+        harness.services.restoreFailed = true
+        #expect(harness.services.isShowingRestoreResult)
+    }
+
+    @Test func `Protected cards that cannot be added are reported`() async throws {
+        let harness = try await Harness()
+        let inspection = try BackupArchive.inspect(archiveURL: harness.protectedExport())
+        let blob = try #require(inspection.confidentialPayload)
+        // The main database still holds card 2, so adding the protected card 2 collides.
+        let archive = try harness.backup(of: harness.fixtureCopy("long-upgraded.db"), confidential: blob)
+
+        await harness.flow.picked(.success(archive))
+        await harness.flow.check(passphrase: passphrase)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.services.restoreCompletion == .protectedCardsLeftOut)
+        #expect(!harness.services.restoreFailed)
+        #expect(try harness.hasCardTwo())
+    }
+
+    @Test func `A swap holds the restoring phase`() async throws {
+        let script = OpenScript()
+        let harness = try await Harness(openStep: script.step)
         let services = harness.services
-        let swap = Task { try await services.reopenDatabase { _ in Thread.sleep(forTimeInterval: 0.5) } }
+        let copy = try harness.fixtureCopy("fresh-install.db")
+        script.arm { _ in Thread.sleep(forTimeInterval: 0.5) }
+
+        let swap = Task { try await services.replaceDatabase(with: copy) }
         try await Task.sleep(for: .milliseconds(150))
+
         #expect(services.phase == .restoring)
         try await swap.value
         #expect(services.phase == .open)
@@ -102,9 +546,12 @@ private struct Harness {
     @Test func correctPassphraseRestoresConfidential() async throws {
         let harness = try await Harness()
         await harness.flow.picked(.success(try harness.protectedExport()))
-        await harness.flow.restore(passphrase: passphrase)
+        await harness.flow.check(passphrase: passphrase)
+        // SwiftUI may write false back for a close the flow started, which must not cancel.
+        harness.flow.isPromptingPassphrase = false
+        await harness.flow.passphraseSheetDismissed()
         #expect(try harness.hasCardTwo())
         #expect(harness.flow.failure == nil)
-        #expect(harness.flow.skippedProtectedCards == false)
+        #expect(harness.services.restoreCompletion == .everything)
     }
 }

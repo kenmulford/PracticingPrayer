@@ -19,7 +19,8 @@ public enum CardProtectionMode: Int64, Sendable, CaseIterable {
 extension Row {
     func ticks(_ column: String, table: String) throws -> Int64? {
         do {
-            return try TicksDate.decodeTicks(self[column] as DatabaseValue, column: column)
+            // `self[column]` traps when the table lacks the column, as a damaged backup's may.
+            return try TicksDate.decodeTicks(decode(DatabaseValue.self, forColumn: column), column: column)
         } catch {
             throw RecordDecodingError.invalidDate(table: table, column: column)
         }

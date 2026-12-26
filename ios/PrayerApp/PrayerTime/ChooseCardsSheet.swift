@@ -21,6 +21,8 @@ struct ChooseCardsSheet: View {
             .navigationTitle("Choose Cards")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Search Cards")
+            // Search otherwise hides the navigation bar on iPhone Duo, and the Start count with it.
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") { dismiss() }

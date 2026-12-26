@@ -13,17 +13,28 @@ final class CardEditorModel {
     @ObservationIgnored private var originalBoxId: Int64
     @ObservationIgnored private let originalMode: CardProtectionMode
     @ObservationIgnored private var boxesById: [Int64: CardBoxRecord] = [:]
+    @ObservationIgnored private let isSessionUnlocked: Bool
 
     var title: String
     var boxId: Int64
     var protectionMode: CardProtectionMode
     var alert: String?
 
-    private(set) var collections: [CardBoxRecord] = []
+    private(set) var collections: [ListedCollection] = []
     private(set) var storedSystemBox: CardBoxRecord?
     private(set) var prayerCount = 0
 
-    init(card: PrayerCardRecord?, initialBoxId: Int64 = 0, database: PrayerDatabase, preferences: AppPreferences) {
+    /// The stored or starting collection when it is Hidden while locked, so the picker can keep it without its name.
+    var hiddenBoxId: Int64? {
+        let state = CollectionProtection.rootState(of: boxesById[originalBoxId], isSessionUnlocked: isSessionUnlocked)
+        return state == .hidden ? originalBoxId : nil
+    }
+
+    init(
+        card: PrayerCardRecord?, initialBoxId: Int64 = 0, database: PrayerDatabase, preferences: AppPreferences,
+        isSessionUnlocked: Bool = false
+    ) {
+        self.isSessionUnlocked = isSessionUnlocked
         self.database = database
         self.preferences = preferences
         self.original = card
@@ -66,11 +77,13 @@ final class CardEditorModel {
         do {
             let all = try CollectionStore(database: database).collections()
             boxesById = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            collections = all
+            let choices = all
                 .filter { !$0.isSystem && $0.id != archivedFolderId }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            collections = CollectionProtection.listed(choices, isSessionUnlocked: isSessionUnlocked)
             // A new card can only start in a user collection; System and Archived fall back to Loose Cards.
-            if original == nil, boxId != 0, !collections.contains(where: { $0.id == boxId }) {
+            // A Hidden collection is still one, so this reads every choice, listed or not.
+            if original == nil, boxId != 0, !choices.contains(where: { $0.id == boxId }) {
                 boxId = 0
                 originalBoxId = 0
             }

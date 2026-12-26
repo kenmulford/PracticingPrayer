@@ -96,7 +96,63 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let names = model.collections.map(\.name)
             #expect(names == names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
             #expect(names.contains("Alpha") && names.contains("Zeta"))
-            #expect(!model.collections.contains { $0.id == 2 || $0.isSystem })
+            #expect(!model.collections.contains { $0.id == 2 || $0.box.isSystem })
+        }
+    }
+
+    @Test func `Collections leave out Hidden and mark Locked while locked`() async throws {
+        try await withEditor(cardId: nil) { model, database in
+            let locked = try makeCollection("Editor Locked", .lockedVisible, in: database)
+            let hidden = try makeCollection("Editor Hidden", .hidden, in: database)
+            model.load()
+            #expect(model.collections.first { $0.id == locked }?.isLocked == true)
+            #expect(!model.collections.contains { $0.id == hidden })
+            #expect(model.hiddenBoxId == nil)
+        }
+    }
+
+    @Test func `A stored Hidden collection is kept without being listed`() async throws {
+        try await withEditor(cardId: nil) { _, database in
+            let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            preferences.archivedFolderId = 2
+            let hidden = try makeCollection("Editor Stored", .hidden, in: database)
+            let made = try CardMutations(database: database, preferences: preferences)
+                .create(CardDraft(title: "Stored", boxId: hidden, protectionMode: .unprotected), now: .now)
+            let model = CardEditorModel(card: made, database: database, preferences: preferences)
+            model.load()
+            #expect(model.boxId == hidden)
+            #expect(model.hiddenBoxId == hidden)
+            #expect(!model.collections.contains { $0.id == hidden })
+            #expect(!model.isDirty)
+
+            model.title = "Stored Renamed"
+            #expect(model.save())
+            let after = try #require(try cardRecord(made.id, database))
+            #expect(after.title == "Stored Renamed")
+            #expect(after.boxId == hidden)
+
+            let unlocked = CardEditorModel(
+                card: after, database: database, preferences: preferences, isSessionUnlocked: true)
+            unlocked.load()
+            #expect(unlocked.hiddenBoxId == nil)
+            #expect(unlocked.collections.contains { $0.id == hidden })
+        }
+    }
+
+    @Test func `An initial Hidden collection is kept for a new card`() async throws {
+        try await withEditor(cardId: nil) { _, database in
+            let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            preferences.archivedFolderId = 2
+            let hidden = try makeCollection("Editor Initial", .hidden, in: database)
+            let model = CardEditorModel(card: nil, initialBoxId: hidden, database: database, preferences: preferences)
+            model.load()
+            #expect(model.boxId == hidden)
+            #expect(model.hiddenBoxId == hidden)
+            #expect(!model.isDirty)
+
+            model.title = "New in hidden"
+            #expect(model.save())
+            #expect(try allCards(database).first { $0.title == "New in hidden" }?.boxId == hidden)
         }
     }
 

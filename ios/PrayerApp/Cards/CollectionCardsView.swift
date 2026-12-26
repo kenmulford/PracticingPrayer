@@ -80,7 +80,8 @@ struct CollectionCardsView: View {
             .prayerTimeStart($prayScope)
             .sheet(isPresented: $isAddingCard, onDismiss: onChange) {
                 CardEditorView(
-                    card: nil, initialBoxId: boxId, database: services.database, preferences: services.preferences
+                    card: nil, initialBoxId: boxId, database: services.database, preferences: services.preferences,
+                    isSessionUnlocked: services.confidential.isUnlocked
                 ) { _ in }
             }
             .sheet(isPresented: addPrayerBinding, onDismiss: onChange) {
@@ -272,7 +273,9 @@ struct CollectionCardsView: View {
         AccessibilityNotification.Announcement(String(localized: "Selection cancelled")).post()
     }
 
-    private var moveTargets: [CardBoxRecord] { CardRowActionsHost<EmptyView>.moveTargets(services.database) }
+    private var moveTargets: [ListedCollection] {
+        CardRowActionsHost<EmptyView>.moveTargets(services.database, isSessionUnlocked: isSessionUnlocked)
+    }
 
     private func moveSelected(toBox boxId: Int64) {
         let name = boxId == 0

@@ -8,7 +8,9 @@ final class BackupExportFlow {
 
     private(set) var phase: Phase = .idle
     var showsFailure = false
+    private var isShareSheetShown = false
 
+    @ObservationIgnored private var passphrase: String?
     @ObservationIgnored private let database: PrayerDatabase
     @ObservationIgnored private let exportDirectory: URL
 
@@ -22,9 +24,22 @@ final class BackupExportFlow {
         URL.cachesDirectory.appending(path: "Backups")
     }
 
-    var isBusy: Bool { phase != .idle }
+    // A share sheet that never appears is never dismissed, so it must not hold Back Up Now disabled.
+    var isBusy: Bool {
+        switch phase {
+        case .idle: false
+        case .sharing: isShareSheetShown
+        case .choosing, .promptingPassphrase, .exporting: true
+        }
+    }
+
+    var isPromptingPassphrase: Bool {
+        get { phase == .promptingPassphrase }
+        set { if !newValue, phase == .promptingPassphrase { cancel() } }
+    }
 
     func backUpNow() async {
+        finishSharing()
         phase = .exporting
         let database = database
         do {
@@ -48,18 +63,35 @@ final class BackupExportFlow {
         await export(passphrase: nil, acknowledgingPlaintext: true)
     }
 
-    func protect(passphrase: String) async {
+    // The export waits for passphraseSheetDismissed, because a share sheet presented while
+    // another presentation is closing is dropped.
+    func confirmPassphrase(_ entered: String) {
+        guard phase == .promptingPassphrase else { return }
+        passphrase = entered
         phase = .exporting
-        await export(passphrase: passphrase)
+    }
+
+    func passphraseSheetDismissed() async {
+        guard let entered = passphrase else { return }
+        passphrase = nil
+        await export(passphrase: entered)
     }
 
     func cancel() {
+        passphrase = nil
         phase = .idle
     }
 
+    func shareSheetAppeared() {
+        isShareSheetShown = true
+    }
+
     // The share sheet dismisses on completion and on failure; the file is a throwaway copy either way.
+    // The guard keeps a late dismissal from resetting a backup that has already started again.
     func finishSharing() {
-        if case .sharing(let url) = phase { try? FileManager.default.removeItem(at: url) }
+        guard case .sharing(let url) = phase else { return }
+        try? FileManager.default.removeItem(at: url)
+        isShareSheetShown = false
         phase = .idle
     }
 

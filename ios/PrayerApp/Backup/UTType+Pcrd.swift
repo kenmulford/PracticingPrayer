@@ -1,5 +1,5 @@
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let pcrd = UTType(filenameExtension: "pcrd", conformingTo: .zip) ?? .zip
+    nonisolated static let pcrd = UTType(exportedAs: "com.multithreadedllc.prayercards.backup")
 }

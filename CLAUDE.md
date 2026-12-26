@@ -33,7 +33,7 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 
 - Read the file you're changing plus its direct callers/callees before editing.
 - New behavior lands with tests; pure refactors are fine under existing green coverage.
-- Run `bash scripts/unit-tests.sh` before opening a PR. It runs the .NET suite, then the `PrayerKit` Swift suite, and fails if either fails.
+- Before opening a PR, run the tests of the app the change touches. For epic #441 and any other change under `ios/`, run `swift test --package-path ios/PrayerKit` and no .NET tests, because they cover only the Android app. For a change to `PrayerApp/` or the shared `contracts/`, run `bash scripts/unit-tests.sh`, which runs the .NET suite and then the Swift suite.
 - After a change in `ios/PrayerApp`, also run the app tests on `Test iPad`: `xcodebuild test -project ios/PrayerApp.xcodeproj -scheme PrayerApp -destination 'platform=iOS Simulator,name=Test iPad' -only-testing:PrayerAppTests`. The UI tests (`PrayerAppUITests`) run once at the end of the epic.
 - Architecture and naming conventions: [ARCHITECTURE.md](ARCHITECTURE.md).
 - Domain knowledge lives in **project skills** under [`.claude/skills/`](.claude/skills/) (`prayer-app-*`: database, viewmodels, views, services, navigation, theming, accessibility, ui-testing, unit-testing, platform, models). They auto-discover in Claude Code — consult the relevant one before working in that area.

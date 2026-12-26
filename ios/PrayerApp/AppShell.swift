@@ -32,7 +32,13 @@ struct AppShell: View {
                     .prominentLabel()
                 }
             case .open, .restoring:
-                tabs.fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
+                tabs
+                    .accessibilityHidden(services.phase == .restoring)
+                    .allowsHitTesting(services.phase != .restoring)
+                    .overlay {
+                        if services.phase == .restoring { RestoreOverlay() }
+                    }
+                    .fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
                     .environment(services.onboarding)
                     .sheet(isPresented: welcomeBinding) {
                         WelcomeSheet(
@@ -104,7 +110,10 @@ struct AppShell: View {
         .onChange(of: services.confidential.isUnlocked) { _, unlocked in
             if !unlocked { closeProtectedContent() }
         }
-        .onChange(of: services.phase == .open && NotificationTapHandler.shared.hasPendingTap, initial: true) { _, ready in
+        .onChange(
+            of: services.phase == .open && !services.isShowingRestoreResult && NotificationTapHandler.shared.hasPendingTap,
+            initial: true
+        ) { _, ready in
             guard ready else { return }
             NotificationTapHandler.shared.hasPendingTap = false
             notifiedPrayers = NotificationTapHandler.recentlyNotifiedPrayers(database: services.database)
@@ -118,6 +127,24 @@ struct AppShell: View {
             }
         } message: {
             Text("Would you like to pray for your recently notified prayer requests now?")
+        }
+        .alert("Restore Failed", isPresented: Bindable(services).restoreFailed) {
+            Button("OK") {}
+        } message: {
+            Text("Your data wasn't changed. Restart the app and try again.")
+        }
+        .alert(
+            "Restore Complete", isPresented: Bindable(services).showsRestoreCompletion,
+            presenting: services.restoreCompletion
+        ) { _ in
+            Button("OK") {}
+        } message: { completion in
+            switch completion {
+            case .everything:
+                Text("Everything in this backup was restored.")
+            case .protectedCardsLeftOut:
+                Text("The protected cards in this backup weren't restored. To include them, restore it again with the passphrase.")
+            }
         }
         .task(id: isReadyForNotificationPrompt) {
             guard isReadyForNotificationPrompt else { return }
@@ -172,7 +199,7 @@ struct AppShell: View {
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
         services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
-            && !services.onboarding.showsWelcome
+            && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
     }
 
     private var importSheetBinding: Binding<InboundShareHandler.Item?> {
@@ -194,15 +221,24 @@ struct AppShell: View {
     }
 
     private var welcomeBinding: Binding<Bool> {
-        Binding(get: { services.onboarding.showsWelcome && services.clipboardHandoff.isFinished }, set: { _ in })
+        Binding(
+            get: {
+                services.onboarding.showsWelcome && services.clipboardHandoff.isFinished
+                    && !services.isShowingRestoreResult
+            },
+            set: { _ in })
     }
 
     private var promptBinding: Binding<Bool> {
-        Binding(get: { services.clipboardHandoff.prompt == .importPrompt }, set: { _ in })
+        Binding(
+            get: { services.clipboardHandoff.prompt == .importPrompt && !services.isShowingRestoreResult },
+            set: { _ in })
     }
 
     private var nothingFoundBinding: Binding<Bool> {
-        Binding(get: { services.clipboardHandoff.prompt == .nothingFound }, set: { _ in })
+        Binding(
+            get: { services.clipboardHandoff.prompt == .nothingFound && !services.isShowingRestoreResult },
+            set: { _ in })
     }
 
     private var tabs: some View {
@@ -236,12 +272,14 @@ struct AppShell: View {
         switch tab {
         case .home:
             NavigationStack(path: $homePath) { HomeView() }
+                .detailEditorSheets()
         case .cards:
             CardsView(path: $cardsPath)
         case .prayers:
             PrayersView(path: $prayersPath)
         case .tags:
             NavigationStack(path: $tagsPath) { TagsView(path: $tagsPath) }
+                .detailEditorSheets()
         case .settings:
             NavigationStack(path: $settingsPath) { SettingsView() }
         }

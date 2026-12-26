@@ -1,8 +1,7 @@
-import PrayerKit
 import SwiftUI
 
 struct MoveToCollectionSheet: View {
-    let collections: [CardBoxRecord]
+    let collections: [ListedCollection]
     let currentBoxId: Int64?
     let select: (Int64) -> Void
 
@@ -12,8 +11,10 @@ struct MoveToCollectionSheet: View {
         NavigationStack {
             List {
                 row(id: 0) { Text("Loose Cards") }
-                ForEach(collections, id: \.id) { box in
-                    row(id: box.id) { Text(verbatim: box.name) }
+                ForEach(collections) { collection in
+                    row(id: collection.id) {
+                        CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
+                    }
                 }
             }
             .navigationTitle("Move To")

@@ -4,6 +4,7 @@ import TipKit
 
 struct CardDetailView: View {
     let cardId: Int64
+    var revision = 0
     let onChange: () -> Void
     let onClose: () -> Void
 
@@ -18,7 +19,16 @@ struct CardDetailView: View {
                 Color.clear
             }
         }
+        .onChange(of: revision) { model?.load() }
         .task(id: cardId) {
+            // The task runs again when the page reappears. A new model would drop the search text, and a
+            // card whose collection turned Hidden in the meantime would not load into it at all.
+            if let model, model.cardId == cardId {
+                model.setSessionUnlocked(services.confidential.isUnlocked)
+                model.load()
+                if model.isCardDeleted { onClose() }
+                return
+            }
             let loaded = CardDetailModel(
                 cardId: cardId, database: services.database, preferences: services.preferences,
                 isSessionUnlocked: services.confidential.isUnlocked)
@@ -34,9 +44,8 @@ private struct CardDetailContent: View {
     let onClose: () -> Void
 
     @Environment(AppServices.self) private var services
+    @Environment(DetailEditorPresenter.self) private var editors
     @State private var isMoving = false
-    @State private var isEditing = false
-    @State private var isAddingPrayer = false
     @State private var prayScope: PrayerTimeScope?
     @State private var confirmArchive = false
     @State private var confirmDelete = false
@@ -75,21 +84,17 @@ private struct CardDetailContent: View {
         .searchable(text: searchBinding, prompt: Text("Search Prayers"))
         .toolbar { toolbar }
         .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
-            if !isUnlocked && model.isProtected { onClose() }
-        }
-        .sheet(isPresented: $isAddingPrayer, onDismiss: refresh) {
-            PrayerEditorView(
-                prayerId: nil, cardId: model.card?.id, cardTitle: model.card?.title, database: services.database,
-                isSessionUnlocked: services.confidential.isUnlocked)
-        }
-        .sheet(isPresented: $isEditing, onDismiss: refresh) {
-            CardEditorView(card: model.card, database: services.database, preferences: services.preferences) { outcome in
-                if outcome == .deleted || outcome == .archived { onClose() }
+            if !isUnlocked && model.isProtected {
+                onClose()
+            } else {
+                model.setSessionUnlocked(isUnlocked)
             }
         }
+        .onAppear { editors.pageAppeared(.card(model.cardId), actions: editorActions) }
         .sheet(isPresented: $isMoving) {
             MoveToCollectionSheet(
-                collections: model.moveTargets, currentBoxId: model.card?.boxId ?? 0
+                // With no card loaded its collection is unknown, so no row is checked.
+                collections: model.moveTargets, currentBoxId: model.card.map { $0.boxId ?? 0 }
             ) { boxId in
                 perform { model.move(toBox: boxId) }
             }
@@ -165,7 +170,9 @@ private struct CardDetailContent: View {
                     model.card?.isFavorite == true ? "Unfavorite" : "Favorite",
                     systemImage: model.card?.isFavorite == true ? "star.slash" : "star"
                 ) { perform { model.toggleFavorite() } }
-                Button("Edit", systemImage: "pencil") { isEditing = true }
+                Button("Edit", systemImage: "pencil") {
+                    editors.open(.editCard(cardId: model.cardId, card: model.card), actions: editorActions)
+                }
             }
             Button("Move To…", systemImage: "folder") { isMoving = true }
             if !model.isSystem {
@@ -239,8 +246,12 @@ private struct CardDetailContent: View {
     // MARK: - Helpers
 
     private func addPrayer() {
-        isAddingPrayer = true
+        editors.open(.addPrayer(cardId: model.cardId, card: model.card), actions: editorActions)
         services.onboarding.advance(from: .addPrayer)
+    }
+
+    private var editorActions: DetailPageActions {
+        DetailPageActions(reload: refresh, close: onClose)
     }
 
     @ViewBuilder

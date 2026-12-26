@@ -18,7 +18,6 @@ struct RestoreSection: View {
 
 private struct RestorePresentation: ViewModifier {
     let flow: RestoreFlow?
-    @State private var passphrase = ""
 
     func body(content: Content) -> some View {
         content
@@ -33,29 +32,24 @@ private struct RestorePresentation: ViewModifier {
                 guard let flow else { return }
                 Task { await flow.picked(result) }
             }
-            .alert("Enter the backup passphrase", isPresented: promptingBinding) {
-                SecureField("Passphrase", text: $passphrase)
-                    .accessibilityIdentifier("backup.restorePassphraseField")
-                Button("Cancel", role: .cancel) { submit(nil) }
-                Button("Restore") { submit(passphrase) }
-                    .accessibilityIdentifier("backup.restorePassphraseRestore")
-            } message: {
-                Text("This backup includes confidential cards protected by a passphrase. Enter it to restore them.")
-            }
-            .fullScreenCover(isPresented: restoringBinding, onDismiss: { flow?.overlayDismissed() }) {
-                RestoreOverlay()
+            .passphraseSheet(
+                isPresented: flow.map { Bindable($0).isPromptingPassphrase } ?? .constant(false),
+                onDismiss: { Task { await flow?.passphraseSheetDismissed() } }
+            ) {
+                PassphraseSheet(
+                    use: .enterPassphrase,
+                    isChecking: flow?.isChecking ?? false,
+                    isWrongPassphrase: flow?.isWrongPassphrase ?? false,
+                    refusals: flow?.refusals ?? 0,
+                    onConfirm: { entered in Task { await flow?.check(passphrase: entered) } },
+                    onClose: { flow?.cancel() },
+                    onRestoreWithoutProtected: { flow?.restoreWithoutProtected() })
             }
             .alert("Restore Failed", isPresented: failureBinding) {
                 Button("OK") { flow?.acknowledgeFailure() }
             } message: {
-                Text(failureMessage)
+                Text("This file doesn't appear to be a valid Practicing Prayer backup.")
             }
-    }
-
-    private func submit(_ entered: String?) {
-        passphrase = ""
-        guard let flow else { return }
-        Task { await flow.restore(passphrase: entered) }
     }
 
     private func binding(for phase: RestoreFlow.Phase) -> Binding<Bool> {
@@ -64,22 +58,8 @@ private struct RestorePresentation: ViewModifier {
             set: { if !$0, flow?.phase == phase { flow?.cancel() } })
     }
 
-    private var promptingBinding: Binding<Bool> {
-        Binding(get: { flow?.phase == .promptingPassphrase }, set: { _ in })
-    }
-
-    private var restoringBinding: Binding<Bool> {
-        Binding(get: { flow?.phase == .restoring }, set: { _ in })
-    }
-
     private var failureBinding: Binding<Bool> {
         Binding(get: { flow?.failure != nil }, set: { if !$0 { flow?.acknowledgeFailure() } })
-    }
-
-    private var failureMessage: LocalizedStringKey {
-        flow?.failure == .afterSwap
-            ? "Restore failed. Please restart the app."
-            : "This file doesn't appear to be a valid Practicing Prayer backup."
     }
 }
 

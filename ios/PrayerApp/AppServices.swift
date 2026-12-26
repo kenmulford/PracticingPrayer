@@ -11,6 +11,16 @@ extension ReminderScheduler: ReminderReconciling {}
 @Observable
 final class AppServices {
     enum Phase: Equatable { case opening, open, restoring, failed }
+    enum RestoreCompletion: Equatable { case everything, protectedCardsLeftOut }
+    typealias OpenStep = @Sendable (String) throws -> (PrayerDatabase, Int)
+    /// The live database couldn't be closed, so no file moved and the connection is still open.
+    nonisolated struct CloseFailure: Error {}
+
+    private nonisolated enum Replacement {
+        case closeFailed
+        case opened(PrayerDatabase, archivedBoxId: Int, failure: (any Error)?)
+        case unopened(any Error)
+    }
 
     private(set) var phase: Phase = .opening
     private(set) var databaseGeneration = 0
@@ -20,9 +30,19 @@ final class AppServices {
     let clipboardHandoff: ClipboardHandoffCoordinator
     let confidential: ConfidentialSession
     var prayerSession: PrayerSession?
+    /// Lives here and not on `RestoreFlow`, because `didReplaceDatabase()` destroys the screen that owns the flow.
+    var restoreFailed = false
+    var restoreCompletion: RestoreCompletion?
+    var showsRestoreCompletion: Bool {
+        get { restoreCompletion != nil }
+        set { if !newValue { restoreCompletion = nil } }
+    }
+    /// Every other prompt waits for this, so none covers or replaces the result alert.
+    var isShowingRestoreResult: Bool { restoreFailed || restoreCompletion != nil }
 
     @ObservationIgnored private var openedDatabase: PrayerDatabase?
-    @ObservationIgnored private let databasePath: String
+    @ObservationIgnored let databasePath: String
+    @ObservationIgnored private let openStep: OpenStep
     @ObservationIgnored private let reminderCenter: any ReminderCenter
 
     var database: PrayerDatabase {
@@ -33,7 +53,9 @@ final class AppServices {
     }
 
     init(preferences: AppPreferences = AppServices.defaultPreferences, databasePath: String = AppServices.defaultDatabasePath,
-         inboundShare: InboundShareHandler = .shared, reminderCenter: any ReminderCenter = SystemReminderCenter()) {
+         inboundShare: InboundShareHandler = .shared, reminderCenter: any ReminderCenter = SystemReminderCenter(),
+         openStep: @escaping OpenStep = { try AppServices.openPrepared(path: $0) }) {
+        self.openStep = openStep
         self.reminderCenter = reminderCenter
         self.preferences = preferences
         self.inboundShare = inboundShare
@@ -140,38 +162,81 @@ final class AppServices {
         databaseGeneration += 1
     }
 
-    /// Closes the live connection, runs `swap` on the database file, then reopens it. Holds `.restoring` for the
-    /// swap (the shell keeps its tabs and the restore overlay mounted, while every `.open` gate pauses) and never
-    /// leaves `.opening`, so nothing queries the closed connection.
-    func reopenDatabase<T: Sendable>(after swap: @escaping @Sendable (URL) throws -> T) async throws -> T {
+    func beginRestore() {
+        phase = .restoring
+    }
+
+    /// Only for a restore that stopped before `replaceDatabase(with:)`, with the live database untouched.
+    func endRestoreBeforeSwap() {
+        phase = .open
+    }
+
+    /// Closes the live database and swaps the prepared copy in, keeping the old file until the copy has opened.
+    /// Holds `.restoring` for the swap (the shell keeps its tabs and the restore overlay mounted, while every
+    /// `.open` gate pauses) and never leaves `.opening`, so nothing queries the closed connection.
+    func replaceDatabase(with preparedURL: URL) async throws {
         phase = .restoring
         let closing = openedDatabase
         let path = databasePath
-        let (outcome, reopened) = await Task.detached {
-            try? closing?.close()
-            let outcome = Result { try swap(URL(fileURLWithPath: path)) }
-            return (outcome, Result { try Self.openPrepared(path: path) })
+        let openStep = openStep
+        let replacement = await Task.detached {
+            Self.replace(closing, at: path, with: preparedURL, open: openStep)
         }.value
-        switch reopened {
-        case .success(let (database, archivedBoxId)):
-            openedDatabase = database
-            preferences.archivedFolderId = archivedBoxId
+        switch replacement {
+        case .closeFailed:
             phase = .open
-        case .failure:
+            throw CloseFailure()
+        case .opened(let database, let archivedBoxId, let failure):
+            adopt(database, archivedBoxId: archivedBoxId)
+            if let failure { throw failure }
+        case .unopened(let failure):
             openedDatabase = nil
             phase = .failed
+            throw failure
         }
-        return try outcome.get()
+    }
+
+    private nonisolated static func replace(
+        _ closing: PrayerDatabase?, at path: String, with preparedURL: URL, open: OpenStep
+    ) -> Replacement {
+        do {
+            try closing?.close()
+        } catch {
+            try? FileManager.default.removeItem(at: preparedURL)
+            return .closeFailed
+        }
+        do {
+            let swap = try BackupArchive.swapIn(preparedURL: preparedURL, databaseURL: URL(fileURLWithPath: path))
+            do {
+                let (database, archivedBoxId) = try open(path)
+                BackupArchive.finish(swap)
+                return .opened(database, archivedBoxId: archivedBoxId, failure: nil)
+            } catch {
+                try BackupArchive.putBack(swap)
+                throw error
+            }
+        } catch BackupArchiveError.putBackFailed {
+            // Opening now could create an empty database where the old one belongs.
+            return .unopened(BackupArchiveError.putBackFailed)
+        } catch {
+            do {
+                let (database, archivedBoxId) = try open(path)
+                return .opened(database, archivedBoxId: archivedBoxId, failure: error)
+            } catch {
+                return .unopened(error)
+            }
+        }
     }
 
     func open() async {
         phase = .opening
         let path = databasePath
+        let openStep = openStep
         do {
-            let (database, archivedBoxId) = try await Task.detached { try Self.openPrepared(path: path) }.value
-            openedDatabase = database
-            preferences.archivedFolderId = archivedBoxId
-            phase = .open
+            let (database, archivedBoxId) = try await Task.detached {
+                try Self.recoverAndOpen(path: path, open: openStep)
+            }.value
+            adopt(database, archivedBoxId: archivedBoxId)
             reconcileReminders()
         } catch {
             openedDatabase = nil
@@ -179,15 +244,28 @@ final class AppServices {
         }
     }
 
+    // Recovery comes first, because opening creates a database where a leftover may belong.
+    private nonisolated static func recoverAndOpen(path: String, open: OpenStep) throws -> (PrayerDatabase, Int) {
+        let databaseURL = URL(fileURLWithPath: path)
+        let recovery = try BackupArchive.recoverLeftover(databaseURL: databaseURL)
+        let opened = try open(path)
+        // A failed rename leaves the leftover for a later launch, which must not cost this one the app.
+        if recovery == .keptBoth { try? BackupArchive.keepLeftover(databaseURL: databaseURL) }
+        return opened
+    }
+
+    private func adopt(_ database: PrayerDatabase, archivedBoxId: Int) {
+        openedDatabase = database
+        preferences.archivedFolderId = archivedBoxId
+        phase = .open
+    }
+
     /// Opens (creating a missing file on a fresh install), runs the 1.7.2 schema upkeep, and returns the
     /// Archived box id that `AppPreferences.archivedFolderId` mirrors. Blocking; call off the main thread.
     nonisolated static func openPrepared(path: String) throws -> (PrayerDatabase, Int) {
         let database = try PrayerDatabase.openOrCreate(path: path)
         do {
-            try SchemaUpkeep.run(on: database)
-            let now = Date()
-            try TagStore(database: database).seedSystemTags(now: now)
-            try UserColorStore(database: database).seedDefaults(now: now)
+            try SchemaUpkeep.runAtLaunch(on: database)
             return (database, Int(try SchemaUpkeep.archivedBoxId(on: database) ?? 0))
         } catch {
             try? database.close()

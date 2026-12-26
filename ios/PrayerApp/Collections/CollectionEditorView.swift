@@ -83,7 +83,8 @@ struct CollectionEditorView: View {
             guard await services.confidential.verifyOwner(reason: "Change collection protection") else { return }
             verified = true
         }
-        if model.save(ownerVerified: verified) { finish() }
+        // Read at save time: the app can relock while this sheet stays open.
+        if model.save(ownerVerified: verified, isSessionUnlocked: services.confidential.isUnlocked) { finish() }
     }
 
     private func delete(_ option: CollectionDeleteOption) async {

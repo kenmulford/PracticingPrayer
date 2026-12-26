@@ -233,6 +233,9 @@
     "Are you sure you want to Archive this card? You can find it in your Archived Cards collection." : {
 
     },
+    "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you." : {
+
+    },
     "Auto Advance" : {
 
     },
@@ -330,9 +333,6 @@
 
     },
     "Choose Cards…" : {
-
-    },
-    "Choose a passphrase to encrypt your confidential cards in this backup. You'll need it to restore them later — we can't recover it for you." : {
 
     },
     "Choose what to pray for" : {
@@ -568,10 +568,13 @@
     "Edit Tag" : {
 
     },
+    "Enter Passphrase" : {
+
+    },
     "Enter PIN" : {
 
     },
-    "Enter the backup passphrase" : {
+    "Everything in this backup was restored." : {
 
     },
     "Everything in this share is already on %@." : {
@@ -620,6 +623,9 @@
 
     },
     "Hide Confidential" : {
+
+    },
+    "Hide passphrase" : {
 
     },
     "Home" : {
@@ -880,9 +886,6 @@
     "Passphrase" : {
 
     },
-    "Passphrase (12+ characters)" : {
-
-    },
     "Pastel %@" : {
 
     },
@@ -1000,25 +1003,25 @@
     "Replace all current data with a previously exported backup. This cannot be undone." : {
 
     },
+    "Replaces all your current data, including protected cards, with everything else in this backup." : {
+
+    },
     "Restore" : {
 
     },
     "Restore Backup?" : {
 
     },
+    "Restore Complete" : {
+
+    },
     "Restore Failed" : {
 
     },
-    "Restore complete" : {
-
-    },
-    "Restore complete. Protected cards weren't restored because the passphrase was wrong." : {
-
-    },
-    "Restore failed. Please restart the app." : {
-
-    },
     "Restore from Backup…" : {
+
+    },
+    "Restore Without Protected Cards" : {
 
     },
     "Restoring" : {
@@ -1099,6 +1102,9 @@
     "Show confidential cards" : {
 
     },
+    "Show passphrase" : {
+
+    },
     "Skip Tour" : {
 
     },
@@ -1150,6 +1156,9 @@
     "Text to save as a prayer card." : {
 
     },
+    "That passphrase isn't right. Nothing was replaced. Try again." : {
+
+    },
     "That prayer is too long to save from the share sheet. Try a shorter selection." : {
 
     },
@@ -1157,6 +1166,9 @@
 
     },
     "The card shows as “Protected” until you unlock with Face ID or your passcode." : {
+
+    },
+    "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase." : {
 
     },
     "The shared prayer card file appears to be invalid." : {
@@ -1211,7 +1223,7 @@
     "This backup includes confidential cards" : {
 
     },
-    "This backup includes confidential cards protected by a passphrase. Enter it to restore them." : {
+    "This backup includes protected cards. Enter its passphrase to restore everything." : {
 
     },
     "This card has no prayer requests." : {
@@ -1326,6 +1338,9 @@
 
     },
     "You've prayed through all your requests!" : {
+
+    },
+    "Your data wasn't changed. Restart the app and try again." : {
 
     }
   },
