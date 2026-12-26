@@ -16,8 +16,8 @@ struct AddPrayerTip: Tip {
 
     let run: Int
     var id: String { "AddPrayerTip-\(run)" }
-    var title: Text { Text("Add a Prayer Request") }
-    var message: Text? { Text("Add your first prayer request to this card.") }
+    var title: Text { Text("Add a Prayer") }
+    var message: Text? { Text("Add your first prayer to this card.") }
     var rules: [Rule] { #Rule(Self.$isActive) { $0 == true } }
 }
 
@@ -27,7 +27,7 @@ struct PrayerTimeTip: Tip {
     let run: Int
     var id: String { "PrayerTimeTip-\(run)" }
     var title: Text { Text("Prayer Time") }
-    var message: Text? { Text("Pray through your requests one by one.") }
+    var message: Text? { Text("Pray through your prayers one by one.") }
     var rules: [Rule] { #Rule(Self.$isActive) { $0 == true } }
 }
 

@@ -105,7 +105,7 @@ final class PrayerTimeScopeTests: XCTestCase {
 
     func testAllRequestsStartsSession() throws {
         let app = try launch()
-        chooseScope(app, "All Requests")
+        chooseScope(app, "All Prayers")
         XCTAssertTrue(sessionTitle(app).waitForExistence(timeout: 20))
     }
 

@@ -113,9 +113,9 @@ struct CardEditorView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             switch model.prayerCount {
-            case 0: Text("This card has no prayer requests.")
-            case 1: Text("This also deletes its 1 prayer request.")
-            default: Text("This also deletes its \(model.prayerCount) prayer requests.")
+            case 0: Text("This card has no prayers.")
+            case 1: Text("This also deletes its 1 prayer.")
+            default: Text("This also deletes its \(model.prayerCount) prayers.")
             }
         }
         .alert("Couldn't Save", isPresented: alertBinding) {

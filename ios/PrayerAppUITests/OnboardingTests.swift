@@ -3,8 +3,8 @@ import XCTest
 final class OnboardingTests: XCTestCase {
     private static let welcomeTitle = "Welcome to Practicing Prayer"
     private static let addCardTitle = "Create Your First Prayer Card"
-    private static let addPrayerTitle = "Add a Prayer Request"
-    private static let prayerTimeMessage = "Pray through your requests one by one."
+    private static let addPrayerTitle = "Add a Prayer"
+    private static let prayerTimeMessage = "Pray through your prayers one by one."
 
     private var fixtureCopy: URL?
 

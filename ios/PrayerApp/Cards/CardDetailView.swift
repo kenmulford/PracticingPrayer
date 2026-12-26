@@ -120,8 +120,8 @@ private struct CardDetailContent: View {
         } message: {
             switch model.prayerCount {
             case 0: EmptyView()
-            case 1: Text("This also deletes its 1 prayer request.")
-            default: Text("This also deletes its \(model.prayerCount) prayer requests.")
+            case 1: Text("This also deletes its 1 prayer.")
+            default: Text("This also deletes its \(model.prayerCount) prayers.")
             }
         }
         .deletePrayerDialog(isPresented: prayerDeleteBinding, title: prayerToDelete?.title ?? "") {

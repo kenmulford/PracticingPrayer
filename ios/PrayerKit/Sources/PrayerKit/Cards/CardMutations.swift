@@ -46,17 +46,19 @@ public struct CardMutations {
     }
 
     // GRDB access is not reentrant, so an import inserts inside its own write.
-    static func insertRow(_ draft: CardDraft, ticks: Int64, _ db: Database) throws -> Int64 {
+    static func insertRow(
+        _ draft: CardDraft, ticks: Int64, isSystem: Bool = false, systemKey: String? = nil, _ db: Database
+    ) throws -> Int64 {
         // Raw insert: the record's encode always writes Id, which would pin it to 0.
         try db.execute(
             sql: """
                 INSERT INTO PrayerCard (Title, CanNotify, PrayerFrequency, IsAnswered, IsFavorite, IsSystem,
                     IsImported, ProtectionMode, BoxId, PreArchiveBoxId, SystemKey, CreatedAt, UpdatedAt)
-                VALUES (?, 0, ?, 0, 0, 0, ?, ?, ?, NULL, NULL, ?, ?)
+                VALUES (?, 0, ?, 0, 0, ?, ?, ?, ?, NULL, ?, ?, ?)
                 """,
             arguments: [
-                draft.title, PrayerFrequency.weekly.rawValue, draft.isImported ?? false,
-                draft.protectionMode.rawValue, draft.boxId, ticks, ticks,
+                draft.title, PrayerFrequency.weekly.rawValue, isSystem, draft.isImported ?? false,
+                draft.protectionMode.rawValue, draft.boxId, systemKey, ticks, ticks,
             ])
         return db.lastInsertedRowID
     }

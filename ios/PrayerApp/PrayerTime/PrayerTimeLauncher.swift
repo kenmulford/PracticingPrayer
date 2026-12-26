@@ -166,7 +166,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog("Prayer Time", isPresented: $isPresented, titleVisibility: .visible) {
-                Button("All Requests") { start(.all) }
+                Button("All Prayers") { start(.all) }
                 Button("Choose Cards…") { sheet = .cards }
                 if hasTags {
                     Button("By Tags…") { sheet = .tags }

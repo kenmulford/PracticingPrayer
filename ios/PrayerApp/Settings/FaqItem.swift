@@ -9,62 +9,62 @@ struct FaqItem: Identifiable {
         FaqItem(
             id: 1,
             question: "How do I create a prayer card?",
-            answer: "Tap the Prayer Cards tab, then tap \"Add Card\" in the top right. Give your card a name \u{2014} a person, topic, or place \u{2014} then tap Save, or Save + to save it and start another card in the same collection."
+            answer: "Tap the \"Cards\" tab, tap the plus button, \"Add\", then choose \"New Card\". Inside a collection, tap \"Add Card\" instead. Enter a \"Title\" for a person, topic or place, then tap \"Save\". Tap \"Save and Add Another\" to save it and start another card in the same collection."
         ),
         FaqItem(
             id: 2,
-            question: "How do I add a prayer request?",
-            answer: "Open a prayer card by tapping its name, then tap \"+ Add prayer\" at the bottom of the expanded card. Fill in a title and any details, then tap Save (to return to the card) or Save + to save and add another prayer request on the same card."
+            question: "How do I add a prayer?",
+            answer: "Open a card and tap \"New Prayer\". In a collection, you can also tap the arrow beside a card and tap \"Add Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card."
         ),
         FaqItem(
             id: 3,
             question: "What is Quick Add?",
-            answer: "Quick Add lets you jot down a prayer request from the home screen without choosing a card. It saves to a special \"Quick Add\" card that you can reorganize later."
+            answer: "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later."
         ),
         FaqItem(
             id: 4,
             question: "How do I organize prayers with tags?",
-            answer: "Tags are like labels you can attach to any prayer. Go to the Tags tab to create tags with custom colors, then add them to prayers from the prayer detail screen."
+            answer: "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want."
         ),
         FaqItem(
             id: 5,
             question: "Can I move a prayer to a different card?",
-            answer: "Yes. Open the prayer, tap Edit, then use the \"Belongs to Card\" picker to choose a different card. Tap Save when done."
+            answer: "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap \"Save\"."
         ),
         FaqItem(
             id: 6,
             question: "What does the star icon do?",
-            answer: "The star marks a card as a favorite. Swipe a card to the right in the Cards list, or touch and hold the card and choose Favorite. Favorited cards sort to the top of their collection so they're always easy to find."
+            answer: "The star marks a card as a favorite. Open a collection on the \"Cards\" tab, then swipe a card to the right, or touch and hold it, and choose \"Favorite\". Choose \"Unfavorite\" the same way to remove the star. Favorite cards sort to the top of their collection."
         ),
         FaqItem(
             id: 7,
             question: "How does Prayer Time work?",
-            answer: "Prayer Time presents your prayers one at a time in a focused view. Swipe or tap the arrows to move between prayers. When you're done, tap \"I'm Done\" to end the session. By default, Prayer Time launches in landscape mode. You can change this in settings."
+            answer: "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. Prayers show one at a time. Tap \"Next\" and \"Previous\" to move between them, \"Mark Answered\" when a prayer is answered, and \"Close\" to leave. At the end, tap \"Done\". On iPhone, Prayer Time can rotate to landscape while \"Allow Landscape\" is on in \"App Settings\" on the \"Settings\" tab."
         ),
         FaqItem(
             id: 8,
-            question: "What is auto-mode in Prayer Time?",
-            answer: "Auto-mode automatically advances to the next prayer after a set interval (30s, 60s, or 120s). Tap the timer display to cycle through intervals. Tap pause to stop auto-advance."
+            question: "What is Auto Advance in Prayer Time?",
+            answer: "Auto Advance moves to the next prayer on a timer. In Prayer Time, tap the timer button, \"Auto Advance\", and turn on \"Auto Advance\". Set \"Interval\" to \"30 Seconds\", \"1 Minute\" or \"2 Minutes\". Tap \"Pause\" to stop the timer and \"Resume\" to start it again."
         ),
         FaqItem(
             id: 9,
             question: "Can I filter Prayer Time by tags?",
-            answer: "Yes. From the home screen, tap \"Prayer Time\" and choose \"By Tags.\" Select one or more tags, then tap Start to pray through only those tagged prayers."
+            answer: "Yes. On the \"Home\" tab, tap \"Prayer Time\" and choose \"By Tags…\". Select one or more tags, then tap \"Start\". \"By Tags…\" appears once at least one unanswered prayer has a tag."
         ),
         FaqItem(
             id: 10,
             question: "How do I set up prayer reminders?",
-            answer: "Open a prayer request and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time."
+            answer: "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap \"Save\"."
         ),
         FaqItem(
             id: 11,
             question: "Why am I not receiving notifications?",
-            answer: "Check that notifications are enabled in App Settings and that your device's system settings allow notifications for this app. On iOS, also check Focus mode settings."
+            answer: "Check that \"Allow Notifications\" is on in \"App Settings\" and that \"Remind Me\" is on for the prayer. If \"App Settings\" says notifications are turned off, tap \"Open Settings\" and allow them. Also check that a Focus isn't silencing them."
         ),
         FaqItem(
             id: 12,
             question: "How do I back up my data?",
-            answer: "Go to Settings → Backup & Restore → Back Up Now. This creates a file you can save or share. To restore, use \"Restore from Backup\" on the same screen."
+            answer: "On the \"Settings\" tab, tap \"Backup & Restore\", then \"Back Up Now\" to create a file you can save or share. To restore, tap \"Restore from Backup…\" on the same screen. Restoring replaces all your current data."
         ),
         FaqItem(
             id: 13,

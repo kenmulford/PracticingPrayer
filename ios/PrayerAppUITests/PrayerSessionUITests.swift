@@ -37,7 +37,7 @@ final class PrayerSessionUITests: XCTestCase {
     func testCompletionDoneDismisses() throws {
         let app = try launch()
         for _ in 0..<3 { app.buttons["Next"].tap() }
-        XCTAssertTrue(app.staticTexts["You've prayed through all your requests!"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["You've prayed through all your prayers!"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
     }

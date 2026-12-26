@@ -42,7 +42,7 @@ struct TagsView: View {
                 Button("Delete Tag", role: .destructive) { model?.confirmDelete() }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("It will be removed from all prayer requests.")
+                Text("It will be removed from all prayers.")
             }
             .alert("Couldn't Delete Tag", isPresented: errorBinding) {
                 Button("OK") {}

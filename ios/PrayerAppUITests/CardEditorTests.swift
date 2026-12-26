@@ -170,9 +170,9 @@ final class CardEditorTests: XCTestCase {
         ])
         let app = launch(database: database, arguments: standardArguments())
         let cases = [
-            ("EditorZero", "This card has no prayer requests."),
-            ("EditorOne", "This also deletes its 1 prayer request."),
-            ("EditorTwo", "This also deletes its 2 prayer requests."),
+            ("EditorZero", "This card has no prayers."),
+            ("EditorOne", "This also deletes its 1 prayer."),
+            ("EditorTwo", "This also deletes its 2 prayers."),
         ]
         for (index, (title, message)) in cases.enumerated() {
             openEditor(app, card: title)

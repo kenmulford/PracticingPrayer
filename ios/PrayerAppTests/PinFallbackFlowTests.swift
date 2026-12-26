@@ -159,6 +159,30 @@ private struct Harness {
         _ = await task.value
     }
 
+    @Test func `The footer reads the rule or the mismatch`() throws {
+        let flow = try Harness().flow
+        let rule = "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode."
+        #expect(PinFallbackFlow.rule == rule)
+        #expect(flow.footerText(pin: "", confirm: "") == rule)
+        #expect(flow.footerText(pin: "123456", confirm: "123") == rule)
+        #expect(flow.footerText(pin: "123456", confirm: "123457") == "PINs don't match.")
+        #expect(flow.footerText(pin: "123456", confirm: "123456") == rule)
+    }
+
+    @Test func `The footer reads the save failure unless the PINs mismatch`() async throws {
+        let h = try Harness()
+        let task = await h.start()
+        h.store.failure = errSecInteractionNotAllowed
+        await h.flow.save(pin: "123456")
+        let failed = "Couldn't verify PIN. Try again."
+        #expect(h.flow.footerText(pin: "123456", confirm: "123456") == failed)
+        #expect(h.flow.footerText(pin: "123456", confirm: "123457") == "PINs don't match.")
+        #expect(h.flow.footerText(pin: "123456", confirm: "123456") == failed)
+        #expect(h.flow.sheet == .setPin)
+        h.flow.cancel()
+        _ = await task.value
+    }
+
     @Test func validation() {
         #expect(PinFallbackFlow.canSave(pin: "123456", confirm: "123456"))
         #expect(!PinFallbackFlow.canSave(pin: "12345", confirm: "12345"))

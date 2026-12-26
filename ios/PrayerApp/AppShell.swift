@@ -126,7 +126,7 @@ struct AppShell: View {
                     items: notifiedPrayers, database: services.database, reconcile: { services.reconcileReminders() })
             }
         } message: {
-            Text("Would you like to pray for your recently notified prayer requests now?")
+            Text("Would you like to pray for your recently notified prayers now?")
         }
         .alert("Restore Failed", isPresented: Bindable(services).restoreFailed) {
             Button("OK") {}

@@ -68,7 +68,7 @@ struct TagPrayersView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("It will be removed from all prayer requests.")
+                Text("It will be removed from all prayers.")
             }
             .alert("Couldn't Update Prayer", isPresented: errorBinding) {
                 Button("OK") {}

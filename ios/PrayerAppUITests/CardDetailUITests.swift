@@ -168,7 +168,7 @@ final class CardDetailUITests: XCTestCase {
         openMore(app)
         app.buttons["Delete"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Delete “DetailDelete”?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["This also deletes its 2 prayer requests."].exists)
+        XCTAssertTrue(app.staticTexts["This also deletes its 2 prayers."].exists)
         // An iPad popover has no Cancel button; tapping outside it cancels.
         let cancel = app.buttons["Cancel"].firstMatch
         if cancel.exists {

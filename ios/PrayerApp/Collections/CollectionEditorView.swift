@@ -134,7 +134,7 @@ extension View {
             "Delete “\(name)”?", isPresented: isPresented, titleVisibility: .visible
         ) {
             Button("Unassign Cards") { perform(.unassignCards) }
-            Button("Delete All Cards & Requests", role: .destructive) { perform(.deleteAll) }
+            Button("Delete All Cards & Prayers", role: .destructive) { perform(.deleteAll) }
             Button("Cancel", role: .cancel) {}
         }
     }

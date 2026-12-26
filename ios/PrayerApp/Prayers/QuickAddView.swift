@@ -66,8 +66,14 @@ struct QuickAddView<Extra: View>: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .alert("Can't Load Cards", isPresented: cardErrorBinding) {
+            Button("OK") {}
+        } message: {
+            Text(model.cardErrorMessage ?? "")
+        }
         .task(id: services.confidential.isUnlocked) {
             model.loadCollections(isSessionUnlocked: services.confidential.isUnlocked)
+            model.loadSystemCard(isSessionUnlocked: services.confidential.isUnlocked)
         }
     }
 
@@ -75,6 +81,12 @@ struct QuickAddView<Extra: View>: View {
         Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } })
+    }
+
+    private var cardErrorBinding: Binding<Bool> {
+        Binding(
+            get: { model.cardErrorMessage != nil },
+            set: { if !$0 { model.cardErrorMessage = nil } })
     }
 
     private var targetSection: some View {
@@ -133,7 +145,8 @@ struct QuickAddView<Extra: View>: View {
 
 extension QuickAddView where Extra == EmptyView {
     init(database: PrayerDatabase) {
-        self.init(database: database, model: QuickAddModel(database: database), title: "Quick Add") {
+        let model = QuickAddModel(database: database, preselectsSystemCard: true)
+        self.init(database: database, model: model, title: "Quick Add") {
             EmptyView()
         }
     }

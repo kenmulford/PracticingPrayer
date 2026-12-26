@@ -245,7 +245,7 @@ private struct PrayerSessionCompletion: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("You've prayed through all your requests!", systemImage: "checkmark.circle")
+            Label("You've prayed through all your prayers!", systemImage: "checkmark.circle")
         } actions: {
             Button("Done", action: done)
                 .buttonStyle(.glassProminent)

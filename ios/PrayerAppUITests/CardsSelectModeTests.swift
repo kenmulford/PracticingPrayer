@@ -154,7 +154,7 @@ final class CardsSelectModeTests: XCTestCase {
         tap(app, row: "SelectDelete Two")
         button(app, "Delete").tap()
         XCTAssertTrue(app.staticTexts["Delete 2 Cards?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["This also deletes their 2 active prayer requests."].exists)
+        XCTAssertTrue(app.staticTexts["This also deletes their 2 active prayers."].exists)
         button(app, "Delete Cards").tap()
         XCTAssertTrue(element(app, labelStartingWith: "SelectDelete One").waitForNonExistence(timeout: 10))
         XCTAssertFalse(element(app, labelStartingWith: "SelectDelete Two").exists)

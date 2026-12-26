@@ -56,7 +56,7 @@ public enum SchemaUpkeep {
         column("PrayerRequest", "IsImported", "INTEGER DEFAULT 0")
 
         step("IsSystem title backfill") { db in
-            for title in ["Quick Add", "Shared with me"] {
+            for (_, title) in try titleBackfills(db) {
                 try db.execute(sql: "UPDATE PrayerCard SET IsSystem = 1 WHERE Title = ? AND IsSystem = 0", arguments: [title])
             }
         }
@@ -72,7 +72,7 @@ public enum SchemaUpkeep {
                 arguments: [systemBoxId])
         }
         step("SystemKey backfill") { db in
-            for (key, title) in [("quick_add", "Quick Add"), ("shared_with_me", "Shared with me")] {
+            for (key, title) in try titleBackfills(db) {
                 try db.execute(
                     sql: "UPDATE PrayerCard SET SystemKey = ? WHERE IsSystem = 1 AND Title = ? AND SystemKey IS NULL",
                     arguments: [key, title])
@@ -128,6 +128,17 @@ public enum SchemaUpkeep {
             #"CREATE UNIQUE INDEX IF NOT EXISTS "CardBox_Name" ON "CardBox"("Name")"#,
         ]
         for sql in statements { try db.execute(sql: sql) }
+    }
+
+    /// The system cards still found by title. Quick Add saves to the lowest `Id` with its key, so once a card
+    /// holds it, a person's own "Quick Add" card must not gain it too.
+    private static func titleBackfills(_ db: Database) throws -> [(key: String, title: String)] {
+        let all = [(key: "quick_add", title: "Quick Add"), (key: "shared_with_me", title: "Shared with me")]
+        // An old database reaches the first backfill before it has the SystemKey column.
+        guard try db.columns(in: "PrayerCard").contains(where: { $0.name == "SystemKey" }),
+            try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM PrayerCard WHERE SystemKey = 'quick_add')") == true
+        else { return all }
+        return all.filter { $0.key != "quick_add" }
     }
 
     static func addColumnIfMissing(_ db: Database, table: String, column: String, definition: String) throws {
