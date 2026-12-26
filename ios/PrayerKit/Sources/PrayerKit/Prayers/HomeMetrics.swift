@@ -67,6 +67,20 @@ public extension PrayerDatabase {
         return try TicksDate.decode(value, column: "InteractionAt")
     }
 
+    func lastPrayed(cardId: Int64) throws -> Date? {
+        let value = try dbQueue.read { db in
+            try DatabaseValue.fetchOne(
+                db,
+                sql: """
+                    SELECT MAX(InteractionAt) FROM PrayerInteraction
+                    JOIN PrayerRequest ON PrayerRequest.Id = PrayerInteraction.PrayerId
+                    WHERE PrayerRequest.PrayerCardId = ?
+                    """,
+                arguments: [cardId]) ?? .null
+        }
+        return try TicksDate.decode(value, column: "InteractionAt")
+    }
+
     func answeredOnThisDay(now: Date, isSessionUnlocked: Bool) throws -> [PrayerRequestRecord] {
         let calendar = Calendar.current
         let today = calendar.dateComponents([.year, .month, .day], from: now)

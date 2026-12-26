@@ -76,21 +76,9 @@ final class FoldSheetUITests: XCTestCase {
     // MARK: - Hinge
 
     @MainActor
-    private func setHinge(_ angle: CGFloat, _ app: XCUIApplication) {
-        let window = app.windows.firstMatch
-        let before = window.frame.size
-        XCUIDevice.shared.hinge?.angle = angle
-        let deadline = Date().addingTimeInterval(10)
-        while window.frame.size == before, Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertNotEqual(window.frame.size, before, "the hinge did not change the display")
-        // The new layout settles after the window has its size, and an early read would see the old one.
-        Thread.sleep(forTimeInterval: 1)
-    }
-
-    @MainActor
     private func unfoldThenFold(_ app: XCUIApplication, expecting expectations: () -> Void) {
         for angle in [CGFloat.pi, 0] {
-            setHinge(angle, app)
+            app.setHinge(angle)
             expectations()
         }
     }
@@ -103,7 +91,7 @@ final class FoldSheetUITests: XCTestCase {
     ) {
         var text = field.value as? String ?? ""
         for (angle, keystroke) in zip([CGFloat.pi, 0], keystrokes) {
-            setHinge(angle, app)
+            app.setHinge(angle)
             expect(field, text)
             expectations()
             field.typeText(keystroke)
@@ -181,7 +169,17 @@ final class FoldSheetUITests: XCTestCase {
             openPrayerPage(app, from: origin)
             tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Card' AND label CONTAINS %@", card)).firstMatch)
         }
-        XCTAssertTrue(app.navigationBars[card].waitForExistence(timeout: 10), "card page missing")
+        XCTAssertTrue(app.cardHeader(card).waitForExistence(timeout: 10), "card page missing")
+    }
+
+    /// A closed Duo's rail and a narrow card column leave Edit to the system's overflow menu.
+    @MainActor
+    private func openCardEditor(_ app: XCUIApplication) {
+        let edit = app.buttons["Edit"].firstMatch
+        if !edit.waitForExistence(timeout: 5) {
+            tap(app.buttons.matching(NSPredicate(format: "identifier ENDSWITH 'OverflowBarButtonItem'")).firstMatch)
+        }
+        tap(edit)
     }
 
     @MainActor
@@ -403,10 +401,7 @@ final class FoldSheetUITests: XCTestCase {
     private func checkCardEditor(from origin: Origin) throws {
         let app = try launch(origin)
         openCardPage(app, from: origin)
-        // The closed Duo moves the toolbar buttons out of the navigation bar, so the card page's bar is the
-        // toolbar that also holds New Prayer.
-        tap(app.toolbars.containing(.button, identifier: "New Prayer").buttons["More"].firstMatch)
-        tap(app.buttons["Edit"].firstMatch)
+        openCardEditor(app)
         let locked = app.segmentedControls.buttons["Locked"].firstMatch
         tap(locked)
         let title = app.textFields["CardEditor_Title"]
@@ -415,6 +410,28 @@ final class FoldSheetUITests: XCTestCase {
     }
 
     // MARK: - Tests
+
+    // Held tall, flat and half folded share one window size, so `setHinge` can't move between them.
+    @MainActor
+    func testCardEditorKeptThroughHalfFoldHeldTall() throws {
+        let app = try launch(.cards)
+        app.setHinge(.pi)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5)
+        openCardPage(app, from: .cards)
+        openCardEditor(app)
+        let title = app.textFields["CardEditor_Title"]
+        type(" typed", into: title)
+        for angle in [CGFloat(2.0), .pi, 2.0] {
+            XCUIDevice.shared.hinge?.angle = angle
+            Thread.sleep(forTimeInterval: 1.5)
+            expect(title, "\(card) typed")
+        }
+        tap(app.buttons["Cancel"].firstMatch)
+        tap(app.buttons["Discard Changes"].firstMatch)
+        XCTAssertTrue(app.buttons["Back"].firstMatch.waitForExistence(timeout: 10), "no half folded split")
+        XCTAssertTrue(app.navigationBars[card].exists, "card page missing")
+    }
 
     @MainActor
     func testPrayerEditorFromPrayers() throws { try checkPrayerEditor(from: .prayers) }

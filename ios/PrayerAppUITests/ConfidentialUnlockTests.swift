@@ -71,30 +71,30 @@ final class ConfidentialUnlockTests: XCTestCase {
     }
 
     private func showConfidential(_ app: XCUIApplication) {
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
         let show = app.buttons["Show Confidential"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 5), "Show Confidential missing")
+        // The lock button is on the Collections screen, not on a collection.
+        app.showCollections(for: show)
+        XCTAssertTrue(show.exists, "Show Confidential missing")
         show.tap()
     }
 
-    func testStubSuccessRevealsLockedCardAndFlipsMenu() throws {
+    func testStubSuccessRevealsLockedCardAndFlipsLockButton() throws {
         let app = try launch(authStub: "success")
         createLockedCard(app, title: "ConfidentialUnlockReveal")
-        XCTAssertFalse(app.staticTexts["ConfidentialUnlockReveal"].exists, "title must be masked while locked")
+        XCTAssertFalse(app.cardRow("ConfidentialUnlockReveal").exists, "title must be masked while locked")
         showConfidential(app)
-        XCTAssertTrue(app.staticTexts["ConfidentialUnlockReveal"].waitForExistence(timeout: 10), "title not revealed")
-        app.buttons["More"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
+        app.openCollection("Loose Cards")
+        XCTAssertTrue(app.cardRow("ConfidentialUnlockReveal").waitForExistence(timeout: 10), "title not revealed")
     }
 
     func testStubCancelKeepsCardProtected() throws {
         let app = try launch(authStub: "cancel")
         createLockedCard(app, title: "ConfidentialUnlockCancel")
         showConfidential(app)
-        XCTAssertFalse(app.staticTexts["ConfidentialUnlockCancel"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Protected"].firstMatch.exists)
+        app.openCollection("Loose Cards")
+        XCTAssertFalse(app.cardRow("ConfidentialUnlockCancel").waitForExistence(timeout: 3))
+        XCTAssertTrue(app.cardRow("Protected, locked").exists)
     }
 
     func testTapTrailingAreaOfLockedRowOpensCardDetail() throws {

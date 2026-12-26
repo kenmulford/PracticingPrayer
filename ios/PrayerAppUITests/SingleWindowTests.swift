@@ -77,15 +77,15 @@ final class SingleWindowTests: XCTestCase {
         XCTAssertTrue(app.cardsTab.waitForExistence(timeout: 20), "Cards tab missing after the relaunch")
         app.cardsTab.tap()
         showCollectionsColumn(app)
-        // Unlocked from the Cards root, because a collection's More menu has no Show Confidential.
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
+        // Unlocked from the Cards root, because a collection's toolbar has no Show Confidential.
         let show = app.buttons["Show Confidential"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 5), "Show Confidential missing")
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
         show.tap()
         app.openCollection(collection)
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed")
+        // A card's row label goes on past its name with what the card shows.
+        let card = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "title not revealed")
 
         // Home does not leave the app on an iPhone Duo.
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
@@ -96,7 +96,9 @@ final class SingleWindowTests: XCTestCase {
         // The relock rebuilds the tabs, so the collection is opened again from the Cards root.
         showCollectionsColumn(app)
         app.openCollection(collection)
-        XCTAssertTrue(app.staticTexts["Protected"].firstMatch.waitForExistence(timeout: 10), "card not locked again")
-        XCTAssertFalse(app.staticTexts[title].exists)
+        let masked = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Protected, locked")).firstMatch
+        XCTAssertTrue(masked.waitForExistence(timeout: 10), "card not locked again")
+        XCTAssertFalse(card.exists)
     }
 }

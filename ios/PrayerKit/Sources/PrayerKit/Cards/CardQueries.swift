@@ -14,6 +14,10 @@ public struct CardListFilter: Equatable, Sendable {
 public struct CardListItem: Equatable, Sendable {
     public let card: PrayerCardRecord
     public let activePrayerCount: Int?
+    /// At most two, and empty when masked.
+    public let previewTitles: [String]
+    /// Nil when masked.
+    public let hasAnsweredPrayers: Bool?
     public let isMasked: Bool
 }
 
@@ -45,10 +49,10 @@ public extension PrayerDatabase {
         }
 
         let activeRequests = requests.filter { !$0.isAnswered }
-        var activeCounts: [Int64: Int] = [:]
+        let activeByCard = Dictionary(grouping: activeRequests, by: \.prayerCardId)
+        let answeredCardIds = Set(requests.filter(\.isAnswered).map(\.prayerCardId))
         var requestToCard: [Int64: Int64] = [:]
         for request in activeRequests {
-            activeCounts[request.prayerCardId, default: 0] += 1
             requestToCard[request.id] = request.prayerCardId
         }
 
@@ -95,11 +99,17 @@ public extension PrayerDatabase {
                 box: box,
                 cards: matching.map { card in
                     guard isBlocked(card) else {
-                        return CardListItem(card: card, activePrayerCount: activeCounts[card.id] ?? 0, isMasked: false)
+                        let active = (activeByCard[card.id] ?? []).sorted(by: PrayerStore.precedesOnCard)
+                        return CardListItem(
+                            card: card, activePrayerCount: active.count,
+                            previewTitles: active.prefix(2).map(\.title),
+                            hasAnsweredPrayers: answeredCardIds.contains(card.id), isMasked: false)
                     }
                     var masked = card
                     masked.title = ProtectionPolicy.maskedTitle
-                    return CardListItem(card: masked, activePrayerCount: nil, isMasked: true)
+                    return CardListItem(
+                        card: masked, activePrayerCount: nil, previewTitles: [], hasAnsweredPrayers: nil,
+                        isMasked: true)
                 }
             )
         }

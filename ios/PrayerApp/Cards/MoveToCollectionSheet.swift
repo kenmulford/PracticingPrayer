@@ -17,6 +17,7 @@ struct MoveToCollectionSheet: View {
                     }
                 }
             }
+            .pageColor()
             .navigationTitle("Move To")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

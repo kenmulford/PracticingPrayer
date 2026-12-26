@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import PrayerKit
 import Testing
 @testable import PrayerApp
@@ -243,6 +244,42 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let options = try launcher.tagOptions()
             #expect(options.first { $0.id == mixed.id }?.activeCount == 1)
             #expect(!options.contains { $0.id == answeredOnly.id })
+        }
+    }
+
+    @Test func `By Tags numbers match the Tags tab locked and unlocked`() throws {
+        try withLauncher { launcher, database, cards in
+            let store = PrayerStore(database: database)
+            let tags = TagStore(database: database)
+            let shared = try tags.createTag(name: "Shared byTags", color: "#FF0000", now: now)
+            let lockedOnly = try tags.createTag(name: "Locked only byTags", color: "#FF0000", now: now)
+            let archivedOnly = try tags.createTag(name: "Archived byTags", color: "#00FF00", now: now)
+            let uncolored = try tags.createTag(name: "Uncolored byTags", color: "#0000FF", now: now)
+            try database.dbQueue.write {
+                try $0.execute(sql: "UPDATE PrayerTag SET Color = NULL WHERE Id = ?", arguments: [uncolored.id])
+            }
+            let open = try cards.create(CardDraft(title: "Open byTags"), now: now)
+            let locked = try cards.create(CardDraft(title: "Secret byTags", protectionMode: .lockedVisible), now: now)
+            let archived = try cards.create(CardDraft(title: "Old byTags"), now: now)
+            _ = try store.create(PrayerDraft(prayerCardId: open.id, title: "o", tagIds: [shared.id, uncolored.id]), now: now)
+            _ = try store.create(PrayerDraft(prayerCardId: locked.id, title: "s", tagIds: [shared.id, lockedOnly.id]), now: now)
+            _ = try store.create(PrayerDraft(prayerCardId: archived.id, title: "a", tagIds: [archivedOnly.id]), now: now)
+            try cards.archive(id: archived.id, now: now)
+
+            for isUnlocked in [false, true] {
+                let tabRows = try tags.tags(isSessionUnlocked: isUnlocked).filter { $0.prayerCount > 0 }
+                let options = try launcher.tagOptions(isSessionUnlocked: isUnlocked)
+                #expect(options.map(\.id) == tabRows.map(\.tag.id))
+                #expect(options.map(\.activeCount) == tabRows.map(\.prayerCount))
+            }
+            let whileLocked = try launcher.tagOptions()
+            #expect(whileLocked.first { $0.id == shared.id }?.activeCount == 1)
+            #expect(!whileLocked.contains { $0.id == lockedOnly.id })
+            #expect(whileLocked.first { $0.id == archivedOnly.id }?.activeCount == 1)
+            #expect(whileLocked.first { $0.id == uncolored.id }?.color == UserColorStore.defaultPaletteHexValues[0])
+            let unlocked = try launcher.tagOptions(isSessionUnlocked: true)
+            #expect(unlocked.first { $0.id == shared.id }?.activeCount == 2)
+            #expect(unlocked.first { $0.id == lockedOnly.id }?.activeCount == 1)
         }
     }
 

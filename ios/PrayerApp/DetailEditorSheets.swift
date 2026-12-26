@@ -5,18 +5,31 @@ import SwiftUI
 enum DetailPage: Hashable {
     case prayer(Int64)
     case card(Int64)
+    case tag(Int64)
+    case list
+}
+
+/// A Move To choice.
+struct CardMove {
+    /// Nil checks no row.
+    let currentBoxId: Int64?
+    let select: (Int64) -> Void
 }
 
 enum DetailEditorRequest: Identifiable {
     case editPrayer(Int64)
     case addPrayer(cardId: Int64, card: PrayerCardRecord?)
     case editCard(cardId: Int64, card: PrayerCardRecord?)
+    case editTag(tagId: Int64, tag: PrayerTagRecord?)
+    case moveCards(CardMove)
 
     var id: String {
         switch self {
         case .editPrayer(let id): "editPrayer \(id)"
         case .addPrayer(let id, _): "addPrayer \(id)"
         case .editCard(let id, _): "editCard \(id)"
+        case .editTag(let id, _): "editTag \(id)"
+        case .moveCards: "moveCards"
         }
     }
 
@@ -24,6 +37,8 @@ enum DetailEditorRequest: Identifiable {
         switch self {
         case .editPrayer(let id): .prayer(id)
         case .addPrayer(let id, _), .editCard(let id, _): .card(id)
+        case .editTag(let id, _): .tag(id)
+        case .moveCards: .list
         }
     }
 }
@@ -40,9 +55,10 @@ final class DetailEditorPresenter {
     var request: DetailEditorRequest?
     @ObservationIgnored private var openedFrom: DetailPage?
     @ObservationIgnored private var actions: DetailPageActions?
+    @ObservationIgnored private var lockActions: [DetailPage: () -> Void] = [:]
 
-    func open(_ request: DetailEditorRequest, actions: DetailPageActions) {
-        openedFrom = request.page
+    func open(_ request: DetailEditorRequest, from page: DetailPage? = nil, actions: DetailPageActions) {
+        openedFrom = page ?? request.page
         self.actions = actions
         self.request = request
     }
@@ -54,6 +70,15 @@ final class DetailEditorPresenter {
 
     func closePage() {
         actions?.close()
+    }
+
+    /// Held here, above the stack, because a page covered by another is told nothing of a lock.
+    func onLock(_ page: DetailPage, perform action: @escaping () -> Void) {
+        lockActions[page] = action
+    }
+
+    func sessionLocked() {
+        for action in lockActions.values { action() }
     }
 
     func editorDismissed() {
@@ -70,7 +95,10 @@ private struct DetailEditorSheetsModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(presenter)
-            .sheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
+            .foldSheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
+            .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
+                if !isUnlocked { presenter.sessionLocked() }
+            }
     }
 
     @ViewBuilder
@@ -91,6 +119,14 @@ private struct DetailEditorSheetsModifier: ViewModifier {
             ) { outcome in
                 if outcome == .deleted || outcome == .archived { presenter.closePage() }
             }
+        case .editTag(_, let tag):
+            TagEditorView(database: services.database, tag: tag)
+        case .moveCards(let move):
+            // Read while the sheet renders, so a lock takes Hidden names out of an open one.
+            MoveToCollectionSheet(
+                collections: CardRowActionsHost<EmptyView>.moveTargets(
+                    services.database, isSessionUnlocked: services.confidential.isUnlocked),
+                currentBoxId: move.currentBoxId, select: move.select)
         }
     }
 }

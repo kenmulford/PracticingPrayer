@@ -3,14 +3,16 @@ import SwiftUI
 
 struct ChooseTagsSheet: View {
     let launcher: PrayerTimeLauncher
+    let isSessionUnlocked: Bool
     let onStart: (PrayerTimeScope) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var loader = ScopeLoader<[PrayerTimeOption]>()
     @State private var selected = Set<Int64>()
 
-    init(launcher: PrayerTimeLauncher, onStart: @escaping (PrayerTimeScope) -> Void) {
+    init(launcher: PrayerTimeLauncher, isSessionUnlocked: Bool, onStart: @escaping (PrayerTimeScope) -> Void) {
         self.launcher = launcher
+        self.isSessionUnlocked = isSessionUnlocked
         self.onStart = onStart
     }
 
@@ -28,6 +30,7 @@ struct ChooseTagsSheet: View {
                     .accessibilityIdentifier("PrayerTimeScope_TagsList")
                 }
             }
+            .pageColor()
             .navigationTitle("By Tags")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -47,7 +50,8 @@ struct ChooseTagsSheet: View {
 
     private func load() async {
         let launcher = launcher
-        await loader.load { try launcher.tagOptions() }
+        let isSessionUnlocked = isSessionUnlocked
+        await loader.load { try launcher.tagOptions(isSessionUnlocked: isSessionUnlocked) }
     }
 }
 
@@ -56,17 +60,11 @@ struct ScopeOptionRow: View {
     let isSelected: Bool
     let action: () -> Void
 
-    @ScaledMetric(relativeTo: .body) private var dot = 12
-
     var body: some View {
         Button(action: action) {
             HStack {
                 if let color = option.color {
-                    Image(systemName: "circle.fill")
-                        .resizable()
-                        .frame(width: dot, height: dot)
-                        .foregroundStyle(Color.tag(color))
-                        .accessibilityHidden(true)
+                    TagDot(hex: color)
                 }
                 if option.isLocked {
                     Image(systemName: "lock.fill")

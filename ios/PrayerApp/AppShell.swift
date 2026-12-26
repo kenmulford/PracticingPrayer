@@ -21,6 +21,7 @@ struct AppShell: View {
             switch services.phase {
             case .opening:
                 ProgressView()
+                    .pageColor()
             case .failed:
                 ContentUnavailableView {
                     Label("Can't Open Your Prayers", systemImage: "exclamationmark.triangle")
@@ -31,6 +32,7 @@ struct AppShell: View {
                     .buttonStyle(.borderedProminent)
                     .prominentLabel()
                 }
+                .pageColor()
             case .open, .restoring:
                 tabs
                     .accessibilityHidden(services.phase == .restoring)
@@ -40,7 +42,7 @@ struct AppShell: View {
                     }
                     .fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
                     .environment(services.onboarding)
-                    .sheet(isPresented: welcomeBinding) {
+                    .foldSheet(isPresented: welcomeBinding) {
                         WelcomeSheet(
                             getStarted: {
                                 selection = .cards
@@ -48,7 +50,7 @@ struct AppShell: View {
                             },
                             skip: services.onboarding.skip)
                     }
-                    .sheet(item: importSheetBinding) { item in
+                    .foldSheet(item: importSheetBinding) { item in
                         if case .payload(let payload) = item.content {
                             ConfirmImportView(database: services.database, payload: payload, cardTitle: item.cardTitle)
                         }
@@ -256,6 +258,8 @@ struct AppShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // An open sidebar takes the collections column's place on Cards, so a 13-inch iPad starts without it.
+        .defaultAdaptableTabBarPlacement(.tabBar)
         .id(TabsIdentity(database: services.databaseGeneration, relock: relockGeneration))
         .onChange(of: services.databaseGeneration) {
             homePath = []
@@ -271,15 +275,14 @@ struct AppShell: View {
     private func root(for tab: AppTab) -> some View {
         switch tab {
         case .home:
-            NavigationStack(path: $homePath) { HomeView() }
+            NavigationStack(path: $homePath) { HomeView(path: $homePath) }
                 .detailEditorSheets()
         case .cards:
             CardsView(path: $cardsPath)
         case .prayers:
             PrayersView(path: $prayersPath)
         case .tags:
-            NavigationStack(path: $tagsPath) { TagsView(path: $tagsPath) }
-                .detailEditorSheets()
+            TagsView(path: $tagsPath)
         case .settings:
             NavigationStack(path: $settingsPath) { SettingsView() }
         }

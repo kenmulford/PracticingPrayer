@@ -12,13 +12,13 @@ struct PrayersToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         if #available(iOS 27, *) {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                prayerTimeButton
+            ToolbarItem(placement: .topBarTrailing) { prayerTimeButton }
+                .visibilityPriority(.high)
+            ToolbarItem(placement: .topBarPinnedTrailing) { addButton }
+            ToolbarOverflowMenu {
                 filterMenu
-                moreMenu
-                addButton
+                confidentialButton
             }
-            .visibilityPriority(.high)
         } else {
             ToolbarItem(placement: .topBarTrailing) { prayerTimeButton }
             ToolbarItem(placement: .topBarTrailing) { filterMenu }
@@ -28,7 +28,7 @@ struct PrayersToolbar: ToolbarContent {
     }
 
     private var prayerTimeButton: some View {
-        Button("Prayer Time", systemImage: "hands.and.sparkles") {
+        PrayingHandsBarButton(title: "Prayer Time") {
             if let prayerTime { startPrayerTime(prayerTime) }
         }
         .disabled(prayerTime == nil)
@@ -39,13 +39,13 @@ struct PrayersToolbar: ToolbarContent {
     }
 
     private var moreMenu: some View {
-        Menu("More", systemImage: "ellipsis.circle") {
-            if isUnlocked {
-                Button("Hide Confidential", systemImage: "lock.open", action: toggleConfidential)
-            } else {
-                Button("Show Confidential", systemImage: "lock", action: toggleConfidential)
-            }
+        Menu("More", systemImage: "ellipsis") {
+            confidentialButton
         }
+    }
+
+    private var confidentialButton: some View {
+        ConfidentialButton(isUnlocked: isUnlocked, toggle: toggleConfidential)
     }
 
     private var addButton: some View {

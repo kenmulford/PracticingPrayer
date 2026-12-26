@@ -45,10 +45,7 @@ nonisolated struct PrayerTimeLauncher: Sendable {
             let cards = list.sections.flatMap(\.cards).filter { ids.contains($0.card.id) && !$0.isMasked }
             return try activePrayers(of: cards, store: store)
         case .prayers(let ids):
-            let active = Dictionary(
-                try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked).map { ($0.record.id, $0) },
-                uniquingKeysWith: { first, _ in first })
-            return ids.compactMap { active[$0] }
+            return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked).items(withIds: ids)
         case .collection(let id):
             let cards = try eligibleCards(search: "", isSessionUnlocked: isSessionUnlocked).filter { $0.boxId == id }.flatMap(\.cards)
             return try activePrayers(of: cards, store: store)
@@ -71,12 +68,13 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         }
     }
 
-    func tagOptions() throws -> [PrayerTimeOption] {
-        let active = try items(for: .all)
-        return try TagStore(database: database).tags().compactMap { summary in
-            let count = active.filter { $0.tagIds.contains(summary.tag.id) }.count
-            guard count > 0 else { return nil }
-            return PrayerTimeOption(id: summary.tag.id, name: summary.tag.name, color: summary.tag.color, activeCount: count, isLocked: false)
+    func tagOptions(isSessionUnlocked: Bool = false) throws -> [PrayerTimeOption] {
+        try TagStore(database: database).tags(isSessionUnlocked: isSessionUnlocked).compactMap { summary in
+            guard summary.prayerCount > 0 else { return nil }
+            return PrayerTimeOption(
+                id: summary.tag.id, name: summary.tag.name,
+                color: summary.tag.color ?? UserColorStore.defaultPaletteHexValues[0],
+                activeCount: summary.prayerCount, isLocked: false)
         }
     }
 
@@ -162,6 +160,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
     @State private var hasTags = false
     @State private var hasCollections = false
     @State private var errorMessage: String?
+    @State private var refreshTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
@@ -208,10 +207,13 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
     private func refresh() {
         let launcher = launcher
         let isUnlocked = services.confidential.isUnlocked
-        Task {
+        refreshTask?.cancel()
+        refreshTask = Task {
             let result = await Task.detached {
-                Result { (try launcher.tagOptions().isEmpty == false, try launcher.collectionOptions(isSessionUnlocked: isUnlocked).isEmpty == false) }
+                Result { (try launcher.tagOptions(isSessionUnlocked: isUnlocked).isEmpty == false, try launcher.collectionOptions(isSessionUnlocked: isUnlocked).isEmpty == false) }
             }.value
+            // An overtaken read may come from a session that has since locked.
+            guard !Task.isCancelled else { return }
             switch result {
             case .success(let flags): (hasTags, hasCollections) = flags
             case .failure(let error): errorMessage = error.localizedDescription
@@ -230,10 +232,11 @@ private struct PrayerTimeSheetsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $sheet, onDismiss: startPending) { sheet in
+            .foldSheet(item: $sheet, onDismiss: startPending) { sheet in
                 switch sheet {
                 case .cards: ChooseCardsSheet(launcher: launcher, onStart: choose)
-                case .tags: ChooseTagsSheet(launcher: launcher, onStart: choose)
+                case .tags: ChooseTagsSheet(
+                    launcher: launcher, isSessionUnlocked: services.confidential.isUnlocked, onStart: choose)
                 case .collection: ChooseCollectionSheet(
                     launcher: launcher, isSessionUnlocked: services.confidential.isUnlocked, onStart: choose)
                 }

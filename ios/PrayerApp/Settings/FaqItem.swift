@@ -14,7 +14,7 @@ struct FaqItem: Identifiable {
         FaqItem(
             id: 2,
             question: "How do I add a prayer?",
-            answer: "Open a card and tap \"New Prayer\". In a collection, you can also tap the arrow beside a card and tap \"Add Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card."
+            answer: "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card."
         ),
         FaqItem(
             id: 3,
@@ -24,7 +24,7 @@ struct FaqItem: Identifiable {
         FaqItem(
             id: 4,
             question: "How do I organize prayers with tags?",
-            answer: "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want."
+            answer: "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap the checkmark, \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want. On a prayer's page, tap a tag to open that tag's prayers. To edit or delete your tags, use the \"Tags\" tab."
         ),
         FaqItem(
             id: 5,

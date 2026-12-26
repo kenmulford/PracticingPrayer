@@ -17,6 +17,7 @@ struct PrayerListRow: View {
             VStack(alignment: .leading) {
                 Text(verbatim: prayer.title)
                     .font(.body)
+                    .foregroundStyle(Color.primary)
                 HStack(spacing: 4) {
                     Text(verbatim: cardTitle)
                     if isImported {
@@ -24,7 +25,7 @@ struct PrayerListRow: View {
                     }
                 }
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .secondaryRowStyle()
             }
             if prayer.isAnswered {
                 Spacer()
@@ -33,7 +34,7 @@ struct PrayerListRow: View {
                 if let answeredDate {
                     Text(verbatim: answeredDate)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .secondaryRowStyle()
                 }
             }
         }

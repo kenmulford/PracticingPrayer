@@ -2,8 +2,13 @@ import Foundation
 import Observation
 import PrayerKit
 
-enum CardRowAction: Hashable {
+enum CardRowAction: Hashable, CaseIterable {
     case pray, favorite, unfavorite, edit, moveTo, archive, unarchive, delete
+}
+
+enum CardRowIcon: Equatable {
+    case prayingHands
+    case system(String)
 }
 
 extension CardRowAction {
@@ -20,16 +25,19 @@ extension CardRowAction {
         }
     }
 
-    var systemImage: String {
+    /// The long press menu's Delete asks first, so it ends in an ellipsis. The swipe button keeps the short word.
+    var menuTitle: LocalizedStringResource { self == .delete ? "Delete…" : title }
+
+    var icon: CardRowIcon {
         switch self {
-        case .pray: "hands.and.sparkles"
-        case .favorite: "star.fill"
-        case .unfavorite: "star.slash"
-        case .edit: "pencil"
-        case .moveTo: "folder"
-        case .archive: "archivebox"
-        case .unarchive: "tray.and.arrow.up"
-        case .delete: "trash"
+        case .pray: .prayingHands
+        case .favorite: .system("star.fill")
+        case .unfavorite: .system("star.slash")
+        case .edit: .system("pencil")
+        case .moveTo: .system("folder")
+        case .archive: .system("archivebox")
+        case .unarchive: .system("tray.and.arrow.up")
+        case .delete: .system("trash")
         }
     }
 }
@@ -39,7 +47,6 @@ final class CardRowActionModel {
     private let title: String
     private let isFavorite: Bool
     private let isArchived: Bool
-    private let isLocked: Bool
     private let isSystem: Bool
     private let isMasked: Bool
     private let activePrayerCount: Int
@@ -48,7 +55,6 @@ final class CardRowActionModel {
         self.title = title
         self.isFavorite = isFavorite
         self.isArchived = isArchived
-        self.isLocked = isSystem || isMasked
         self.isSystem = isSystem
         self.isMasked = isMasked
         self.activePrayerCount = activePrayerCount
@@ -65,20 +71,19 @@ final class CardRowActionModel {
     private var favoriteAction: CardRowAction { isFavorite ? .unfavorite : .favorite }
     private var archiveAction: CardRowAction { isArchived ? .unarchive : .archive }
 
+    /// An unavailable item is left out, not disabled. The Quick Add card can only be prayed for and moved.
     var menuActions: [CardRowAction] {
-        isLocked ? [] : [.pray, favoriteAction, .edit, .moveTo, archiveAction, .delete]
+        guard !isMasked else { return [] }
+        let pray: [CardRowAction] = activePrayerCount > 0 ? [.pray] : []
+        let rest: [CardRowAction] = isSystem ? [.moveTo] : [.edit, favoriteAction, .moveTo, archiveAction, .delete]
+        return pray + rest
     }
 
-    var barActions: [CardRowAction] {
-        if isMasked { return [] }
-        return isSystem ? [.pray] : [.pray, .edit, favoriteAction]
-    }
+    private var hasSwipeActions: Bool { !isSystem && !isMasked }
 
-    var canPray: Bool { activePrayerCount > 0 }
+    var leadingActions: [CardRowAction] { hasSwipeActions ? [favoriteAction] : [] }
 
-    var leadingActions: [CardRowAction] { isLocked ? [] : [favoriteAction] }
-
-    var trailingActions: [CardRowAction] { isLocked ? [] : [archiveAction, .delete] }
+    var trailingActions: [CardRowAction] { hasSwipeActions ? [archiveAction, .delete] : [] }
 
     var deleteMessage: String {
         switch activePrayerCount {

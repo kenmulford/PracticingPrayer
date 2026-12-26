@@ -7,11 +7,13 @@ final class CardDetailModel {
     @ObservationIgnored let cardId: Int64
     @ObservationIgnored private let database: PrayerDatabase
     @ObservationIgnored private let preferences: AppPreferences
-    @ObservationIgnored private var isSessionUnlocked: Bool
+    @ObservationIgnored private(set) var isSessionUnlocked: Bool
 
     private(set) var card: PrayerCardRecord?
     private(set) var collectionName = ""
     private(set) var isProtected = false
+    private(set) var isHiddenCard = false
+    private(set) var lastPrayed: Date?
     private(set) var isMutating = false
     var searchText = ""
     var errorMessage: String?
@@ -28,7 +30,6 @@ final class CardDetailModel {
     var canPray: Bool { activePrayerCount > 0 }
     private(set) var activePrayers: [PrayerRequestRecord] = []
     private(set) var answeredPrayers: [PrayerRequestRecord] = []
-    private(set) var moveTargets: [ListedCollection] = []
     /// Set once a loaded card is gone from the database, so its page closes: a save from it would fail.
     private(set) var isCardDeleted = false
 
@@ -48,8 +49,6 @@ final class CardDetailModel {
     func load() {
         do {
             let id = cardId
-            // Read before the card: a locked list leaves out the cards of a Hidden collection.
-            moveTargets = try CollectionProtection.moveTargets(database, isSessionUnlocked: isSessionUnlocked)
             var found = find(id, in: try database.cardList(isSessionUnlocked: isSessionUnlocked))
             // A page already showing the card keeps reading it once its collection turns Hidden. Stale or masked
             // fields would otherwise be written back by the next save from this page.
@@ -65,6 +64,8 @@ final class CardDetailModel {
             card = record
             isProtected = !ShareItemBuilder.isShareable(record, box: section.box)
             collectionName = isHidden(section.box) ? "" : section.box?.name ?? String(localized: "Loose Cards")
+            isHiddenCard = ProtectionPolicy.effectiveMode(of: record, box: section.box) == .hidden
+            lastPrayed = try database.lastPrayed(cardId: cardId)
 
             let all = try PrayerStore(database: database).prayers(cardId: cardId).map(\.record)
             prayerCount = all.count

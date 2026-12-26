@@ -13,13 +13,15 @@ final class OnboardingTests: XCTestCase {
         super.tearDown()
     }
 
-    private func launch(databasePath: String, step: String, complete: Bool) -> XCUIApplication {
+    private func launch(
+        databasePath: String, step: String, complete: Bool, arguments: [String] = []
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = databasePath
         app.launchArguments = [
             "-ResetTips", "-CollectionsBannerDismissed", "YES",
             "-OnboardingStep", step, "-OnboardingComplete", complete ? "YES" : "NO",
-        ]
+        ] + arguments
         app.launch()
         return app
     }
@@ -45,11 +47,11 @@ final class OnboardingTests: XCTestCase {
         tab.tap()
     }
 
-    private func launchEmpty(step: String) -> XCUIApplication {
+    private func launchEmpty(step: String, arguments: [String] = []) -> XCUIApplication {
         let copy = FileManager.default.temporaryDirectory
             .appendingPathComponent("OnboardingTests-empty-\(UUID().uuidString).db")
         fixtureCopy = copy
-        return launch(databasePath: copy.path, step: step, complete: false)
+        return launch(databasePath: copy.path, step: step, complete: false, arguments: arguments)
     }
 
     private func createCard(_ app: XCUIApplication, named title: String) {
@@ -68,6 +70,50 @@ final class OnboardingTests: XCTestCase {
     func testFirstLaunchShowsWelcome() throws {
         let app = try launchWithFixture(step: "None", complete: false)
         XCTAssertTrue(text(app, Self.welcomeTitle).waitForExistence(timeout: 15))
+    }
+
+    func testWelcomeButtonsStayOnScreenAtLargestText() {
+        let app = launchEmpty(step: "None", arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        XCTAssertTrue(text(app, Self.welcomeTitle).waitForExistence(timeout: 15))
+        // The sheet is still moving to its place when its title first exists.
+        Thread.sleep(forTimeInterval: 1.5)
+        let getStarted = app.buttons["Get Started"].firstMatch
+        let skip = app.buttons["Skip Tour"].firstMatch
+        XCTAssertTrue(getStarted.isHittable, "Get Started can't be tapped at \(getStarted.frame)")
+        XCTAssertTrue(skip.isHittable, "Skip Tour can't be tapped at \(skip.frame)")
+        XCTAssertGreaterThanOrEqual(skip.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(skip.frame.height, 44)
+    }
+
+    // The placement can fail in some openings and not all, so one opening proves nothing.
+    @MainActor
+    func testWelcomeSitsRightOfTheFoldOnAWideDuo() throws {
+        let hinge = XCUIDevice.shared.hinge
+        try XCTSkipIf(hinge == nil, "Needs a device with a hinge")
+        XCUIDevice.shared.orientation = .portrait
+        hinge?.angle = .pi
+        let app = launchEmpty(step: "None")
+        for angle in [CGFloat.pi, 2.0] {
+            XCUIDevice.shared.hinge?.angle = angle
+            for opening in 1...4 {
+                app.terminate()
+                app.launch()
+                let context = "hinge \(angle), opening \(opening)"
+                let title = text(app, Self.welcomeTitle)
+                XCTAssertTrue(title.waitForExistence(timeout: 15), context)
+                Thread.sleep(forTimeInterval: 1.5)
+                let window = app.windows.firstMatch.frame
+                XCTAssertGreaterThan(window.width, window.height, "\(context): the Duo is not held wide")
+                let buttons = ["Get Started", "Skip Tour"].map { app.buttons[$0].firstMatch }
+                for element in [title] + buttons {
+                    XCTAssertGreaterThan(element.frame.minX, window.midX, "\(context): \(element) at \(element.frame)")
+                    XCTAssertLessThanOrEqual(element.frame.width, 440, "\(context): \(element) at \(element.frame)")
+                    XCTAssertTrue(element.isHittable, "\(context): \(element) at \(element.frame)")
+                }
+            }
+        }
     }
 
     func testSkipTourShowsNoTip() throws {

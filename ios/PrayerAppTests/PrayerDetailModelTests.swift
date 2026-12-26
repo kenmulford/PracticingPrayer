@@ -174,5 +174,11 @@ private func withModel(
     @Test func tagTextContrast() {
         #expect(PrayerDetailModel.prefersDarkText(onTagHex: "#FFFF00"))
         #expect(!PrayerDetailModel.prefersDarkText(onTagHex: "#000080"))
+        #expect(PrayerDetailModel.prefersDarkText(onTagHex: "#F0CE54"))
+    }
+
+    @Test(arguments: UserColorStore.defaultPaletteHexValues)
+    func `A preset tag color takes white text`(hex: String) {
+        #expect(!PrayerDetailModel.prefersDarkText(onTagHex: hex))
     }
 }

@@ -112,6 +112,73 @@ struct CollectionProtectionTests {
     }
 }
 
+/// Rows from a real card list, because `CardSection` has no public initializer.
+@MainActor
+private func withRows(_ body: (_ open: [CardSection], _ locked: CardSection) throws -> Void) throws {
+    try withCollections { database, seeded in
+        let ids = try ["Pick A", "Pick B", "Pick C"].map { try makeCollection($0, .unprotected, in: database) }
+        let sections = try database.cardList(isSessionUnlocked: false).sections
+        func row(_ id: Int64) throws -> CardSection { try #require(sections.first { $0.boxId == id }) }
+        try body(ids.map(row), row(seeded.locked))
+    }
+}
+
+private func selection(
+    _ rows: [CardSection], shownBefore: [CardSection]? = nil, current: CardSection? = nil,
+    isSessionUnlocked: Bool = false
+) -> Int64? {
+    CollectionProtection.selection(
+        among: rows, shownBefore: shownBefore ?? rows, current: current?.boxId,
+        isSessionUnlocked: isSessionUnlocked)
+}
+
+@MainActor
+@Suite struct CollectionSelectionTests {
+    @Test func `The first unlocked row is selected, skipping Locked ones`() throws {
+        try withRows { open, locked in
+            #expect(selection([locked, open[0], open[1]]) == open[0].boxId)
+            #expect(selection([locked, open[0]], isSessionUnlocked: true) == locked.boxId)
+        }
+    }
+
+    @Test func `Nothing is selected without an unlocked row`() throws {
+        try withRows { open, locked in
+            #expect(selection([locked]) == nil)
+            #expect(selection([]) == nil)
+            #expect(selection([], shownBefore: open, current: open[0]) == nil)
+        }
+    }
+
+    @Test func `The selection is kept while its row stays unlocked`() throws {
+        try withRows { open, _ in
+            #expect(selection(open, current: open[1]) == open[1].boxId)
+            #expect(selection([open[1], open[0]], shownBefore: open, current: open[1]) == open[1].boxId)
+        }
+    }
+
+    @Test func `A removed selection moves to the first unlocked row after its former place`() throws {
+        try withRows { open, locked in
+            #expect(selection([open[0], open[2]], shownBefore: open, current: open[1]) == open[2].boxId)
+            let before = [open[0], open[1], locked, open[2]]
+            #expect(selection([open[0], locked, open[2]], shownBefore: before, current: open[1]) == open[2].boxId)
+        }
+    }
+
+    @Test func `A selection that becomes Locked moves to the next unlocked row`() throws {
+        try withRows { open, locked in
+            let rows = [open[0], locked, open[1]]
+            #expect(selection(rows, current: locked) == open[1].boxId)
+        }
+    }
+
+    @Test func `The row after a removed one wraps to the first unlocked row`() throws {
+        try withRows { open, locked in
+            let before = [locked, open[0], open[1], open[2]]
+            #expect(selection([locked, open[0], open[1]], shownBefore: before, current: open[2]) == open[0].boxId)
+        }
+    }
+}
+
 @MainActor
 @Suite struct CollectionListTests {
     @Test func `The Move To list follows the session`() throws {
@@ -174,6 +241,17 @@ struct CollectionProtectionTests {
             #expect(locked.contains(seeded.open))
             #expect(locked.contains(seeded.locked))
             #expect(!locked.contains(seeded.hidden))
+        }
+    }
+
+    // The root list draws a `.locked` row with `lock.fill` and asks to unlock before it opens.
+    @Test func `A Locked collection stays on the root list as locked while a Hidden one is absent`() throws {
+        try withCollections { database, seeded in
+            let sections = try database.cardList(isSessionUnlocked: false).sections
+            let root = CollectionProtection.rootSections(sections, isSessionUnlocked: false)
+            let row = try #require(root.user.first { $0.boxId == seeded.locked })
+            #expect(CollectionProtection.rootState(of: row.box, isSessionUnlocked: false) == .locked)
+            #expect(!(root.user + root.system).contains { $0.boxId == seeded.hidden })
         }
     }
 }

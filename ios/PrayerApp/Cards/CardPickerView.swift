@@ -49,6 +49,7 @@ struct CardPickerView: View {
                 list(sections)
             }
         }
+        .pageColor()
         .navigationTitle("Select Card")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search Cards")
@@ -65,18 +66,21 @@ struct CardPickerView: View {
                         row(item)
                     }
                 } header: {
-                    if entry.section.boxId == 0 {
-                        Text("Loose Cards")
-                    } else {
-                        CollectionNameLabel(name: entry.section.box?.name ?? "", isLocked: entry.isLocked)
+                    Group {
+                        if entry.section.boxId == 0 {
+                            Text("Loose Cards")
+                        } else {
+                            CollectionNameLabel(name: entry.section.box?.name ?? "", isLocked: entry.isLocked)
+                        }
                     }
+                    .foregroundStyle(.secondaryText)
                 }
             }
         }
         .accessibilityIdentifier("CardPicker_List")
         .overlay {
             if visible.isEmpty, !searchText.isEmpty {
-                ContentUnavailableView.search(text: searchText)
+                PageSearchEmptyState(text: searchText)
             } else if visible.isEmpty {
                 ContentUnavailableView("No Cards", systemImage: "rectangle.stack")
             }

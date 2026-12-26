@@ -60,6 +60,14 @@ public struct PrayerListItem: Sendable, Equatable {
     public var tagIds: [Int64]
 }
 
+extension [PrayerListItem] {
+    /// The items with these ids, in the order of `ids`. An id with no item is left out.
+    public func items(withIds ids: [Int64]) -> [PrayerListItem] {
+        let byId = Dictionary(map { ($0.record.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byId[$0] }
+    }
+}
+
 public struct PrayerStore: Sendable {
     private let database: PrayerDatabase
 
@@ -236,13 +244,17 @@ public struct PrayerStore: Sendable {
                 switch a.cardTitle.compare(b.cardTitle, options: .caseInsensitive) {
                 case .orderedAscending: return true
                 case .orderedDescending: return false
-                default: break
-                }
-                switch a.record.title.compare(b.record.title, options: .caseInsensitive) {
-                case .orderedAscending: return true
-                case .orderedDescending: return false
-                default: return a.record.id < b.record.id
+                default: return Self.precedesOnCard(a.record, b.record)
                 }
             }
+    }
+
+    // `cardList` previews with this too, so a preview and the card's page can't order differently.
+    static func precedesOnCard(_ a: PrayerRequestRecord, _ b: PrayerRequestRecord) -> Bool {
+        switch a.title.compare(b.title, options: .caseInsensitive) {
+        case .orderedAscending: true
+        case .orderedDescending: false
+        default: a.id < b.id
+        }
     }
 }

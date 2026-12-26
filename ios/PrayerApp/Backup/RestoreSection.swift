@@ -9,9 +9,12 @@ struct RestoreSection: View {
                 .disabled(flow?.isBusy ?? true)
                 .accessibilityIdentifier("backup.restore")
         } header: {
-            Text("Restore").accessibilityAddTraits(.isHeader)
+            Text("Restore")
+                .foregroundStyle(.secondaryText)
+                .accessibilityAddTraits(.isHeader)
         } footer: {
             Text("Replace all current data with a previously exported backup. This cannot be undone.")
+                .foregroundStyle(.secondaryText)
         }
     }
 }

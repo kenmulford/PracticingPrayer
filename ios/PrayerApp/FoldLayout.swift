@@ -1,0 +1,146 @@
+import SwiftUI
+
+/// The layout a screen takes from its view's size and the Duo's fold.
+nonisolated struct FoldLayout: Equatable, Sendable {
+    enum Arrangement: Equatable, Sendable { case oneColumn, twoColumns, splitAboveAndBelow }
+
+    struct Fold: Equatable, Sendable {
+        let frame: CGRect
+        let isHalfFolded: Bool
+
+        var runsTopToBottom: Bool { frame.height > frame.width }
+
+        /// The leading column's width in a split at a top to bottom fold.
+        var leadingColumnWidth: CGFloat { frame.midX }
+        /// What each column of that split adds to the system's 16 pt margin. Content stays 20 pt from the middle of
+        /// the fold, which keeps both columns off a 40 pt one.
+        static let columnMargin: CGFloat = 20 - 16
+    }
+
+    var arrangement = Arrangement.oneColumn
+    var fold: Fold?
+
+    /// `openTallRule` is what the screen wants on an open Duo held tall; nil leaves it to the size.
+    static func pick(
+        size: CGSize, horizontalSizeClass: UserInterfaceSizeClass?, fold: Fold?, openTallRule: Arrangement? = nil
+    ) -> FoldLayout {
+        // 800 pt is room for two 400 pt columns.
+        let bySize: Arrangement = horizontalSizeClass == .regular && size.width >= 800 ? .twoColumns : .oneColumn
+        guard let fold else { return FoldLayout(arrangement: bySize) }
+        let arrangement: Arrangement =
+            if fold.runsTopToBottom { .twoColumns }
+            else if fold.isHalfFolded { .splitAboveAndBelow }
+            else { openTallRule ?? bySize }
+        return FoldLayout(arrangement: arrangement, fold: fold)
+    }
+}
+
+nonisolated struct FoldGeometry: Equatable {
+    let size: CGSize
+    var fold: FoldLayout.Fold?
+
+    init(_ proxy: GeometryProxy) {
+        size = proxy.size
+        guard #available(iOS 27.1, *) else { return }
+        // A flat Duo's division is inactive, and is left out unless it is asked for.
+        fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first.map {
+            FoldLayout.Fold(frame: $0.frame, isHalfFolded: $0.isActive)
+        }
+    }
+}
+
+private struct FoldLayoutReader: ViewModifier {
+    let openTallRule: FoldLayout.Arrangement?
+    let action: (FoldLayout) -> Void
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var geometry: FoldGeometry?
+
+    private var layout: FoldLayout {
+        guard let geometry else { return FoldLayout() }
+        return .pick(
+            size: geometry.size, horizontalSizeClass: horizontalSizeClass, fold: geometry.fold,
+            openTallRule: openTallRule)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
+            .onChange(of: layout, initial: true) { action($1) }
+    }
+}
+
+private struct FoldSheetPresentation<Sheet: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let onDismiss: (() -> Void)?
+    let sheet: () -> Sheet
+    @State private var layout = FoldLayout()
+
+    func body(content: Content) -> some View {
+        content
+            .onFoldLayoutChange { layout = $0 }
+            .sheet(isPresented: $isPresented, onDismiss: onDismiss) {
+                sheet().modifier(FoldSheetPlacement(layout: layout))
+            }
+    }
+}
+
+private struct FoldItemSheetPresentation<Item: Identifiable, Sheet: View>: ViewModifier {
+    @Binding var item: Item?
+    let onDismiss: (() -> Void)?
+    let sheet: (Item) -> Sheet
+    @State private var layout = FoldLayout()
+
+    func body(content: Content) -> some View {
+        content
+            .onFoldLayoutChange { layout = $0 }
+            .sheet(item: $item, onDismiss: onDismiss) {
+                sheet($0).modifier(FoldSheetPlacement(layout: layout))
+            }
+    }
+}
+
+private struct FoldSheetPlacement: ViewModifier {
+    let layout: FoldLayout
+
+    // A branch on the fold itself would give the sheet a new identity and lose the typed text.
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            // .large is already the default. Stating it makes a trailing sheet lay out its toolbar again
+            // once it is in place; without it Close often stays under the status bar of an open Duo.
+            let isTrailing = layout.fold?.runsTopToBottom == true
+            content
+                .environment(\.isTrailingFoldSheet, isTrailing)
+                .presentationPlacement(isTrailing ? .trailing : .automatic)
+                .presentationDetents([.large])
+        } else {
+            content
+        }
+    }
+}
+
+nonisolated extension EnvironmentValues {
+    /// True inside a `foldSheet` that sits on the trailing side of a fold.
+    @Entry var isTrailingFoldSheet = false
+}
+
+extension View {
+    /// Attach to the view that positions the content, because the fold's frame is in that view's coordinates.
+    func onFoldLayoutChange(
+        openTallRule: FoldLayout.Arrangement? = nil, action: @escaping (FoldLayout) -> Void
+    ) -> some View {
+        modifier(FoldLayoutReader(openTallRule: openTallRule, action: action))
+    }
+
+    /// A sheet that sits on the trailing side of a top to bottom fold, and elsewhere where the system puts it.
+    func foldSheet<Sheet: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Sheet
+    ) -> some View {
+        modifier(FoldSheetPresentation(isPresented: isPresented, onDismiss: onDismiss, sheet: content))
+    }
+
+    func foldSheet<Item: Identifiable, Sheet: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Sheet
+    ) -> some View {
+        modifier(FoldItemSheetPresentation(item: item, onDismiss: onDismiss, sheet: content))
+    }
+}

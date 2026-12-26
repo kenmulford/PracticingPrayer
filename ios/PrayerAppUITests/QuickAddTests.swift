@@ -41,9 +41,9 @@ final class QuickAddTests: XCTestCase {
     }
 
     private func unansweredCount(_ app: XCUIApplication) -> Int? {
-        let tile = app.buttons["Unanswered"].firstMatch
-        guard tile.waitForExistence(timeout: 10) else { return nil }
-        return Int(String(describing: tile.value ?? "").filter(\.isNumber))
+        let line = app.buttons["Unanswered"].firstMatch
+        guard line.waitForExistence(timeout: 10) else { return nil }
+        return Int(String(describing: line.value ?? "").filter(\.isNumber))
     }
 
     func testSavingNewPrayerClosesSheetAndReloadsHome() throws {

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct CollectionsView: View {
     @Environment(AppServices.self) private var services
-    var onChange: () -> Void = {}
 
     struct Loaded {
         let collections: [ListedCollection]
@@ -18,11 +17,10 @@ struct CollectionsView: View {
     @State private var load: Result<Loaded, any Error>?
     @State private var editor: EditorTarget?
     @State private var deleteTarget: CardBoxRecord?
-    @State private var showingDelete = false
-    @State private var deleteError: String?
 
     var body: some View {
         content
+            .pageColor()
             .navigationTitle("Collections")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -32,18 +30,10 @@ struct CollectionsView: View {
                     ToolbarItem(placement: .topBarTrailing) { addButton }
                 }
             }
-            .sheet(item: $editor, onDismiss: changed) { target in
+            .foldSheet(item: $editor, onDismiss: reload) { target in
                 CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
             }
-            .deleteCollectionDialog(isPresented: $showingDelete, name: deleteTarget?.name ?? "") { option in
-                guard let target = deleteTarget else { return }
-                Task { await delete(target, option) }
-            }
-            .alert("Couldn't Delete", isPresented: errorBinding) {
-                Button("OK") {}
-            } message: {
-                Text(deleteError ?? "")
-            }
+            .collectionDeleteFlow(target: $deleteTarget, onDeleted: reload)
             .task(id: services.confidential.isUnlocked) { reload() }
     }
 
@@ -83,11 +73,11 @@ struct CollectionsView: View {
                         }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing) {
-                            Button("Delete", role: .destructive) { confirmDelete(box) }
+                            Button("Delete", role: .destructive) { deleteTarget = box }
                         }
                         .contextMenu {
                             Button("Edit", systemImage: "pencil") { editor = EditorTarget(record: box) }
-                            Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete(box) }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleteTarget = box }
                         }
                     }
                 }
@@ -114,33 +104,6 @@ struct CollectionsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var errorBinding: Binding<Bool> {
-        Binding(
-            get: { deleteError != nil },
-            set: { if !$0 { deleteError = nil } })
-    }
-
-    private func delete(_ target: CardBoxRecord, _ option: CollectionDeleteOption) async {
-        var verified = false
-        if CollectionEditorModel.requiresOwnerVerificationToDelete(target) {
-            guard await services.confidential.verifyOwner(reason: "Delete protected collection") else { return }
-            verified = true
-        }
-        do {
-            try CollectionStore(database: services.database).delete(
-                id: target.id, option: option, ownerVerified: verified)
-            services.reconcileReminders()
-            changed()
-        } catch {
-            deleteError = error.localizedDescription
-        }
-    }
-
-    private func confirmDelete(_ box: CardBoxRecord) {
-        deleteTarget = box
-        showingDelete = true
-    }
-
     static func loaded(_ database: PrayerDatabase, isSessionUnlocked: Bool) throws -> Loaded {
         let boxes = try CollectionStore(database: database).collections()
         let sections = try database.cardList(isSessionUnlocked: isSessionUnlocked).sections
@@ -153,10 +116,5 @@ struct CollectionsView: View {
         load = Result {
             try Self.loaded(services.database, isSessionUnlocked: services.confidential.isUnlocked)
         }
-    }
-
-    private func changed() {
-        reload()
-        onChange()
     }
 }

@@ -4,6 +4,9 @@ import SwiftUI
 struct TagFilterMenu: View {
     let tags: [PrayerTagRecord]
     @Binding var selection: Set<Int64>
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Menu {
@@ -15,15 +18,19 @@ struct TagFilterMenu: View {
                     Label {
                         Text(verbatim: tag.name)
                     } icon: {
-                        Image(systemName: "circle.fill")
-                            .foregroundStyle(Color.tag(tag.color))
-                            .accessibilityHidden(true)
+                        if let dot = Self.dotImage(
+                            hex: tag.color, colorScheme: colorScheme, displayScale: displayScale,
+                            dynamicTypeSize: dynamicTypeSize)
+                        {
+                            Image(uiImage: dot)
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
             }
         } label: {
-            Image(systemName: selection.isEmpty
-                ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            // The title names this menu where it is a submenu; a toolbar item draws the symbol alone.
+            Label("Filter", systemImage: "line.3.horizontal.decrease")
         }
         .accessibilityLabel(Text("Filter"))
         .accessibilityValue(Text(verbatim: Self.selectedNames(selection, in: tags).joined(separator: ", ")))
@@ -36,6 +43,18 @@ struct TagFilterMenu: View {
             set: { isOn in
                 if isOn { selection.insert(id) } else { selection.remove(id) }
             })
+    }
+
+    // A menu ignores a symbol's foreground style, so it needs the dot as an image that keeps its colors.
+    static func dotImage(
+        hex: String?, colorScheme: ColorScheme, displayScale: CGFloat, dynamicTypeSize: DynamicTypeSize
+    ) -> UIImage? {
+        let renderer = ImageRenderer(
+            content: TagDot(hex: hex)
+                .environment(\.colorScheme, colorScheme)
+                .environment(\.dynamicTypeSize, dynamicTypeSize))
+        renderer.scale = displayScale
+        return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
     }
 
     static func pruned(_ selection: Set<Int64>, to tags: [PrayerTagRecord]) -> Set<Int64> {

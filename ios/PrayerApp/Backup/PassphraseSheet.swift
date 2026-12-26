@@ -42,6 +42,7 @@ struct PassphraseSheet: View {
                     restoreWithoutProtectedSection
                 }
             }
+            .pageColor()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -122,12 +123,15 @@ struct PassphraseSheet: View {
             }
             .foregroundStyle(Color(.errorRed))
         } else {
-            switch use {
-            case .protectBackup:
-                Text("At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
-            case .enterPassphrase:
-                Text("This backup includes protected cards. Enter its passphrase to restore everything.")
+            Group {
+                switch use {
+                case .protectBackup:
+                    Text("At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
+                case .enterPassphrase:
+                    Text("This backup includes protected cards. Enter its passphrase to restore everything.")
+                }
             }
+            .foregroundStyle(.secondaryText)
         }
     }
 
@@ -141,6 +145,7 @@ struct PassphraseSheet: View {
             .accessibilityIdentifier("backup.restoreWithoutProtected")
         } footer: {
             Text("Replaces all your current data, including protected cards, with everything else in this backup.")
+                .foregroundStyle(.secondaryText)
         }
     }
 
@@ -186,44 +191,10 @@ struct PassphraseSheet: View {
     }
 }
 
-private struct PassphraseSheetPresentation: ViewModifier {
-    @Binding var isPresented: Bool
-    let onDismiss: () -> Void
-    let sheet: () -> PassphraseSheet
-    @State private var hasVerticalFold = false
-
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: Bool.self) { proxy in
-                guard #available(iOS 27.1, *) else { return false }
-                return proxy.reservedRegions(kind: .division, options: .includeInactive)
-                    .contains { $0.frame.height > $0.frame.width }
-            } action: {
-                hasVerticalFold = $0
-            }
-            .sheet(isPresented: $isPresented, onDismiss: onDismiss) {
-                placedSheet
-            }
-    }
-
-    // A branch on the fold itself would give the sheet a new identity and lose the typed text.
-    @ViewBuilder private var placedSheet: some View {
-        if #available(iOS 27.1, *) {
-            // .large is already the default. Stating it makes a trailing sheet lay out its toolbar again
-            // once it is in place; without it Close often stays under the status bar of an open Duo.
-            sheet()
-                .presentationPlacement(hasVerticalFold ? .trailing : .automatic)
-                .presentationDetents([.large])
-        } else {
-            sheet()
-        }
-    }
-}
-
 extension View {
     func passphraseSheet(
         isPresented: Binding<Bool>, onDismiss: @escaping () -> Void, content: @escaping () -> PassphraseSheet
     ) -> some View {
-        modifier(PassphraseSheetPresentation(isPresented: isPresented, onDismiss: onDismiss, sheet: content))
+        foldSheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
     }
 }

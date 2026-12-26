@@ -7,7 +7,8 @@ extension XCUIApplication {
     /// Opens the Cards root Add menu and taps an item by position, since iOS 27.2 menu cells carry no labels.
     func chooseFromAddMenu(_ item: AddMenuItem) {
         let add = navigationBars.buttons["Add"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "Add menu button missing")
+        showCollections(for: add)
+        XCTAssertTrue(add.exists, "Add menu button missing")
         let before = collectionViewFrames()
         add.tap()
         guard let menu = openedMenuCollectionView(excluding: before) else {

@@ -12,7 +12,8 @@ private func repoRoot() -> URL {
 private func list(
     of file: String,
     sql: [String] = [],
-    filter: CardListFilter = CardListFilter()
+    filter: CardListFilter = CardListFilter(),
+    isSessionUnlocked: Bool = true
 ) throws -> CardList {
     let source = repoRoot().appendingPathComponent("contracts/db/\(file)")
     let path = FileManager.default.temporaryDirectory
@@ -28,7 +29,7 @@ private func list(
     try database.dbQueue.write { db in
         for statement in sql { try db.execute(sql: statement) }
     }
-    return try database.cardList(filter: filter, isSessionUnlocked: true)
+    return try database.cardList(filter: filter, isSessionUnlocked: isSessionUnlocked)
 }
 
 private func boxIds(_ list: CardList) -> [Int64] { list.sections.map(\.boxId) }
@@ -45,6 +46,15 @@ private func newCard(_ id: Int, _ title: String, box: Int, favorite: Int = 0) ->
 private func newBox(_ id: Int, _ name: String) -> String {
     "INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, UpdatedAt) "
         + "VALUES (\(id), '\(name)', 0, 1, 0, 0, 638712864000000000, 638712864000000000)"
+}
+
+private func newPrayer(_ id: Int, _ title: String, card: Int, answered: Int = 0) -> String {
+    "INSERT INTO PrayerRequest (Id, PrayerCardId, Title, CanNotify, PrayerFrequency, IsAnswered, CreatedAt, UpdatedAt) "
+        + "VALUES (\(id), \(card), '\(title)', 0, 0, \(answered), 638712864000000000, 638712864000000000)"
+}
+
+private func item(_ list: CardList, card: Int64) throws -> CardListItem {
+    try #require(list.sections.flatMap(\.cards).first { $0.card.id == card })
 }
 
 private let tagInserts = [
@@ -126,6 +136,77 @@ private let tagInserts = [
     #expect(throws: (any Error).self) {
         try list(of: "long-upgraded.db", sql: ["DROP TABLE PrayerRequest"])
     }
+}
+
+@Test func `Previews the first two active prayers by title without regard to case, then id`() throws {
+    let result = try list(of: "long-upgraded.db", sql: [
+        newCard(20, "previewed", box: 0),
+        newPrayer(100, "beta", card: 20),
+        newPrayer(101, "alpha", card: 20),
+        newPrayer(102, "Alpha", card: 20),
+    ])
+    let card = try item(result, card: 20)
+    #expect(card.previewTitles == ["alpha", "Alpha"])
+    #expect(card.activePrayerCount == 3)
+    #expect(card.hasAnsweredPrayers == false)
+}
+
+@Test(arguments: [(["beta"], ["beta"]), (["beta", "alpha"], ["alpha", "beta"])])
+func `A card with one or two active prayers previews them all`(titles: [String], preview: [String]) throws {
+    let prayers = titles.enumerated().map { newPrayer(100 + $0.offset, $0.element, card: 20) }
+    let result = try list(of: "long-upgraded.db", sql: [newCard(20, "previewed", box: 0)] + prayers)
+    let card = try item(result, card: 20)
+    #expect(card.previewTitles == preview)
+    #expect(card.activePrayerCount == titles.count)
+}
+
+@Test func `Answered prayers are neither counted nor previewed`() throws {
+    let result = try list(of: "long-upgraded.db", sql: [
+        newCard(20, "mixed", box: 0),
+        newPrayer(100, "aardvark", card: 20, answered: 1),
+        newPrayer(101, "beta", card: 20),
+    ])
+    let card = try item(result, card: 20)
+    #expect(card.previewTitles == ["beta"])
+    #expect(card.activePrayerCount == 1)
+    #expect(card.hasAnsweredPrayers == true)
+}
+
+@Test func `No prayers and all answered differ only in the answered state`() throws {
+    let result = try list(of: "long-upgraded.db", sql: [
+        newCard(20, "empty", box: 0),
+        newCard(21, "answered", box: 0),
+        newPrayer(100, "alpha", card: 21, answered: 1),
+        newPrayer(101, "beta", card: 21, answered: 1),
+    ])
+    let empty = try item(result, card: 20)
+    #expect(empty.activePrayerCount == 0)
+    #expect(empty.previewTitles.isEmpty)
+    #expect(empty.hasAnsweredPrayers == false)
+    let answered = try item(result, card: 21)
+    #expect(answered.activePrayerCount == 0)
+    #expect(answered.previewTitles.isEmpty)
+    #expect(answered.hasAnsweredPrayers == true)
+}
+
+@Test func `A masked card carries no previews, count or answered state until unlocked`() throws {
+    let sql = [
+        newCard(20, "secret", box: 0),
+        "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 20",
+        newPrayer(100, "alpha", card: 20, answered: 1),
+        newPrayer(101, "beta", card: 20),
+    ]
+    let locked = try item(try list(of: "long-upgraded.db", sql: sql, isSessionUnlocked: false), card: 20)
+    #expect(locked.isMasked)
+    #expect(locked.card.title == ProtectionPolicy.maskedTitle)
+    #expect(locked.previewTitles.isEmpty)
+    #expect(locked.activePrayerCount == nil)
+    #expect(locked.hasAnsweredPrayers == nil)
+    let unlocked = try item(try list(of: "long-upgraded.db", sql: sql), card: 20)
+    #expect(!unlocked.isMasked)
+    #expect(unlocked.previewTitles == ["beta"])
+    #expect(unlocked.activePrayerCount == 1)
+    #expect(unlocked.hasAnsweredPrayers == true)
 }
 
 @Test func effectiveProtectionModeFollowsCardThenCollection() throws {

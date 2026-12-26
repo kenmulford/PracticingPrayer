@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import PrayerKit
 
-enum HomeListScope: Hashable { case overdue, unanswered, activeCards }
+enum HomeListScope: Hashable { case overdue, unanswered, activeCards, answeredOnThisDay }
 
 struct HomeListSection: Identifiable, Equatable {
     let id: Int64
@@ -38,19 +38,22 @@ final class HomeListModel {
 
     func load() {
         do {
-            let active = try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked())
+            let listed = try store.prayers(
+                segment: scope == .answeredOnThisDay ? .answered : .active, isSessionUnlocked: isSessionUnlocked())
             switch scope {
             case .overdue:
-                let byId = Dictionary(uniqueKeysWithValues: active.map { ($0.record.id, $0) })
                 let overdue = try database.overduePrayers(
                     now: now(), overdueDayThreshold: overdueDayThreshold, isSessionUnlocked: isSessionUnlocked())
-                sections = [HomeListSection(id: 0, title: nil, items: overdue.compactMap { byId[$0.id] })]
+                sections = [HomeListSection(id: 0, title: nil, items: listed.items(withIds: overdue.map(\.id)))]
+            case .answeredOnThisDay:
+                let answered = try database.answeredOnThisDay(now: now(), isSessionUnlocked: isSessionUnlocked())
+                sections = [HomeListSection(id: 0, title: nil, items: listed.items(withIds: answered.map(\.id)))]
             case .unanswered:
-                sections = [HomeListSection(id: 0, title: nil, items: active)]
+                sections = [HomeListSection(id: 0, title: nil, items: listed)]
             case .activeCards:
                 var order: [Int64] = []
                 var grouped: [Int64: [PrayerListItem]] = [:]
-                for item in active {
+                for item in listed {
                     let cardId = item.record.prayerCardId
                     if grouped[cardId] == nil { order.append(cardId) }
                     grouped[cardId, default: []].append(item)

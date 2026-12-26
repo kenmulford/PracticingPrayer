@@ -34,7 +34,7 @@ struct EnterPinSheet: View {
                 status
             }
             .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .pageColor()
             .navigationTitle("Enter PIN")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

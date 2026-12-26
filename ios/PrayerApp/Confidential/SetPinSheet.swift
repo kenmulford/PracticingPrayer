@@ -15,9 +15,12 @@ struct SetPinSheet: View {
                     SecureField("Confirm PIN", text: $confirm)
                         .accessibilityIdentifier("SetPin_Confirm")
                 } footer: {
-                    Text(flow.footerText(pin: pin, confirm: confirm)).font(.footnote)
+                    Text(flow.footerText(pin: pin, confirm: confirm))
+                        .font(.footnote)
+                        .foregroundStyle(.secondaryText)
                 }
             }
+            .pageColor()
             .keyboardType(.numberPad)
             .onChange(of: pin) { _, new in
                 let clean = PinFallbackFlow.sanitized(new)

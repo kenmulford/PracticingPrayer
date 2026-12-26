@@ -4,32 +4,45 @@ import SwiftUI
 struct CollectionCardsView: View {
     let boxId: Int64
     @Binding var selection: CardsRoute?
+    @Binding var isSelecting: Bool
+    @Binding var selectedIds: Set<Int64>
     let revision: Int
+    /// A tap that acts here and leaves the selection as it is.
+    let onTap: () -> Void
+    let addCard: () -> Void
     let onChange: () -> Void
+    let onRemoved: (Int64) -> Void
+    let onEdit: (CardBoxRecord) -> Void
+    let onDelete: (CardBoxRecord) -> Void
 
     @Environment(AppServices.self) private var services
+    @Environment(DetailEditorPresenter.self) private var editors
     @State private var load: Result<CardList, any Error>?
-    @State private var isSelecting = false
-    @State private var selectedIds: Set<Int64> = []
     @State private var selectedItems: [CardListItem] = []
     @State private var isWorking = false
     @State private var bulkError: String?
-    @State private var isMoving = false
-    @State private var confirmArchive = false
     @State private var confirmDelete = false
     @State private var prayScope: PrayerTimeScope?
-    @State private var isAddingCard = false
     @State private var canPrayCollection = false
     @State private var seededSelectMode = false
-    @State private var expandedIds: Set<Int64> = []
-    @State private var addPrayerCard: CardListItem?
-    @State private var reloads = 0
 
-    init(boxId: Int64, selection: Binding<CardsRoute?>, revision: Int, onChange: @escaping () -> Void) {
+    init(
+        boxId: Int64, selection: Binding<CardsRoute?>, isSelecting: Binding<Bool>,
+        selectedIds: Binding<Set<Int64>>, revision: Int, onTap: @escaping () -> Void, addCard: @escaping () -> Void,
+        onChange: @escaping () -> Void, onRemoved: @escaping (Int64) -> Void,
+        onEdit: @escaping (CardBoxRecord) -> Void, onDelete: @escaping (CardBoxRecord) -> Void
+    ) {
         self.boxId = boxId
         _selection = selection
+        _isSelecting = isSelecting
+        _selectedIds = selectedIds
         self.revision = revision
+        self.onTap = onTap
+        self.addCard = addCard
         self.onChange = onChange
+        self.onRemoved = onRemoved
+        self.onEdit = onEdit
+        self.onDelete = onDelete
     }
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
@@ -60,8 +73,12 @@ struct CollectionCardsView: View {
         CardsSelectState(
             isSelecting: isSelecting, canSelect: canSelect, hasSelection: !selectedIds.isEmpty,
             hasMutable: !mutableItems.isEmpty, isWorking: isWorking,
-            start: { isSelecting = true }, done: endSelecting,
-            moveTo: { isMoving = true }, archive: { confirmArchive = true }, delete: { confirmDelete = true })
+            start: startSelecting, done: endSelecting,
+            moveTo: chooseCollection, archive: archiveSelected, delete: { confirmDelete = true })
+    }
+
+    private var collectionMenu: CollectionMenuState? {
+        isUserCollection ? CollectionMenuState(box: section?.box, edit: onEdit, delete: onDelete) : nil
     }
 
     private var selectionTitle: Text {
@@ -71,35 +88,14 @@ struct CollectionCardsView: View {
     var body: some View {
         content
             .navigationTitle(isSelecting ? selectionTitle : Text(verbatim: name))
-            .navigationSubtitle(isSelecting ? Text(verbatim: name) : Text(verbatim: ""))
+            .pageSubtitle(isSelecting ? name : "")
             .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                CollectionCardsToolbar(canPray: canPray, pray: pray, addCard: addCard, select: selectState)
+                CollectionCardsToolbar(
+                    canPray: canPray, pray: pray, addCard: addCard, menu: collectionMenu, select: selectState)
             }
             .prayerTimeStart($prayScope)
-            .sheet(isPresented: $isAddingCard, onDismiss: onChange) {
-                CardEditorView(
-                    card: nil, initialBoxId: boxId, database: services.database, preferences: services.preferences,
-                    isSessionUnlocked: services.confidential.isUnlocked
-                ) { _ in }
-            }
-            .sheet(isPresented: addPrayerBinding, onDismiss: onChange) {
-                if let card = addPrayerCard {
-                    PrayerEditorView(
-                        prayerId: nil, cardId: card.card.id, cardTitle: card.card.title, database: services.database,
-                        isSessionUnlocked: services.confidential.isUnlocked)
-                }
-            }
-            .sheet(isPresented: $isMoving) {
-                MoveToCollectionSheet(collections: moveTargets, currentBoxId: nil, select: moveSelected)
-            }
-            .confirmationDialog("Archive Cards?", isPresented: $confirmArchive, titleVisibility: .visible) {
-                Button("Archive Cards") { archiveSelected() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Archive \(mutableItems.count) cards? You can find them in your Archived Cards collection.")
-            }
             .confirmationDialog(
                 Text("Delete \(mutableItems.count) Cards?"), isPresented: $confirmDelete, titleVisibility: .visible
             ) {
@@ -117,10 +113,7 @@ struct CollectionCardsView: View {
                 Text(bulkError ?? "")
             }
             .onChange(of: selectedIds) { refreshSelection() }
-            .task(id: boxId) {
-                expandedIds = ExpandedCardIds.parse(services.preferences.expandedCardIds)
-                reload()
-            }
+            .task(id: boxId) { reload() }
             .onChange(of: isSessionUnlocked) { reload() }
             .onChange(of: selection) { reload() }
             .onChange(of: revision) { reload() }
@@ -144,8 +137,11 @@ struct CollectionCardsView: View {
                 if isSelecting {
                     selectingList(section)
                 } else {
-                    CardRowActionsHost(onChange: onChange, onRemoved: deselect) { perform in
-                        cardList(section, perform: perform)
+                    CardRowActionsHost(onChange: onChange, onRemoved: onRemoved) { perform in
+                        cardList(section) {
+                            onTap()
+                            perform($0, $1)
+                        }
                     }
                 }
             } else {
@@ -159,46 +155,71 @@ struct CollectionCardsView: View {
     ) -> some View {
         List(selection: $selection) {
             ForEach(section.cards, id: \.card.id) { item in
-                if item.isMasked {
-                    Section {
+                // `scrollRow` goes inside the card's style, because its `id` drops the row traits set below it.
+                Section {
+                    if item.isMasked {
                         Button {
                             Task { await openProtected(item) }
                         } label: {
-                            CardRow(item: item)
+                            CollectionCard(content: CollectionCardContent(item: item, isHidden: false), showsArrow: true)
                         }
                         .buttonStyle(.plain)
                         .selectionDisabled()
+                        .scrollRow(item.card.id)
+                        .indexCardSingleRow()
+                    } else {
+                        let isOpen = selection == .card(id: item.card.id)
+                        NavigationLink(value: CardsRoute.card(id: item.card.id)) {
+                            CollectionCard(
+                                content: CollectionCardContent(item: item, isHidden: isHidden(item, in: section)),
+                                showsArrow: true)
+                        }
+                        // The system's arrow centers on the whole card, and the card draws its own on the header line.
+                        .navigationLinkIndicatorVisibility(.hidden)
+                        .modifier(
+                            CardRowActions(item: item, archivedFolderId: Int64(services.preferences.archivedFolderId)) {
+                                perform($0, item)
+                            }
+                        )
+                        .scrollRow(item.card.id)
+                        .indexCardSingleRow(isSelected: isOpen)
                     }
-                } else {
-                    CardTile(
-                        item: item, isHidden: isHidden(item, in: section),
-                        isExpanded: expandedIds.contains(item.card.id), reloads: reloads,
-                        toggle: { toggleExpanded(item.card.id) }, perform: { perform($0, item) },
-                        addPrayer: { addPrayerCard = item }, openProtected: { Task { await openProtected(item) } })
                 }
+                .listSectionSeparator(.hidden)
             }
         }
-        .listStyle(.insetGrouped)
+        .indexCardList()
+        .keepsScroll("cards-\(boxId)", rows: section.cards.map(\.card.id))
+        .bottomFade()
     }
 
     private func selectingList(_ section: CardSection) -> some View {
         List(selection: $selectedIds) {
-            Section {
-                ForEach(section.cards, id: \.card.id) { item in
+            ForEach(section.cards, id: \.card.id) { item in
+                Section {
                     if item.isMasked {
-                        CardRow(item: item).selectionDisabled()
+                        CollectionCard(content: CollectionCardContent(item: item, isHidden: false))
+                            .selectionDisabled()
+                            .scrollRow(item.card.id)
+                            .indexCardSingleRow()
                     } else {
-                        CardRow(
-                            item: item, isSelected: selectedIds.contains(item.card.id),
-                            isHidden: isHidden(item, in: section)
+                        let isSelected = selectedIds.contains(item.card.id)
+                        CollectionCard(
+                            content: CollectionCardContent(item: item, isHidden: isHidden(item, in: section)),
+                            isSelected: isSelected
                         )
                         .tag(item.card.id)
+                        .scrollRow(item.card.id)
+                        .indexCardSingleRow(isSelected: isSelected, isBesideSelectionCircle: true)
                     }
                 }
+                .listSectionSeparator(.hidden)
             }
         }
-        .listStyle(.insetGrouped)
+        .indexCardList()
         .environment(\.editMode, .constant(.active))
+        .keepsScroll("cards-\(boxId)", rows: section.cards.map(\.card.id))
+        .bottomFade()
     }
 
     private func isHidden(_ item: CardListItem, in section: CardSection) -> Bool {
@@ -211,13 +232,7 @@ struct CollectionCardsView: View {
         }
     }
 
-    // A removed or archived card must not stay open in the detail pane.
-    private func deselect(_ cardId: Int64) {
-        if selection == .card(id: cardId) { selection = nil }
-    }
-
     private func reload() {
-        reloads += 1
         load = Result { try services.database.cardList(isSessionUnlocked: isSessionUnlocked) }
         canPrayCollection = ((try? PrayerTimeLauncher(database: services.database)
             .collectionOptions(isSessionUnlocked: isSessionUnlocked)) ?? []).contains { $0.id == boxId }
@@ -228,14 +243,10 @@ struct CollectionCardsView: View {
         refreshSelection()
     }
 
-    private func addCard() {
-        isAddingCard = true
-        services.onboarding.advance(from: .addCard)
-    }
-
     // Masked cards join the session after Face ID, so every listed id is passed.
     private func pray() {
         guard let section else { return }
+        onTap()
         prayScope = isUserCollection ? .collection(boxId) : .cards(Set(section.cards.map(\.card.id)))
     }
 
@@ -243,15 +254,6 @@ struct CollectionCardsView: View {
 
     private var bulk: CardBulkActions {
         CardBulkActions(database: services.database, preferences: services.preferences)
-    }
-
-    private var addPrayerBinding: Binding<Bool> {
-        Binding(get: { addPrayerCard != nil }, set: { if !$0 { addPrayerCard = nil } })
-    }
-
-    private func toggleExpanded(_ id: Int64) {
-        if !expandedIds.insert(id).inserted { expandedIds.remove(id) }
-        services.preferences.expandedCardIds = ExpandedCardIds.format(expandedIds)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -264,6 +266,16 @@ struct CollectionCardsView: View {
         selectedItems = all
         let kept = Set(all.map(\.card.id))
         if kept != selectedIds { selectedIds = kept }
+    }
+
+    private func startSelecting() {
+        onTap()
+        isSelecting = true
+    }
+
+    private func chooseCollection() {
+        let move = CardMove(currentBoxId: nil, select: moveSelected)
+        editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
     }
 
     private func endSelecting() {

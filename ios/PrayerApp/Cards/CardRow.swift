@@ -3,7 +3,6 @@ import SwiftUI
 
 struct CardRow: View {
     let item: CardListItem
-    var isSelected = false
     var isHidden = false
 
     private var count: Int { item.activePrayerCount ?? 0 }
@@ -12,7 +11,7 @@ struct CardRow: View {
         HStack {
             if item.isMasked {
                 Image(systemName: "lock.fill")
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
                     .accessibilityHidden(true)
                 Text("Protected")
             } else {
@@ -20,7 +19,7 @@ struct CardRow: View {
             }
             if isHidden {
                 Image(systemName: "eye.slash")
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
                     .accessibilityHidden(true)
             }
             if item.card.isFavorite {
@@ -30,13 +29,13 @@ struct CardRow: View {
             if count > 0 {
                 Text(count, format: .number)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
             }
         }
+        .foregroundStyle(Color.primary)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var accessibilityText: String {

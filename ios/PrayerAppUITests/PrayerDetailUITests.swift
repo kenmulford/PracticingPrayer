@@ -31,13 +31,13 @@ final class PrayerDetailUITests: XCTestCase {
         return copy
     }
 
-    private func launch(database: URL) -> XCUIApplication {
+    private func launch(database: URL, tab name: String = "Prayers") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = database.path
         app.launchArguments = ["-ResetTips", "-CollectionsBannerDismissed", "YES"]
         app.launch()
-        let tab = app.tabBars.buttons["Prayers"].exists ? app.tabBars.buttons["Prayers"] : app.buttons["Prayers"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "Prayers tab missing")
+        let tab = app.tabBars.buttons[name].exists ? app.tabBars.buttons[name] : app.buttons[name].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), "\(name) tab missing")
         tab.tap()
         return app
     }
@@ -72,7 +72,114 @@ final class PrayerDetailUITests: XCTestCase {
         return (app, title)
     }
 
+    // MARK: - Tags
+
+    private func insertTag(_ name: String) -> String {
+        "INSERT INTO PrayerTag (Name, Color, CreatedAt, UpdatedAt, IsSystem) VALUES ('\(name)', '#336699', 1, 1, 0)"
+    }
+
+    private func tagRequest(_ tag: String, _ request: String) -> String {
+        "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, CreatedAt, PrayerRequestId) "
+            + "SELECT PrayerCardId, (SELECT Id FROM PrayerTag WHERE Name = '\(tag)'), 1, Id "
+            + "FROM PrayerRequest WHERE Title = '\(request)'"
+    }
+
+    /// One prayer with two tags on a card in its own collection. Every other prayer is answered, so the
+    /// Unanswered and Active lists show the row without scrolling.
+    private func launchTagged(_ test: String, tab: String) throws -> XCUIApplication {
+        let title = "Tagged Prayer \(test)"
+        let card = "Card \(test)"
+        return launch(
+            database: try prepareDatabase([
+                insertCard(card),
+                "INSERT INTO CardBox (Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, "
+                    + "UpdatedAt) VALUES ('Box \(test)', 0, 10, 0, 0, 1, 1)",
+                "UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE Name = 'Box \(test)') "
+                    + "WHERE Title = '\(card)'",
+                insertRequest(for: card, title),
+                "UPDATE PrayerRequest SET IsAnswered = 1, AnsweredAt = CreatedAt WHERE Title != '\(title)'",
+                insertTag("Tag A \(test)"), insertTag("Tag B \(test)"),
+                tagRequest("Tag A \(test)", title), tagRequest("Tag B \(test)", title),
+            ]),
+            tab: tab)
+    }
+
+    private func tap(_ element: XCUIElement, _ name: String) {
+        XCTAssertTrue(element.waitForExistence(timeout: 20), "\(name) missing")
+        element.tap()
+    }
+
+    private func tagButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'PrayerDetail_Tag_' AND label == %@", name))
+            .firstMatch
+    }
+
+    private func openSecondTagAndGoBack(_ app: XCUIApplication, _ test: String) {
+        let tag = "Tag B \(test)"
+        tap(tagButton(app, tag), "tag on the prayer's page")
+        XCTAssertTrue(app.navigationBars[tag].waitForExistence(timeout: 10), "tag page missing")
+        XCTAssertTrue(row(app, "Tagged Prayer \(test)").waitForExistence(timeout: 10), "tag's prayer missing")
+
+        app.navigationBars[tag].buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[tag].waitForNonExistence(timeout: 10), "tag page still open")
+        XCTAssertTrue(tagButton(app, tag).waitForExistence(timeout: 10), "Back did not return to the prayer")
+        XCTAssertTrue(tagButton(app, "Tag A \(test)").exists)
+    }
+
     // MARK: - Tests
+
+    func testTagOpensFromPrayerInHome() throws {
+        let test = "TagHome"
+        let app = try launchTagged(test, tab: "Home")
+        tap(app.buttons.matching(NSPredicate(format: "label == %@", "Unanswered")).firstMatch, "Unanswered line")
+        tap(row(app, "Tagged Prayer \(test)"), "prayer row")
+        openSecondTagAndGoBack(app, test)
+    }
+
+    func testTagOpensFromPrayerInCards() throws {
+        let test = "TagCards"
+        let app = try launchTagged(test, tab: "Cards")
+        app.openCollection("Box \(test)")
+        tap(app.cardListRow("Card \(test)"), "card row")
+        tap(row(app, "Tagged Prayer \(test)"), "prayer line")
+        openSecondTagAndGoBack(app, test)
+    }
+
+    func testTagOpensFromPrayerInPrayers() throws {
+        let test = "TagPrayers"
+        let app = try launchTagged(test, tab: "Prayers")
+        tap(row(app, "Tagged Prayer \(test)"), "prayer row")
+        openSecondTagAndGoBack(app, test)
+    }
+
+    func testTagOpensFromPrayerInTags() throws {
+        let test = "TagTags"
+        let app = try launchTagged(test, tab: "Tags")
+        tap(row(app, "Tag A \(test)"), "tag row")
+        tap(row(app, "Tagged Prayer \(test)"), "prayer row")
+        openSecondTagAndGoBack(app, test)
+    }
+
+    func testDeleteTagFromOpenedPageReturnsToPrayer() throws {
+        let test = "TagDelete"
+        let tag = "Tag B \(test)"
+        let app = try launchTagged(test, tab: "Prayers")
+        tap(row(app, "Tagged Prayer \(test)"), "prayer row")
+        tap(tagButton(app, tag), "tag on the prayer's page")
+
+        tap(app.navigationBars[tag].buttons["More"].firstMatch, "More menu")
+        tap(app.buttons["Delete Tag"].firstMatch, "Delete Tag menu item")
+        XCTAssertTrue(
+            app.staticTexts["It will be removed from all prayers."].waitForExistence(timeout: 5),
+            "confirmation missing")
+        app.buttons["Delete Tag"].firstMatch.tap()
+
+        XCTAssertTrue(app.navigationBars[tag].waitForNonExistence(timeout: 10), "tag page still open")
+        XCTAssertTrue(tagButton(app, "Tag A \(test)").waitForExistence(timeout: 10), "prayer's page missing")
+        XCTAssertFalse(tagButton(app, tag).exists, "deleted tag still on the prayer")
+    }
+
 
     func testDetailShowsRows() throws {
         let (app, _) = try openPrayer("Rows")

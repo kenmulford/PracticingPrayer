@@ -48,7 +48,9 @@ struct ReminderSection: View {
                 .accessibilityIdentifier("PrayerEditor_OpenSettings")
             }
         } header: {
-            Text("Reminder").accessibilityAddTraits(.isHeader)
+            Text("Reminder")
+                .foregroundStyle(.secondaryText)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 

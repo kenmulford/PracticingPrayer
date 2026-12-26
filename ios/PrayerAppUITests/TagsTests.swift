@@ -74,6 +74,29 @@ final class TagsTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["TagPrayers_Root"].waitForExistence(timeout: 10))
     }
 
+    func testChosenTagShowsItsPrayersBesideTheList() throws {
+        let database = try prepareDatabase([
+            insertTag("Tag TagsTestsBeside", "#336699"),
+            tagRequest("Tag TagsTestsBeside", "Sample Prayer Entry 1"),
+        ])
+        let app = launch(database: database)
+        let open = row(app, "Tag TagsTestsBeside")
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        try XCTSkipIf(app.windows.firstMatch.frame.width < 800, "Needs room for two columns, as on Test iPad")
+        XCTAssertTrue(app.staticTexts["Select a Tag"].exists)
+
+        open.tap()
+
+        let prayer = row(app, "Sample Prayer Entry 1")
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10))
+        XCTAssertTrue(open.isHittable, "The tags must stay on screen")
+        XCTAssertLessThanOrEqual(open.frame.maxX, prayer.frame.minX)
+
+        prayer.tap()
+        XCTAssertTrue(app.buttons["Edit Prayer"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(open.isHittable, "The tags must stay beside the prayer")
+    }
+
     func testDeleteConfirmsAndCancelKeeps() throws {
         let database = try prepareDatabase([insertTag("Tag TagsTestsDelete", "#336699")])
         let app = launch(database: database)
@@ -89,6 +112,7 @@ final class TagsTests: XCTestCase {
         app.buttons["Delete"].firstMatch.tap()
         let confirm = app.buttons["Delete Tag"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["It will be removed from all prayers."].exists)
         confirm.tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 10))
     }

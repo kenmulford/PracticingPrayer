@@ -1,38 +1,51 @@
 import PrayerKit
 import SwiftUI
 
-struct TagPrayersView: View {
+/// What a tag's page is narrowed to.
+struct TagPrayersFilter: Hashable {
+    var segment: PrayerSegment = .active
+    var searchText = ""
+}
+
+struct TagPrayersView<Route: Hashable>: View {
     let tagId: Int64
-    @Binding var path: [TagsRoute]
+    @Binding var path: [Route]
+    let tagRoute: (Int64) -> Route
+    let prayerRoute: (Int64) -> Route
+    let onChange: () -> Void
+    /// Bumped by a screen that changed tags or prayers while this page stayed up.
+    var revision = 0
+    /// Held by a screen that rebuilds this page when its layout changes.
+    var keptFilter: Binding<TagPrayersFilter>?
+    /// True beside or below the tags list, where the prayers are 600 pt wide at most.
+    var isBesideTags = false
     @Environment(AppServices.self) private var services
+    @Environment(DetailEditorPresenter.self) private var editors
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
 
     @State private var model: TagsModel?
-    @State private var segment: PrayerSegment = .active
-    @State private var searchText = ""
+    @State private var ownFilter = TagPrayersFilter()
     @State private var load: Result<[PrayerListItem], any Error>?
     @State private var pendingDelete: PrayerListItem?
     @State private var errorMessage: String?
-    @State private var isEditingTag = false
-    @State private var editingPrayer: PrayerEditorTarget?
     @State private var prayScope: PrayerTimeScope?
 
-    private struct Query: Hashable {
-        var segment: PrayerSegment
-        var searchText: String
-    }
+    private var filter: Binding<TagPrayersFilter> { keptFilter ?? $ownFilter }
+    private var segment: PrayerSegment { filter.wrappedValue.segment }
+    private var searchText: String { filter.wrappedValue.searchText }
 
     private var tag: PrayerTagRecord? { model?.summary(id: tagId)?.tag }
 
     var body: some View {
         content
             .accessibilityIdentifier("TagPrayers_Root")
+            .pageColor()
             .navigationTitle(tag?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: Text("Search Prayers"))
+            .searchable(text: filter.searchText, prompt: Text("Search Prayers"))
             .safeAreaBar(edge: .top) {
-                Picker("Prayers", selection: $segment) {
+                Picker("Prayers", selection: filter.segment) {
                     Text("Active").tag(PrayerSegment.active)
                     Text("Answered").tag(PrayerSegment.answered)
                     Text("All").tag(PrayerSegment.all)
@@ -41,21 +54,16 @@ struct TagPrayersView: View {
                 .labelsHidden()
                 .padding(.horizontal)
                 .padding(.bottom, 8)
+                // 600 pt for the control and 16 pt of padding on each side.
+                .frame(maxWidth: isBesideTags ? 632 : .infinity)
             }
             .toolbar {
                 TagPrayersToolbar(
                     canDelete: tag.map(TagsModel.canDelete) ?? false,
-                    edit: { isEditingTag = true },
+                    edit: { editors.open(.editTag(tagId: tagId, tag: tag), actions: editorActions) },
                     requestDelete: { model?.pendingDelete = tag })
             }
-            .sheet(isPresented: $isEditingTag, onDismiss: { reloadTag() }) {
-                TagEditorView(database: services.database, tag: tag)
-            }
             .prayerTimeStart($prayScope)
-            .sheet(item: $editingPrayer, onDismiss: reload) { target in
-                PrayerEditorView(
-                    prayerId: target.prayerId, database: services.database, isSessionUnlocked: isSessionUnlocked)
-            }
             .deletePrayerDialog(isPresented: deleteBinding, title: pendingDelete?.record.title ?? "") {
                 if let item = pendingDelete { perform { try store.delete(id: item.record.id) } }
             }
@@ -64,7 +72,10 @@ struct TagPrayersView: View {
                 titleVisibility: .visible, presenting: model?.pendingDelete
             ) { _ in
                 Button("Delete Tag", role: .destructive) {
-                    if model?.confirmDelete() == true { popSelf() }
+                    if model?.confirmDelete() == true {
+                        popSelf()
+                        onChange()
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
@@ -84,15 +95,32 @@ struct TagPrayersView: View {
                 if model == nil { model = TagsModel(database: services.database, isSessionUnlocked: { services.confidential.isUnlocked }) }
                 reloadTag()
             }
-            .onAppear { reload() }
+            .onAppear {
+                reload()
+                editors.pageAppeared(.tag(tagId), actions: editorActions)
+            }
             .onChange(of: services.confidential.isUnlocked) {
                 reload()
                 reloadTag()
             }
-            .task(id: Query(segment: segment, searchText: searchText)) { reload() }
+            .onChange(of: revision) {
+                reloadTag()
+                reload()
+            }
+            .task(id: filter.wrappedValue) { reload() }
     }
 
     private var store: PrayerStore { PrayerStore(database: services.database) }
+
+    // The page has nothing to close: a prayer deleted in its editor only leaves the list.
+    private var editorActions: DetailPageActions {
+        DetailPageActions(
+            reload: {
+                reloadTag()
+                reload()
+                onChange()
+            }, close: {})
+    }
 
     @ViewBuilder
     private var content: some View {
@@ -109,18 +137,18 @@ struct TagPrayersView: View {
             }
         case .success(let items) where items.isEmpty:
             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ContentUnavailableView.search(text: searchText)
+                PageSearchEmptyState(text: searchText)
             } else {
                 switch segment {
-                case .active: ContentUnavailableView("No Active Prayers", systemImage: "hands.and.sparkles")
-                case .answered: ContentUnavailableView("No Answered Prayers", systemImage: "hands.and.sparkles")
-                case .all: ContentUnavailableView("No Prayers", systemImage: "hands.and.sparkles")
+                case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")
+                case .answered: ContentUnavailableView("No Answered Prayers", systemImage: "list.bullet")
+                case .all: ContentUnavailableView("No Prayers", systemImage: "list.bullet")
                 }
             }
         case .success(let items):
             List {
                 ForEach(items, id: \.record.id) { item in
-                    NavigationLink(value: TagsRoute.prayer(id: item.record.id)) {
+                    NavigationLink(value: prayerRoute(item.record.id)) {
                         PrayerListRow(
                             prayer: item.record, cardTitle: item.cardTitle, isImported: item.record.isImported ?? false)
                     }
@@ -136,10 +164,21 @@ struct TagPrayersView: View {
                                 }
                             },
                             pray: { prayScope = .prayers([item.record.id]) },
-                            edit: { editingPrayer = .edit(item.record.id) },
+                            edit: {
+                                editors.open(.editPrayer(item.record.id), from: .tag(tagId), actions: editorActions)
+                            },
                             requestDelete: { pendingDelete = item })
+                    .scrollRow(item.record.id)
+                    .paperRow()
                 }
             }
+            .listStyle(.insetGrouped)
+            .sideMargins { width in
+                guard isBesideTags else { return nil }
+                let margin = indexCardMargin(listWidth: width)
+                return EdgeInsets(top: 0, leading: margin, bottom: 0, trailing: margin)
+            }
+            .keepsScroll("tag-\(tagId)", rows: items.map(\.record.id))
         }
     }
 
@@ -167,6 +206,7 @@ struct TagPrayersView: View {
             errorMessage = error.localizedDescription
         }
         reload()
+        onChange()
     }
 
     private func reload() {
@@ -182,6 +222,6 @@ struct TagPrayersView: View {
     }
 
     private func popSelf() {
-        path.removeAll { $0 == .tagPrayers(id: tagId) }
+        path.removeAll { $0 == tagRoute(tagId) }
     }
 }

@@ -20,12 +20,16 @@ struct BackupRestoreView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("backup.backUpNow")
             } header: {
-                Text("Backup").accessibilityAddTraits(.isHeader)
+                Text("Backup")
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
             } footer: {
                 Text("Export your prayer data to a file you can restore on another device.")
+                    .foregroundStyle(.secondaryText)
             }
             RestoreSection(flow: restore)
         }
+        .pageColor()
         .restorePresentation(restore)
         .navigationTitle(Text("Backup & Restore"))
         .navigationBarTitleDisplayMode(.inline)
@@ -52,7 +56,7 @@ struct BackupRestoreView: View {
                 onConfirm: { flow?.confirmPassphrase($0) },
                 onClose: { flow?.cancel() })
         }
-        .sheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
+        .foldSheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
             if case .sharing(let url)? = flow?.phase {
                 ActivityView(url: url)
                     .onAppear { flow?.shareSheetAppeared() }

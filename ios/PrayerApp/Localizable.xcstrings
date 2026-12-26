@@ -4,6 +4,28 @@
     "" : {
 
     },
+    "… and %lld more prayers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "… and %lld more prayer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "… and %lld more prayers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%@ %lld of %lld" : {
 
     },
@@ -14,6 +36,9 @@
 
     },
     "%@, locked" : {
+
+    },
+    "%lld Answered" : {
 
     },
     "%lld Selected" : {
@@ -69,6 +94,9 @@
     "%lld of 6 digits entered" : {
 
     },
+    "%lld prayers" : {
+
+    },
     "%lld prayers saved" : {
 
     },
@@ -76,6 +104,9 @@
 
     },
     "1 Minute" : {
+
+    },
+    "1 prayer" : {
 
     },
     "1 time since %@" : {
@@ -174,38 +205,7 @@
     "Archive" : {
 
     },
-    "Archive %lld cards? You can find them in your Archived Cards collection." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Archive %lld card? You can find it in your Archived Cards collection."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Archive %lld cards? You can find them in your Archived Cards collection."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Archive Card" : {
-
-    },
-    "Archive Card?" : {
-
-    },
-    "Archive Cards" : {
-
-    },
-    "Archive Cards?" : {
 
     },
     "Archived %lld cards" : {
@@ -230,9 +230,6 @@
         }
       }
     },
-    "Are you sure you want to Archive this card? You can find it in your Archived Cards collection." : {
-
-    },
     "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you." : {
 
     },
@@ -243,6 +240,9 @@
 
     },
     "Auto-advance started" : {
+
+    },
+    "Back" : {
 
     },
     "Back Up Now" : {
@@ -329,13 +329,13 @@
     "Check that \"Allow Notifications\" is on in \"App Settings\" and that \"Remind Me\" is on for the prayer. If \"App Settings\" says notifications are turned off, tap \"Open Settings\" and allow them. Also check that a Focus isn't silencing them." : {
 
     },
+    "Check the spelling or try a new search." : {
+
+    },
     "Choose Cards" : {
 
     },
     "Choose Cards…" : {
-
-    },
-    "Choose what to pray for" : {
 
     },
     "Clear Filter" : {
@@ -344,7 +344,7 @@
     "Close" : {
 
     },
-    "Collapse %@" : {
+    "Collapsed" : {
 
     },
     "Collection" : {
@@ -489,6 +489,9 @@
     "Delete Collection" : {
 
     },
+    "Delete Collection…" : {
+
+    },
     "Delete Color" : {
 
     },
@@ -499,6 +502,9 @@
 
     },
     "Delete protected collection" : {
+
+    },
+    "Delete…" : {
 
     },
     "Delete “%@” and its %lld prayers?" : {
@@ -583,7 +589,7 @@
     "Existing Card" : {
 
     },
-    "Expand %@" : {
+    "Expanded" : {
 
     },
     "Export your prayer data to a file you can restore on another device." : {
@@ -667,10 +673,41 @@
     "It will be removed from all prayers." : {
 
     },
+    "It’s Been a While" : {
+
+    },
+    "It’s Been a While After %lld Days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It’s Been a While After %lld Day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It’s Been a While After %lld Days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Keep Editing" : {
 
     },
-    "Last Prayed" : {
+    "Last prayed %@" : {
+
+    },
+    "Last prayed today" : {
+
+    },
+    "Last prayed yesterday" : {
 
     },
     "Let's set up your first prayer card." : {
@@ -686,9 +723,6 @@
 
     },
     "Loose Cards" : {
-
-    },
-    "Manage Collections" : {
 
     },
     "Mark Active" : {
@@ -774,6 +808,9 @@
     "No Active Prayers" : {
 
     },
+    "No active prayers" : {
+
+    },
     "No Answered Prayers" : {
 
     },
@@ -795,6 +832,15 @@
     "No Prayers" : {
 
     },
+    "No prayers yet" : {
+
+    },
+    "No Results" : {
+
+    },
+    "No Results for “%@”" : {
+
+    },
     "No Shared Prayer Found" : {
 
     },
@@ -813,7 +859,7 @@
     "None Selected" : {
 
     },
-    "Not Yet" : {
+    "Not prayed yet" : {
 
     },
     "Notifications" : {
@@ -837,7 +883,7 @@
     "Open Settings" : {
 
     },
-    "Open a card and tap \"New Prayer\". In a collection, you can also tap the arrow beside a card and tap \"Add Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card." : {
+    "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card." : {
 
     },
     "Open protected card" : {
@@ -848,31 +894,6 @@
     },
     "Orange" : {
 
-    },
-    "Overdue" : {
-
-    },
-    "Overdue After %lld Days" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Overdue After %lld Day"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Overdue After %lld Days"
-                }
-              }
-            }
-          }
-        }
-      }
     },
     "PIN" : {
 
@@ -913,6 +934,9 @@
     "Prayed" : {
 
     },
+    "Prayed %@" : {
+
+    },
     "Prayer %lld" : {
 
     },
@@ -949,7 +973,7 @@
     "Prayers" : {
 
     },
-    "Prayers not prayed within this many days appear in your overdue list on the home page." : {
+    "Prayers not prayed within this many days appear in your It’s Been a While list on the home page." : {
 
     },
     "Previous" : {
@@ -1072,6 +1096,9 @@
     "Select a Prayer Card" : {
 
     },
+    "Select a Tag" : {
+
+    },
     "Selection cancelled" : {
 
     },
@@ -1132,7 +1159,7 @@
     "Tags" : {
 
     },
-    "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want." : {
+    "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap the checkmark, \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want. On a prayer's page, tap a tag to open that tag's prayers. To edit or delete your tags, use the \"Tags\" tab." : {
 
     },
     "Take the Tour Again" : {
@@ -1247,6 +1274,9 @@
     "Title" : {
 
     },
+    "Today" : {
+
+    },
     "Too many attempts. Try again in %@." : {
 
     },
@@ -1281,6 +1311,9 @@
 
     },
     "Unfavorite" : {
+
+    },
+    "Unlock to see prayers" : {
 
     },
     "Version %@ (%@)" : {

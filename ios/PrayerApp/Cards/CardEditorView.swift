@@ -58,6 +58,7 @@ struct CardEditorView: View {
                     .accessibilityHint(protectionFooter)
                 } footer: {
                     Text(protectionFooter)
+                        .foregroundStyle(.secondaryText)
                 }
                 if model.isNew {
                     Section {
@@ -78,6 +79,7 @@ struct CardEditorView: View {
                     }
                 }
             }
+            .pageColor()
             .navigationTitle(model.isNew ? "New Card" : "Edit Card")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -38,11 +38,8 @@ final class UpgradeGateTests: XCTestCase {
         let looseCards = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Loose Cards")).firstMatch
         XCTAssertTrue(looseCards.waitForExistence(timeout: 10), "Loose Cards section missing")
         if looseCards.images["collapsed"].exists { looseCards.tap() }
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "More missing")
-        more.tap()
         let show = app.buttons["Show Confidential"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 5), "Show Confidential missing")
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
         show.tap()
         XCTAssertTrue(app.navigationBars["Enter PIN"].waitForExistence(timeout: 10), "Enter PIN sheet missing")
         let entry = app.secureTextFields["EnterPin_Field"]

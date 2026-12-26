@@ -22,4 +22,19 @@ struct TagFilterMenuTests {
         #expect(Color.tag(nil) == fallback)
         #expect(Color.tag("zz") == fallback)
     }
+
+    @Test func `Menu dot keeps its own colors`() throws {
+        let image = try #require(TagFilterMenu.dotImage(
+            hex: "#1E7870", colorScheme: .dark, displayScale: 3, dynamicTypeSize: .large))
+        #expect(image.renderingMode == .alwaysOriginal)
+    }
+
+    @Test func `Menu dot grows with the text size`() throws {
+        let sizes = try [DynamicTypeSize.large, .accessibility5].map { size in
+            try #require(TagFilterMenu.dotImage(
+                hex: nil, colorScheme: .light, displayScale: 2, dynamicTypeSize: size)).size.width
+        }
+        #expect(sizes[0] == 14)
+        #expect(sizes[1] > sizes[0])
+    }
 }

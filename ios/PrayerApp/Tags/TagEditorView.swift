@@ -33,10 +33,13 @@ struct TagEditorView: View {
                         }
                         ColorPicker("Custom", selection: $pickedColor, supportsOpacity: false)
                             .labelsHidden()
+                            .frame(width: 44, height: 44)
                             .accessibilityIdentifier("TagEditor_Custom")
                     }
                 } header: {
-                    Text("Color").accessibilityAddTraits(.isHeader)
+                    Text("Color")
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 if model.canDelete {
                     Section {
@@ -45,17 +48,18 @@ struct TagEditorView: View {
                     }
                 }
             }
+            .pageColor()
             .navigationTitle(model.isNew ? "New Tag" : "Edit Tag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(role: .close) {
                         if model.isDirty { showingDiscard = true } else { dismiss() }
                     }
                     .accessibilityIdentifier("TagEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", role: .confirm) {
+                    Button("Save", systemImage: "checkmark", role: .confirm) {
                         failureTitle = "Couldn't Save"
                         if model.save() { dismiss() }
                     }
@@ -122,8 +126,17 @@ struct TagEditorView: View {
                 .frame(width: 44, height: 44)
                 .overlay { if selected { Circle().strokeBorder(.primary, lineWidth: 3) } }
                 .overlay {
-                    if selected { Image(systemName: "checkmark").foregroundStyle(.white).fontWeight(.bold) }
+                    if selected {
+                        // Past this size the glyph leaves the swatch and loses its contrast.
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(
+                                PrayerDetailModel.prefersDarkText(onTagHex: swatch.hex) ? Color.black : Color.white
+                            )
+                            .fontWeight(.bold)
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    }
                 }
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(model.label(for: swatch))
