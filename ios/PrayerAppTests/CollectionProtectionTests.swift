@@ -176,4 +176,15 @@ struct CollectionProtectionTests {
             #expect(!locked.contains(seeded.hidden))
         }
     }
+
+    // The root list draws a `.locked` row with `lock.fill` and asks to unlock before it opens.
+    @Test func `A Locked collection stays on the root list as locked while a Hidden one is absent`() throws {
+        try withCollections { database, seeded in
+            let sections = try database.cardList(isSessionUnlocked: false).sections
+            let root = CollectionProtection.rootSections(sections, isSessionUnlocked: false)
+            let row = try #require(root.user.first { $0.boxId == seeded.locked })
+            #expect(CollectionProtection.rootState(of: row.box, isSessionUnlocked: false) == .locked)
+            #expect(!(root.user + root.system).contains { $0.boxId == seeded.hidden })
+        }
+    }
 }

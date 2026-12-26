@@ -24,6 +24,7 @@ struct CardsView: View {
     @State private var bannerDismissed = true
     @State private var collectionPrayScope: PrayerTimeScope?
     @State private var collectionEditor: CollectionEditorTarget?
+    @State private var collectionToDelete: CardBoxRecord?
     @State private var prayableCollectionIds: Set<Int64> = []
 
     private struct CollectionEditorTarget: Identifiable {
@@ -51,7 +52,6 @@ struct CardsView: View {
                         selectedTagIds: $selectedTagIds,
                         addCard: addCard,
                         addCollection: addCollection,
-                        manageCollections: { selection = .manageCollections },
                         isUnlocked: isSessionUnlocked,
                         toggleConfidential: services.confidential.toggle
                     )
@@ -62,7 +62,7 @@ struct CardsView: View {
                         isSessionUnlocked: isSessionUnlocked
                     ) { _ in }
                 }
-                .sheet(item: $collectionEditor, onDismiss: reload) { target in
+                .sheet(item: $collectionEditor, onDismiss: reloadAfterCollectionChange) { target in
                     CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
                 }
                 .prayerTimeStart($collectionPrayScope)
@@ -78,6 +78,7 @@ struct CardsView: View {
             }
         }
         .detailEditorSheets()
+        .collectionDeleteFlow(target: $collectionToDelete, onDeleted: reloadAfterCollectionChange)
         .onAppear {
             bannerDismissed = services.preferences.collectionsBannerDismissed
             reloadTags()
@@ -88,9 +89,7 @@ struct CardsView: View {
             path = []
             if selection != nil { compactColumn = .detail }
         }
-        .onChange(of: collectionSelection) { _, chosen in
-            // A collection deleted or hidden from Manage Collections must not close that screen.
-            guard chosen != nil || selection != .manageCollections else { return }
+        .onChange(of: collectionSelection) {
             selection = nil
             path = []
         }
@@ -179,14 +178,7 @@ struct CardsView: View {
         Group {
             addCardTipView.selectionDisabled()
             if !bannerDismissed {
-                TipView(tip) { action in
-                    if action.id == "manage-collections" {
-                        tip.invalidate(reason: .actionPerformed)
-                        dismissBanner()
-                        selection = .manageCollections
-                    }
-                }
-                .selectionDisabled()
+                TipView(tip).selectionDisabled()
             }
         }
     }
@@ -200,7 +192,8 @@ struct CardsView: View {
                         CollectionRowMenu(
                             box: section.box, canPray: prayableCollectionIds.contains(section.boxId),
                             pray: { collectionPrayScope = .collection($0.id) },
-                            edit: { collectionEditor = CollectionEditorTarget(record: $0) }))
+                            edit: { collectionEditor = CollectionEditorTarget(record: $0) },
+                            delete: { collectionToDelete = $0 }))
                 }
             }
             Section {
@@ -316,8 +309,6 @@ struct CardsView: View {
             CardDetailView(cardId: id, revision: listRevision, onChange: reload, onClose: closeDetail)
         case .prayer(let id):
             PrayerDetailView(prayerId: id, cardRoute: CardsRoute.card(id:), onChange: reload, onClose: closeDetail)
-        case .manageCollections:
-            CollectionsView(onChange: reload)
         }
     }
 
@@ -331,6 +322,22 @@ struct CardsView: View {
         guard selection == .card(id: cardId) else { return }
         selection = nil
         path = []
+    }
+
+    // A delete can take the open card with it, and a pushed prayer page with that card.
+    private func reloadAfterCollectionChange() {
+        reload()
+        if Self.showsDeletedCard(selection, database: services.database) {
+            selection = nil
+            path = []
+        }
+    }
+
+    static func showsDeletedCard(_ selection: CardsRoute?, database: PrayerDatabase) -> Bool {
+        guard case .card(let id) = selection,
+            case .success(.none) = Result(catching: { try database.effectiveProtectionMode(ofCard: id) })
+        else { return false }
+        return true
     }
 
     private func reload() {
@@ -380,21 +387,34 @@ struct CardsView: View {
 }
 
 struct CollectionRowMenu: ViewModifier {
+    enum Item: Hashable { case pray, edit, delete }
+
     let box: CardBoxRecord?
     let canPray: Bool
     let pray: (CardBoxRecord) -> Void
     let edit: (CardBoxRecord) -> Void
+    let delete: (CardBoxRecord) -> Void
 
-    static func isShown(for box: CardBoxRecord?) -> Bool {
-        box.map { !$0.isSystem } ?? false
+    /// Loose Cards and system collections get none. An unavailable item is left out, not disabled.
+    static func actions(for box: CardBoxRecord?, canPray: Bool) -> [Item] {
+        guard let box, !box.isSystem else { return [] }
+        return canPray ? [.pray, .edit, .delete] : [.edit, .delete]
     }
 
     func body(content: Content) -> some View {
-        if let box, Self.isShown(for: box) {
+        let actions = Self.actions(for: box, canPray: canPray)
+        if let box, !actions.isEmpty {
             content.contextMenu {
-                Button("Prayer Time", image: .prayingHands) { pray(box) }
-                    .disabled(!canPray)
-                Button("Edit Collection", systemImage: "pencil") { edit(box) }
+                ForEach(actions, id: \.self) { action in
+                    switch action {
+                    case .pray:
+                        Button("Prayer Time", image: .prayingHands) { pray(box) }
+                    case .edit:
+                        Button("Edit Collection", systemImage: "pencil") { edit(box) }
+                    case .delete:
+                        Button("Delete Collection…", systemImage: "trash", role: .destructive) { delete(box) }
+                    }
+                }
             }
         } else {
             content

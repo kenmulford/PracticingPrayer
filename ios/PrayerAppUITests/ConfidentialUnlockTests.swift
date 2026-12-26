@@ -71,21 +71,17 @@ final class ConfidentialUnlockTests: XCTestCase {
     }
 
     private func showConfidential(_ app: XCUIApplication) {
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
         let show = app.buttons["Show Confidential"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 5), "Show Confidential missing")
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
         show.tap()
     }
 
-    func testStubSuccessRevealsLockedCardAndFlipsMenu() throws {
+    func testStubSuccessRevealsLockedCardAndFlipsLockButton() throws {
         let app = try launch(authStub: "success")
         createLockedCard(app, title: "ConfidentialUnlockReveal")
         XCTAssertFalse(app.staticTexts["ConfidentialUnlockReveal"].exists, "title must be masked while locked")
         showConfidential(app)
         XCTAssertTrue(app.staticTexts["ConfidentialUnlockReveal"].waitForExistence(timeout: 10), "title not revealed")
-        app.buttons["More"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
     }
 

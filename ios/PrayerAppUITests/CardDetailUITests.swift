@@ -91,7 +91,7 @@ final class CardDetailUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "\(title) detail missing")
     }
 
-    // The Cards list also has a More menu, so scope the lookup to the open card's navigation bar.
+    // A collection's card list also has a More menu, so scope the lookup to the open card's navigation bar.
     private var openedCard = ""
 
     private func openMore(_ app: XCUIApplication) {

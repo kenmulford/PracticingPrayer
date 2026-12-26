@@ -42,13 +42,10 @@ final class PinFallbackTests: XCTestCase {
         app.openCollection("Loose Cards")
     }
 
-    private func tapMoreItem(_ app: XCUIApplication, _ name: String) {
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
-        let item = app.buttons[name].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(name) missing")
-        item.tap()
+    private func tapLockButton(_ app: XCUIApplication, _ name: String) {
+        let button = app.buttons[name].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "\(name) missing")
+        button.tap()
     }
 
     func testSetThenEnterPinRevealsLockedCard() throws {
@@ -56,7 +53,7 @@ final class PinFallbackTests: XCTestCase {
         let title = "PinFallbackReveal"
         createLockedCard(app, title: title)
 
-        tapMoreItem(app, "Show Confidential")
+        tapLockButton(app, "Show Confidential")
         XCTAssertTrue(app.navigationBars["Set PIN"].waitForExistence(timeout: 10), "Set PIN sheet missing")
         let rule = "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode."
         XCTAssertTrue(app.staticTexts[rule].waitForExistence(timeout: 5), "6-digit rule missing")
@@ -68,10 +65,10 @@ final class PinFallbackTests: XCTestCase {
         app.buttons["SetPin_Save"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed after Set PIN")
 
-        tapMoreItem(app, "Hide Confidential")
+        tapLockButton(app, "Hide Confidential")
         XCTAssertTrue(app.staticTexts[title].waitForNonExistence(timeout: 10), "title still visible after Hide")
 
-        tapMoreItem(app, "Show Confidential")
+        tapLockButton(app, "Show Confidential")
         XCTAssertTrue(app.navigationBars["Enter PIN"].waitForExistence(timeout: 10), "Enter PIN sheet missing")
         let entry = app.secureTextFields["EnterPin_Field"]
         entry.typeText("000000")

@@ -10,15 +10,17 @@ private func box(isSystem: Bool) -> CardBoxRecord {
 }
 
 struct CollectionRowMenuTests {
-    @Test func userCollectionShowsMenu() {
-        #expect(CollectionRowMenu.isShown(for: box(isSystem: false)))
+    @Test func `An own collection with something to pray for gets every item in order`() {
+        #expect(CollectionRowMenu.actions(for: box(isSystem: false), canPray: true) == [.pray, .edit, .delete])
     }
 
-    @Test func looseCardsShowsNoMenu() {
-        #expect(!CollectionRowMenu.isShown(for: nil))
+    @Test func `Prayer Time is left out when there is nothing to pray for`() {
+        #expect(CollectionRowMenu.actions(for: box(isSystem: false), canPray: false) == [.edit, .delete])
     }
 
-    @Test func systemCollectionShowsNoMenu() {
-        #expect(!CollectionRowMenu.isShown(for: box(isSystem: true)))
+    @Test(arguments: [false, true])
+    func `Loose Cards and system collections get no menu`(canPray: Bool) {
+        #expect(CollectionRowMenu.actions(for: nil, canPray: canPray).isEmpty)
+        #expect(CollectionRowMenu.actions(for: box(isSystem: true), canPray: canPray).isEmpty)
     }
 }

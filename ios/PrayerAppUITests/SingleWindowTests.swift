@@ -77,12 +77,9 @@ final class SingleWindowTests: XCTestCase {
         XCTAssertTrue(app.cardsTab.waitForExistence(timeout: 20), "Cards tab missing after the relaunch")
         app.cardsTab.tap()
         showCollectionsColumn(app)
-        // Unlocked from the Cards root, because a collection's More menu has no Show Confidential.
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
+        // Unlocked from the Cards root, because a collection's toolbar has no Show Confidential.
         let show = app.buttons["Show Confidential"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 5), "Show Confidential missing")
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
         show.tap()
         app.openCollection(collection)
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed")

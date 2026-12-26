@@ -498,6 +498,9 @@
     "Delete Collection" : {
 
     },
+    "Delete Collection…" : {
+
+    },
     "Delete Color" : {
 
     },
@@ -695,9 +698,6 @@
 
     },
     "Loose Cards" : {
-
-    },
-    "Manage Collections" : {
 
     },
     "Mark Active" : {

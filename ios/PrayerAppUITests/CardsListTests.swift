@@ -210,6 +210,7 @@ final class CardsListTests: XCTestCase {
         waitForList(app)
         let close = app.buttons["Close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Manage Collections"].exists, "the tip has no button")
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 10))
 

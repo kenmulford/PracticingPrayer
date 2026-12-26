@@ -150,16 +150,22 @@ final class CollectionsTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try Again"].exists)
     }
 
-    func testManageCollectionsFromMoreMenu() throws {
-        let app = launch(database: try prepareDatabase())
+    func testLongPressDeleteRemovesCollection() throws {
+        let app = launch(database: try prepareDatabase([insertBox("LongPressBox")]))
         openTab(app, "Cards")
-        let more = app.buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 20))
-        more.tap()
-        let manage = app.buttons["Manage Collections"].firstMatch
-        XCTAssertTrue(manage.waitForExistence(timeout: 10))
-        manage.tap()
-        XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH 'LongPressBox'"))
+            .firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "collection row missing")
+        let framesBefore = app.collectionViewFrames()
+        row.press(forDuration: 1.0)
+        let menu = try XCTUnwrap(app.openedMenuCollectionView(excluding: framesBefore), "Row menu did not open")
+        // An empty collection has nothing to pray for, so the menu is Edit Collection, then Delete Collection….
+        menu.cells.element(boundBy: 1).tap()
+        let unassign = app.buttons["Unassign Cards"]
+        XCTAssertTrue(unassign.waitForExistence(timeout: 10))
+        unassign.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 10))
     }
 }
 

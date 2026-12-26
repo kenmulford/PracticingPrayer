@@ -19,7 +19,6 @@ struct CardsToolbar: ToolbarContent {
     @Binding var selectedTagIds: Set<Int64>
     let addCard: () -> Void
     let addCollection: () -> Void
-    let manageCollections: () -> Void
     let isUnlocked: Bool
     let toggleConfidential: () -> Void
 
@@ -27,14 +26,13 @@ struct CardsToolbar: ToolbarContent {
         if #available(iOS 27, *) {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 filterMenu
-                moreMenu
+                confidentialButton
             }
             .visibilityPriority(.high)
-            ToolbarItem(placement: .topBarTrailing) { addMenu }
-                .visibilityPriority(.high)
+            ToolbarItem(placement: .topBarPinnedTrailing) { addMenu }
         } else {
             ToolbarItemGroup(placement: .topBarTrailing) { filterMenu }
-            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            ToolbarItem(placement: .topBarTrailing) { confidentialButton }
             ToolbarItem(placement: .topBarTrailing) { addMenu }
         }
     }
@@ -43,14 +41,12 @@ struct CardsToolbar: ToolbarContent {
         TagFilterMenu(tags: tags, selection: $selectedTagIds)
     }
 
-    private var moreMenu: some View {
-        Menu("More", systemImage: "ellipsis.circle") {
-            Button("Manage Collections", systemImage: "folder", action: manageCollections)
-            if isUnlocked {
-                Button("Hide Confidential", systemImage: "lock.open", action: toggleConfidential)
-            } else {
-                Button("Show Confidential", systemImage: "lock", action: toggleConfidential)
-            }
+    @ViewBuilder
+    private var confidentialButton: some View {
+        if isUnlocked {
+            Button("Hide Confidential", systemImage: "lock.open", action: toggleConfidential)
+        } else {
+            Button("Show Confidential", systemImage: "lock", action: toggleConfidential)
         }
     }
 
