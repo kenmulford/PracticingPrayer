@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>passphrase-duo-closed</title>
+<style>*{box-sizing:border-box;margin:0}
+body{padding:24px;font:17px/22px -apple-system,system-ui,sans-serif;background:#fff;color:#000}body>h1{font-size:18px;margin-bottom:14px}
+.f{--page:#ebe4d3;--paper:#fffdf5;--edge:#f6f0df;--red:#cf5a52;--blue:#a9c4dc;--border:#cfc5ac;--accent:#5a6e4b;--soft:#5f5a4c;--star:#9a6f00;--on:#fff;--ink:#000;--glass:#fbf8ee;--sel:#e1e4d2;--line:#e2dac6;--del:#b3261e;--field:#ded6c3;
+position:relative;overflow:hidden;background:var(--page);color:var(--ink);border-radius:40px;outline:1px solid #0003}
+.f.dark{--page:#12110b;--paper:#322c1f;--edge:#3d3626;--red:#e58279;--blue:#6f8ba3;--border:#5a5140;--accent:#9db58a;--soft:#c4bca8;--star:#e3b94a;--on:#000;--ink:#fff;--glass:#2b2820;--sel:#454330;--line:#4a4334;--del:#ff8a80;--field:#2b2820}
+.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}.i.s{width:16px;height:16px;stroke-width:2.6;color:var(--soft)}.ac{color:var(--accent)}
+.abs{position:absolute}.status{position:absolute;left:36px;top:18px;font-weight:600;font-size:16px;line-height:22px}
+.bar{display:flex;justify-content:space-between;align-items:center;height:44px}.pill{display:inline-flex;align-items:center;height:44px;background:var(--glass);border-radius:22px;box-shadow:0 0 0 1px #0000000f,0 1px 5px #0002;color:var(--accent)}.b{width:44px;height:44px;display:grid;place-items:center}.pill.go{background:var(--accent);color:var(--on)}.pill.txt{padding:0 16px;font-weight:600}.mid{font-weight:600}
+.title{font-size:34px;line-height:41px;font-weight:700;letter-spacing:-.4px}.sub{color:var(--soft);font-size:15px;line-height:20px}
+.card{position:relative;background:var(--paper);border:1px solid var(--border);border-radius:8px;margin-bottom:14px}
+.head{padding:13px 18px 8px;border-bottom:2px solid var(--red)}.hr{display:flex;align-items:baseline;gap:8px}.hr b{font-size:20px;line-height:25px;flex:1;min-width:0}.card.big .hr b{font-size:22px;line-height:28px}.star{color:var(--star);font-size:14px;font-style:normal}.n{color:var(--soft)}.hr .i.s,.ln .i.s{align-self:center}
+.ln{display:flex;align-items:center;gap:10px;padding:10px 18px 11px;border-bottom:1px solid var(--blue)}.ln:last-child{border-bottom:0}.ln .t{flex:1;min-width:0}.ln small,.row small{display:block;font-size:15px;line-height:20px;color:var(--soft)}.pv .ln{padding:7px 18px 8px}.pv .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.more{color:var(--soft)}
+.stack{position:relative;margin-bottom:26px}.stack .card{margin:0;z-index:2}.stack:before,.stack:after{content:"";position:absolute;height:32px;background:var(--edge);border:1px solid var(--border);border-radius:8px}.stack:before{left:6px;right:6px;bottom:-6px;z-index:1}.stack:after{left:12px;right:12px;bottom:-12px;z-index:0}
+.big1{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:25px;background:var(--accent);color:var(--on);font-weight:700}
+.last{text-align:center;color:var(--soft);font-size:15px;line-height:20px;padding:8px 0 12px}
+.fade{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to bottom,transparent,var(--page) 28px);z-index:3}
+.tabs{position:absolute;bottom:20px;height:62px;border-radius:31px;background:var(--glass);box-shadow:0 0 0 1px #0000000f,0 1px 8px #0002;display:flex;padding:4px;z-index:4}.tabs span{flex:1;border-radius:27px;display:flex;flex-direction:column;align-items:center;justify-content:center}.tabs small{font-size:11px;line-height:13px;font-weight:600}.tabs .on{color:var(--accent);background:var(--sel)}
+.top{position:absolute;left:50%;transform:translateX(-50%);top:32px;height:44px;border-radius:22px;background:var(--glass);box-shadow:0 0 0 1px #0000000f,0 1px 5px #0002;display:flex;padding:4px;font-weight:600;z-index:4}.top span{padding:7px 18px;border-radius:18px}.top .on{background:var(--sel);color:var(--accent)}
+.rail{position:absolute;right:10px;top:14px;bottom:14px;width:56px;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:4}.rail .pill{flex-direction:column;height:auto}.rail time{font-size:13px;font-weight:600}.rail .g{flex:1}.rail .tb .b{color:var(--ink)}.rail .tb .on{background:var(--sel);border-radius:22px;color:var(--accent)}
+.grp{background:var(--paper);border-radius:24px;overflow:hidden;margin-bottom:18px}.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 16px}.row+.row{border-top:1px solid var(--line)}.row .t{flex:1;min-width:0}.row.on{background:var(--sel)}.dot{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--soft)}.h{font-size:15px;font-weight:600;color:var(--soft);padding:0 16px 7px}.del{color:var(--del)}.sw{width:52px;height:30px;border-radius:15px;background:var(--field);flex:none}.ph{color:var(--soft)}
+.search{display:flex;align-items:center;gap:8px;height:44px;border-radius:22px;background:var(--field);color:var(--soft);padding:0 14px;margin-bottom:16px}.seg{display:flex;height:36px;border-radius:18px;background:var(--field);padding:3px;margin-bottom:14px;font-size:14px;font-weight:600}.seg span{flex:1;display:grid;place-items:center;border-radius:15px}.seg .on{background:var(--paper)}
+.menu{position:absolute;background:var(--glass);border-radius:26px;padding:8px 0;box-shadow:0 10px 40px #0006;z-index:9}.menu div{display:flex;align-items:center;gap:14px;min-height:44px;padding:4px 20px}
+.dim{position:absolute;inset:0;background:#0005;z-index:7}.sheet{position:absolute;background:var(--page);border-radius:34px 34px 0 0;z-index:8;padding:16px}.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:320px;background:var(--glass);border-radius:30px;padding:22px 18px 16px;z-index:9}.dlg b{display:block;margin-bottom:6px}.dlg p{font-size:15px;line-height:20px;margin-bottom:16px}.dlg .k{height:48px;border-radius:24px;background:var(--field);display:grid;place-items:center;font-weight:600;margin-top:8px}
+.circ{width:24px;height:24px;border:2px solid var(--soft);border-radius:50%;flex:none}.pick{display:flex;align-items:center;gap:12px}.pick .card{flex:1;min-width:0}.fold{position:absolute;z-index:6;border:0 dashed var(--soft)}
+.ax{font-size:53px;line-height:62px}.ax .title{font-size:60px;line-height:70px}.ax .card .hr b,.ax .card.big .hr b{font-size:56px;line-height:66px}.ax .card .hr{gap:4px}.ax .sub,.ax .last{font-size:49px;line-height:59px}.ax .head{padding:14px 10px 8px}.ax .ln{padding:10px;gap:6px}.ax .star{font-size:44px}.ax .ln>.i.ac{width:34px;height:34px;align-self:flex-start;margin-top:14px}.ax .i.s{width:28px;height:28px;stroke-width:2.2}.ax .big1{height:92px;border-radius:46px}.ax .big1.pr{font-size:28px;height:68px;border-radius:34px}.ax .pr .i{width:34px;height:34px}.ax .tabs{font-size:17px;line-height:22px}.ax .pv .ln{padding:8px 10px}.ax .pv .t{white-space:normal}.ax .ln .t span{color:var(--soft);display:block}
+.wel{text-align:center;font-size:34px;line-height:41px;font-weight:700;margin:18px 0 34px}.app{width:96px;height:96px;border-radius:22px;background:#5a6e4b;color:#fff;display:grid;place-items:center;margin:0 auto}.app .i{width:64px;height:64px}.wr{display:flex;gap:16px;align-items:center;margin-bottom:24px}.wr .i{width:32px;height:32px}
+.chip{display:inline-block;border-radius:14px;padding:4px 12px;font-size:15px;line-height:20px}.chips{display:flex;flex-wrap:wrap;gap:8px}.tap .chip{display:inline-flex;align-items:center;gap:6px;border-radius:16px;padding:8px 10px 8px 14px}.chip .i{width:12px;height:12px;stroke-width:3}.ax .chip{font-size:49px;line-height:59px;padding:8px 12px}.ax .chip .i{width:28px;height:28px}.ax .h{font-size:49px;line-height:59px}.empty{text-align:center;color:var(--soft)}.empty .i{width:48px;height:48px}
+h2{font-size:15px;line-height:20px;margin:28px 0 12px}.set{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}.cap{font-size:13px;line-height:18px;margin-top:8px}
+.st{position:absolute;left:16px;top:16px;height:44px;line-height:44px;font-size:17px;font-weight:600;white-space:nowrap}
+.form{position:absolute;left:16px;top:60px;width:374px;height:618px;padding-top:12px;overflow:hidden}.form .grp{margin-bottom:8px}.form .field{height:52px;gap:2px}
+.note{font-size:13px;line-height:18px;color:var(--soft);padding:0 16px;margin-bottom:24px}.note.del{color:var(--del)}.note .i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px}
+.ax .field{height:84px}.ax .note{font-size:44px;line-height:52px}.ax .note .i{width:40px;height:40px;vertical-align:-5px;margin-right:8px}
+.form.scr{height:304px;padding-top:0;display:flex;flex-direction:column;justify-content:flex-end}.form.scr>*{flex:none}.form.scr .grp:last-child{margin-bottom:0}
+.caret{width:2px;height:22px;background:var(--accent);flex:none}.ax .caret{width:4px;height:58px}
+.dots{display:flex;gap:3px;margin-right:1px}.dots i{width:9px;height:9px;border-radius:50%;background:currentColor}.ax .dots{gap:4px}.ax .dots i{width:18px;height:18px}
+.dimmed{color:var(--soft)}
+.pill.off{background:var(--field);color:var(--soft)}.pill.wait{color:var(--soft)}
+.kb{position:absolute;left:0;top:372px;width:466px;height:306px;background:var(--glass);border-radius:26px 26px 0 0;box-shadow:0 0 0 1px #0000000f;z-index:5;display:block}
+.txt{display:flex;align-items:center;gap:inherit;flex:0 1 auto;min-width:0;overflow:hidden;justify-content:flex-end;white-space:nowrap}.eye{margin:-8px -10px -8px auto;width:44px;height:44px;display:grid;place-items:center;flex:none;color:var(--accent)}.eye svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.ax .eye svg{width:36px;height:36px}
+</style></head><body>
+<h1>passphrase-duo-closed</h1>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="keys">
+<g style="fill:var(--paper)"><rect x="6" y="14" width="40" height="50" rx="8"/><rect x="52" y="14" width="40" height="50" rx="8"/><rect x="98" y="14" width="40" height="50" rx="8"/><rect x="144" y="14" width="40" height="50" rx="8"/><rect x="190" y="14" width="40" height="50" rx="8"/><rect x="236" y="14" width="40" height="50" rx="8"/><rect x="282" y="14" width="40" height="50" rx="8"/><rect x="328" y="14" width="40" height="50" rx="8"/><rect x="374" y="14" width="40" height="50" rx="8"/><rect x="420" y="14" width="40" height="50" rx="8"/><rect x="29" y="75" width="40" height="50" rx="8"/><rect x="75" y="75" width="40" height="50" rx="8"/><rect x="121" y="75" width="40" height="50" rx="8"/><rect x="167" y="75" width="40" height="50" rx="8"/><rect x="213" y="75" width="40" height="50" rx="8"/><rect x="259" y="75" width="40" height="50" rx="8"/><rect x="305" y="75" width="40" height="50" rx="8"/><rect x="351" y="75" width="40" height="50" rx="8"/><rect x="397" y="75" width="40" height="50" rx="8"/><rect x="6" y="136" width="56" height="50" rx="8"/><rect x="75" y="136" width="40" height="50" rx="8"/><rect x="121" y="136" width="40" height="50" rx="8"/><rect x="167" y="136" width="40" height="50" rx="8"/><rect x="213" y="136" width="40" height="50" rx="8"/><rect x="259" y="136" width="40" height="50" rx="8"/><rect x="305" y="136" width="40" height="50" rx="8"/><rect x="351" y="136" width="40" height="50" rx="8"/><rect x="404" y="136" width="56" height="50" rx="8"/><rect x="6" y="197" width="100" height="50" rx="8"/><rect x="112" y="197" width="242" height="50" rx="8"/><rect x="360" y="197" width="100" height="50" rx="8"/></g>
+<g style="fill:var(--ink);font-size:22px" text-anchor="middle"><text x="26" y="46">q</text><text x="72" y="46">w</text><text x="118" y="46">e</text><text x="164" y="46">r</text><text x="210" y="46">t</text><text x="256" y="46">y</text><text x="302" y="46">u</text><text x="348" y="46">i</text><text x="394" y="46">o</text><text x="440" y="46">p</text><text x="49" y="107">a</text><text x="95" y="107">s</text><text x="141" y="107">d</text><text x="187" y="107">f</text><text x="233" y="107">g</text><text x="279" y="107">h</text><text x="325" y="107">j</text><text x="371" y="107">k</text><text x="417" y="107">l</text><text x="95" y="168">z</text><text x="141" y="168">x</text><text x="187" y="168">c</text><text x="233" y="168">v</text><text x="279" y="168">b</text><text x="325" y="168">n</text><text x="371" y="168">m</text><text x="56" y="228" style="font-size:17px">123</text></g>
+<g style="fill:none;stroke:var(--ink);stroke-width:1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M34 150l11 11h-6v9H29v-9h-6z"/><path d="M425 152h18v18h-18l-9-9zM429 157l8 8M437 157l-8 8"/><path d="M420 214v8h-20M405 217l-5 5 5 5"/></g>
+</g></defs></svg>
+
+<section data-state="filled">
+<h2>Protect Backup</h2>
+<div class="set">
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Protect Backup</div>
+<div class="form"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="caret"></span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill go"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Light</div></div>
+
+<div><div class="f dark" style="width:466px;height:678px">
+<div class="st">Protect Backup</div>
+<div class="form"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="caret"></span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill go"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Dark</div></div>
+
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Protect Backup</div>
+<div class="form ax"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="caret"></span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill go"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Largest text</div></div>
+</div>
+</section>
+
+<section data-state="empty disabled">
+<h2>Enter Passphrase</h2>
+<div class="set">
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">This backup includes protected cards. Enter its passphrase to restore everything.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Light</div></div>
+
+<div><div class="f dark" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">This backup includes protected cards. Enter its passphrase to restore everything.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Dark</div></div>
+
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form ax"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">This backup includes protected cards. Enter its passphrase to restore everything.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Largest text</div></div>
+
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form scr ax"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">This backup includes protected cards. Enter its passphrase to restore everything.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Largest text, scrolled</div></div>
+</div>
+</section>
+
+<section data-state="error">
+<h2>Wrong passphrase</h2>
+<div class="set">
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note del"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5L22 20.5H2zM12 10v4.5M12 17.6h.01"/></svg>That passphrase isn't right. Nothing was replaced. Try again.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Light</div></div>
+
+<div><div class="f dark" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note del"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5L22 20.5H2zM12 10v4.5M12 17.6h.01"/></svg>That passphrase isn't right. Nothing was replaced. Try again.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Dark</div></div>
+
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form ax"><div class="grp"><div class="row field" aria-label="Passphrase"><span class="txt"><span class="caret"></span><span class="ph">Passphrase</span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note del"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5L22 20.5H2zM12 10v4.5M12 17.6h.01"/></svg>That passphrase isn't right. Nothing was replaced. Try again.</div><div class="grp"><div class="row del">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill off" aria-disabled="true"><span class="b" title="Confirm"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Largest text</div></div>
+</div>
+</section>
+
+<section data-state="loading">
+<h2>Checking the passphrase</h2>
+<div class="set">
+<div><div class="f" style="width:466px;height:678px">
+<div class="st">Enter Passphrase</div>
+<div class="form"><div class="grp"><div class="row field dimmed" aria-label="Passphrase" aria-disabled="true"><span class="txt"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span><span class="eye" role="button" aria-label="Show passphrase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></span></div></div><div class="note">This backup includes protected cards. Enter its passphrase to restore everything.</div><div class="grp"><div class="row dimmed" aria-disabled="true">Restore Without Protected Cards</div></div><div class="note">Replaces all your current data, including protected cards, with everything else in this backup.</div></div>
+<div class="rail"><time>9:41</time><span class="pill"><span class="b" title="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></span><span class="pill wait"><span class="b" role="progressbar"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.9 2.9M15.5 15.5l2.9 2.9M5.6 18.4l2.9-2.9M15.5 8.5l2.9-2.9"/></svg></span></span></div>
+<svg class="kb" viewBox="0 0 466 306" aria-hidden="true"><use href="#keys"/></svg>
+</div><div class="cap">Light</div></div>
+</div>
+</section>
+</body></html>
