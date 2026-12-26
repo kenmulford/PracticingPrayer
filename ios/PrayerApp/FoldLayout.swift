@@ -29,7 +29,7 @@ nonisolated struct FoldLayout: Equatable, Sendable {
     }
 }
 
-private nonisolated struct FoldGeometry: Equatable {
+nonisolated struct FoldGeometry: Equatable {
     let size: CGSize
     var fold: FoldLayout.Fold?
 

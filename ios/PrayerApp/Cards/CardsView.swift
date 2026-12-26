@@ -24,6 +24,24 @@ nonisolated struct CardsColumns: Equatable, Sendable {
     }
 }
 
+/// Which columns Cards builds, from the width class and a Duo's fold.
+nonisolated struct CardsSplit: Equatable, Sendable {
+    /// Compact width and an open Duo share one view, so folding never swaps it.
+    var hasTwoColumns = true
+    /// Nil leaves the width to the system.
+    var leadingWidth: CGFloat?
+    /// What each column adds to the system's 16 pt margin beside the fold.
+    var foldMargin: CGFloat = 0
+
+    static func pick(horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?) -> CardsSplit {
+        guard horizontalSizeClass == .regular else { return CardsSplit() }
+        guard let fold else { return CardsSplit(hasTwoColumns: false) }
+        guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
+        // Content stays 20 pt from the middle, which keeps both columns off a 40 pt fold.
+        return CardsSplit(leadingWidth: fold.frame.midX, foldMargin: 20 - 16)
+    }
+}
+
 struct CardsView: View {
     @Binding var path: [CardsRoute]
     @Environment(AppServices.self) private var services
@@ -48,7 +66,13 @@ struct CardsView: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @State private var columnRequest: Task<Void, Never>?
     @State private var width: CGFloat = 0
-    @State private var isAddingCard = false
+    // Nil until the first geometry, so no columns are built to be swapped at once.
+    @State private var split: CardsSplit?
+    @State private var place = CardsPlace()
+    @State private var isOpenedFromResults = false
+    @State private var isSelecting = false
+    @State private var selectedIds: Set<Int64> = []
+    @State private var newCard: NewCard?
     @State private var load: Result<CardList, any Error>?
     @State private var tags: [PrayerTagRecord] = []
     @State private var selectedTagIds: Set<Int64> = []
@@ -59,6 +83,12 @@ struct CardsView: View {
     @State private var collectionEditor: CollectionEditorTarget?
     @State private var collectionToDelete: CardBoxRecord?
     @State private var prayableCollectionIds: Set<Int64> = []
+
+    private struct NewCard: Identifiable {
+        /// 0 is Loose Cards.
+        let boxId: Int64
+        var id: Int64 { boxId }
+    }
 
     private struct CollectionEditorTarget: Identifiable {
         let record: CardBoxRecord?
@@ -78,30 +108,102 @@ struct CardsView: View {
     private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
 
     var body: some View {
+        // A container of its own, so the sheets and tasks stay while the columns are swapped.
+        ZStack {
+            if let split {
+                if split.hasTwoColumns { twoColumns(split) } else { threeColumns }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // The whole window, because the split view measures its columns from the window's edges.
+            Color.clear
+                .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: {
+                    split = .pick(horizontalSizeClass: horizontalSizeClass, fold: $0.fold)
+                }
+                .ignoresSafeArea()
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // Set only on these changes, so a column the person hides stays hidden.
+        .onChange(of: width) { showColumns() }
+        .onChange(of: isTabSidebarOpen, initial: true) { showColumns() }
+        .onChange(of: horizontalSizeClass) {
+            // Three columns wait for the geometry, which on unfolding knows of the fold.
+            if horizontalSizeClass == .compact {
+                split = .pick(horizontalSizeClass: .compact, fold: nil)
+                showPlaceOnFold()
+            }
+            selectCollection(shownBefore: collectionRows)
+        }
+        .detailEditorSheets()
+        // On the split view and not in a column, so folding a Duo keeps the typed text.
+        .foldSheet(item: $collectionEditor, onDismiss: reloadAfterCollectionChange) { target in
+            CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
+        }
+        .foldSheet(item: $newCard, onDismiss: reload) { target in
+            CardEditorView(
+                card: nil, initialBoxId: target.boxId, database: services.database,
+                preferences: services.preferences, isSessionUnlocked: isSessionUnlocked
+            ) { _ in }
+        }
+        .collectionDeleteFlow(target: $collectionToDelete, onDeleted: reloadAfterCollectionChange)
+        .onAppear {
+            bannerDismissed = services.preferences.collectionsBannerDismissed
+            reloadTags()
+        }
+        .task(id: CardListFilter(searchText: searchText, tagIds: selectedTagIds)) { reload() }
+        .task { await watchTip() }
+        .onChange(of: selection) {
+            path = []
+            if selection != nil {
+                compactColumn = .detail
+            } else if horizontalSizeClass == .compact, isOpenedFromResults {
+                // Back from a result shows the results, with no collection selected behind them.
+                collectionSelection = nil
+                compactColumn = .sidebar
+            }
+        }
+        .onChange(of: collectionSelection) {
+            if !keepsOpenPages {
+                selection = nil
+                path = []
+            }
+            keepsOpenPages = false
+            if collectionSelection == nil {
+                isSelecting = false
+                selectedIds = []
+            }
+        }
+        .onChange(of: isSessionUnlocked) {
+            reload()
+            reloadTags()
+        }
+    }
+
+    // Compact width and an open Duo.
+    private func twoColumns(_ split: CardsSplit) -> some View {
+        NavigationSplitView(columnVisibility: .constant(.doubleColumn), preferredCompactColumn: $compactColumn) {
+            sidebarColumn
+                .safeAreaPadding(.trailing, split.foldMargin)
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(
+                    min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
+                    max: split.leadingWidth)
+        } detail: {
+            NavigationStack(path: stackPath) {
+                stackRoot
+                    .navigationDestination(for: CardsRoute.self) { route in
+                        destination(route)
+                    }
+            }
+            .safeAreaPadding(.leading, split.foldMargin)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private var threeColumns: some View {
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
-            sidebar
-                .pageColor()
-                .navigationTitle(Text(AppTab.cards.title))
-                .navigationBarTitleDisplayMode(.large)
-                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search Cards"))
-                .pageSubtitle(filterSubtitle)
-                .toolbar {
-                    CardsToolbar(
-                        tags: tags,
-                        selectedTagIds: $selectedTagIds,
-                        addCard: addCard,
-                        addCollection: addCollection,
-                        isUnlocked: isSessionUnlocked,
-                        toggleConfidential: services.confidential.toggle
-                    )
-                }
-                .sheet(isPresented: $isAddingCard, onDismiss: reload) {
-                    CardEditorView(
-                        card: nil, database: services.database, preferences: services.preferences,
-                        isSessionUnlocked: isSessionUnlocked
-                    ) { _ in }
-                }
-                .prayerTimeStart($collectionPrayScope)
+            sidebarColumn
                 .toolbar(removing: removedToggle)
                 // The automatic dimension is the system's own width. A conditional modifier would rebuild the
                 // column when the width crosses 1032 pt and lose its scroll position and unsaved text.
@@ -109,7 +211,6 @@ struct CardsView: View {
                     ideal: columns.collectionsWidth ?? UISplitViewController.automaticDimension)
         } content: {
             contentColumn
-                .pageColor()
                 .toolbar(removing: removedToggle)
                 .navigationSplitViewColumnWidth(ideal: columns.cardsWidth ?? UISplitViewController.automaticDimension)
         } detail: {
@@ -121,37 +222,107 @@ struct CardsView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // Set only on these changes, so a column the person hides stays hidden.
-        .onChange(of: width) { showColumns() }
-        .onChange(of: isTabSidebarOpen, initial: true) { showColumns() }
-        .onChange(of: horizontalSizeClass) { selectCollection(shownBefore: collectionRows) }
-        .detailEditorSheets()
-        // On the split view and not in a column, so folding a Duo keeps the typed name.
-        .sheet(item: $collectionEditor, onDismiss: reloadAfterCollectionChange) { target in
-            CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
-        }
-        .collectionDeleteFlow(target: $collectionToDelete, onDeleted: reloadAfterCollectionChange)
-        .onAppear {
-            bannerDismissed = services.preferences.collectionsBannerDismissed
-            reloadTags()
-        }
-        .task(id: CardListFilter(searchText: searchText, tagIds: selectedTagIds)) { reload() }
-        .task { await watchTip() }
-        .onChange(of: selection) {
-            path = []
-            if selection != nil { compactColumn = .detail }
-        }
-        .onChange(of: collectionSelection) {
-            if !keepsOpenPages {
-                selection = nil
-                path = []
+    }
+
+    private var sidebarColumn: some View {
+        sidebar
+            .pageColor()
+            .navigationTitle(Text(AppTab.cards.title))
+            .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search Cards"))
+            .pageSubtitle(filterSubtitle)
+            .toolbar {
+                CardsToolbar(
+                    tags: tags,
+                    selectedTagIds: $selectedTagIds,
+                    addCard: { addCard(toBox: 0) },
+                    addCollection: addCollection,
+                    isUnlocked: isSessionUnlocked,
+                    toggleConfidential: services.confidential.toggle
+                )
             }
-            keepsOpenPages = false
+            .prayerTimeStart($collectionPrayScope)
+    }
+
+    // A result opened in compact width is the stack's root, so Back returns to the results with no
+    // collection's cards between.
+    private var isResultAtRoot: Bool {
+        horizontalSizeClass == .compact && isOpenedFromResults && selection != nil
+    }
+
+    /// The open card and the pages pushed from it.
+    private var pages: [CardsRoute] { (selection.map { [$0] } ?? []) + path }
+
+    private var stackPath: Binding<[CardsRoute]> {
+        Binding(
+            get: { isResultAtRoot ? path : pages },
+            set: { changed in
+                guard changed != (isResultAtRoot ? path : pages) else { return }
+                place.personTapped()
+                if isResultAtRoot {
+                    path = changed
+                    return
+                }
+                if changed.first != selection { isOpenedFromResults = false }
+                selection = changed.first
+                path = Array(changed.dropFirst())
+            })
+    }
+
+    @ViewBuilder
+    private var stackRoot: some View {
+        if isResultAtRoot, let selection {
+            destination(selection)
+        } else {
+            contentColumn
         }
-        .onChange(of: isSessionUnlocked) {
-            reload()
-            reloadTags()
+    }
+
+    private var cardSelection: Binding<CardsRoute?> {
+        Binding(get: { selection }, set: { open($0, fromResults: false) })
+    }
+
+    // The split view empties the trailing stack when the leading list's selection changes, so only three columns,
+    // whose open card is that stack's root, mark the open result.
+    private var resultSelection: Binding<CardsRoute?> {
+        Binding(
+            get: { split?.hasTwoColumns == false ? selection : nil },
+            set: { open($0, fromResults: true) })
+    }
+
+    // The list sets the selection again on a tap on the selected row, which makes it the person's place.
+    private var listedCollectionSelection: Binding<Int64?> {
+        Binding(
+            get: { collectionSelection },
+            set: {
+                place.personTapped()
+                collectionSelection = $0
+                compactColumn = $0 == nil ? .sidebar : .detail
+            })
+    }
+
+    private func open(_ route: CardsRoute?, fromResults: Bool) {
+        place.personTapped()
+        isOpenedFromResults = fromResults
+        selection = route
+    }
+
+    private func showPlaceOnFold() {
+        switch place.shownOnFolding(
+            pages: pages, collection: collectionSelection, rows: collectionRows, database: services.database,
+            isSessionUnlocked: isSessionUnlocked)
+        {
+        case .page:
+            compactColumn = .detail
+        case .collection:
+            selection = nil
+            path = []
+            compactColumn = .detail
+        case .list:
+            selection = nil
+            path = []
+            collectionSelection = nil
+            compactColumn = .sidebar
         }
     }
 
@@ -199,7 +370,7 @@ struct CardsView: View {
                         ContentUnavailableView {
                             Label("No Prayer Cards", systemImage: "rectangle.stack")
                         } actions: {
-                            PageActionButton(title: "Add Card", action: addCard)
+                            PageActionButton(title: "Add Card") { addCard(toBox: 0) }
                         }
                     }
                 }
@@ -219,8 +390,9 @@ struct CardsView: View {
         }
     }
 
-    private func addCard() {
-        isAddingCard = true
+    private func addCard(toBox boxId: Int64) {
+        place.personTapped()
+        newCard = NewCard(boxId: boxId)
         services.onboarding.advance(from: .addCard)
     }
 
@@ -245,7 +417,7 @@ struct CardsView: View {
     }
 
     private func collectionsList() -> some View {
-        List(selection: $collectionSelection) {
+        List(selection: listedCollectionSelection) {
             listTips
             Section {
                 ForEach(rootSections.user, id: \.boxId) { section in
@@ -253,8 +425,7 @@ struct CardsView: View {
                         CollectionRowMenu(
                             box: section.box, canPray: prayableCollectionIds.contains(section.boxId),
                             pray: { collectionPrayScope = .collection($0.id) },
-                            edit: { collectionEditor = CollectionEditorTarget(record: $0) },
-                            delete: { collectionToDelete = $0 }))
+                            edit: editCollection, delete: deleteCollection))
                 }
             }
             Section {
@@ -282,21 +453,34 @@ struct CardsView: View {
         }
     }
 
-    @ViewBuilder
     private var contentColumn: some View {
-        if let id = collectionSelection {
-            CollectionCardsView(
-                boxId: id, selection: $selection, revision: listRevision, onChange: reload,
-                onEdit: { collectionEditor = CollectionEditorTarget(record: $0) },
-                onDelete: { collectionToDelete = $0 })
-        } else {
-            ContentUnavailableView("Select a Collection", systemImage: "folder")
+        Group {
+            if let id = collectionSelection {
+                CollectionCardsView(
+                    boxId: id, selection: cardSelection, isSelecting: $isSelecting,
+                    selectedIds: $selectedIds, revision: listRevision, onTap: { place.personTapped() },
+                    addCard: { addCard(toBox: id) }, onChange: reload, onRemoved: deselect,
+                    onEdit: editCollection, onDelete: deleteCollection)
+            } else {
+                ContentUnavailableView("Select a Collection", systemImage: "folder")
+            }
         }
+        .pageColor()
+    }
+
+    private func editCollection(_ box: CardBoxRecord) {
+        place.personTapped()
+        collectionEditor = CollectionEditorTarget(record: box)
+    }
+
+    private func deleteCollection(_ box: CardBoxRecord) {
+        place.personTapped()
+        collectionToDelete = box
     }
 
     private func browsingList(_ list: CardList) -> some View {
         CardRowActionsHost(onChange: reload, onRemoved: deselect) { perform in
-            List(selection: $selection) {
+            List(selection: resultSelection) {
                 listTips
                 ForEach(list.sections.filter { !$0.cards.isEmpty }, id: \.boxId) { section in
                     Section(isExpanded: .constant(true)) {
@@ -336,14 +520,13 @@ struct CardsView: View {
 
     private func openProtected(_ item: CardListItem) async {
         if await services.confidential.authenticate(reason: "Open protected card") {
-            selection = .card(id: item.card.id)
+            open(.card(id: item.card.id), fromResults: true)
         }
     }
 
     private func openProtectedCollection(_ section: CardSection) async {
         if await services.confidential.authenticate(reason: "Open protected collection") {
-            collectionSelection = section.boxId
-            compactColumn = .content
+            listedCollectionSelection.wrappedValue = section.boxId
         }
     }
 
@@ -388,6 +571,7 @@ struct CardsView: View {
     }
 
     private func closeDetail() {
+        place.personTapped()
         if path.isEmpty { selection = nil } else { path.removeLast() }
         reload()
     }
@@ -395,6 +579,7 @@ struct CardsView: View {
     // A removed or archived card must not stay open in the detail pane.
     private func deselect(_ cardId: Int64) {
         guard selection == .card(id: cardId) else { return }
+        place.personTapped()
         selection = nil
         path = []
     }
@@ -449,6 +634,7 @@ struct CardsView: View {
             let chosen = CollectionProtection.selection(
                 among: hasNoCards ? [] : collectionRows, shownBefore: shownBefore, current: collectionSelection,
                 isSessionUnlocked: isSessionUnlocked)
+            if chosen != collectionSelection { place.appSelectedCollection() }
             if collectionSelection == nil, chosen != nil { keepsOpenPages = true }
             collectionSelection = chosen
         } else if let id = collectionSelection,

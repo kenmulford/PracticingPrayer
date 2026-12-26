@@ -143,7 +143,6 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var isMoving = false
     @State private var prayScope: PrayerTimeScope?
     @State private var confirmDelete = false
     @State private var prayerToDelete: PrayerRequestRecord?
@@ -221,14 +220,6 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             }
         }
         .onAppear { editors.pageAppeared(.card(model.cardId), actions: editorActions) }
-        .sheet(isPresented: $isMoving) {
-            MoveToCollectionSheet(
-                // With no card loaded its collection is unknown, so no row is checked.
-                collections: model.moveTargets, currentBoxId: model.card.map { $0.boxId ?? 0 }
-            ) { boxId in
-                perform { model.move(toBox: boxId) }
-            }
-        }
         .confirmationDialog(
             Text("Delete “\(model.card?.title ?? "")”?"), isPresented: $confirmDelete, titleVisibility: .visible
         ) {
@@ -327,7 +318,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
                     systemImage: model.card?.isFavorite == true ? "star.slash" : "star"
                 ) { perform { model.toggleFavorite() } }
             }
-            Button("Move To…", systemImage: "folder") { isMoving = true }
+            Button("Move To…", systemImage: "folder", action: chooseCollection)
             if !model.isSystem {
                 if model.isArchived {
                     Button("Unarchive", systemImage: "tray.and.arrow.up") { perform { model.unarchive() } }
@@ -438,6 +429,14 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     private func addPrayer() {
         editors.open(.addPrayer(cardId: model.cardId, card: model.card), actions: editorActions)
         services.onboarding.advance(from: .addPrayer)
+    }
+
+    private func chooseCollection() {
+        // With no card loaded its collection is unknown, so no row is checked.
+        let move = CardMove(currentBoxId: model.card.map { $0.boxId ?? 0 }, collections: model.moveTargets) { boxId in
+            perform { model.move(toBox: boxId) }
+        }
+        editors.open(.moveCards(move), from: .card(model.cardId), actions: editorActions)
     }
 
     private var editorActions: DetailPageActions {

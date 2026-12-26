@@ -4,33 +4,43 @@ import SwiftUI
 struct CollectionCardsView: View {
     let boxId: Int64
     @Binding var selection: CardsRoute?
+    @Binding var isSelecting: Bool
+    @Binding var selectedIds: Set<Int64>
     let revision: Int
+    /// A tap that acts here and leaves the selection as it is.
+    let onTap: () -> Void
+    let addCard: () -> Void
     let onChange: () -> Void
+    let onRemoved: (Int64) -> Void
     let onEdit: (CardBoxRecord) -> Void
     let onDelete: (CardBoxRecord) -> Void
 
     @Environment(AppServices.self) private var services
+    @Environment(DetailEditorPresenter.self) private var editors
     @State private var load: Result<CardList, any Error>?
-    @State private var isSelecting = false
-    @State private var selectedIds: Set<Int64> = []
     @State private var selectedItems: [CardListItem] = []
     @State private var isWorking = false
     @State private var bulkError: String?
-    @State private var isMoving = false
     @State private var confirmDelete = false
     @State private var prayScope: PrayerTimeScope?
-    @State private var isAddingCard = false
     @State private var canPrayCollection = false
     @State private var seededSelectMode = false
 
     init(
-        boxId: Int64, selection: Binding<CardsRoute?>, revision: Int, onChange: @escaping () -> Void,
+        boxId: Int64, selection: Binding<CardsRoute?>, isSelecting: Binding<Bool>,
+        selectedIds: Binding<Set<Int64>>, revision: Int, onTap: @escaping () -> Void, addCard: @escaping () -> Void,
+        onChange: @escaping () -> Void, onRemoved: @escaping (Int64) -> Void,
         onEdit: @escaping (CardBoxRecord) -> Void, onDelete: @escaping (CardBoxRecord) -> Void
     ) {
         self.boxId = boxId
         _selection = selection
+        _isSelecting = isSelecting
+        _selectedIds = selectedIds
         self.revision = revision
+        self.onTap = onTap
+        self.addCard = addCard
         self.onChange = onChange
+        self.onRemoved = onRemoved
         self.onEdit = onEdit
         self.onDelete = onDelete
     }
@@ -63,8 +73,8 @@ struct CollectionCardsView: View {
         CardsSelectState(
             isSelecting: isSelecting, canSelect: canSelect, hasSelection: !selectedIds.isEmpty,
             hasMutable: !mutableItems.isEmpty, isWorking: isWorking,
-            start: { isSelecting = true }, done: endSelecting,
-            moveTo: { isMoving = true }, archive: archiveSelected, delete: { confirmDelete = true })
+            start: startSelecting, done: endSelecting,
+            moveTo: chooseCollection, archive: archiveSelected, delete: { confirmDelete = true })
     }
 
     private var collectionMenu: CollectionMenuState? {
@@ -86,15 +96,6 @@ struct CollectionCardsView: View {
                     canPray: canPray, pray: pray, addCard: addCard, menu: collectionMenu, select: selectState)
             }
             .prayerTimeStart($prayScope)
-            .sheet(isPresented: $isAddingCard, onDismiss: onChange) {
-                CardEditorView(
-                    card: nil, initialBoxId: boxId, database: services.database, preferences: services.preferences,
-                    isSessionUnlocked: services.confidential.isUnlocked
-                ) { _ in }
-            }
-            .sheet(isPresented: $isMoving) {
-                MoveToCollectionSheet(collections: moveTargets, currentBoxId: nil, select: moveSelected)
-            }
             .confirmationDialog(
                 Text("Delete \(mutableItems.count) Cards?"), isPresented: $confirmDelete, titleVisibility: .visible
             ) {
@@ -136,8 +137,11 @@ struct CollectionCardsView: View {
                 if isSelecting {
                     selectingList(section)
                 } else {
-                    CardRowActionsHost(onChange: onChange, onRemoved: deselect) { perform in
-                        cardList(section, perform: perform)
+                    CardRowActionsHost(onChange: onChange, onRemoved: onRemoved) { perform in
+                        cardList(section) {
+                            onTap()
+                            perform($0, $1)
+                        }
                     }
                 }
             } else {
@@ -221,11 +225,6 @@ struct CollectionCardsView: View {
         }
     }
 
-    // A removed or archived card must not stay open in the detail pane.
-    private func deselect(_ cardId: Int64) {
-        if selection == .card(id: cardId) { selection = nil }
-    }
-
     private func reload() {
         load = Result { try services.database.cardList(isSessionUnlocked: isSessionUnlocked) }
         canPrayCollection = ((try? PrayerTimeLauncher(database: services.database)
@@ -237,14 +236,10 @@ struct CollectionCardsView: View {
         refreshSelection()
     }
 
-    private func addCard() {
-        isAddingCard = true
-        services.onboarding.advance(from: .addCard)
-    }
-
     // Masked cards join the session after Face ID, so every listed id is passed.
     private func pray() {
         guard let section else { return }
+        onTap()
         prayScope = isUserCollection ? .collection(boxId) : .cards(Set(section.cards.map(\.card.id)))
     }
 
@@ -264,6 +259,16 @@ struct CollectionCardsView: View {
         selectedItems = all
         let kept = Set(all.map(\.card.id))
         if kept != selectedIds { selectedIds = kept }
+    }
+
+    private func startSelecting() {
+        onTap()
+        isSelecting = true
+    }
+
+    private func chooseCollection() {
+        let move = CardMove(currentBoxId: nil, collections: moveTargets, select: moveSelected)
+        editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
     }
 
     private func endSelecting() {

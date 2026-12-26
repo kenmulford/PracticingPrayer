@@ -6,6 +6,15 @@ enum DetailPage: Hashable {
     case prayer(Int64)
     case card(Int64)
     case tag(Int64)
+    case list
+}
+
+/// A Move To choice.
+struct CardMove {
+    /// Nil checks no row.
+    let currentBoxId: Int64?
+    let collections: [ListedCollection]
+    let select: (Int64) -> Void
 }
 
 enum DetailEditorRequest: Identifiable {
@@ -13,6 +22,7 @@ enum DetailEditorRequest: Identifiable {
     case addPrayer(cardId: Int64, card: PrayerCardRecord?)
     case editCard(cardId: Int64, card: PrayerCardRecord?)
     case editTag(tagId: Int64, tag: PrayerTagRecord?)
+    case moveCards(CardMove)
 
     var id: String {
         switch self {
@@ -20,6 +30,7 @@ enum DetailEditorRequest: Identifiable {
         case .addPrayer(let id, _): "addPrayer \(id)"
         case .editCard(let id, _): "editCard \(id)"
         case .editTag(let id, _): "editTag \(id)"
+        case .moveCards: "moveCards"
         }
     }
 
@@ -28,6 +39,7 @@ enum DetailEditorRequest: Identifiable {
         case .editPrayer(let id): .prayer(id)
         case .addPrayer(let id, _), .editCard(let id, _): .card(id)
         case .editTag(let id, _): .tag(id)
+        case .moveCards: .list
         }
     }
 }
@@ -74,7 +86,7 @@ private struct DetailEditorSheetsModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(presenter)
-            .sheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
+            .foldSheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
     }
 
     @ViewBuilder
@@ -97,6 +109,8 @@ private struct DetailEditorSheetsModifier: ViewModifier {
             }
         case .editTag(_, let tag):
             TagEditorView(database: services.database, tag: tag)
+        case .moveCards(let move):
+            MoveToCollectionSheet(collections: move.collections, currentBoxId: move.currentBoxId, select: move.select)
         }
     }
 }

@@ -8,10 +8,8 @@ struct CardRowActionsHost<Content: View>: View {
     let content: (_ perform: @escaping (CardRowAction, CardListItem) -> Void) -> Content
 
     @Environment(AppServices.self) private var services
+    @Environment(DetailEditorPresenter.self) private var editors
     @State private var cardToDelete: CardListItem?
-    @State private var rowCard: CardListItem?
-    @State private var isEditingRow = false
-    @State private var isMovingRow = false
     @State private var rowError: String?
     @State private var prayScope: PrayerTimeScope?
 
@@ -43,17 +41,6 @@ struct CardRowActionsHost<Content: View>: View {
                     onChange()
                 }
             )
-            .sheet(isPresented: $isEditingRow, onDismiss: onChange) {
-                CardEditorView(
-                    card: rowCard?.card, database: services.database, preferences: services.preferences,
-                    isSessionUnlocked: isSessionUnlocked
-                ) { _ in }
-            }
-            .sheet(isPresented: $isMovingRow) {
-                MoveToCollectionSheet(
-                    collections: Self.moveTargets(services.database, isSessionUnlocked: isSessionUnlocked),
-                    currentBoxId: rowCard?.card.boxId ?? 0, select: moveRowCard)
-            }
             .prayerTimeStart($prayScope)
             .alert("Couldn't Update Card", isPresented: rowErrorBinding) {
                 Button("OK") {}
@@ -76,11 +63,15 @@ struct CardRowActionsHost<Content: View>: View {
         case .pray:
             prayScope = .cards([item.card.id])
         case .edit:
-            rowCard = item
-            isEditingRow = true
+            editors.open(
+                .editCard(cardId: item.card.id, card: item.card), from: .list,
+                actions: DetailPageActions(reload: onChange, close: { onRemoved(item.card.id) }))
         case .moveTo:
-            rowCard = item
-            isMovingRow = true
+            let move = CardMove(
+                currentBoxId: item.card.boxId ?? 0,
+                collections: Self.moveTargets(services.database, isSessionUnlocked: isSessionUnlocked)
+            ) { moveCard(item.card.id, toBox: $0) }
+            editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
         case .delete:
             cardToDelete = item
         case .favorite, .unfavorite, .archive, .unarchive:
@@ -92,10 +83,9 @@ struct CardRowActionsHost<Content: View>: View {
         }
     }
 
-    private func moveRowCard(toBox boxId: Int64) {
-        guard let card = rowCard else { return }
+    private func moveCard(_ cardId: Int64, toBox boxId: Int64) {
         rowError = CardRowActionModel.move(
-            cardId: card.card.id, toBox: boxId, database: services.database, preferences: services.preferences,
+            cardId: cardId, toBox: boxId, database: services.database, preferences: services.preferences,
             isSessionUnlocked: isSessionUnlocked)
         onChange()
     }
