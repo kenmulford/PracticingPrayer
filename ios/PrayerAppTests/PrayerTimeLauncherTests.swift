@@ -185,7 +185,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
     }
 
-    @Test func collectionOptionsOmitHiddenCollectionHoldingALockedCardWhileLocked() throws {
+    @Test func `Collection options omit a Hidden collection holding a Locked card while locked`() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let collections = CollectionStore(database: database)

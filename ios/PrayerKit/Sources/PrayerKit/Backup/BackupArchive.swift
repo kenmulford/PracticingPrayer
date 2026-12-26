@@ -124,6 +124,7 @@ public enum BackupArchive {
         do {
             // A leftover can be the only copy of someone's data.
             if fileManager.fileExists(atPath: backupURL.path) { _ = try moveToKeptName(backupURL) }
+            try foldSidecars(into: databaseURL)
             let oldURL = fileManager.fileExists(atPath: databaseURL.path) ? backupURL : nil
             if let oldURL { try fileManager.moveItem(at: databaseURL, to: oldURL) }
             let swap = BackupSwap(databaseURL: databaseURL, oldURL: oldURL)
@@ -164,6 +165,28 @@ public enum BackupArchive {
         }
     }
 
+    /// Only the main file of a closed database moves. A -wal or journal left at its path would be replayed
+    /// into the file that takes its place, so SQLite first writes what they hold into the main file.
+    private static func foldSidecars(into url: URL) throws {
+        let fileManager = FileManager.default
+        let sidecars = ["-journal", "-wal", "-shm"].map { url.path + $0 }
+        guard fileManager.fileExists(atPath: url.path), sidecars.contains(where: fileManager.fileExists) else { return }
+        let database = try PrayerDatabase(path: url.path)
+        do {
+            try database.dbQueue.writeWithoutTransaction { db in
+                // SQLite answers with the mode in force, which stays the old one when it can't switch.
+                guard try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE") == "delete" else {
+                    throw DatabaseError(resultCode: .SQLITE_BUSY)
+                }
+            }
+        } catch {
+            try? database.close()
+            throw error
+        }
+        try database.close()
+        for path in sidecars where fileManager.fileExists(atPath: path) { try fileManager.removeItem(atPath: path) }
+    }
+
     static func moveToKeptName(_ url: URL) throws -> URL {
         let kept = url.deletingLastPathComponent()
             .appendingPathComponent("prayer_app_kept_\(UUID().uuidString).db")
@@ -191,7 +214,10 @@ public enum BackupArchive {
         }
         do {
             // A stop between the two moves leaves no database, so the next run puts the leftover back.
-            if hasCurrent { _ = try moveToKeptName(databaseURL) }
+            if hasCurrent {
+                try foldSidecars(into: databaseURL)
+                _ = try moveToKeptName(databaseURL)
+            }
             try fileManager.moveItem(at: leftover, to: databaseURL)
         } catch {
             throw BackupArchiveError.putBackFailed
@@ -284,13 +310,14 @@ public enum BackupArchive {
     @usableFromInline
     static func prepareUpkeep(_ database: PrayerDatabase) throws {
         var fullStorage: (any Error)?
-        try SchemaUpkeep.run(on: database, failed: { error in
-            if fullStorage == nil, isFullStorage(error) { fullStorage = error }
-        })
-        if let fullStorage { throw fullStorage }
-        let now = Date()
-        try TagStore(database: database).seedSystemTags(now: now)
-        try UserColorStore(database: database).seedDefaults(now: now)
+        try SchemaUpkeep.runAtLaunch(
+            on: database,
+            failed: { error in
+                if fullStorage == nil, isFullStorage(error) { fullStorage = error }
+            },
+            beforeSeeds: {
+                if let fullStorage { throw fullStorage }
+            })
     }
 
     /// Runs before upkeep, which would create a missing table and hide that the data is gone.

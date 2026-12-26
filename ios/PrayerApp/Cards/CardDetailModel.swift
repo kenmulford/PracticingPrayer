@@ -29,6 +29,8 @@ final class CardDetailModel {
     private(set) var activePrayers: [PrayerRequestRecord] = []
     private(set) var answeredPrayers: [PrayerRequestRecord] = []
     private(set) var moveTargets: [ListedCollection] = []
+    /// Set once a loaded card is gone from the database, so its page closes: a save from it would fail.
+    private(set) var isCardDeleted = false
 
     init(cardId: Int64, database: PrayerDatabase, preferences: AppPreferences, isSessionUnlocked: Bool = false) {
         self.isSessionUnlocked = isSessionUnlocked
@@ -47,16 +49,16 @@ final class CardDetailModel {
         do {
             let id = cardId
             // Read before the card: a locked list leaves out the cards of a Hidden collection.
-            let boxes = try CollectionStore(database: database).collections()
-                .filter { !$0.isSystem }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            moveTargets = CollectionProtection.listed(boxes, isSessionUnlocked: isSessionUnlocked)
+            moveTargets = try CollectionProtection.moveTargets(database, isSessionUnlocked: isSessionUnlocked)
             var found = find(id, in: try database.cardList(isSessionUnlocked: isSessionUnlocked))
             // A page already showing the card keeps reading it once its collection turns Hidden. Stale or masked
             // fields would otherwise be written back by the next save from this page.
-            if card != nil, found?.item.isMasked ?? true,
-               let stored = find(id, in: try database.cardList(isSessionUnlocked: true)), isHidden(stored.section.box) {
-                found = stored
+            if card != nil, found?.item.isMasked ?? true {
+                guard let stored = find(id, in: try database.cardList(isSessionUnlocked: true)) else {
+                    isCardDeleted = true
+                    return
+                }
+                if isHidden(stored.section.box) { found = stored }
             }
             guard let (section, item) = found else { return }
             let record = item.card

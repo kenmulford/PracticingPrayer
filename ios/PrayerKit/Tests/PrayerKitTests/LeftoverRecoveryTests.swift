@@ -40,10 +40,7 @@ private func repoRoot() -> URL {
     /// What a fresh install holds, a system card included, then `sql`.
     private func freshDatabase(at url: URL, _ sql: String? = nil) throws {
         let database = try PrayerDatabase.openOrCreate(path: url.path)
-        try SchemaUpkeep.run(on: database)
-        let now = Date()
-        try TagStore(database: database).seedSystemTags(now: now)
-        try UserColorStore(database: database).seedDefaults(now: now)
+        try SchemaUpkeep.runAtLaunch(on: database)
         try database.dbQueue.write { db in
             try db.execute(sql: "INSERT INTO PrayerCard (Title, IsSystem) VALUES ('Quick Add', 1)")
             if let sql { try db.execute(sql: sql) }
@@ -61,21 +58,8 @@ private func repoRoot() -> URL {
         try database.dbQueue.read { try String.fetchAll($0, sql: "SELECT Title FROM PrayerCard ORDER BY Id") }
     }
 
-    private func fileNames(in directory: URL) throws -> Set<String> {
-        Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
-    }
-
     private func keptFiles(in directory: URL) throws -> [URL] {
-        try fileNames(in: directory)
-            .filter { $0.hasPrefix("prayer_app_kept_") && $0.hasSuffix(".db") }
-            .map { directory.appendingPathComponent($0) }
-    }
-
-    private func setImmutable(_ immutable: Bool, _ url: URL) throws {
-        var url = url
-        var values = URLResourceValues()
-        values.isUserImmutable = immutable
-        try url.setResourceValues(values)
+        try keptNames(in: directory).map { directory.appendingPathComponent($0) }
     }
 
     private func setWritable(_ writable: Bool, _ directory: URL) throws {
@@ -95,7 +79,7 @@ private func repoRoot() -> URL {
         #expect(try [Data(contentsOf: live), Data(contentsOf: leftover)] == before)
     }
 
-    @Test func missingCurrentDatabaseGetsTheLeftoverBack() throws {
+    @Test func `A missing current database gets the leftover back`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -116,7 +100,7 @@ private func repoRoot() -> URL {
     }
 
     @Test(arguments: [addedCard, addedPrayer, addedCollection])
-    func emptyCurrentDatabaseIsReplacedByALeftoverHoldingOneAddedThing(_ added: String) throws {
+    func `An empty current database is replaced by a leftover holding one added thing`(_ added: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -140,7 +124,7 @@ private func repoRoot() -> URL {
         addedCard, addedPrayer, addedCollection,
         "INSERT INTO PrayerCard (Title, IsSystem) VALUES ('Card of unknown kind', NULL)",
     ])
-    func currentDatabaseWithOneAddedThingKeepsBothFiles(_ added: String) throws {
+    func `A current database with one added thing keeps both files`(_ added: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try freshDatabase(at: directory.appendingPathComponent(liveName), added)
@@ -150,7 +134,7 @@ private func repoRoot() -> URL {
     }
 
     @Test(arguments: ["PrayerCard", "CardBox"])
-    func tableWithoutIsSystemCountsEveryRowAsAdded(table: String) throws {
+    func `A table without IsSystem counts every row as added`(table: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try execute(
@@ -161,7 +145,7 @@ private func repoRoot() -> URL {
         try expectBothKeptAsTheyWere(.keptBoth, in: directory)
     }
 
-    @Test func currentDatabaseWithNoTablesIsReplaced() throws {
+    @Test func `A current database with no tables is replaced`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -172,8 +156,25 @@ private func repoRoot() -> URL {
         #expect(try keptFiles(in: directory).map { try Data(contentsOf: $0) } == [Data()])
     }
 
+    @Test func `A write-ahead log of the current database stays out of the leftover put in its place`() throws {
+        let directory = try workDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let live = directory.appendingPathComponent(liveName)
+        let leftover = directory.appendingPathComponent(leftoverName)
+        try freshDatabase(at: live)
+        try execute("PRAGMA journal_mode = WAL; UPDATE PrayerCard SET Title = 'Quick Add'", on: live)
+        try fixtureCopy("long-upgraded.db", to: leftover)
+        let old = try Data(contentsOf: leftover)
+
+        #expect(try BackupArchive.recoverLeftover(databaseURL: live) == .putBack)
+
+        #expect(try Data(contentsOf: live) == old)
+        let kept = try keptFiles(in: directory)
+        #expect(try fileNames(in: directory) == Set([liveName] + kept.map(\.lastPathComponent)))
+    }
+
     @Test(arguments: [Data("not a database".utf8), Data(repeating: 7, count: 8192)])
-    func unreadableCurrentDatabaseKeepsBothFiles(_ contents: Data) throws {
+    func `An unreadable current database keeps both files`(_ contents: Data) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try contents.write(to: directory.appendingPathComponent(liveName))
@@ -184,7 +185,7 @@ private func repoRoot() -> URL {
 
     /// The damage is in an index the added-content read never touches, so only the integrity check
     /// can notice it.
-    @Test func damagedLeftoverIsNotPutBackOverAnEmptyDatabase() throws {
+    @Test func `A damaged leftover is not put back over an empty database`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try freshDatabase(at: directory.appendingPathComponent(liveName))
@@ -208,7 +209,7 @@ private func repoRoot() -> URL {
     }
 
     @Test(arguments: [Data("not a database".utf8), Data()])
-    func unreadableOrBlankLeftoverIsNotPutBack(_ contents: Data) throws {
+    func `An unreadable or blank leftover is not put back`(_ contents: Data) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try freshDatabase(at: directory.appendingPathComponent(liveName))
@@ -217,7 +218,7 @@ private func repoRoot() -> URL {
         try expectBothKeptAsTheyWere(.keptBoth, in: directory)
     }
 
-    @Test func leftoverWithNothingAddedLeavesTheEmptyDatabase() throws {
+    @Test func `A leftover with nothing added leaves the empty database`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try freshDatabase(at: directory.appendingPathComponent(liveName))
@@ -227,7 +228,7 @@ private func repoRoot() -> URL {
     }
 
     @Test(arguments: [true, false])
-    func noLeftoverChangesNothing(hasCurrent: Bool) throws {
+    func `No leftover changes nothing`(hasCurrent: Bool) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -242,7 +243,7 @@ private func repoRoot() -> URL {
         #expect((try? Data(contentsOf: live)) == before)
     }
 
-    @Test func keptLeftoverDoesNotComeBackOnceEveryCardIsDeleted() throws {
+    @Test func `A kept leftover does not come back once every card is deleted`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -268,7 +269,7 @@ private func repoRoot() -> URL {
     }
 
     @Test(arguments: [true, false])
-    func failedPutBackThrowsAndALaterRunPutsTheLeftoverBack(hasCurrent: Bool) throws {
+    func `A failed put-back throws and a later run puts the leftover back`(hasCurrent: Bool) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -291,7 +292,7 @@ private func repoRoot() -> URL {
         #expect(try Data(contentsOf: live) == old)
     }
 
-    @Test func secondMoveThatFailsLeavesNoDatabaseForTheNextRunToFill() throws {
+    @Test func `A second move that fails leaves no database for the next run to fill`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)
@@ -316,7 +317,7 @@ private func repoRoot() -> URL {
         #expect(try keptFiles(in: directory).map { try Data(contentsOf: $0) } == [empty])
     }
 
-    @Test func keepLeftoverThrowsWhenTheRenameFails() throws {
+    @Test func `Keeping a leftover throws when the rename fails`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let live = directory.appendingPathComponent(liveName)

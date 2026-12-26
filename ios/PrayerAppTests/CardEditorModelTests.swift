@@ -39,15 +39,6 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
     try database.cardList(isSessionUnlocked: true).sections.flatMap { $0.cards.map(\.card) }
 }
 
-private func makeCollection(
-    _ name: String, _ mode: CardProtectionMode, in database: PrayerDatabase
-) throws -> Int64 {
-    let store = CollectionStore(database: database)
-    let box = try store.create(name: name, now: .now)
-    try store.setProtection(id: box.id, protectAllCards: true, mode: mode, now: .now, ownerVerified: true)
-    return box.id
-}
-
 @MainActor
 @Suite struct CardEditorModelTests {
     @Test func newDefaults() async throws {
@@ -109,7 +100,7 @@ private func makeCollection(
         }
     }
 
-    @Test func collectionsLeaveOutHiddenAndMarkLockedWhileLocked() async throws {
+    @Test func `Collections leave out Hidden and mark Locked while locked`() async throws {
         try await withEditor(cardId: nil) { model, database in
             let locked = try makeCollection("Editor Locked", .lockedVisible, in: database)
             let hidden = try makeCollection("Editor Hidden", .hidden, in: database)
@@ -120,7 +111,7 @@ private func makeCollection(
         }
     }
 
-    @Test func storedHiddenCollectionIsKeptWithoutBeingListed() async throws {
+    @Test func `A stored Hidden collection is kept without being listed`() async throws {
         try await withEditor(cardId: nil) { _, database in
             let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
             preferences.archivedFolderId = 2
@@ -148,7 +139,7 @@ private func makeCollection(
         }
     }
 
-    @Test func initialHiddenCollectionIsKeptForANewCard() async throws {
+    @Test func `An initial Hidden collection is kept for a new card`() async throws {
         try await withEditor(cardId: nil) { _, database in
             let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
             preferences.archivedFolderId = 2

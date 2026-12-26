@@ -27,17 +27,6 @@ private func withModelAndDatabase(_ body: (QuickAddModel, PrayerDatabase) async 
     try await body(QuickAddModel(database: database), database)
 }
 
-private func makeCollection(
-    _ name: String, _ mode: CardProtectionMode, in database: PrayerDatabase
-) throws -> Int64 {
-    let store = CollectionStore(database: database)
-    let box = try store.create(name: name, now: .now)
-    if mode != .unprotected {
-        try store.setProtection(id: box.id, protectAllCards: true, mode: mode, now: .now, ownerVerified: true)
-    }
-    return box.id
-}
-
 @MainActor
 @Suite struct QuickAddModelTests {
     @Test func canSaveNeedsTitleAndTarget() async throws {
@@ -105,7 +94,7 @@ private func makeCollection(
         }
     }
 
-    @Test func collectionsLeaveOutHiddenAndMarkLockedWhileLocked() async throws {
+    @Test func `Collections leave out Hidden and mark Locked while locked`() async throws {
         try await withModelAndDatabase { model, database in
             let locked = try makeCollection("Quick Locked", .lockedVisible, in: database)
             let hidden = try makeCollection("Quick Hidden", .hidden, in: database)
@@ -120,7 +109,7 @@ private func makeCollection(
         }
     }
 
-    @Test func selectedCollectionThatTurnsHiddenIsKeptAndSavedInto() async throws {
+    @Test func `A selected collection that turns Hidden is kept and saved into`() async throws {
         try await withModelAndDatabase { model, database in
             let hidden = try makeCollection("Quick Kept", .hidden, in: database)
             model.loadCollections(isSessionUnlocked: true)

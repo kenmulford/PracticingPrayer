@@ -95,7 +95,7 @@ struct CollectionProtectionTests {
         #expect(state == .normal)
     }
 
-    @Test func listedLeavesOutHiddenAndMarksLockedInInputOrder() {
+    @Test func `Listed leaves out Hidden and marks Locked in input order`() {
         let boxes = [
             box(id: 4, protectAll: true, mode: .lockedVisible),
             box(id: 3, protectAll: true, mode: .hidden),
@@ -114,7 +114,7 @@ struct CollectionProtectionTests {
 
 @MainActor
 @Suite struct CollectionListTests {
-    @Test func moveToListFollowsTheSession() throws {
+    @Test func `The Move To list follows the session`() throws {
         try withCollections { database, seeded in
             let locked = CardRowActionsHost<EmptyView>.moveTargets(database, isSessionUnlocked: false)
                 .filter { seeded.all.contains($0.id) }
@@ -128,7 +128,7 @@ struct CollectionProtectionTests {
         }
     }
 
-    @Test func settingsListKeepsLockedCountsAndSystemCollections() throws {
+    @Test func `The settings list keeps Locked counts and system collections`() throws {
         try withCollections { database, seeded in
             let systemIds = try CollectionStore(database: database).collections().filter(\.isSystem).map(\.id)
             let locked = try CollectionsView.loaded(database, isSessionUnlocked: false)
@@ -144,7 +144,7 @@ struct CollectionProtectionTests {
         }
     }
 
-    @Test func cardPickerLeavesOutAHiddenCollectionAndMarksALockedOne() throws {
+    @Test func `The card picker leaves out a Hidden collection and marks a Locked one`() throws {
         try withCollections { database, seeded in
             let sections = try CardPickerView.sections(
                 database, filter: CardListFilter(), isCollectionListUnlocked: false, isSessionUnlocked: false)
@@ -156,7 +156,7 @@ struct CollectionProtectionTests {
     }
 
     // Quick Add's picker masks cards whatever the session, while its collection list follows the session.
-    @Test func cardPickerKeepsMaskedCardsWhileUnlocked() throws {
+    @Test func `The card picker keeps masked cards while unlocked`() throws {
         try withCollections { database, seeded in
             let sections = try CardPickerView.sections(
                 database, filter: CardListFilter(), isCollectionListUnlocked: true, isSessionUnlocked: false)
@@ -167,7 +167,7 @@ struct CollectionProtectionTests {
         }
     }
 
-    @Test func rootSectionsDoNotContainAHiddenCollection() throws {
+    @Test func `Root sections do not contain a Hidden collection`() throws {
         try withCollections { database, seeded in
             let sections = try database.cardList(isSessionUnlocked: false).sections
             let locked = CollectionProtection.rootSections(sections, isSessionUnlocked: false)

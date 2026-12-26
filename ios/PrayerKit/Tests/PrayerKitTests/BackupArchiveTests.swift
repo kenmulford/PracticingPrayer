@@ -354,7 +354,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("prayer_app_backup.tmp").path))
     }
 
-    @Test func restoreKeepsALeftoverBackupUnderAKeptName() throws {
+    @Test func `Restore keeps a leftover backup under a kept name`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -368,7 +368,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(!exists("prayer_app_backup.tmp", in: directory))
     }
 
-    @Test func restoreThatCannotPutBackKeepsTheOldFileAndCreatesNoDatabase() throws {
+    @Test func `A restore that cannot put back keeps the old file and creates no database`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -394,7 +394,7 @@ private func capPages(_ database: PrayerDatabase) throws {
 
     // MARK: swap
 
-    @Test func swapInKeepsTheOldFileUntilFinish() throws {
+    @Test func `Swap-in keeps the old file until finish`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -415,7 +415,39 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(try Data(contentsOf: current) == restored)
     }
 
-    @Test func putBackReturnsTheOriginalCards() throws {
+    @Test func `A live write-ahead log is folded into the old file and left beside neither database`() throws {
+        let directory = try workDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A copy taken while the writer is open holds its commit only in the -wal, as a killed app leaves it.
+        let elsewhere = directory.appendingPathComponent("elsewhere", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let source = try currentDatabase(in: elsewhere, leftover: false)
+        let current = directory.appendingPathComponent("prayer_app.db")
+        let writer = try DatabaseQueue(path: source.path)
+        try writer.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA journal_mode = WAL")
+            try db.execute(sql: "PRAGMA wal_autocheckpoint = 0")
+            try db.execute(sql: "UPDATE PrayerCard SET Title = 'Only in the log'")
+        }
+        for suffix in ["", "-wal"] {
+            try FileManager.default.copyItem(atPath: source.path + suffix, toPath: current.path + suffix)
+        }
+        try writer.close()
+        let prepared = try preparedCopy(in: directory)
+        let restored = try Data(contentsOf: prepared)
+
+        let swap = try BackupArchive.swapIn(preparedURL: prepared, databaseURL: current)
+
+        #expect(try fileNames(in: directory) == ["elsewhere", "prayer_app.db", "prayer_app_backup.tmp"])
+        #expect(try Data(contentsOf: current) == restored)
+
+        try BackupArchive.putBack(swap)
+
+        #expect(try fileNames(in: directory) == ["elsewhere", "prayer_app.db"])
+        #expect(try cardTitles(of: current) == ["Only in the log"])
+    }
+
+    @Test func `Put-back returns the original cards`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -432,7 +464,7 @@ private func capPages(_ database: PrayerDatabase) throws {
     }
 
     @Test(arguments: [true, false])
-    func swapWithNoLiveDatabaseMakesNoOldFile(finishes: Bool) throws {
+    func `A swap with no live database makes no old file`(finishes: Bool) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = directory.appendingPathComponent("prayer_app.db")
@@ -450,7 +482,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func swapInRenamesALeftoverAndNoStepTouchesIt() throws {
+    @Test func `Swap-in renames a leftover and no step touches it`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -468,7 +500,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(try Data(contentsOf: earlier) == Data("earlier".utf8))
     }
 
-    @Test func keptNamesNeverRepeat() throws {
+    @Test func `Kept names never repeat`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let leftover = directory.appendingPathComponent("prayer_app_backup.tmp")
@@ -483,7 +515,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(try fileNames(in: directory) == Set(kept.map(\.lastPathComponent)))
     }
 
-    @Test func swapInThrowsWhenTheLeftoverCannotBeRenamed() throws {
+    @Test func `Swap-in throws when the leftover cannot be renamed`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -501,7 +533,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         try expectUntouched(current, before)
     }
 
-    @Test func swapInPutsTheOldFileBackWhenTheCopyCannotBeMoved() throws {
+    @Test func `Swap-in puts the old file back when the copy cannot be moved`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -517,7 +549,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(try cardTitles(of: current) == [originalTitle])
     }
 
-    @Test func putBackThatCannotMoveTheOldFileKeepsIt() throws {
+    @Test func `A put-back that cannot move the old file keeps it`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -533,7 +565,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(try Data(contentsOf: old) == before)
     }
 
-    @Test func putBackLeavesTheRestoredDatabaseWhenTheOldFileIsMissing() throws {
+    @Test func `Put-back leaves the restored database when the old file is missing`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -557,7 +589,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         ),
         ("DELETE FROM UserColor; ALTER TABLE UserColor DROP COLUMN CreatedAt", "UserColor"),
     ])
-    func putBackAfterAnOpenStepFailsReturnsTheOriginalCards(damage: String, table: String) throws {
+    func `Put-back after an open step fails returns the original cards`(damage: String, table: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory, leftover: false)
@@ -625,19 +657,8 @@ private func capPages(_ database: PrayerDatabase) throws {
         return url
     }
 
-    private func setImmutable(_ immutable: Bool, _ url: URL) throws {
-        var url = url
-        var values = URLResourceValues()
-        values.isUserImmutable = immutable
-        try url.setResourceValues(values)
-    }
-
     private func cardTitles(of url: URL) throws -> [String] {
         try cardsAndPrayers(of: url)[0].map { $0["Title"] as String }
-    }
-
-    private func fileNames(in directory: URL) throws -> Set<String> {
-        Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
     }
 
     private func source(_ sql: String, in directory: URL) throws -> URL {
@@ -674,11 +695,6 @@ private func capPages(_ database: PrayerDatabase) throws {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
     }
 
-    private func keptNames(in directory: URL) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            .filter { $0.hasPrefix("prayer_app_kept_") && $0.hasSuffix(".db") }
-    }
-
     private func expectUntouched(_ current: URL, _ before: Data) throws {
         #expect(try Data(contentsOf: current) == before)
         #expect(try cardsAndPrayers(of: current)[0].map { $0["Title"] as String } == [originalTitle])
@@ -696,7 +712,7 @@ private func capPages(_ database: PrayerDatabase) throws {
     }
 
     @Test(arguments: ["maui-made.pcrd", "native-made.pcrd", "long-upgraded.db"])
-    func preparesContractBackup(_ file: String) throws {
+    func `Prepares a contract backup`(_ file: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -717,7 +733,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         try expectUntouched(current, before)
     }
 
-    @Test func preparesBackupWithNoCardsOrPrayers() throws {
+    @Test func `Prepares a backup with no cards or prayers`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -734,7 +750,7 @@ private func capPages(_ database: PrayerDatabase) throws {
     }
 
     @Test(arguments: [2, legacySchema.count])
-    func preparesOlderBackup(tableCount: Int) throws {
+    func `Prepares an older backup`(tableCount: Int) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -762,7 +778,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(tables == sevenTables)
     }
 
-    @Test func addsProtectedCardsToCopy() throws {
+    @Test func `Adds protected cards to the copy`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -785,7 +801,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         try expectUntouched(current, before)
     }
 
-    @Test func leavesProtectedCardsOutWhenTheyCannotBeAdded() throws {
+    @Test func `Leaves protected cards out when they cannot be added`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -809,7 +825,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         try BackupArchive.archive(entries: [("prayer_app.db", Data("not a database".utf8))]),
         try BackupArchive.archive(entries: [("prayer_app.db", Data(repeating: 7, count: 8192))]),
     ])
-    func refusesArchiveThatHoldsNoDatabase(_ contents: Data) throws {
+    func `Refuses an archive that holds no database`(_ contents: Data) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -821,7 +837,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func refusesDamagedCardPage() throws {
+    @Test func `Refuses a damaged card page`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -842,7 +858,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func refusesZeroByteDatabase() throws {
+    @Test func `Refuses a zero-byte database`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -857,7 +873,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         "ALTER TABLE PrayerCard RENAME TO OtherCard",
         "ALTER TABLE PrayerRequest RENAME TO OtherRequest",
     ])
-    func refusesDatabaseWithoutRequiredTable(_ sql: String) throws {
+    func `Refuses a database without a required table`(_ sql: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -879,7 +895,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         "UPDATE UserColor SET HexValue = NULL",
         "UPDATE CardBox SET CardProtectionMode = 9",
     ])
-    func refusesRowThatItsRecordCannotRead(_ sql: String) throws {
+    func `Refuses a row that its record cannot read`(_ sql: String) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -890,7 +906,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func requiresRoomForTheCopyAndTheCurrentDatabase() throws {
+    @Test func `Requires room for the copy and the current database`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -904,7 +920,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         _ = try BackupArchive.prepare(archiveURL: archive, databaseURL: current, availableBytes: required)
     }
 
-    @Test func fullStorageInALoggedUpkeepStepIsInsufficientStorage() throws {
+    @Test func `Full storage in a logged upkeep step is insufficient storage`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -931,7 +947,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(logged.first?.hasPrefix("PrayerCardTag_PrayerRequestId:") == true)
     }
 
-    @Test func fullStorageWhileAddingProtectedCardsIsInsufficientStorage() throws {
+    @Test func `Full storage while adding protected cards is insufficient storage`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -953,7 +969,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         DatabaseError(resultCode: .SQLITE_FULL) as any Error & Sendable,
         CocoaError(.fileWriteOutOfSpace),
     ])
-    func fullStorageErrorIsInsufficientStorage(_ error: any Error & Sendable) throws {
+    func `A full storage error is insufficient storage`(_ error: any Error & Sendable) throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -965,7 +981,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         }
     }
 
-    @Test func rethrowsOtherErrorsAndRemovesOnlyTheCopy() throws {
+    @Test func `Rethrows other errors and removes only the copy`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -984,7 +1000,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         try expectUntouched(current, before)
     }
 
-    @Test func replacesFilesLeftByAnEarlierRun() throws {
+    @Test func `Replaces files left by an earlier run`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -1000,7 +1016,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(try cardsAndPrayers(of: result.copyURL) == cardsAndPrayers(of: source))
     }
 
-    @Test func closesWriteAheadLogBackupWithoutSidecars() throws {
+    @Test func `Closes a write-ahead-log backup without sidecars`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -1011,7 +1027,7 @@ private func capPages(_ database: PrayerDatabase) throws {
         #expect(copyFiles(in: directory) == ["prayer_app_restore.db"])
     }
 
-    @Test func textInANotifyHourOnlyFailsTheDateBackfill() throws {
+    @Test func `Text in a notify hour only fails the date backfill`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let current = try currentDatabase(in: directory)
@@ -1021,7 +1037,28 @@ private func capPages(_ database: PrayerDatabase) throws {
         _ = try BackupArchive.prepare(archiveURL: archive, databaseURL: current, availableBytes: .max)
     }
 
-    @Test func preparesWhenThereIsNoCurrentDatabase() throws {
+    @Test func `Out-of-range reminder times in a backup fall back to nine o'clock`() throws {
+        let directory = try workDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let current = try currentDatabase(in: directory)
+        // Created at 08:00, so only an hour of nine keeps the reminder on the same day.
+        let sql = """
+            UPDATE PrayerRequest SET NotifyHour = \(Int64.max), NotifyMinute = \(Int64.max), NotifyDate = NULL,
+                PrayerFrequency = 0, CreatedAt = 637999488000000000
+            """
+        let archive = try backup(of: source(sql, in: directory), in: directory)
+
+        let result = try BackupArchive.prepare(archiveURL: archive, databaseURL: current, availableBytes: .max)
+
+        let copy = try PrayerDatabase(path: result.copyURL.path)
+        defer { try? copy.close() }
+        let dates = try copy.dbQueue.read { db in
+            try Int64.fetchAll(db, sql: "SELECT DISTINCT NotifyDate FROM PrayerRequest")
+        }
+        #expect(dates == [637_999_200_000_000_000])
+    }
+
+    @Test func `Prepares when there is no current database`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let source = try fixtureCopy("long-upgraded.db", into: directory)

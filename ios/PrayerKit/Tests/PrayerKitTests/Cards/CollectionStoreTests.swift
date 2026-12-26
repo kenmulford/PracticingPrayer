@@ -122,7 +122,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func createWhileLockedRenamesOnlyTheHiddenCollection() throws {
+    @Test func `Create while locked renames only the Hidden collection`() throws {
         try withCopy("long-upgraded.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
             try run(database, "UPDATE CardBox SET SortOrder = 7 WHERE Id = \(hidden.id)")
@@ -140,7 +140,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func renameWhileLockedRenamesTheHiddenCollection() throws {
+    @Test func `Rename while locked renames the Hidden collection`() throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
             let home = try store.create(name: "Home", now: now)
@@ -152,7 +152,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func takenNumbersAreSkipped() throws {
+    @Test func `Taken numbers are skipped`() throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
             _ = try store.create(name: "Family 2", now: now)
@@ -164,7 +164,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func theNameOfTheCollectionBeingRenamedCountsAsTaken() throws {
+    @Test func `The name of the collection being renamed counts as taken`() throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
             let renamed = try store.create(name: "Family 2", now: now)
@@ -180,7 +180,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         (String(repeating: "a", count: 50), String(repeating: "a", count: 48) + " 2"),
         (String(repeating: "a", count: 47) + " bb", String(repeating: "a", count: 47) + " 2"),
     ])
-    func longHiddenNameIsShortenedToTheLimit(name: String, expected: String) throws {
+    func `A long Hidden name is shortened to the limit`(name: String, expected: String) throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, name, now: now)
 
@@ -190,7 +190,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func nameOfACollectionThatShowsStillThrowsWhileLocked() throws {
+    @Test func `The name of a collection that shows still throws while locked`() throws {
         try withCopy("fresh-install.db") { database, store in
             let locked = try store.create(name: "Locked", now: now)
             try store.setProtection(
@@ -211,7 +211,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func hiddenNameStillThrowsWhileUnlocked() throws {
+    @Test func `A Hidden name still throws while unlocked`() throws {
         try withCopy("fresh-install.db") { database, store in
             _ = try hiddenCollection(database, store, "Family", now: now)
             let home = try store.create(name: "Home", now: now)
@@ -227,7 +227,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func nameDifferingOnlyInCaseLeavesTheHiddenCollection() throws {
+    @Test func `A name differing only in case leaves the Hidden collection`() throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
 
@@ -238,7 +238,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func failedWriteRollsBackTheHiddenRename() throws {
+    @Test func `A failed write rolls back the Hidden rename`() throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
             let home = try store.create(name: "Home", now: now)
@@ -259,7 +259,7 @@ private func isAbortedWrite(_ error: any Error) -> Bool {
         }
     }
 
-    @Test func rejectedSaveLeavesTheHiddenCollection() throws {
+    @Test func `A rejected save leaves the Hidden collection`() throws {
         try withCopy("fresh-install.db") { database, store in
             let hidden = try hiddenCollection(database, store, "Family", now: now)
             let before = try store.collections()

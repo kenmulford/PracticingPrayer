@@ -76,7 +76,7 @@ private func withModel(
         }
     }
 
-    @Test func moveTargetsFollowTheSessionAndKeepTheSearch() async throws {
+    @Test func `Move targets follow the session and keep the search`() async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
             let locked = try store.create(name: "Detail Locked", now: .now)
@@ -98,7 +98,7 @@ private func withModel(
     }
 
     // Stale fields would put the old title back on the next save from this page.
-    @Test func openPageStillReloadsItsCardOnceTheCollectionIsHidden() async throws {
+    @Test func `An open page still reloads its card once the collection is Hidden`() async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
             let box = try store.create(name: "Detail Reloads", now: .now)
@@ -123,7 +123,18 @@ private func withModel(
         }
     }
 
-    @Test func newPageLoadsNothingForACardInAHiddenCollection() async throws {
+    @Test func `A loaded card that is deleted elsewhere is reported deleted`() async throws {
+        try await withModel { model, database in
+            #expect(!model.isCardDeleted)
+            try CardMutations(database: database, preferences: AppPreferences(
+                defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
+            ).delete(id: model.cardId)
+            model.load()
+            #expect(model.isCardDeleted)
+        }
+    }
+
+    @Test func `A new page loads nothing for a card in a Hidden collection`() async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
             let box = try store.create(name: "Detail New Page", now: .now)
@@ -143,7 +154,7 @@ private func withModel(
     // The second argument is the card's own setting: with its own Locked setting the card stays in the locked
     // list, and with none the list leaves it out.
     @Test(arguments: [CardProtectionMode.unprotected, .lockedVisible])
-    func collectionThatTurnsHiddenLosesItsName(cardMode: CardProtectionMode) async throws {
+    func `A collection that turns Hidden loses its name`(cardMode: CardProtectionMode) async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
             let box = try store.create(name: "Detail Turns Hidden", now: .now)

@@ -30,6 +30,14 @@ nonisolated enum CollectionProtection {
         }
     }
 
+    /// The collections Move To offers, A to Z.
+    static func moveTargets(_ database: PrayerDatabase, isSessionUnlocked: Bool) throws -> [ListedCollection] {
+        let boxes = try CollectionStore(database: database).collections()
+            .filter { !$0.isSystem }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return listed(boxes, isSessionUnlocked: isSessionUnlocked)
+    }
+
     static func rootState(of box: CardBoxRecord?, isSessionUnlocked: Bool) -> CollectionRootState {
         guard !isSessionUnlocked, let box else { return .normal }
         switch ProtectionPolicy.collectionMode(of: box) {

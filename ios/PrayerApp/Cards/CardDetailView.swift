@@ -26,6 +26,7 @@ struct CardDetailView: View {
             if let model, model.cardId == cardId {
                 model.setSessionUnlocked(services.confidential.isUnlocked)
                 model.load()
+                if model.isCardDeleted { onClose() }
                 return
             }
             let loaded = CardDetailModel(

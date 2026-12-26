@@ -12,6 +12,18 @@ public enum SchemaUpkeep {
         "#2E5A9A", "#663C8C", "#8C3860", "#505050",
     ]
 
+    /// Everything a launch runs on an opened database, and a restore on its copy. `beforeSeeds` runs first
+    /// because a seed can fail on a table that a skipped step left incomplete.
+    public static func runAtLaunch(
+        on database: PrayerDatabase, failed: (any Error) -> Void = { _ in }, beforeSeeds: () throws -> Void = {}
+    ) throws {
+        try run(on: database, failed: failed)
+        try beforeSeeds()
+        let now = Date()
+        try TagStore(database: database).seedSystemTags(now: now)
+        try UserColorStore(database: database).seedDefaults(now: now)
+    }
+
     public static func run(
         on database: PrayerDatabase, now: Date = Date(), log: (String) -> Void = SchemaUpkeep.logError,
         failed: (any Error) -> Void = { _ in }
@@ -186,8 +198,11 @@ public enum SchemaUpkeep {
             let createdValue: DatabaseValue = row["CreatedAt"]
             let created = try TicksDate.decodeTicks(createdValue, column: "CreatedAt") ?? now.ticks
             // `row[...]` traps on text that isn't a number; throwing only fails this step.
-            let hour = try row.decode(Int64?.self, forColumn: "NotifyHour") ?? 9
-            let minute = try row.decode(Int64?.self, forColumn: "NotifyMinute") ?? 0
+            let storedHour = try row.decode(Int64?.self, forColumn: "NotifyHour") ?? 9
+            let storedMinute = try row.decode(Int64?.self, forColumn: "NotifyMinute") ?? 0
+            // A damaged backup's huge number would overflow the tick arithmetic, which traps.
+            let hour = (0...23).contains(storedHour) ? storedHour : 9
+            let minute = (0...59).contains(storedMinute) ? storedMinute : 0
             let day = created - created % ticksPerDay
             let sameDay = day + (hour * 3600 + minute * 60) * 10_000_000
             let fire = created < sameDay ? sameDay : sameDay + ticksPerDay

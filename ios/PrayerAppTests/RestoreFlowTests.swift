@@ -282,7 +282,7 @@ private struct Harness {
         #expect(harness.exists(harness.leftover))
     }
 
-    @Test func failedSwapResetsOnTheOriginalData() async throws {
+    @Test func `A failed swap resets on the original data`() async throws {
         let harness = try await Harness()
         try harness.markOriginalData()
         await harness.flow.picked(.success(try harness.protectedExport()))
@@ -352,7 +352,7 @@ private struct Harness {
         #expect(!harness.exists(harness.leftover))
     }
 
-    @Test func nothingStagedDoesNotReset() async throws {
+    @Test func `Nothing staged does not reset`() async throws {
         let harness = try await Harness()
         let generation = harness.services.databaseGeneration
 
@@ -528,7 +528,7 @@ private struct Harness {
         #expect(try harness.hasCardTwo())
     }
 
-    @Test func swapHoldsRestoringPhase() async throws {
+    @Test func `A swap holds the restoring phase`() async throws {
         let script = OpenScript()
         let harness = try await Harness(openStep: script.step)
         let services = harness.services

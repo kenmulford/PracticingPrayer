@@ -87,7 +87,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
     }
 
     @Test(arguments: [false, true])
-    func saveWhileLockedWithAHiddenNameSetsNoAlert(editing: Bool) async throws {
+    func `Save while locked with a Hidden name sets no alert`(editing: Bool) async throws {
         try await withDatabase { database in
             let store = CollectionStore(database: database)
             let hidden = try hiddenCollection(store, "Family")
@@ -102,7 +102,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
         }
     }
 
-    @Test func saveWhileUnlockedWithAHiddenNameSetsDuplicateAlert() async throws {
+    @Test func `Save while unlocked with a Hidden name sets the duplicate alert`() async throws {
         try await withDatabase { database in
             let store = CollectionStore(database: database)
             _ = try hiddenCollection(store, "Family")

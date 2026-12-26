@@ -265,10 +265,7 @@ final class AppServices {
     nonisolated static func openPrepared(path: String) throws -> (PrayerDatabase, Int) {
         let database = try PrayerDatabase.openOrCreate(path: path)
         do {
-            try SchemaUpkeep.run(on: database)
-            let now = Date()
-            try TagStore(database: database).seedSystemTags(now: now)
-            try UserColorStore(database: database).seedDefaults(now: now)
+            try SchemaUpkeep.runAtLaunch(on: database)
             return (database, Int(try SchemaUpkeep.archivedBoxId(on: database) ?? 0))
         } catch {
             try? database.close()
