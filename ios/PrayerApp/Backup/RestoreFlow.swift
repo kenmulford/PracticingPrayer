@@ -15,6 +15,9 @@ final class RestoreFlow {
     private(set) var phase: Phase = .idle
     var failure: Failure?
     private(set) var isWrongPassphrase = false
+    // A check can end before the sheet has drawn it, which leaves both values above and isChecking
+    // reading as they did, so only a count shows the sheet every refusal.
+    private(set) var refusals = 0
     private var pendingCheck: Task<ConfidentialExportPayload, any Error>?
 
     @ObservationIgnored private let services: AppServices
@@ -118,6 +121,7 @@ final class RestoreFlow {
             phase = .readyToRestore
         case .failure(ConfidentialBackupError.authenticationFailed):
             isWrongPassphrase = true
+            refusals += 1
             AccessibilityNotification.Announcement(
                 String(localized: "That passphrase isn't right. Nothing was replaced. Try again.")).post()
         case .failure(let error):

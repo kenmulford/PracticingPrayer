@@ -65,10 +65,14 @@ final class RestoreTests: XCTestCase {
         // No tap before typing: the sheet's field has focus when it opens.
         let field = app.secureTextFields["backup.restorePassphraseField"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.typeText("not the passphrase")
-        app.buttons["backup.restorePassphraseRestore"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["That passphrase isn't right. Nothing was replaced. Try again."]
-            .waitForExistence(timeout: 10))
+        expectRefusal(app, of: "not the passphrase", in: field)
+        expectRefusal(app, of: "still not it", in: field, byReturn: true)
+        app.buttons["Show passphrase"].firstMatch.tap()
+        let shown = app.textFields["backup.restorePassphraseField"]
+        expectRefusal(app, of: "nor this", in: shown)
+        expectRefusal(app, of: "or this", in: shown, byReturn: true)
+        shown.typeText("x")
+        XCTAssertTrue(app.buttons["backup.restorePassphraseRestore"].firstMatch.isEnabled)
 
         app.buttons["backup.restoreWithoutProtected"].firstMatch.tap()
 
@@ -79,5 +83,20 @@ final class RestoreTests: XCTestCase {
         ].exists)
         alert.buttons["OK"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+    }
+
+    // Typed without a tap, so a field that lost the focus fails here.
+    private func expectRefusal(
+        _ app: XCUIApplication, of passphrase: String, in field: XCUIElement, byReturn: Bool = false
+    ) {
+        let confirm = app.buttons["backup.restorePassphraseRestore"].firstMatch
+        field.typeText(byReturn ? passphrase + "\n" : passphrase)
+        if !byReturn { confirm.tap() }
+        // An empty field reads as its placeholder.
+        let emptied = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value IN {'', 'Passphrase'}"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [emptied], timeout: 10), .completed, "\(passphrase): the field kept its text")
+        XCTAssertFalse(confirm.isEnabled, "\(passphrase): the checkmark stayed enabled")
+        XCTAssertTrue(app.staticTexts["That passphrase isn't right. Nothing was replaced. Try again."].exists)
     }
 }

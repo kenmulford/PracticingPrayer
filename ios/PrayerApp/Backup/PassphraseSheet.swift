@@ -10,6 +10,7 @@ struct PassphraseSheet: View {
     let use: Use
     var isChecking = false
     var isWrongPassphrase = false
+    var refusals = 0
     let onConfirm: (String) -> Void
     let onClose: () -> Void
     var onRestoreWithoutProtected: () -> Void = {}
@@ -58,10 +59,11 @@ struct PassphraseSheet: View {
                 }
             }
             .onAppear { focus = .hidden }
-            .onChange(of: isChecking) { wasChecking, checking in
-                guard wasChecking, !checking, isWrongPassphrase else { return }
+            .onChange(of: refusals) {
                 passphrase = ""
-                focusField()
+                // A check that was drawn disabled the field, which drops its focus, and focus set in the
+                // update that enables it again is lost, so it is set in a later one.
+                Task { focusField() }
             }
         }
     }

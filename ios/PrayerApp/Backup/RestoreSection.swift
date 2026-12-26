@@ -40,6 +40,7 @@ private struct RestorePresentation: ViewModifier {
                     use: .enterPassphrase,
                     isChecking: flow?.isChecking ?? false,
                     isWrongPassphrase: flow?.isWrongPassphrase ?? false,
+                    refusals: flow?.refusals ?? 0,
                     onConfirm: { entered in Task { await flow?.check(passphrase: entered) } },
                     onClose: { flow?.cancel() },
                     onRestoreWithoutProtected: { flow?.restoreWithoutProtected() })
