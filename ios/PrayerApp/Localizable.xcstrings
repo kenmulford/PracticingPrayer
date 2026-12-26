@@ -1376,7 +1376,13 @@
     "You've prayed through all your prayers!" : {
 
     },
+    "Your data wasn't changed. Free up some storage, then try again." : {
+
+    },
     "Your data wasn't changed. Restart the app and try again." : {
+
+    },
+    "Your passphrase is correct, but the protected cards couldn't be restored. Everything else was restored. Keep this backup file." : {
 
     }
   },

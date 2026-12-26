@@ -130,10 +130,13 @@ struct AppShell: View {
         } message: {
             Text("Would you like to pray for your recently notified prayers now?")
         }
-        .alert("Restore Failed", isPresented: Bindable(services).restoreFailed) {
+        .alert(
+            "Restore Failed", isPresented: Bindable(services).showsRestoreFailure,
+            presenting: services.restoreFailure
+        ) { _ in
             Button("OK") {}
-        } message: {
-            Text("Your data wasn't changed. Restart the app and try again.")
+        } message: { failure in
+            Text(failure.message)
         }
         .alert(
             "Restore Complete", isPresented: Bindable(services).showsRestoreCompletion,
@@ -141,12 +144,7 @@ struct AppShell: View {
         ) { _ in
             Button("OK") {}
         } message: { completion in
-            switch completion {
-            case .everything:
-                Text("Everything in this backup was restored.")
-            case .protectedCardsLeftOut:
-                Text("The protected cards in this backup weren't restored. To include them, restore it again with the passphrase.")
-            }
+            Text(completion.message)
         }
         .task(id: isReadyForNotificationPrompt) {
             guard isReadyForNotificationPrompt else { return }

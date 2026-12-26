@@ -113,9 +113,9 @@ private struct Harness {
         return check
     }
 
-    func hasCardTwo() throws -> Bool {
+    func hasCard(_ id: Int64) throws -> Bool {
         try services.database.dbQueue.read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM PrayerCard WHERE Id = 2") == 1
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM PrayerCard WHERE Id = ?", arguments: [id]) == 1
         }
     }
 
@@ -195,7 +195,7 @@ private struct Harness {
 
         try harness.expectOriginalDataUntouched(generation: generation)
         #expect(harness.flow.failure == .invalidBackup)
-        #expect(!harness.services.restoreFailed)
+        #expect(harness.services.restoreFailure == nil)
         #expect(harness.services.restoreCompletion == nil)
     }
 
@@ -208,7 +208,9 @@ private struct Harness {
         await harness.flow.picked(.success(mauiBackup))
 
         try harness.expectOriginalDataUntouched(generation: generation)
-        #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreFailure == .insufficientStorage)
+        #expect(harness.services.restoreFailure.map { String(localized: $0.message) }
+            == "Your data wasn't changed. Free up some storage, then try again.")
         #expect(harness.services.restoreCompletion == nil)
         #expect(harness.flow.failure == nil)
     }
@@ -239,7 +241,9 @@ private struct Harness {
         try withExtendedLifetime(statement) {
             try harness.expectOriginalDataUntouched(generation: generation)
             #expect(harness.services.database === live)
-            #expect(harness.services.restoreFailed)
+            #expect(harness.services.restoreFailure == .general)
+            #expect(harness.services.restoreFailure.map { String(localized: $0.message) }
+                == "Your data wasn't changed. Restart the app and try again.")
         }
     }
 
@@ -259,8 +263,10 @@ private struct Harness {
         #expect(harness.flow.failure == nil)
         try #require(harness.services.phase == .open)
         #expect(harness.services.databaseGeneration == generation + 1)
-        #expect(harness.services.restoreFailed == false)
+        #expect(harness.services.restoreFailure == nil)
         #expect(harness.services.restoreCompletion == .everything)
+        #expect(harness.services.restoreCompletion.map { String(localized: $0.message) }
+            == "Everything in this backup was restored.")
         #expect(try harness.cardOneTitle() != "Original")
         #expect(!harness.exists(harness.preparedCopy))
         #expect(!harness.exists(harness.leftover))
@@ -277,7 +283,7 @@ private struct Harness {
         await harness.flow.picked(.success(mauiBackup))
 
         try #require(harness.services.phase == .open)
-        #expect(!harness.services.restoreFailed)
+        #expect(harness.services.restoreFailure == nil)
         #expect(try harness.cardOneTitle() != "Original")
         #expect(harness.exists(harness.leftover))
     }
@@ -297,7 +303,7 @@ private struct Harness {
         try #require(harness.services.phase == .open)
         #expect(harness.services.databaseGeneration == generation + 1)
         #expect(try harness.cardOneTitle() == "Original")
-        #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreFailure == .general)
         #expect(harness.services.restoreCompletion == nil)
         #expect(!harness.exists(harness.preparedCopy))
         #expect(harness.flow.phase == .idle)
@@ -315,7 +321,7 @@ private struct Harness {
         try #require(harness.services.phase == .open)
         #expect(try harness.cardOneTitle() == "Original")
         #expect(harness.services.databaseGeneration == generation + 1)
-        #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreFailure == .general)
         #expect(!harness.exists(harness.leftover))
         #expect(harness.flow.phase == .idle)
     }
@@ -339,7 +345,7 @@ private struct Harness {
 
         #expect(harness.services.phase == .failed)
         #expect(harness.services.databaseGeneration == generation + 1)
-        #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreFailure == .general)
         #expect(harness.exists(harness.leftover))
         #expect(script.opens == opens + 1)
 
@@ -382,8 +388,10 @@ private struct Harness {
 
         #expect(harness.services.databaseGeneration == generation + 1)
         #expect(try harness.cardOneTitle() != "Original")
-        #expect(try harness.hasCardTwo() == false)
+        #expect(try harness.hasCard(2) == false)
         #expect(harness.services.restoreCompletion == .protectedCardsLeftOut)
+        #expect(harness.services.restoreCompletion.map { String(localized: $0.message) }
+            == "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase.")
         #expect(harness.flow.failure == nil)
         #expect(harness.flow.phase == .idle)
     }
@@ -406,7 +414,7 @@ private struct Harness {
         await harness.flow.passphraseSheetDismissed()
 
         #expect(harness.services.databaseGeneration == generation + 1)
-        #expect(try harness.hasCardTwo())
+        #expect(try harness.hasCard(2))
         #expect(harness.services.restoreCompletion == .everything)
     }
 
@@ -508,24 +516,46 @@ private struct Harness {
 
         #expect(harness.services.restoreCompletion == nil)
         #expect(!harness.services.isShowingRestoreResult)
-        harness.services.restoreFailed = true
+        harness.services.restoreFailure = .general
+        #expect(harness.services.showsRestoreFailure)
         #expect(harness.services.isShowingRestoreResult)
+
+        harness.services.showsRestoreFailure = false
+
+        #expect(harness.services.restoreFailure == nil)
+        #expect(!harness.services.isShowingRestoreResult)
     }
 
     @Test func `Protected cards that cannot be added are reported`() async throws {
         let harness = try await Harness()
-        let inspection = try BackupArchive.inspect(archiveURL: harness.protectedExport())
-        let blob = try #require(inspection.confidentialPayload)
-        // The main database still holds card 2, so adding the protected card 2 collides.
-        let archive = try harness.backup(of: harness.fixtureCopy("long-upgraded.db"), confidential: blob)
+        try harness.markOriginalData()
+        // Prayer 1 is already in the backup, so the insert fails after card 900 went in.
+        let ticks: Int64 = 638_000_000_000_000_000
+        let card = PrayerCardRecord(
+            id: 900, title: "Protected card", canNotify: false, prayerFrequency: .daily, isAnswered: false,
+            isFavorite: false, isSystem: false, isImported: false, protectionMode: .lockedVisible, boxId: 0,
+            preArchiveBoxId: nil, systemKey: nil, createdAtTicks: ticks, updatedAtTicks: ticks)
+        let prayer = PrayerRequestRecord(
+            id: 1, prayerCardId: 900, title: "Protected prayer", details: nil, canNotify: false,
+            prayerFrequency: .daily, isAnswered: false, answeredAtTicks: nil, notifyHour: 9, notifyMinute: 0,
+            notifyDayOfWeek: -1, notifyDayOfMonth: -1, notifyDateTicks: nil, isImported: false,
+            createdAtTicks: ticks, updatedAtTicks: ticks)
+        let payload = ConfidentialExportPayload(cards: [card], prayers: [prayer], interactions: [], tagJunctions: [])
+        let archive = try harness.backup(
+            protectedPart: ConfidentialBackupCrypto.encrypt(payload.toJSON(), passphrase: passphrase))
 
         await harness.flow.picked(.success(archive))
         await harness.flow.check(passphrase: passphrase)
         await harness.flow.passphraseSheetDismissed()
 
-        #expect(harness.services.restoreCompletion == .protectedCardsLeftOut)
-        #expect(!harness.services.restoreFailed)
-        #expect(try harness.hasCardTwo())
+        #expect(harness.services.restoreCompletion == .protectedCardsNotAdded)
+        #expect(harness.services.restoreCompletion.map { String(localized: $0.message) }
+            == "Your passphrase is correct, but the protected cards couldn't be restored. "
+            + "Everything else was restored. Keep this backup file.")
+        #expect(harness.services.restoreFailure == nil)
+        #expect(try harness.cardOneTitle() != "Original")
+        #expect(try harness.hasCard(2))
+        #expect(try harness.hasCard(900) == false)
     }
 
     @Test func `A swap holds the restoring phase`() async throws {
@@ -550,7 +580,7 @@ private struct Harness {
         // SwiftUI may write false back for a close the flow started, which must not cancel.
         harness.flow.isPromptingPassphrase = false
         await harness.flow.passphraseSheetDismissed()
-        #expect(try harness.hasCardTwo())
+        #expect(try harness.hasCard(2))
         #expect(harness.flow.failure == nil)
         #expect(harness.services.restoreCompletion == .everything)
     }

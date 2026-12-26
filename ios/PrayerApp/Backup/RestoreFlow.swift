@@ -175,25 +175,28 @@ final class RestoreFlow {
         } catch {
             Self.log.error("Restore stopped before the swap: \(error.localizedDescription, privacy: .public)")
             services.endRestoreBeforeSwap()
-            if case BackupArchiveError.invalidBackup = error {
-                failure = .invalidBackup
-            } else {
-                services.restoreFailed = true
+            switch error {
+            case BackupArchiveError.invalidBackup: failure = .invalidBackup
+            case BackupArchiveError.insufficientStorage: services.restoreFailure = .insufficientStorage
+            default: services.restoreFailure = .general
             }
             return
         }
         var completion: AppServices.RestoreCompletion?
         do {
             try await services.replaceDatabase(with: prepared.copyURL)
-            let leftOut = hasProtectedPart && (confidential == nil || prepared.protectedCardsLeftOut)
-            completion = leftOut ? .protectedCardsLeftOut : .everything
+            if prepared.protectedCardsLeftOut {
+                completion = .protectedCardsNotAdded
+            } else {
+                completion = hasProtectedPart && confidential == nil ? .protectedCardsLeftOut : .everything
+            }
         } catch is AppServices.CloseFailure {
             // Nothing closed or moved, so there is nothing to reset.
-            services.restoreFailed = true
+            services.restoreFailure = .general
             return
         } catch {
             Self.log.error("Restore failed in the swap: \(error.localizedDescription, privacy: .public)")
-            services.restoreFailed = true
+            services.restoreFailure = .general
         }
         // The swap closed the old connection even when it threw. The tabs are rebuilt from here because a
         // view callback never runs when the restore finishes before the view it hangs on appears.
