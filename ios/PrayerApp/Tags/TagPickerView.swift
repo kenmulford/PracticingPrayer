@@ -74,16 +74,14 @@ struct TagPickerView: View {
 
     private func row(for tag: PrayerTagRecord) -> some View {
         let isSelected = selection.contains(tag.id)
-        let color = Color.tag(tag.color)
         return Button {
             if isSelected { selection.remove(tag.id) } else { selection.insert(tag.id) }
         } label: {
             HStack {
-                Image(systemName: "circle.fill")
-                    .foregroundStyle(color)
-                    .accessibilityHidden(true)
+                TagDot(hex: tag.color)
+                // The hierarchical `.primary` follows the accent tint inside a button label.
                 Text(verbatim: tag.name)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 Image(systemName: "checkmark")
                     .opacity(isSelected ? 1 : 0)

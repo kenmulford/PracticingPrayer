@@ -71,12 +71,13 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         }
     }
 
-    func tagOptions() throws -> [PrayerTimeOption] {
-        let active = try items(for: .all)
-        return try TagStore(database: database).tags().compactMap { summary in
-            let count = active.filter { $0.tagIds.contains(summary.tag.id) }.count
-            guard count > 0 else { return nil }
-            return PrayerTimeOption(id: summary.tag.id, name: summary.tag.name, color: summary.tag.color, activeCount: count, isLocked: false)
+    func tagOptions(isSessionUnlocked: Bool = false) throws -> [PrayerTimeOption] {
+        try TagStore(database: database).tags(isSessionUnlocked: isSessionUnlocked).compactMap { summary in
+            guard summary.prayerCount > 0 else { return nil }
+            return PrayerTimeOption(
+                id: summary.tag.id, name: summary.tag.name,
+                color: summary.tag.color ?? UserColorStore.defaultPaletteHexValues[0],
+                activeCount: summary.prayerCount, isLocked: false)
         }
     }
 
@@ -210,7 +211,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
         let isUnlocked = services.confidential.isUnlocked
         Task {
             let result = await Task.detached {
-                Result { (try launcher.tagOptions().isEmpty == false, try launcher.collectionOptions(isSessionUnlocked: isUnlocked).isEmpty == false) }
+                Result { (try launcher.tagOptions(isSessionUnlocked: isUnlocked).isEmpty == false, try launcher.collectionOptions(isSessionUnlocked: isUnlocked).isEmpty == false) }
             }.value
             switch result {
             case .success(let flags): (hasTags, hasCollections) = flags
@@ -233,7 +234,8 @@ private struct PrayerTimeSheetsModifier: ViewModifier {
             .sheet(item: $sheet, onDismiss: startPending) { sheet in
                 switch sheet {
                 case .cards: ChooseCardsSheet(launcher: launcher, onStart: choose)
-                case .tags: ChooseTagsSheet(launcher: launcher, onStart: choose)
+                case .tags: ChooseTagsSheet(
+                    launcher: launcher, isSessionUnlocked: services.confidential.isUnlocked, onStart: choose)
                 case .collection: ChooseCollectionSheet(
                     launcher: launcher, isSessionUnlocked: services.confidential.isUnlocked, onStart: choose)
                 }
