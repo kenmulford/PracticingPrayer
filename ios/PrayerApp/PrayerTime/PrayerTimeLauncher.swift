@@ -150,18 +150,17 @@ extension PrayerTimeLauncher {
     }
 }
 
-private struct PrayerTimeLauncherModifier: ViewModifier {
-    private enum Sheet: Identifiable {
-        case cards, tags, collection
-        var id: Self { self }
-    }
+enum PrayerTimeSheet: Identifiable {
+    case cards, tags, collection
+    var id: Self { self }
+}
 
+private struct PrayerTimeLauncherModifier: ViewModifier {
     @Binding var isPresented: Bool
+    @Binding var sheet: PrayerTimeSheet?
     @Environment(AppServices.self) private var services
     @State private var hasTags = false
     @State private var hasCollections = false
-    @State private var sheet: Sheet?
-    @State private var pendingScope: PrayerTimeScope?
     @State private var errorMessage: String?
 
     func body(content: Content) -> some View {
@@ -176,14 +175,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
                     Button("By Collection…") { sheet = .collection }
                 }
             }
-            .sheet(item: $sheet, onDismiss: startPending) { sheet in
-                switch sheet {
-                case .cards: ChooseCardsSheet(launcher: launcher, onStart: choose)
-                case .tags: ChooseTagsSheet(launcher: launcher, onStart: choose)
-                case .collection: ChooseCollectionSheet(
-                    launcher: launcher, isSessionUnlocked: services.confidential.isUnlocked, onStart: choose)
-                }
-            }
+            .onChange(of: sheet) { if sheet == nil { refresh() } }
             .onAppear(perform: refresh)
             .onChange(of: services.confidential.isUnlocked) { refresh() }
             .alert("Couldn't Start Prayer Time", isPresented: errorBinding) {
@@ -199,18 +191,6 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
 
     private var launcher: PrayerTimeLauncher {
         PrayerTimeLauncher(database: services.database)
-    }
-
-    private func choose(_ scope: PrayerTimeScope) {
-        pendingScope = scope
-        sheet = nil
-    }
-
-    private func startPending() {
-        refresh()
-        guard let scope = pendingScope else { return }
-        pendingScope = nil
-        start(scope)
     }
 
     private func start(_ scope: PrayerTimeScope) {
@@ -237,6 +217,42 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
             case .failure(let error): errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+/// The choice sheets sit on the screen's root, because folding a Duo rebuilds a sheet attached to the
+/// Prayer Time button and drops its search text and selections.
+private struct PrayerTimeSheetsModifier: ViewModifier {
+    @Binding var sheet: PrayerTimeSheet?
+    @Environment(AppServices.self) private var services
+    @State private var pendingScope: PrayerTimeScope?
+    @State private var startScope: PrayerTimeScope?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $sheet, onDismiss: startPending) { sheet in
+                switch sheet {
+                case .cards: ChooseCardsSheet(launcher: launcher, onStart: choose)
+                case .tags: ChooseTagsSheet(launcher: launcher, onStart: choose)
+                case .collection: ChooseCollectionSheet(
+                    launcher: launcher, isSessionUnlocked: services.confidential.isUnlocked, onStart: choose)
+                }
+            }
+            .prayerTimeStart($startScope)
+    }
+
+    private var launcher: PrayerTimeLauncher {
+        PrayerTimeLauncher(database: services.database)
+    }
+
+    private func choose(_ scope: PrayerTimeScope) {
+        pendingScope = scope
+        sheet = nil
+    }
+
+    private func startPending() {
+        startScope = pendingScope
+        pendingScope = nil
     }
 }
 
@@ -282,7 +298,11 @@ extension View {
         modifier(PrayerTimeStartModifier(scope: scope))
     }
 
-    func prayerTimeLauncher(isPresented: Binding<Bool>) -> some View {
-        modifier(PrayerTimeLauncherModifier(isPresented: isPresented))
+    func prayerTimeLauncher(isPresented: Binding<Bool>, sheet: Binding<PrayerTimeSheet?>) -> some View {
+        modifier(PrayerTimeLauncherModifier(isPresented: isPresented, sheet: sheet))
+    }
+
+    func prayerTimeSheets(_ sheet: Binding<PrayerTimeSheet?>) -> some View {
+        modifier(PrayerTimeSheetsModifier(sheet: sheet))
     }
 }

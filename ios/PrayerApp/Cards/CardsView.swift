@@ -75,6 +75,7 @@ struct CardsView: View {
                     }
             }
         }
+        .detailEditorSheets()
         .onAppear {
             bannerDismissed = services.preferences.collectionsBannerDismissed
             reloadTags()

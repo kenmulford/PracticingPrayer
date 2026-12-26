@@ -82,6 +82,7 @@ struct PrayersView: View {
                     .navigationDestination(for: PrayersRoute.self) { destination($0) }
             }
         }
+        .detailEditorSheets()
         .onAppear { reloadTags() }
         .task(id: Query(segment: segment, searchText: searchText, tagIds: selectedTagIds)) { reload() }
         .onChange(of: selection) { path = [] }

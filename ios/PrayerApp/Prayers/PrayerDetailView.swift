@@ -8,8 +8,8 @@ struct PrayerDetailView<CardLink: Hashable>: View {
     let onClose: () -> Void
 
     @Environment(AppServices.self) private var services
+    @Environment(DetailEditorPresenter.self) private var editors
     @State private var model: PrayerDetailModel?
-    @State private var editingPrayerID: Int64?
     @State private var confirmDelete = false
 
     var body: some View {
@@ -27,8 +27,19 @@ struct PrayerDetailView<CardLink: Hashable>: View {
             loaded.load()
             model = loaded
         }
-        .onAppear { model?.load() }
+        .onAppear {
+            model?.load()
+            editors.pageAppeared(.prayer(prayerId), actions: editorActions)
+        }
         .onChange(of: services.confidential.isUnlocked) { model?.load() }
+    }
+
+    private var editorActions: DetailPageActions {
+        DetailPageActions(
+            reload: {
+                model?.load()
+                onChange()
+            }, close: onClose)
     }
 
     @ViewBuilder
@@ -114,24 +125,12 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                 ToolbarItem(placement: .topBarTrailing) { ShareMenuItem(item: model.shareItem) }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { editingPrayerID = prayer.id } label: {
+                Button { editors.open(.editPrayer(prayer.id), actions: editorActions) } label: {
                     Label("Edit", systemImage: "pencil")
                 }
                 .accessibilityLabel("Edit Prayer")
                 .disabled(model.isMutating)
             }
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { editingPrayerID != nil }, set: { if !$0 { editingPrayerID = nil } }),
-            onDismiss: {
-                model.load()
-                onChange()
-            }
-        ) {
-            PrayerEditorView(
-                prayerId: prayer.id, database: services.database, isSessionUnlocked: services.confidential.isUnlocked
-            ) { if $0 == .deleted { onClose() } }
         }
         .deletePrayerDialog(isPresented: $confirmDelete, title: prayer.title) {
             Task {

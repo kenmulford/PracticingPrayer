@@ -247,12 +247,14 @@ struct AppShell: View {
         switch tab {
         case .home:
             NavigationStack(path: $homePath) { HomeView() }
+                .detailEditorSheets()
         case .cards:
             CardsView(path: $cardsPath)
         case .prayers:
             PrayersView(path: $prayersPath)
         case .tags:
             NavigationStack(path: $tagsPath) { TagsView(path: $tagsPath) }
+                .detailEditorSheets()
         case .settings:
             NavigationStack(path: $settingsPath) { SettingsView() }
         }

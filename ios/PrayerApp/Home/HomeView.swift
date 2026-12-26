@@ -33,6 +33,7 @@ struct HomeView: View {
     @State private var model = HomeModel()
     @State private var showingQuickAdd = false
     @State private var showingPrayerTime = false
+    @State private var prayerTimeSheet: PrayerTimeSheet?
 
     var body: some View {
         content
@@ -58,6 +59,7 @@ struct HomeView: View {
             .sheet(isPresented: $showingQuickAdd, onDismiss: reload) {
                 QuickAddView(database: services.database)
             }
+            .prayerTimeSheets($prayerTimeSheet)
             .onAppear(perform: reload)
     }
 
@@ -104,7 +106,7 @@ struct HomeView: View {
         .disabled(model.metrics.unanswered == 0)
         .accessibilityIdentifier("Home_PrayerTimeButton")
         .popoverTip(services.onboarding.tips.currentTip as? PrayerTimeTip)
-        .prayerTimeLauncher(isPresented: $showingPrayerTime)
+        .prayerTimeLauncher(isPresented: $showingPrayerTime, sheet: $prayerTimeSheet)
     }
 
     private var columns: [GridItem] {
