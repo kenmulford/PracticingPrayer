@@ -72,6 +72,71 @@ private func allTags(_ database: PrayerDatabase) throws -> [PrayerTagRecord] {
         }
     }
 
+    @Test(arguments: [false, true])
+    func countsMatchTheTagsActivePrayers(isSessionUnlocked: Bool) throws {
+        try withCopy("long-upgraded.db") { database in
+            try database.dbQueue.write { db in
+                try db.execute(sql: """
+                    INSERT INTO CardBox
+                        (Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, UpdatedAt)
+                    VALUES ('Private', 0, 0, 1, 1, 638712864000000000, 638712864000000000)
+                    """)
+                let privateBox = db.lastInsertedRowID
+                try db.execute(
+                    sql: """
+                        INSERT INTO PrayerCard (Title, BoxId, CreatedAt, UpdatedAt)
+                        VALUES ('In a locked collection', ?, 638712864000000000, 638712864000000000)
+                        """,
+                    arguments: [privateBox])
+                try db.execute(
+                    sql: "UPDATE PrayerRequest SET PrayerCardId = ? WHERE Id = 3",
+                    arguments: [db.lastInsertedRowID])
+                try db.execute(sql: """
+                    INSERT INTO PrayerCard (Title, BoxId, CreatedAt, UpdatedAt)
+                    SELECT 'Put away', Id, 638712864000000000, 638712864000000000
+                    FROM CardBox WHERE SystemKey = 'archived'
+                    """)
+                try db.execute(
+                    sql: "UPDATE PrayerRequest SET PrayerCardId = ? WHERE Id = 4",
+                    arguments: [db.lastInsertedRowID])
+                try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+                try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 3")
+                try db.execute(sql: "UPDATE PrayerRequest SET IsAnswered = 1 WHERE Id = 2")
+                // Urgent (1) and Recently Notified (6). Prayer 6 is answered and prayer 999 does not exist.
+                for (tagId, prayerId) in [(1, 1), (1, 1), (1, 3), (1, 4), (1, 999), (3, 6), (6, 1), (6, 2), (6, 5), (6, 7)] {
+                    try db.execute(
+                        sql: """
+                            INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt)
+                            VALUES (0, ?, ?, 638712864000000000)
+                            """,
+                        arguments: [tagId, prayerId])
+                }
+            }
+            let summaries = try TagStore(database: database).tags(isSessionUnlocked: isSessionUnlocked)
+            let counts = Dictionary(uniqueKeysWithValues: summaries.map { ($0.tag.id, $0.prayerCount) })
+            let expected: [Int64: Int] = isSessionUnlocked
+                ? [1: 3, 2: 0, 3: 0, 4: 0, 5: 0, 6: 3]
+                : [1: 2, 2: 0, 3: 0, 4: 0, 5: 0, 6: 1]
+            #expect(counts == expected)
+            let prayers = PrayerStore(database: database)
+            for summary in summaries {
+                let listed = try prayers.prayers(
+                    segment: .active, tagIds: [summary.tag.id], isSessionUnlocked: isSessionUnlocked)
+                #expect(summary.prayerCount == listed.count, "\(summary.tag.name)")
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func failedReadThrows(isSessionUnlocked: Bool) throws {
+        try withCopy("long-upgraded.db") { database in
+            try database.dbQueue.write { try $0.execute(sql: "DROP TABLE PrayerRequest") }
+            #expect(throws: DatabaseError.self) {
+                try TagStore(database: database).tags(isSessionUnlocked: isSessionUnlocked)
+            }
+        }
+    }
+
     @Test func emptyTableListsEmpty() throws {
         try withCopy("long-upgraded.db") { database in
             try database.dbQueue.write { try $0.execute(sql: "DELETE FROM PrayerTag") }
