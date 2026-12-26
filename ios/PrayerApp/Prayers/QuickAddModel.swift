@@ -41,7 +41,10 @@ final class QuickAddModel {
     private(set) var selectedCardId: Int64?
     private(set) var selectedCardTitle: String?
     var prayers: [PrayerEntry]
-    private(set) var collections: [CardBoxRecord] = []
+    private(set) var collections: [ListedCollection] = []
+    /// The selected collection when it is Hidden while locked, so the picker can keep it without its name.
+    var hiddenCollectionId: Int64? { hiddenCollectionIds.contains(collectionId) ? collectionId : nil }
+    private var hiddenCollectionIds: Set<Int64> = []
     private(set) var isSaving = false
     var errorMessage: String?
 
@@ -74,8 +77,10 @@ final class QuickAddModel {
             || selectedCardId != nil
     }
 
-    func loadCollections() {
-        collections = ((try? CollectionStore(database: database).collections()) ?? []).filter { !$0.isSystem }
+    func loadCollections(isSessionUnlocked: Bool = false) {
+        let boxes = ((try? CollectionStore(database: database).collections()) ?? []).filter { !$0.isSystem }
+        collections = CollectionProtection.listed(boxes, isSessionUnlocked: isSessionUnlocked)
+        hiddenCollectionIds = Set(boxes.map(\.id)).subtracting(collections.map(\.id))
     }
 
     func addPrayer() {

@@ -9,6 +9,11 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 
 @MainActor
 private func withModel(_ body: (QuickAddModel) async throws -> Void) async throws {
+    try await withModelAndDatabase { model, _ in try await body(model) }
+}
+
+@MainActor
+private func withModelAndDatabase(_ body: (QuickAddModel, PrayerDatabase) async throws -> Void) async throws {
     let copy = FileManager.default.temporaryDirectory
         .appendingPathComponent("QuickAddModelTests-\(UUID().uuidString).db")
     try FileManager.default.copyItem(at: fixtureURL, to: copy)
@@ -19,7 +24,18 @@ private func withModel(_ body: (QuickAddModel) async throws -> Void) async throw
     }
     let database = try PrayerDatabase(path: copy.path)
     defer { try? database.close() }
-    try await body(QuickAddModel(database: database))
+    try await body(QuickAddModel(database: database), database)
+}
+
+private func makeCollection(
+    _ name: String, _ mode: CardProtectionMode, in database: PrayerDatabase
+) throws -> Int64 {
+    let store = CollectionStore(database: database)
+    let box = try store.create(name: name, now: .now)
+    if mode != .unprotected {
+        try store.setProtection(id: box.id, protectAllCards: true, mode: mode, now: .now, ownerVerified: true)
+    }
+    return box.id
 }
 
 @MainActor
@@ -85,7 +101,41 @@ private func withModel(_ body: (QuickAddModel) async throws -> Void) async throw
     @Test func collectionsExcludeSystem() async throws {
         try await withModel { model in
             model.loadCollections()
-            #expect(!model.collections.contains { $0.isSystem })
+            #expect(!model.collections.contains { $0.box.isSystem })
+        }
+    }
+
+    @Test func collectionsLeaveOutHiddenAndMarkLockedWhileLocked() async throws {
+        try await withModelAndDatabase { model, database in
+            let locked = try makeCollection("Quick Locked", .lockedVisible, in: database)
+            let hidden = try makeCollection("Quick Hidden", .hidden, in: database)
+            model.loadCollections(isSessionUnlocked: false)
+            #expect(model.collections.first { $0.id == locked }?.isLocked == true)
+            #expect(!model.collections.contains { $0.id == hidden })
+            #expect(model.hiddenCollectionId == nil)
+
+            model.loadCollections(isSessionUnlocked: true)
+            #expect(model.collections.first { $0.id == locked }?.isLocked == false)
+            #expect(model.collections.contains { $0.id == hidden })
+        }
+    }
+
+    @Test func selectedCollectionThatTurnsHiddenIsKeptAndSavedInto() async throws {
+        try await withModelAndDatabase { model, database in
+            let hidden = try makeCollection("Quick Kept", .hidden, in: database)
+            model.loadCollections(isSessionUnlocked: true)
+            model.collectionId = hidden
+            #expect(model.hiddenCollectionId == nil)
+
+            model.loadCollections(isSessionUnlocked: false)
+            #expect(model.collectionId == hidden)
+            #expect(model.hiddenCollectionId == hidden)
+
+            model.cardTitle = "Kept card"
+            model.prayers[0].title = "Healing"
+            #expect(await model.save())
+            let section = try database.cardList(isSessionUnlocked: true).sections.first { $0.boxId == hidden }
+            #expect(section?.cards.map(\.card.title) == ["Kept card"])
         }
     }
 

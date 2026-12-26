@@ -1,15 +1,35 @@
 import PrayerKit
 
-enum CollectionRootState: Equatable { case normal, locked, hidden }
+nonisolated enum CollectionRootState: Equatable { case normal, locked, hidden }
 
-struct CollectionRootSections {
+nonisolated struct CollectionRootSections {
     var user: [CardSection] = []
     var system: [CardSection] = []
+
+    func contains(_ boxId: Int64) -> Bool {
+        (user + system).contains { $0.boxId == boxId }
+    }
 }
 
-/// The one place the Collections root reads a box's protection. It never reads cards or prayers, so a
-/// locked root reveals neither a count nor a masked prayer.
-enum CollectionProtection {
+/// A collection a list may name in the current session state.
+nonisolated struct ListedCollection: Equatable, Sendable, Identifiable {
+    let box: CardBoxRecord
+    let isLocked: Bool
+
+    var id: Int64 { box.id }
+    var name: String { box.name }
+}
+
+/// The one place a collection list reads a box's protection. It never reads cards or prayers, so a
+/// locked list reveals neither a count nor a masked prayer.
+nonisolated enum CollectionProtection {
+    static func listed(_ boxes: [CardBoxRecord], isSessionUnlocked: Bool) -> [ListedCollection] {
+        boxes.compactMap { box in
+            let state = rootState(of: box, isSessionUnlocked: isSessionUnlocked)
+            return state == .hidden ? nil : ListedCollection(box: box, isLocked: state == .locked)
+        }
+    }
+
     static func rootState(of box: CardBoxRecord?, isSessionUnlocked: Bool) -> CollectionRootState {
         guard !isSessionUnlocked, let box, !box.isSystem, box.protectAllCards else { return .normal }
         switch box.cardProtectionMode {

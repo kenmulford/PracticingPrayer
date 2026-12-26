@@ -14,9 +14,11 @@ struct CardEditorView: View {
 
     init(
         card: PrayerCardRecord?, initialBoxId: Int64 = 0, database: PrayerDatabase, preferences: AppPreferences,
-        onFinish: @escaping (CardEditorModel.Outcome) -> Void
+        isSessionUnlocked: Bool = false, onFinish: @escaping (CardEditorModel.Outcome) -> Void
     ) {
-        let model = CardEditorModel(card: card, initialBoxId: initialBoxId, database: database, preferences: preferences)
+        let model = CardEditorModel(
+            card: card, initialBoxId: initialBoxId, database: database, preferences: preferences,
+            isSessionUnlocked: isSessionUnlocked)
         model.load()
         self.model = model
         self.cardTitle = card?.title ?? ""
@@ -34,9 +36,13 @@ struct CardEditorView: View {
                         if let stored = model.storedSystemBox {
                             Text(verbatim: stored.name).tag(stored.id).disabled(true)
                         }
+                        if let hidden = model.hiddenBoxId {
+                            Text(verbatim: "").tag(hidden).disabled(true)
+                        }
                         Text("Loose Cards").tag(Int64(0))
-                        ForEach(model.collections, id: \.id) { collection in
-                            Text(verbatim: collection.name).tag(collection.id)
+                        ForEach(model.collections) { collection in
+                            CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
+                                .tag(collection.id)
                         }
                     }
                     .pickerStyle(.menu)

@@ -45,13 +45,14 @@ struct CardRowActionsHost<Content: View>: View {
             )
             .sheet(isPresented: $isEditingRow, onDismiss: onChange) {
                 CardEditorView(
-                    card: rowCard?.card, database: services.database, preferences: services.preferences
+                    card: rowCard?.card, database: services.database, preferences: services.preferences,
+                    isSessionUnlocked: isSessionUnlocked
                 ) { _ in }
             }
             .sheet(isPresented: $isMovingRow) {
                 MoveToCollectionSheet(
-                    collections: Self.moveTargets(services.database), currentBoxId: rowCard?.card.boxId ?? 0,
-                    select: moveRowCard)
+                    collections: Self.moveTargets(services.database, isSessionUnlocked: isSessionUnlocked),
+                    currentBoxId: rowCard?.card.boxId ?? 0, select: moveRowCard)
             }
             .prayerTimeStart($prayScope)
             .alert("Couldn't Update Card", isPresented: rowErrorBinding) {
@@ -62,10 +63,11 @@ struct CardRowActionsHost<Content: View>: View {
     }
 
     // Read at presentation time: a @State copy set in the same transaction as the sheet flag reached the sheet empty.
-    static func moveTargets(_ database: PrayerDatabase) -> [CardBoxRecord] {
-        (try? CollectionStore(database: database).collections()
+    static func moveTargets(_ database: PrayerDatabase, isSessionUnlocked: Bool) -> [ListedCollection] {
+        let boxes = (try? CollectionStore(database: database).collections()
             .filter { !$0.isSystem }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) ?? []
+        return CollectionProtection.listed(boxes, isSessionUnlocked: isSessionUnlocked)
     }
 
     private var rowErrorBinding: Binding<Bool> {

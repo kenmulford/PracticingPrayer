@@ -83,7 +83,9 @@ nonisolated struct PrayerTimeLauncher: Sendable {
     func collectionOptions(isSessionUnlocked: Bool = false) throws -> [PrayerTimeOption] {
         let list = try database.cardList(filter: CardListFilter(searchText: ""), isSessionUnlocked: isSessionUnlocked)
         return list.sections.compactMap { section in
-            guard section.box?.systemKey != "archived", let box = section.box, !box.isSystem else { return nil }
+            guard section.box?.systemKey != "archived", let box = section.box, !box.isSystem,
+                  CollectionProtection.rootState(of: box, isSessionUnlocked: isSessionUnlocked) != .hidden
+            else { return nil }
             let userCards = section.cards.filter { $0.card.isSystem != true }
             let count = userCards.filter { !$0.isMasked }.reduce(0) { $0 + ($1.activePrayerCount ?? 0) }
             if count > 0 {

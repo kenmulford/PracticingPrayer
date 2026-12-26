@@ -185,6 +185,21 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
     }
 
+    @Test func collectionOptionsOmitHiddenCollectionHoldingALockedCardWhileLocked() throws {
+        try withLauncher { launcher, database, cards in
+            let store = PrayerStore(database: database)
+            let collections = CollectionStore(database: database)
+            let box = try collections.create(name: "Hidden holdsLocked", now: now)
+            let card = try cards.create(
+                CardDraft(title: "Secret holdsLocked", boxId: box.id, protectionMode: .lockedVisible), now: now)
+            _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
+            try collections.setProtection(
+                id: box.id, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
+            #expect(!(try launcher.collectionOptions()).contains { $0.id == box.id })
+            #expect(try launcher.collectionOptions(isSessionUnlocked: true).contains { $0.id == box.id })
+        }
+    }
+
     @Test func collectionOptionsListLockedCollectionWithNoActivePrayer() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)

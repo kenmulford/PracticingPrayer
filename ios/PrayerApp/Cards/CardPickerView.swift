@@ -2,10 +2,20 @@ import PrayerKit
 import SwiftUI
 
 struct CardPickerView: View {
+    nonisolated struct PickerSection: Sendable {
+        let section: CardSection
+        let isLocked: Bool
+    }
+
     private enum LoadState {
         case loading
-        case loaded([CardSection])
+        case loaded([PickerSection])
         case failed
+    }
+
+    private struct LoadKey: Equatable {
+        let searchText: String
+        let isCollectionListUnlocked: Bool
     }
 
     let database: PrayerDatabase
@@ -14,6 +24,7 @@ struct CardPickerView: View {
     let onSelect: (Int64, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppServices.self) private var services
     @State private var searchText = ""
     @State private var state = LoadState.loading
 
@@ -41,22 +52,23 @@ struct CardPickerView: View {
         .navigationTitle("Select Card")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search Cards")
-        .task(id: searchText) { await load() }
+        .task(id: LoadKey(searchText: searchText, isCollectionListUnlocked: services.confidential.isUnlocked)) {
+            await load()
+        }
     }
 
-    private func list(_ sections: [CardSection]) -> some View {
-        let visible = sections.filter { !$0.cards.isEmpty }
-        return List {
-            ForEach(visible, id: \.boxId) { section in
+    private func list(_ visible: [PickerSection]) -> some View {
+        List {
+            ForEach(visible, id: \.section.boxId) { entry in
                 Section {
-                    ForEach(section.cards, id: \.card.id) { item in
+                    ForEach(entry.section.cards, id: \.card.id) { item in
                         row(item)
                     }
                 } header: {
-                    if section.boxId == 0 {
+                    if entry.section.boxId == 0 {
                         Text("Loose Cards")
                     } else {
-                        Text(section.box?.name ?? "")
+                        CollectionNameLabel(name: entry.section.box?.name ?? "", isLocked: entry.isLocked)
                     }
                 }
             }
@@ -90,14 +102,29 @@ struct CardPickerView: View {
         .accessibilityAddTraits(item.card.id == selectedCardId ? .isSelected : [])
     }
 
+    /// Two session states, because a picker opened with masked cards still lists collections as the live session does.
+    nonisolated static func sections(
+        _ database: PrayerDatabase, filter: CardListFilter, isCollectionListUnlocked: Bool, isSessionUnlocked: Bool
+    ) throws -> [PickerSection] {
+        try database.cardList(filter: filter, isSessionUnlocked: isSessionUnlocked).sections.compactMap { section in
+            guard !section.cards.isEmpty else { return nil }
+            guard let box = section.box else { return PickerSection(section: section, isLocked: false) }
+            return CollectionProtection.listed([box], isSessionUnlocked: isCollectionListUnlocked).first
+                .map { PickerSection(section: section, isLocked: $0.isLocked) }
+        }
+    }
+
     private func load() async {
         let database = database
         let isSessionUnlocked = isSessionUnlocked
+        let isCollectionListUnlocked = services.confidential.isUnlocked
         let filter = CardListFilter(searchText: searchText)
         let result = await Task.detached {
-            try? database.cardList(filter: filter, isSessionUnlocked: isSessionUnlocked)
+            try? Self.sections(
+                database, filter: filter, isCollectionListUnlocked: isCollectionListUnlocked,
+                isSessionUnlocked: isSessionUnlocked)
         }.value
         guard !Task.isCancelled else { return }
-        state = result.map { .loaded($0.sections) } ?? .failed
+        state = result.map { .loaded($0) } ?? .failed
     }
 }

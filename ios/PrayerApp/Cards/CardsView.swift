@@ -56,7 +56,10 @@ struct CardsView: View {
                     )
                 }
                 .sheet(isPresented: $isAddingCard, onDismiss: reload) {
-                    CardEditorView(card: nil, database: services.database, preferences: services.preferences) { _ in }
+                    CardEditorView(
+                        card: nil, database: services.database, preferences: services.preferences,
+                        isSessionUnlocked: isSessionUnlocked
+                    ) { _ in }
                 }
                 .sheet(item: $collectionEditor, onDismiss: reload) { target in
                     CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
@@ -82,7 +85,9 @@ struct CardsView: View {
             path = []
             if selection != nil { compactColumn = .detail }
         }
-        .onChange(of: collectionSelection) {
+        .onChange(of: collectionSelection) { _, chosen in
+            // A collection deleted or hidden from Manage Collections must not close that screen.
+            guard chosen != nil || selection != .manageCollections else { return }
             selection = nil
             path = []
         }
@@ -302,7 +307,7 @@ struct CardsView: View {
     private func destination(_ route: CardsRoute) -> some View {
         switch route {
         case .card(let id):
-            CardDetailView(cardId: id, onChange: reload, onClose: closeDetail)
+            CardDetailView(cardId: id, revision: listRevision, onChange: reload, onClose: closeDetail)
         case .prayer(let id):
             PrayerDetailView(prayerId: id, cardRoute: CardsRoute.card(id:), onChange: reload, onClose: closeDetail)
         case .manageCollections:
@@ -332,7 +337,7 @@ struct CardsView: View {
         } else {
             rootSections = CollectionRootSections()
         }
-        if let id = collectionSelection, case .success(let list) = load, !list.sections.contains(where: { $0.boxId == id }) {
+        if let id = collectionSelection, case .success = load, !rootSections.contains(id) {
             collectionSelection = nil
         }
         prayableCollectionIds = Set(
