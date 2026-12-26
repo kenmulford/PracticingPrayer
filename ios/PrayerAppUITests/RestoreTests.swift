@@ -51,7 +51,33 @@ final class RestoreTests: XCTestCase {
         let app = try openBackup(importing: repoRoot.appendingPathComponent("contracts/backup/maui-made.pcrd"))
         app.buttons["backup.restore"].firstMatch.tap()
         app.alerts.buttons["backup.restoreConfirm"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Home"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.alerts["Restore Complete"].waitForExistence(timeout: 20))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["Home"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Home"].firstMatch.isSelected)
+    }
+
+    func testWrongPassphraseThenRestoreWithoutProtectedCards() throws {
+        let app = try openBackup(importing: repoRoot.appendingPathComponent("ios/PrayerAppUITests/Fixtures/protected-backup.pcrd"))
+        app.buttons["backup.restore"].firstMatch.tap()
+        app.alerts.buttons["backup.restoreConfirm"].firstMatch.tap()
+
+        // No tap before typing: the sheet's field has focus when it opens.
+        let field = app.secureTextFields["backup.restorePassphraseField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.typeText("not the passphrase")
+        app.buttons["backup.restorePassphraseRestore"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["That passphrase isn't right. Nothing was replaced. Try again."]
+            .waitForExistence(timeout: 10))
+
+        app.buttons["backup.restoreWithoutProtected"].firstMatch.tap()
+
+        let alert = app.alerts["Restore Complete"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 20))
+        XCTAssertTrue(alert.staticTexts[
+            "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase."
+        ].exists)
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
     }
 }

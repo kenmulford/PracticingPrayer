@@ -11,6 +11,7 @@ extension ReminderScheduler: ReminderReconciling {}
 @Observable
 final class AppServices {
     enum Phase: Equatable { case opening, open, restoring, failed }
+    enum RestoreCompletion: Equatable { case everything, protectedCardsLeftOut }
     typealias OpenStep = @Sendable (String) throws -> (PrayerDatabase, Int)
     /// The live database couldn't be closed, so no file moved and the connection is still open.
     nonisolated struct CloseFailure: Error {}
@@ -31,6 +32,13 @@ final class AppServices {
     var prayerSession: PrayerSession?
     /// Lives here and not on `RestoreFlow`, because `didReplaceDatabase()` destroys the screen that owns the flow.
     var restoreFailed = false
+    var restoreCompletion: RestoreCompletion?
+    var showsRestoreCompletion: Bool {
+        get { restoreCompletion != nil }
+        set { if !newValue { restoreCompletion = nil } }
+    }
+    /// Every other prompt waits for this, so none covers or replaces the result alert.
+    var isShowingRestoreResult: Bool { restoreFailed || restoreCompletion != nil }
 
     @ObservationIgnored private var openedDatabase: PrayerDatabase?
     @ObservationIgnored let databasePath: String

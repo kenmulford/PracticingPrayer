@@ -574,7 +574,7 @@
     "Enter PIN" : {
 
     },
-    "Enter the backup passphrase" : {
+    "Everything in this backup was restored." : {
 
     },
     "Everything in this share is already on %@." : {
@@ -1012,13 +1012,10 @@
     "Restore Backup?" : {
 
     },
+    "Restore Complete" : {
+
+    },
     "Restore Failed" : {
-
-    },
-    "Restore complete" : {
-
-    },
-    "Restore complete. Protected cards weren't restored because the passphrase was wrong." : {
 
     },
     "Restore from Backup…" : {
@@ -1171,6 +1168,9 @@
     "The card shows as “Protected” until you unlock with Face ID or your passcode." : {
 
     },
+    "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase." : {
+
+    },
     "The shared prayer card file appears to be invalid." : {
 
     },
@@ -1221,9 +1221,6 @@
       }
     },
     "This backup includes confidential cards" : {
-
-    },
-    "This backup includes confidential cards protected by a passphrase. Enter it to restore them." : {
 
     },
     "This backup includes protected cards. Enter its passphrase to restore everything." : {

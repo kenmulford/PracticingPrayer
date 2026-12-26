@@ -94,6 +94,25 @@ private struct Harness {
             database: database, passphrase: passphrase, to: directory.appendingPathComponent("exports"))
     }
 
+    func backup(protectedPart: Data) throws -> URL {
+        try backup(of: fixtureCopy("long-upgraded.db"), confidential: protectedPart)
+    }
+
+    // Enough key rounds that the check is still running while a second restore gets to its sheet.
+    func slowProtectedExport() throws -> URL {
+        let empty = ConfidentialExportPayload(cards: [], prayers: [], interactions: [], tagJunctions: [])
+        return try backup(
+            protectedPart: ConfidentialBackupCrypto.encrypt(
+                empty.toJSON(), passphrase: passphrase, iterations: 3_000_000))
+    }
+
+    func startCheck() async throws -> Task<Void, Never> {
+        let check = Task { await flow.check(passphrase: passphrase) }
+        while !flow.isChecking, flow.isPromptingPassphrase { await Task.yield() }
+        try #require(flow.isChecking)
+        return check
+    }
+
     func hasCardTwo() throws -> Bool {
         try services.database.dbQueue.read { db in
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM PrayerCard WHERE Id = 2") == 1
@@ -177,6 +196,7 @@ private struct Harness {
         try harness.expectOriginalDataUntouched(generation: generation)
         #expect(harness.flow.failure == .invalidBackup)
         #expect(!harness.services.restoreFailed)
+        #expect(harness.services.restoreCompletion == nil)
     }
 
     @Test(arguments: [0, nil] as [Int64?])
@@ -189,6 +209,7 @@ private struct Harness {
 
         try harness.expectOriginalDataUntouched(generation: generation)
         #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreCompletion == nil)
         #expect(harness.flow.failure == nil)
     }
 
@@ -226,6 +247,7 @@ private struct Harness {
         let harness = try await Harness()
         await harness.flow.picked(.success(try harness.protectedExport()))
         #expect(harness.flow.phase == .promptingPassphrase)
+        #expect(harness.flow.isBusy)
     }
 
     @Test func validArchiveRestores() async throws {
@@ -238,6 +260,7 @@ private struct Harness {
         try #require(harness.services.phase == .open)
         #expect(harness.services.databaseGeneration == generation + 1)
         #expect(harness.services.restoreFailed == false)
+        #expect(harness.services.restoreCompletion == .everything)
         #expect(try harness.cardOneTitle() != "Original")
         #expect(!harness.exists(harness.preparedCopy))
         #expect(!harness.exists(harness.leftover))
@@ -269,12 +292,13 @@ private struct Harness {
         defer { try? setImmutable(false, harness.leftover.path) }
         let generation = harness.services.databaseGeneration
 
-        await harness.flow.restore(passphrase: nil)
+        await harness.flow.restore()
 
         try #require(harness.services.phase == .open)
         #expect(harness.services.databaseGeneration == generation + 1)
         #expect(try harness.cardOneTitle() == "Original")
         #expect(harness.services.restoreFailed)
+        #expect(harness.services.restoreCompletion == nil)
         #expect(!harness.exists(harness.preparedCopy))
         #expect(harness.flow.phase == .idle)
     }
@@ -335,7 +359,7 @@ private struct Harness {
         harness.flow.start()
         harness.flow.cancel()
         await harness.flow.picked(.failure(CocoaError(.userCancelled)))
-        await harness.flow.restore(passphrase: nil)
+        await harness.flow.restore()
 
         #expect(harness.services.databaseGeneration == generation)
         #expect(harness.services.phase == .open)
@@ -344,22 +368,148 @@ private struct Harness {
         #expect(harness.flow.failure == nil)
     }
 
-    @Test func wrongOrNoPassphraseRestoresMainOnly() async throws {
+    @Test func `Restore without protected cards reports them left out`() async throws {
         let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
         await harness.flow.picked(.success(try harness.protectedExport()))
-        await harness.flow.restore(passphrase: nil)
+
+        harness.flow.restoreWithoutProtected()
+        #expect(!harness.flow.isPromptingPassphrase)
+        #expect(harness.flow.isBusy)
+        #expect(harness.services.databaseGeneration == generation)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(try harness.cardOneTitle() != "Original")
         #expect(try harness.hasCardTwo() == false)
+        #expect(harness.services.restoreCompletion == .protectedCardsLeftOut)
         #expect(harness.flow.failure == nil)
         #expect(harness.flow.phase == .idle)
-        #expect(harness.flow.skippedProtectedCards == false)
     }
 
-    @Test func wrongPassphraseFlagsSkippedProtectedCards() async throws {
+    @Test func `Wrong passphrase replaces nothing and a right one then restores everything`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.protectedExport()))
+
+        await harness.flow.check(passphrase: "not the right passphrase")
+
+        #expect(harness.flow.isWrongPassphrase)
+        #expect(harness.flow.isPromptingPassphrase)
+        #expect(!harness.flow.isChecking)
+        #expect(harness.services.databaseGeneration == generation)
+        #expect(try harness.cardOneTitle() == "Original")
+
+        await harness.flow.check(passphrase: passphrase)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.services.databaseGeneration == generation + 1)
+        #expect(try harness.hasCardTwo())
+        #expect(harness.services.restoreCompletion == .everything)
+    }
+
+    @Test(arguments: [false, true])
+    func `Closing the sheet replaces nothing`(swiped: Bool) async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.protectedExport()))
+
+        if swiped {
+            harness.flow.isPromptingPassphrase = false
+        } else {
+            harness.flow.cancel()
+        }
+        await harness.flow.passphraseSheetDismissed()
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(!harness.flow.isBusy)
+        #expect(harness.flow.failure == nil)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test func `Late sheet dismissal keeps a new restore`() async throws {
         let harness = try await Harness()
         await harness.flow.picked(.success(try harness.protectedExport()))
-        await harness.flow.restore(passphrase: "not the right passphrase")
-        #expect(try harness.hasCardTwo() == false)
-        #expect(harness.flow.skippedProtectedCards)
+        harness.flow.cancel()
+        harness.flow.start()
+
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.flow.phase == .confirming)
+    }
+
+    @Test func `Check that ends after X restores nothing`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        let check = try await harness.startCheck()
+
+        harness.flow.cancel()
+        #expect(!harness.flow.isChecking)
+        await check.value
+        await harness.flow.passphraseSheetDismissed()
+
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test func `Check from a closed sheet leaves a new restore alone`() async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        await harness.flow.picked(.success(try harness.slowProtectedExport()))
+        let oldCheck = try await harness.startCheck()
+        harness.flow.cancel()
+        await harness.flow.picked(.success(try harness.protectedExport()))
+        try #require(harness.flow.isPromptingPassphrase)
+
+        await oldCheck.value
+
+        #expect(harness.flow.isPromptingPassphrase)
+        #expect(!harness.flow.isWrongPassphrase)
+        #expect(harness.services.databaseGeneration == generation)
+        #expect(try harness.cardOneTitle() == "Original")
+    }
+
+    @Test(arguments: [false, true])
+    func `Damaged protected part replaces nothing`(decrypts: Bool) async throws {
+        let harness = try await Harness()
+        try harness.markOriginalData()
+        let generation = harness.services.databaseGeneration
+        let damaged = decrypts
+            ? try ConfidentialBackupCrypto.encrypt("not a payload", passphrase: passphrase)
+            : Data([1, 2, 3])
+        await harness.flow.picked(.success(try harness.backup(protectedPart: damaged)))
+
+        await harness.flow.check(passphrase: passphrase)
+
+        #expect(!harness.flow.isPromptingPassphrase)
+        #expect(!harness.flow.isWrongPassphrase)
+        // The alert waits for the sheet to close.
+        #expect(harness.flow.failure == nil)
+        await harness.flow.passphraseSheetDismissed()
+
+        #expect(harness.flow.failure == .invalidBackup)
+        try harness.expectOriginalDataUntouched(generation: generation)
+        #expect(harness.services.restoreCompletion == nil)
+    }
+
+    @Test func `OK clears the restore result`() async throws {
+        let harness = try await Harness()
+        await harness.flow.picked(.success(mauiBackup))
+        #expect(harness.services.showsRestoreCompletion)
+        #expect(harness.services.isShowingRestoreResult)
+
+        harness.services.showsRestoreCompletion = false
+
+        #expect(harness.services.restoreCompletion == nil)
+        #expect(!harness.services.isShowingRestoreResult)
+        harness.services.restoreFailed = true
+        #expect(harness.services.isShowingRestoreResult)
     }
 
     @Test func `Protected cards that cannot be added are reported`() async throws {
@@ -370,9 +520,10 @@ private struct Harness {
         let archive = try harness.backup(of: harness.fixtureCopy("long-upgraded.db"), confidential: blob)
 
         await harness.flow.picked(.success(archive))
-        await harness.flow.restore(passphrase: passphrase)
+        await harness.flow.check(passphrase: passphrase)
+        await harness.flow.passphraseSheetDismissed()
 
-        #expect(harness.flow.skippedProtectedCards)
+        #expect(harness.services.restoreCompletion == .protectedCardsLeftOut)
         #expect(!harness.services.restoreFailed)
         #expect(try harness.hasCardTwo())
     }
@@ -395,9 +546,12 @@ private struct Harness {
     @Test func correctPassphraseRestoresConfidential() async throws {
         let harness = try await Harness()
         await harness.flow.picked(.success(try harness.protectedExport()))
-        await harness.flow.restore(passphrase: passphrase)
+        await harness.flow.check(passphrase: passphrase)
+        // SwiftUI may write false back for a close the flow started, which must not cancel.
+        harness.flow.isPromptingPassphrase = false
+        await harness.flow.passphraseSheetDismissed()
         #expect(try harness.hasCardTwo())
         #expect(harness.flow.failure == nil)
-        #expect(harness.flow.skippedProtectedCards == false)
+        #expect(harness.services.restoreCompletion == .everything)
     }
 }

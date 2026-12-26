@@ -6,18 +6,23 @@ import SwiftUI
 
 @Observable
 final class RestoreFlow {
-    enum Phase: Equatable { case idle, confirming, picking, promptingPassphrase, restoring }
+    /// `readyToRestore` and `damagedBackup` close the sheet and wait for its `onDismiss`.
+    enum Phase: Equatable {
+        case idle, confirming, picking, promptingPassphrase, readyToRestore, damagedBackup, restoring
+    }
     enum Failure: Equatable { case invalidBackup }
 
     private(set) var phase: Phase = .idle
     var failure: Failure?
+    private(set) var isWrongPassphrase = false
+    private var pendingCheck: Task<ConfidentialExportPayload, any Error>?
 
     @ObservationIgnored private let services: AppServices
     @ObservationIgnored private let importDirectory: URL
     @ObservationIgnored private let freeSpace: @Sendable (URL) -> Int64?
     @ObservationIgnored private var stagedArchive: URL?
     @ObservationIgnored private var confidentialBlob: Data?
-    @ObservationIgnored private(set) var skippedProtectedCards = false
+    @ObservationIgnored private var checkedCards: ConfidentialExportPayload?
 
     private nonisolated static let log = Logger(subsystem: "com.multithreadedllc.prayercards", category: "Backup")
 
@@ -34,6 +39,13 @@ final class RestoreFlow {
     }
 
     var isBusy: Bool { phase != .idle }
+
+    var isChecking: Bool { pendingCheck != nil }
+
+    var isPromptingPassphrase: Bool {
+        get { phase == .promptingPassphrase }
+        set { if !newValue, phase == .promptingPassphrase { cancel() } }
+    }
 
     func start() {
         phase = .confirming
@@ -78,7 +90,7 @@ final class RestoreFlow {
             stagedArchive = staged
             confidentialBlob = blob
             if blob == nil {
-                await restore(passphrase: nil)
+                await restore()
             } else {
                 phase = .promptingPassphrase
             }
@@ -88,7 +100,50 @@ final class RestoreFlow {
         }
     }
 
-    func restore(passphrase: String?) async {
+    /// Only decodes the protected part, so nothing is replaced whatever the passphrase is.
+    func check(passphrase: String) async {
+        guard phase == .promptingPassphrase, pendingCheck == nil, let blob = confidentialBlob else { return }
+        isWrongPassphrase = false
+        let check = Task.detached { try ConfidentialBackupImporter.decode(blob, passphrase: passphrase) }
+        pendingCheck = check
+        let result = await check.result
+        // X, a swipe or a newer restore has dropped this check, so its late result changes nothing.
+        guard pendingCheck == check else { return }
+        pendingCheck = nil
+        switch result {
+        case .success(let cards):
+            checkedCards = cards
+            phase = .readyToRestore
+        case .failure(ConfidentialBackupError.authenticationFailed):
+            isWrongPassphrase = true
+        case .failure(let error):
+            Self.log.error("Protected part unreadable: \(error.localizedDescription, privacy: .public)")
+            phase = .damagedBackup
+        }
+    }
+
+    func restoreWithoutProtected() {
+        guard phase == .promptingPassphrase, pendingCheck == nil else { return }
+        phase = .readyToRestore
+    }
+
+    // The next step starts here, because iOS drops a presentation that starts while the sheet is closing.
+    func passphraseSheetDismissed() async {
+        switch phase {
+        case .readyToRestore:
+            await restore()
+        case .damagedBackup:
+            discardStaged()
+            phase = .idle
+            failure = .invalidBackup
+        case .promptingPassphrase:
+            cancel()
+        case .idle, .confirming, .picking, .restoring:
+            break
+        }
+    }
+
+    func restore() async {
         guard let archive = stagedArchive else { phase = .idle; return }
         phase = .restoring
         defer {
@@ -97,13 +152,8 @@ final class RestoreFlow {
         }
         services.beginRestore()
         AccessibilityNotification.Announcement(String(localized: "Restoring")).post()
-        var payload: ConfidentialExportPayload?
-        if let passphrase, let blob = confidentialBlob {
-            payload = try? await Task.detached { try ConfidentialBackupImporter.decode(blob, passphrase: passphrase) }.value
-        }
-        let confidential = payload
-        // Only a passphrase the user entered counts as wrong; cancelling the prompt keeps the plain message.
-        let decodeFailed = passphrase != nil && confidentialBlob != nil && payload == nil
+        let confidential = checkedCards
+        let hasProtectedPart = confidentialBlob != nil
         let databaseURL = URL(fileURLWithPath: services.databasePath)
         let freeSpace = freeSpace
         let prepared: BackupPrepareResult
@@ -124,11 +174,11 @@ final class RestoreFlow {
             }
             return
         }
-        var restored = false
+        var completion: AppServices.RestoreCompletion?
         do {
             try await services.replaceDatabase(with: prepared.copyURL)
-            skippedProtectedCards = decodeFailed || prepared.protectedCardsLeftOut
-            restored = true
+            let leftOut = hasProtectedPart && (confidential == nil || prepared.protectedCardsLeftOut)
+            completion = leftOut ? .protectedCardsLeftOut : .everything
         } catch is AppServices.CloseFailure {
             // Nothing closed or moved, so there is nothing to reset.
             services.restoreFailed = true
@@ -140,14 +190,10 @@ final class RestoreFlow {
         // The swap closed the old connection even when it threw. The tabs are rebuilt from here because a
         // view callback never runs when the restore finishes before the view it hangs on appears.
         services.didReplaceDatabase()
+        // No await since the reopen, so no waiting prompt can present ahead of the result.
+        services.restoreCompletion = completion
         if services.phase == .open {
             services.reconcileReminders()
-            if restored {
-                let message = skippedProtectedCards
-                    ? String(localized: "Restore complete. Protected cards weren't restored because the passphrase was wrong.")
-                    : String(localized: "Restore complete")
-                AccessibilityNotification.Announcement(message).post()
-            }
         }
     }
 
@@ -159,5 +205,9 @@ final class RestoreFlow {
         if let stagedArchive { try? FileManager.default.removeItem(at: stagedArchive) }
         stagedArchive = nil
         confidentialBlob = nil
+        checkedCards = nil
+        pendingCheck?.cancel()
+        pendingCheck = nil
+        isWrongPassphrase = false
     }
 }

@@ -123,6 +123,7 @@ struct PassphraseSheet: View {
                     .foregroundStyle(isChecking ? Color.secondary : Color(.errorRed))
             }
             .disabled(isChecking)
+            .accessibilityIdentifier("backup.restoreWithoutProtected")
         } footer: {
             Text("Replaces all your current data, including protected cards, with everything else in this backup.")
         }
