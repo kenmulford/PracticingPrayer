@@ -76,21 +76,9 @@ final class FoldSheetUITests: XCTestCase {
     // MARK: - Hinge
 
     @MainActor
-    private func setHinge(_ angle: CGFloat, _ app: XCUIApplication) {
-        let window = app.windows.firstMatch
-        let before = window.frame.size
-        XCUIDevice.shared.hinge?.angle = angle
-        let deadline = Date().addingTimeInterval(10)
-        while window.frame.size == before, Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertNotEqual(window.frame.size, before, "the hinge did not change the display")
-        // The new layout settles after the window has its size, and an early read would see the old one.
-        Thread.sleep(forTimeInterval: 1)
-    }
-
-    @MainActor
     private func unfoldThenFold(_ app: XCUIApplication, expecting expectations: () -> Void) {
         for angle in [CGFloat.pi, 0] {
-            setHinge(angle, app)
+            app.setHinge(angle)
             expectations()
         }
     }
@@ -103,7 +91,7 @@ final class FoldSheetUITests: XCTestCase {
     ) {
         var text = field.value as? String ?? ""
         for (angle, keystroke) in zip([CGFloat.pi, 0], keystrokes) {
-            setHinge(angle, app)
+            app.setHinge(angle)
             expect(field, text)
             expectations()
             field.typeText(keystroke)
@@ -417,7 +405,7 @@ final class FoldSheetUITests: XCTestCase {
     @MainActor
     func testCardEditorKeptThroughHalfFoldHeldTall() throws {
         let app = try launch(.cards)
-        setHinge(.pi, app)
+        app.setHinge(.pi)
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.5)
         openCardPage(app, from: .cards)

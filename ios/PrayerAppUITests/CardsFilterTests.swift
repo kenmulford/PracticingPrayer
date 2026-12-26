@@ -113,18 +113,6 @@ final class CardsFilterTests: XCTestCase {
         XCTAssertTrue(collectionRow(app, "Archived").waitForExistence(timeout: 20), "collections list did not load")
     }
 
-    /// A match in the first column only, because the second column shows the selected collection's cards too.
-    private func inFirstColumn(_ app: XCUIApplication, labelStartingWith prefix: String) -> XCUIElement {
-        let column = app.collectionViews
-            .containing(
-                NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' OR label BEGINSWITH 'Loose Cards · '")
-            )
-            .firstMatch
-        XCTAssertTrue(column.waitForExistence(timeout: 5), "first column missing")
-        return column.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-    }
-
     private func filterButton(_ app: XCUIApplication) -> XCUIElement {
         app.buttons["Filter"].firstMatch
     }
@@ -172,8 +160,8 @@ final class CardsFilterTests: XCTestCase {
         rows.element(boundBy: index).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
 
         XCTAssertTrue(subtitle(app, names[0]).waitForExistence(timeout: 10))
-        XCTAssertTrue(inFirstColumn(app, labelStartingWith: "Alpha \(test)").exists)
-        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "Beta \(test)").exists)
+        XCTAssertTrue(app.inFirstColumn(labelStartingWith: "Alpha \(test)").exists)
+        XCTAssertFalse(app.inFirstColumn(labelStartingWith: "Beta \(test)").exists)
         XCTAssertEqual(
             openMenu(app).count, menuOrder(adding: names).count + 1,
             "an active filter adds Clear Filter as the first row")
@@ -184,7 +172,7 @@ final class CardsFilterTests: XCTestCase {
         let names = ["TagA \(test)", "TagB \(test)"]
         let app = launch(database: try prepareDatabase(twoTaggedCards(test)), arguments: seeded("7"))
         XCTAssertTrue(subtitle(app, names[0]).waitForExistence(timeout: 10))
-        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "Beta \(test)").exists)
+        XCTAssertFalse(app.inFirstColumn(labelStartingWith: "Beta \(test)").exists)
 
         let rows = openMenu(app)
         XCTAssertEqual(rows.count, menuOrder(adding: names).count + 1)

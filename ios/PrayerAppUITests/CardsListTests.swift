@@ -94,18 +94,6 @@ final class CardsListTests: XCTestCase {
         XCTAssertTrue(collectionRow(app, "Archived").waitForExistence(timeout: 20), "collections list did not load")
     }
 
-    /// A match in the first column only, because the second column shows the selected collection's cards too.
-    private func inFirstColumn(_ app: XCUIApplication, labelStartingWith prefix: String) -> XCUIElement {
-        let column = app.collectionViews
-            .containing(
-                NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' OR label BEGINSWITH 'Loose Cards · '")
-            )
-            .firstMatch
-        XCTAssertTrue(column.waitForExistence(timeout: 5), "first column missing")
-        return column.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-    }
-
     // MARK: - Tests
 
     func testSectionsInOrderWithFavoritesFirst() throws {
@@ -161,17 +149,17 @@ final class CardsListTests: XCTestCase {
         let database = try prepareDatabase([insertCard("SearchNeedleCard")])
         let app = launch(database: database, arguments: standardArguments())
         waitForList(app)
-        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "SearchNeedleCard").exists)
+        XCTAssertFalse(app.inFirstColumn(labelStartingWith: "SearchNeedleCard").exists)
 
         let search = app.searchFields["Search Cards"]
         search.tap()
         search.typeText("Needle")
-        XCTAssertTrue(inFirstColumn(app, labelStartingWith: "SearchNeedleCard").waitForExistence(timeout: 5))
-        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "General").exists)
+        XCTAssertTrue(app.inFirstColumn(labelStartingWith: "SearchNeedleCard").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.inFirstColumn(labelStartingWith: "General").exists)
 
         app.buttons["Clear text"].tap()
         XCTAssertTrue(collectionRow(app, "Archived").waitForExistence(timeout: 5))
-        XCTAssertFalse(inFirstColumn(app, labelStartingWith: "SearchNeedleCard").exists)
+        XCTAssertFalse(app.inFirstColumn(labelStartingWith: "SearchNeedleCard").exists)
     }
 
     func testRegularWidthOpensOnFirstCollection() throws {

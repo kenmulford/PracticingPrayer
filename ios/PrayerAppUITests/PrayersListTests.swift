@@ -246,18 +246,6 @@ final class PrayersListTests: XCTestCase {
     }
 
     @MainActor
-    private func setHinge(_ angle: CGFloat, _ app: XCUIApplication) {
-        let window = app.windows.firstMatch
-        let before = window.frame.size
-        XCUIDevice.shared.hinge?.angle = angle
-        let deadline = Date().addingTimeInterval(10)
-        while window.frame.size == before, Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertNotEqual(window.frame.size, before, "the hinge did not change the display")
-        // The new layout settles after the window has its size, and an early read would see the old one.
-        Thread.sleep(forTimeInterval: 1)
-    }
-
-    @MainActor
     private func listRow(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
@@ -284,7 +272,7 @@ final class PrayersListTests: XCTestCase {
         let test = "HeldWide"
         let title = "Wide Prayer \(test)"
         let app = try launchClosedDuo(test, prayer: title)
-        setHinge(.pi, app)
+        app.setHinge(.pi)
         let row = listRow(app, title)
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         let empty = app.staticTexts["Select a Prayer"]
@@ -305,7 +293,7 @@ final class PrayersListTests: XCTestCase {
         let test = "HeldTall"
         let title = "Tall Prayer \(test)"
         let app = try launchClosedDuo(test, prayer: title)
-        setHinge(.pi, app)
+        app.setHinge(.pi)
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.5)
         // Flat and half folded share one window size, so `setHinge` can't move between them.
@@ -338,27 +326,27 @@ final class PrayersListTests: XCTestCase {
         let link = cardLink(app, test)
         XCTAssertTrue(row.waitForExistence(timeout: 20))
 
-        setHinge(.pi, app)
-        setHinge(0, app)
+        app.setHinge(.pi)
+        app.setHinge(0)
         XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "no prayer was open, so the list shows")
         XCTAssertFalse(link.exists)
 
         row.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 10))
-        setHinge(.pi, app)
-        setHinge(0, app)
+        app.setHinge(.pi)
+        app.setHinge(0)
         XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the prayer opened closed is gone")
 
         app.buttons["BackButton"].firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable)
-        setHinge(.pi, app)
-        setHinge(0, app)
+        app.setHinge(.pi)
+        app.setHinge(0)
         XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "Back left a prayer open")
         XCTAssertFalse(link.exists)
-        setHinge(.pi, app)
+        app.setHinge(.pi)
         row.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 10))
-        setHinge(0, app)
+        app.setHinge(0)
         XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the prayer opened unfolded is gone")
     }
 
@@ -374,7 +362,7 @@ final class PrayersListTests: XCTestCase {
         field.typeText(title)
 
         for angle in [CGFloat.pi, 0] {
-            setHinge(angle, app)
+            app.setHinge(angle)
             XCTAssertEqual(searchField(app).value as? String, title)
             XCTAssertTrue(segment(app, "All").waitForExistence(timeout: 10))
             XCTAssertTrue(segment(app, "All").isSelected, "the segment changed")
@@ -394,7 +382,7 @@ final class PrayersListTests: XCTestCase {
         field.typeText("Typed")
 
         for angle in [CGFloat.pi, 0] {
-            setHinge(angle, app)
+            app.setHinge(angle)
             XCTAssertTrue(field.waitForExistence(timeout: 10), "editor closed")
             XCTAssertEqual(field.value as? String, "Typed")
         }
