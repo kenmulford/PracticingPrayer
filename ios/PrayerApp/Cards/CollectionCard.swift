@@ -135,26 +135,32 @@ private struct CollectionCardHeader: View {
     @ViewBuilder
     private var name: some View {
         if content.isLocked {
-            symbol("lock.fill", .secondaryText)
+            CardSymbol(systemName: "lock.fill", color: .secondaryText)
         }
         Text(verbatim: content.name)
             .font(.title3.bold())
         if content.isHidden {
-            symbol("eye.slash", .secondaryText)
+            CardSymbol(systemName: "eye.slash", color: .secondaryText)
         }
         if content.isFavorite {
-            symbol("star.fill", .favoriteStar)
+            CardSymbol(systemName: "star.fill", color: .favoriteStar)
         }
     }
 
     @ViewBuilder
     private var arrow: some View {
         if showsArrow {
-            symbol("chevron.forward", .secondaryText)
+            CardSymbol(systemName: "chevron.forward", color: .secondaryText)
         }
     }
+}
 
-    private func symbol(_ systemName: String, _ color: Color) -> some View {
+/// A symbol on a card, which stops growing where the words beside it need the width.
+struct CardSymbol: View {
+    let systemName: String
+    let color: Color
+
+    var body: some View {
         Image(systemName: systemName)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(color)

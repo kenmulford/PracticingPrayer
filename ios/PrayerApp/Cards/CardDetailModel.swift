@@ -12,6 +12,8 @@ final class CardDetailModel {
     private(set) var card: PrayerCardRecord?
     private(set) var collectionName = ""
     private(set) var isProtected = false
+    private(set) var isHiddenCard = false
+    private(set) var lastPrayed: Date?
     private(set) var isMutating = false
     var searchText = ""
     var errorMessage: String?
@@ -65,6 +67,8 @@ final class CardDetailModel {
             card = record
             isProtected = !ShareItemBuilder.isShareable(record, box: section.box)
             collectionName = isHidden(section.box) ? "" : section.box?.name ?? String(localized: "Loose Cards")
+            isHiddenCard = ProtectionPolicy.effectiveMode(of: record, box: section.box) == .hidden
+            lastPrayed = try database.lastPrayed(cardId: cardId)
 
             let all = try PrayerStore(database: database).prayers(cardId: cardId).map(\.record)
             prayerCount = all.count

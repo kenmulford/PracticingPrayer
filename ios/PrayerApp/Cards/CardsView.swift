@@ -306,7 +306,9 @@ struct CardsView: View {
     private func destination(_ route: CardsRoute) -> some View {
         switch route {
         case .card(let id):
-            CardDetailView(cardId: id, revision: listRevision, onChange: reload, onClose: closeDetail)
+            CardDetailView(
+                cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
+                onClose: closeDetail)
         case .prayer(let id):
             PrayerDetailView(prayerId: id, cardRoute: CardsRoute.card(id:), onChange: reload, onClose: closeDetail)
         }

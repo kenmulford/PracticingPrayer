@@ -2,8 +2,9 @@ import PrayerKit
 import SwiftUI
 import TipKit
 
-struct CardDetailView: View {
+struct CardDetailView<PrayerLink: Hashable>: View {
     let cardId: Int64
+    let prayerRoute: (Int64) -> PrayerLink
     var revision = 0
     let onChange: () -> Void
     let onClose: () -> Void
@@ -14,7 +15,7 @@ struct CardDetailView: View {
     var body: some View {
         Group {
             if let model {
-                CardDetailContent(model: model, onChange: onChange, onClose: onClose)
+                CardDetailContent(model: model, prayerRoute: prayerRoute, onChange: onChange, onClose: onClose)
             } else {
                 Color.clear
             }
@@ -39,54 +40,180 @@ struct CardDetailView: View {
     }
 }
 
-private struct CardDetailContent: View {
+/// The first row of an opened card. VoiceOver reads it as one heading.
+struct CardDetailHeader: View {
+    let name: String
+    let isHidden: Bool
+    let isFavorite: Bool
+    /// Empty when the collection's name is withheld.
+    let collectionName: String
+    let lastPrayed: Date?
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let prayed = Self.lastPrayedText(
+            lastPrayed, now: .now, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        VStack(alignment: .leading, spacing: 0) {
+            if dynamicTypeSize.isAccessibilitySize {
+                nameLine
+                collectionLine
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        nameLine
+                        Spacer(minLength: 0)
+                        collectionLine
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        nameLine
+                        collectionLine
+                    }
+                }
+            }
+            Text(prayed)
+                .font(.subheadline)
+                .foregroundStyle(.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            Self.voiceOverLabel(
+                name: name, isHidden: isHidden, isFavorite: isFavorite, collectionName: collectionName,
+                lastPrayed: prayed))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var nameLine: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(verbatim: name)
+                .font(.title2.bold())
+            if isHidden {
+                CardSymbol(systemName: "eye.slash", color: .secondaryText)
+            }
+            if isFavorite {
+                CardSymbol(systemName: "star.fill", color: .favoriteStar)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var collectionLine: some View {
+        if !collectionName.isEmpty {
+            Text(verbatim: collectionName)
+                .font(.subheadline)
+                .foregroundStyle(.secondaryText)
+        }
+    }
+
+    static func lastPrayedText(
+        _ date: Date?, now: Date, isAccessibilitySize: Bool, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        guard let date else { return String(localized: "Not prayed yet") }
+        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            .month(isAccessibilitySize ? .abbreviated : .wide)
+            .day()
+        if !calendar.isDate(date, equalTo: now, toGranularity: .year) { style = style.year() }
+        let day = date.formatted(style)
+        return isAccessibilitySize ? String(localized: "Prayed \(day)") : String(localized: "Last prayed \(day)")
+    }
+
+    static func voiceOverLabel(
+        name: String, isHidden: Bool, isFavorite: Bool, collectionName: String, lastPrayed: String
+    ) -> String {
+        var parts = [name]
+        if isHidden { parts.append(String(localized: "Hidden")) }
+        if isFavorite { parts.append(String(localized: "Favorite")) }
+        if !collectionName.isEmpty { parts.append(collectionName) }
+        parts.append(lastPrayed)
+        return parts.joined(separator: ", ")
+    }
+
+    nonisolated static func hasScrolledAway(offset: CGFloat, headerBottom: CGFloat) -> Bool {
+        headerBottom > 0 && offset >= headerBottom
+    }
+}
+
+private struct CardDetailContent<PrayerLink: Hashable>: View {
     let model: CardDetailModel
+    let prayerRoute: (Int64) -> PrayerLink
     let onChange: () -> Void
     let onClose: () -> Void
 
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isMoving = false
     @State private var prayScope: PrayerTimeScope?
     @State private var confirmArchive = false
     @State private var confirmDelete = false
     @State private var prayerToDelete: PrayerRequestRecord?
+    @State private var showsAnswered = false
+    @State private var tipHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var isHeaderScrolledAway = false
 
     private var isSearching: Bool {
         !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    // Where the header row ends in the list's content, measured from the parts above it.
+    private var headerBottom: CGFloat {
+        guard headerHeight > 0 else { return 0 }
+        let insets = IndexCardRow.pick(isHeader: true, isFirst: true, isLast: false)
+            .contentInsets(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, isInCollection: false)
+        // 14 pt is the list's space between the tip's section and the card's.
+        let aboveCard = model.prayerCount > 0 && addPrayerTip != nil ? tipHeight + 14 : 0
+        return aboveCard + insets.top + headerHeight + insets.bottom
+    }
+
     var body: some View {
         List {
-            if model.prayerCount > 0 { addPrayerTipView }
-            if !model.activePrayers.isEmpty {
-                Section {
+            if let card = model.card {
+                // Modifiers on an empty view would still make a row, so the tip is unwrapped here.
+                if model.prayerCount > 0, let tip = addPrayerTip {
+                    TipView(tip, arrowEdge: .top)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tipHeight = $0 }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listSectionSeparator(.hidden)
+                }
+                IndexCard {
+                    CardDetailHeader(
+                        name: card.title, isHidden: model.isHiddenCard, isFavorite: card.isFavorite,
+                        collectionName: model.collectionName, lastPrayed: model.lastPrayed
+                    )
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                } lines: {
                     ForEach(model.activePrayers, id: \.id) { prayerRow($0) }
-                } header: {
-                    Text("Prayers")
-                        .foregroundStyle(.secondaryText)
-                        .accessibilityAddTraits(.isHeader)
+                    if !model.answeredPrayers.isEmpty {
+                        AnsweredPrayersDisclosure(prayers: model.answeredPrayers, isExpanded: $showsAnswered) {
+                            prayerRow($0)
+                        }
+                    }
                 }
-            }
-            if !model.answeredPrayers.isEmpty {
-                Section {
-                    AnsweredPrayersDisclosure(prayers: model.answeredPrayers) { prayerRow($0) }
-                }
-            }
-            if model.isSystem {
-                Section {} footer: {
-                    Text("This is the Quick Add card, so it can't be edited, favorited, archived, or deleted.")
-                        .foregroundStyle(.secondaryText)
-                }
+                rowsBelowCard
             }
         }
-        .overlay { emptyState }
+        .indexCardList()
+        .onScrollGeometryChange(for: Bool.self) { [headerBottom] geometry in
+            CardDetailHeader.hasScrolledAway(
+                offset: geometry.contentOffset.y + geometry.contentInsets.top, headerBottom: headerBottom)
+        } action: { _, isScrolledAway in
+            isHeaderScrolledAway = isScrolledAway
+        }
+        .bottomFade { prayButton }
+        // A pushed prayer's Back button reads this title, and the principal toolbar item draws over it.
         .navigationTitle(model.card?.title ?? "")
         .prayerTimeStart($prayScope)
-        .pageSubtitle(model.collectionName)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: searchBinding, prompt: Text("Search Prayers"))
         .toolbar { toolbar }
+        // The session's cover leaves the page in place, so nothing else reads the date it wrote.
+        .onChange(of: services.prayerSession == nil) { _, isOver in
+            if isOver { model.load() }
+        }
         .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
             if !isUnlocked && model.isProtected {
                 onClose()
@@ -150,6 +277,15 @@ private struct CardDetailContent: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // A name that does not fit on one line is left out, not cut off.
+        ToolbarItem(placement: .principal) {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: isHeaderScrolledAway ? model.card?.title ?? "" : "")
+                    .font(.headline)
+                    .lineLimit(1)
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
         if #available(iOS 27, *) {
             ToolbarItemGroup(placement: .topBarTrailing) { toolbarButtons }
                 .visibilityPriority(.high)
@@ -160,10 +296,6 @@ private struct CardDetailContent: View {
 
     @ViewBuilder
     private var toolbarButtons: some View {
-        Button("Pray", image: .prayingHands) {
-            if let id = model.card?.id { prayScope = .cards([id]) }
-        }
-        .disabled(!model.canPray)
         Button(action: addPrayer) {
             Label("New Prayer", systemImage: "plus")
         }
@@ -193,12 +325,36 @@ private struct CardDetailContent: View {
         .disabled(model.isMutating)
     }
 
+    // MARK: - Pray
+
+    private var prayButton: some View {
+        Button {
+            if let id = model.card?.id { prayScope = .cards([id]) }
+        } label: {
+            Label("Pray", image: .prayingHands)
+                // The custom symbol vanishes from a button at accessibility sizes without this.
+                .imageScale(.medium)
+                .bold()
+                .frame(maxWidth: .infinity)
+                .prominentLabel()
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .disabled(!model.canPray)
+        // A split view also shows the collection's Pray.
+        .accessibilityIdentifier("CardDetail_PrayButton")
+    }
+
     // MARK: - Rows
 
     private func prayerRow(_ prayer: PrayerRequestRecord) -> some View {
-        NavigationLink(value: CardsRoute.prayer(id: prayer.id)) {
+        NavigationLink(value: prayerRoute(prayer.id)) {
             PrayerRow(prayer: prayer)
         }
+        // The system's arrow keeps growing with the text size, so the row draws its own.
+        .navigationLinkIndicatorVisibility(.hidden)
+        .indexCardControl()
         .swipeActions(edge: .leading) { statusButton(prayer) }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) { prayerToDelete = prayer }
@@ -229,11 +385,11 @@ private struct CardDetailContent: View {
         }
     }
 
-    @ViewBuilder
-    private var emptyState: some View {
-        if model.prayerCount == 0 {
-            VStack {
-                addPrayerTipView.padding(.horizontal)
+    // Rows and not an overlay, so none of them covers the header card.
+    private var rowsBelowCard: some View {
+        Section {
+            if model.prayerCount == 0 {
+                if let tip = addPrayerTip { TipView(tip, arrowEdge: .top) }
                 ContentUnavailableView {
                     Label("No Prayers", systemImage: "list.bullet")
                 } description: {
@@ -242,10 +398,20 @@ private struct CardDetailContent: View {
                 } actions: {
                     PageActionButton(title: "New Prayer", action: addPrayer)
                 }
+                // A row's default button style makes the whole row the button.
+                .buttonStyle(.borderless)
+            } else if isSearching && model.activePrayers.isEmpty && model.answeredPrayers.isEmpty {
+                PageSearchEmptyState(text: model.searchText)
             }
-        } else if isSearching && model.activePrayers.isEmpty && model.answeredPrayers.isEmpty {
-            PageSearchEmptyState(text: model.searchText)
+            if model.isSystem {
+                Text("This is the Quick Add card, so it can't be edited, favorited, archived, or deleted.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondaryText)
+            }
         }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Helpers
@@ -259,11 +425,8 @@ private struct CardDetailContent: View {
         DetailPageActions(reload: refresh, close: onClose)
     }
 
-    @ViewBuilder
-    private var addPrayerTipView: some View {
-        if let tip = services.onboarding.tips.currentTip as? AddPrayerTip {
-            TipView(tip, arrowEdge: .top)
-        }
+    private var addPrayerTip: AddPrayerTip? {
+        services.onboarding.tips.currentTip as? AddPrayerTip
     }
 
     private func perform(_ action: () -> Void) {

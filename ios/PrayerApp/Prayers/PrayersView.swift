@@ -105,7 +105,7 @@ struct PrayersView: View {
         case .prayer(let id):
             PrayerDetailView(prayerId: id, cardRoute: PrayersRoute.card(id:), onChange: reload, onClose: closeDetail)
         case .card(let id):
-            CardDetailView(cardId: id, onChange: reload, onClose: closeDetail)
+            CardDetailView(cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload, onClose: closeDetail)
         }
     }
 

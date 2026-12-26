@@ -38,6 +38,9 @@
     "%@, locked" : {
 
     },
+    "%lld Answered" : {
+
+    },
     "%lld Selected" : {
 
     },
@@ -375,6 +378,9 @@
     "Close" : {
 
     },
+    "Collapsed" : {
+
+    },
     "Collection" : {
 
     },
@@ -614,6 +620,9 @@
     "Existing Card" : {
 
     },
+    "Expanded" : {
+
+    },
     "Export your prayer data to a file you can restore on another device." : {
 
     },
@@ -699,6 +708,9 @@
 
     },
     "Last Prayed" : {
+
+    },
+    "Last prayed %@" : {
 
     },
     "Let's set up your first prayer card." : {
@@ -850,6 +862,9 @@
     "None Selected" : {
 
     },
+    "Not prayed yet" : {
+
+    },
     "Not Yet" : {
 
     },
@@ -948,6 +963,9 @@
 
     },
     "Prayed" : {
+
+    },
+    "Prayed %@" : {
 
     },
     "Prayer %lld" : {

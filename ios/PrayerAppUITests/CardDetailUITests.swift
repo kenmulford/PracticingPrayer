@@ -31,19 +31,15 @@ final class CardDetailUITests: XCTestCase {
         return copy
     }
 
-    private func launch(database: URL, arguments: [String]) -> XCUIApplication {
+    private func launch(database: URL, arguments: [String], tab name: String = "Cards") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = database.path
         app.launchArguments = arguments
         app.launch()
-        openCardsTab(app)
-        return app
-    }
-
-    private func openCardsTab(_ app: XCUIApplication) {
-        let tab = app.cardsTab
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "Cards tab missing")
+        let tab = app.tabBars.buttons[name].exists ? app.tabBars.buttons[name] : app.buttons[name].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), "\(name) tab missing")
         tab.tap()
+        return app
     }
 
     private func standardArguments(showTip: Bool = false) -> [String] {
@@ -79,6 +75,30 @@ final class CardDetailUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, labelStartingWith prefix: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    private func headerLabel(_ card: String, in collection: String = "Loose Cards") -> String {
+        "\(card), \(collection), Not prayed yet"
+    }
+
+    private func header(_ app: XCUIApplication, _ card: String, in collection: String = "Loose Cards") -> XCUIElement {
+        element(app, label: headerLabel(card, in: collection))
+    }
+
+    /// From a prayer's page: opens its card, opens the prayer again from its line, and goes back to the card.
+    private func openPrayerFromCardLine(_ app: XCUIApplication, card: String, prayer: String) {
+        let cardRow = element(app, labelStartingWith: "Card, \(card)")
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 10), "Card row missing")
+        cardRow.tap()
+        XCTAssertTrue(header(app, card).waitForExistence(timeout: 10), "card header missing")
+        // A split view also lists the prayer, so look only in the card page's list.
+        let line = app.collectionViews.containing(NSPredicate(format: "label == %@", headerLabel(card))).firstMatch
+            .buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prayer)).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "prayer line missing")
+        line.tap()
+        XCTAssertTrue(app.buttons["Mark Answered"].firstMatch.waitForExistence(timeout: 10), "prayer page missing")
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(header(app, card).waitForExistence(timeout: 10), "Back must return to the card")
     }
 
     private func open(_ app: XCUIApplication, card title: String, in collection: String = "Loose Cards") {
@@ -131,7 +151,8 @@ final class CardDetailUITests: XCTestCase {
         XCTAssertTrue(target.exists)
         XCTAssertLessThan(loose.frame.minY, target.frame.minY)
         target.tap()
-        XCTAssertTrue(app.staticTexts["DetailMove Box"].firstMatch.waitForExistence(timeout: 5), "subtitle not updated")
+        XCTAssertTrue(
+            header(app, "DetailMove", in: "DetailMove Box").waitForExistence(timeout: 5), "header not updated")
     }
 
     func testArchiveConfirmsAndPops() throws {
@@ -154,7 +175,7 @@ final class CardDetailUITests: XCTestCase {
         app.buttons["Unarchive"].firstMatch.tap()
         XCTAssertFalse(app.staticTexts["Archive Card?"].exists)
         XCTAssertTrue(app.navigationBars["DetailUnarchive"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Loose Cards"].firstMatch.waitForExistence(timeout: 5), "subtitle not updated")
+        XCTAssertTrue(header(app, "DetailUnarchive").waitForExistence(timeout: 5), "header not updated")
     }
 
     func testDeleteNamesCardAndCount() throws {
@@ -184,6 +205,68 @@ final class CardDetailUITests: XCTestCase {
         let app = launch(database: database, arguments: standardArguments())
         open(app, card: "DetailEmpty")
         XCTAssertTrue(app.staticTexts["No Prayers"].waitForExistence(timeout: 5))
+        XCTAssertTrue(header(app, "DetailEmpty").exists)
+        let pray = app.buttons["CardDetail_PrayButton"]
+        XCTAssertTrue(pray.exists)
+        XCTAssertFalse(pray.isEnabled, "nothing to pray for")
+    }
+
+    func testPrayIsPinnedBelowTheCard() throws {
+        let database = try prepareDatabase([
+            insertCard("DetailPray"),
+            insertRequest(for: "DetailPray", "DetailPray Prayer"),
+        ])
+        let app = launch(database: database, arguments: standardArguments())
+        open(app, card: "DetailPray")
+        let pray = app.buttons["CardDetail_PrayButton"]
+        XCTAssertTrue(pray.waitForExistence(timeout: 5))
+        XCTAssertTrue(pray.isEnabled)
+        XCTAssertFalse(app.navigationBars["DetailPray"].buttons["Pray"].exists, "Pray left the top bar")
+        XCTAssertGreaterThan(pray.frame.minY, header(app, "DetailPray").frame.maxY)
+    }
+
+    func testPrayerLineFromHome() throws {
+        let database = try prepareDatabase([
+            insertCard("DetailHome"),
+            insertRequest(for: "DetailHome", "DetailHome Prayer"),
+        ])
+        let app = launch(database: database, arguments: standardArguments(), tab: "Home")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Unanswered'")).firstMatch.tap()
+        let row = element(app, labelStartingWith: "DetailHome Prayer")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "prayer row missing")
+        row.tap()
+        openPrayerFromCardLine(app, card: "DetailHome", prayer: "DetailHome Prayer")
+    }
+
+    func testPrayerLineFromPrayers() throws {
+        let database = try prepareDatabase([
+            insertCard("DetailList"),
+            insertRequest(for: "DetailList", "DetailList Prayer"),
+        ])
+        let app = launch(database: database, arguments: standardArguments(), tab: "Prayers")
+        let row = element(app, labelStartingWith: "DetailList Prayer")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "prayer row missing")
+        row.tap()
+        openPrayerFromCardLine(app, card: "DetailList", prayer: "DetailList Prayer")
+    }
+
+    func testPrayerLineFromTags() throws {
+        let database = try prepareDatabase([
+            insertCard("DetailTagged"),
+            insertRequest(for: "DetailTagged", "DetailTagged Prayer"),
+            "INSERT INTO PrayerTag (Name, Color, CreatedAt, UpdatedAt, IsSystem) VALUES ('DetailTag', '#336699', 1, 1, 0)",
+            "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, CreatedAt, PrayerRequestId) "
+                + "SELECT PrayerCardId, (SELECT Id FROM PrayerTag WHERE Name = 'DetailTag'), 1, Id "
+                + "FROM PrayerRequest WHERE Title = 'DetailTagged Prayer'",
+        ])
+        let app = launch(database: database, arguments: standardArguments(), tab: "Tags")
+        let tag = element(app, labelStartingWith: "DetailTag")
+        XCTAssertTrue(tag.waitForExistence(timeout: 20), "tag row missing")
+        tag.tap()
+        let row = element(app, labelStartingWith: "DetailTagged Prayer")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "prayer row missing")
+        row.tap()
+        openPrayerFromCardLine(app, card: "DetailTagged", prayer: "DetailTagged Prayer")
     }
 
     func testAnsweredRowExpandsInPlace() throws {
@@ -194,11 +277,13 @@ final class CardDetailUITests: XCTestCase {
         ])
         let app = launch(database: database, arguments: standardArguments())
         open(app, card: "DetailAnswered")
-        let answered = element(app, labelStartingWith: "Answered")
+        let answered = app.buttons["1 Answered"]
         XCTAssertTrue(answered.waitForExistence(timeout: 5))
+        XCTAssertEqual(answered.value as? String, "Collapsed")
         XCTAssertFalse(element(app, labelStartingWith: "DetailAnswered Prayer").exists)
         answered.tap()
         XCTAssertTrue(element(app, labelStartingWith: "DetailAnswered Prayer").waitForExistence(timeout: 5))
+        XCTAssertEqual(answered.value as? String, "Expanded")
     }
 
     func testSystemCardMenu() throws {

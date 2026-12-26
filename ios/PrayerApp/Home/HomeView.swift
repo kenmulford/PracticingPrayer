@@ -46,7 +46,7 @@ struct HomeView: View {
                 case .unanswered: HomeListView(scope: .unanswered)
                 case .activeCards: HomeListView(scope: .activeCards)
                 case .prayer(let id): PushedPrayerDetail(prayerId: id, cardRoute: HomeRoute.card(id:))
-                case .card(let id): PushedCardDetail(cardId: id)
+                case .card(let id): PushedCardDetail(cardId: id, prayerRoute: HomeRoute.prayer(id:))
                 }
             }
             .toolbar {

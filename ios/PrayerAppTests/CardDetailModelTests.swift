@@ -1,5 +1,6 @@
 import Foundation
 import PrayerKit
+import SQLite3
 import Testing
 @testable import PrayerApp
 
@@ -9,7 +10,7 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 
 @MainActor
 private func withModel(
-    cardId: Int64 = 2, archivedFolderId: Int = 0,
+    cardId: Int64 = 2, archivedFolderId: Int = 0, sql: String? = nil,
     _ body: (CardDetailModel, PrayerDatabase) async throws -> Void
 ) async throws {
     let copy = FileManager.default.temporaryDirectory
@@ -19,6 +20,13 @@ private func withModel(
         for suffix in ["", "-journal", "-wal", "-shm"] {
             try? FileManager.default.removeItem(atPath: copy.path + suffix)
         }
+    }
+    // For rows no store API can write.
+    if let sql {
+        var handle: OpaquePointer?
+        try #require(sqlite3_open(copy.path, &handle) == SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        try #require(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
     }
     let database = try PrayerDatabase(path: copy.path)
     defer { try? database.close() }
@@ -214,6 +222,70 @@ private func withModel(
     @Test func systemCardFlag() async throws {
         try await withModel(cardId: 4) { model, _ in
             #expect(model.isSystem)
+        }
+    }
+
+    @Test func `A prayed card reports its last prayed date`() async throws {
+        try await withModel { model, _ in
+            let prayed = try Date(ticks: 638_712_864_000_000_000)
+            #expect(model.lastPrayed == prayed)
+        }
+    }
+
+    @Test func `A card never prayed has no last prayed date`() async throws {
+        try await withModel(cardId: 1) { model, _ in
+            #expect(model.card != nil)
+            #expect(model.lastPrayed == nil)
+            #expect(model.errorMessage == nil)
+        }
+    }
+
+    @Test func `A reload picks up a new last prayed date`() async throws {
+        try await withModel(cardId: 1) { model, database in
+            let prayer = try #require(model.activePrayers.first)
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: prayer.id, now: now)
+            model.load()
+            #expect(model.lastPrayed == now)
+        }
+    }
+
+    @Test func `A failed read of the last prayed date is reported`() async throws {
+        let unreadable = "INSERT INTO PrayerInteraction (PrayerId, InteractionType, InteractionAt, CreatedAt, UpdatedAt) "
+            + "VALUES (5, 'Prayed', 'unreadable', 1, 1)"
+        try await withModel(sql: unreadable) { model, _ in
+            #expect(model.card != nil)
+            #expect(model.errorMessage != nil)
+        }
+    }
+
+    @Test(arguments: [
+        (CardProtectionMode.unprotected, false), (.lockedVisible, false), (.hidden, true),
+    ])
+    func `Only a Hidden card takes the Hidden mark`(mode: CardProtectionMode, isMarked: Bool) async throws {
+        try await withModel { model, database in
+            let card = try #require(model.card)
+            try CardMutations(database: database, preferences: AppPreferences(
+                defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
+            ).update(
+                id: card.id, with: CardDraft(title: card.title, boxId: 0, protectionMode: mode),
+                now: .now, ownerVerified: true)
+            model.setSessionUnlocked(true)
+            model.load()
+            #expect(model.isHiddenCard == isMarked)
+        }
+    }
+
+    @Test func `A card in a Hidden collection takes the Hidden mark once unlocked`() async throws {
+        try await withModel { model, database in
+            let store = CollectionStore(database: database)
+            let box = try store.create(name: "Detail Marked", now: .now)
+            model.move(toBox: box.id)
+            try store.setProtection(
+                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+            model.setSessionUnlocked(true)
+            #expect(model.isHiddenCard)
+            #expect(model.collectionName == "Detail Marked")
         }
     }
 }

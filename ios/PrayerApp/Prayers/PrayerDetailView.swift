@@ -187,12 +187,13 @@ struct PushedPrayerDetail<CardLink: Hashable>: View {
     }
 }
 
-struct PushedCardDetail: View {
+struct PushedCardDetail<PrayerLink: Hashable>: View {
     let cardId: Int64
+    let prayerRoute: (Int64) -> PrayerLink
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        CardDetailView(cardId: cardId, onChange: {}, onClose: { dismiss() })
+        CardDetailView(cardId: cardId, prayerRoute: prayerRoute, onChange: {}, onClose: { dismiss() })
     }
 }
 

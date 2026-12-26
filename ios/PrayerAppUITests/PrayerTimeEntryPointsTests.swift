@@ -67,7 +67,7 @@ final class PrayerTimeEntryPointsTests: XCTestCase {
         let row = element(app, labelStartingWith: card)
         XCTAssertTrue(row.waitForExistence(timeout: 20), "card row missing")
         row.tap()
-        let pray = app.buttons["Pray"].firstMatch
+        let pray = app.buttons["CardDetail_PrayButton"]
         XCTAssertTrue(pray.waitForExistence(timeout: 10), "Pray button missing")
         pray.tap()
         XCTAssertTrue(
