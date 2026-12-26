@@ -50,7 +50,7 @@ struct AppShell: View {
                             },
                             skip: services.onboarding.skip)
                     }
-                    .sheet(item: importSheetBinding) { item in
+                    .foldSheet(item: importSheetBinding) { item in
                         if case .payload(let payload) = item.content {
                             ConfirmImportView(database: services.database, payload: payload, cardTitle: item.cardTitle)
                         }

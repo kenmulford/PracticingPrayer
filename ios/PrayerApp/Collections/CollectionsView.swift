@@ -30,7 +30,7 @@ struct CollectionsView: View {
                     ToolbarItem(placement: .topBarTrailing) { addButton }
                 }
             }
-            .sheet(item: $editor, onDismiss: reload) { target in
+            .foldSheet(item: $editor, onDismiss: reload) { target in
                 CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
             }
             .collectionDeleteFlow(target: $deleteTarget, onDeleted: reload)

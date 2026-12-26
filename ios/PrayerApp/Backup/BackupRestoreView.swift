@@ -56,7 +56,7 @@ struct BackupRestoreView: View {
                 onConfirm: { flow?.confirmPassphrase($0) },
                 onClose: { flow?.cancel() })
         }
-        .sheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
+        .foldSheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
             if case .sharing(let url)? = flow?.phase {
                 ActivityView(url: url)
                     .onAppear { flow?.shareSheetAppeared() }

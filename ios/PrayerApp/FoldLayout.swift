@@ -127,7 +127,7 @@ extension View {
 
     /// A sheet that sits on the trailing side of a top to bottom fold, and elsewhere where the system puts it.
     func foldSheet<Sheet: View>(
-        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, content: @escaping () -> Sheet
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Sheet
     ) -> some View {
         modifier(FoldSheetPresentation(isPresented: isPresented, onDismiss: onDismiss, sheet: content))
     }
