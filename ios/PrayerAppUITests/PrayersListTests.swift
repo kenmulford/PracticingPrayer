@@ -216,4 +216,13 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(noResults(app).waitForExistence(timeout: 10))
         XCTAssertFalse(row(app, title).exists)
     }
+
+    func testNewPrayerInTheToolbarOpensTheEditor() throws {
+        let app = launch(database: try prepareDatabase())
+        let newPrayer = app.buttons["New Prayer"].firstMatch
+        XCTAssertTrue(newPrayer.waitForExistence(timeout: 20), "New Prayer is not in the toolbar")
+        newPrayer.tap()
+        XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10), "New Prayer editor missing")
+        XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
+    }
 }

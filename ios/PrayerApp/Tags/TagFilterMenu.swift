@@ -22,7 +22,8 @@ struct TagFilterMenu: View {
                 }
             }
         } label: {
-            Image(systemName: selection.isEmpty
+            // The title names this menu where it is a submenu; a toolbar item draws the symbol alone.
+            Label("Filter", systemImage: selection.isEmpty
                 ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel(Text("Filter"))
