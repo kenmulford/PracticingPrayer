@@ -403,9 +403,6 @@ final class FoldSheetUITests: XCTestCase {
     private func checkCardEditor(from origin: Origin) throws {
         let app = try launch(origin)
         openCardPage(app, from: origin)
-        // The closed Duo moves the toolbar buttons out of the navigation bar, so the card page's bar is the
-        // toolbar that also holds New Prayer.
-        tap(app.toolbars.containing(.button, identifier: "New Prayer").buttons["More"].firstMatch)
         tap(app.buttons["Edit"].firstMatch)
         let locked = app.segmentedControls.buttons["Locked"].firstMatch
         tap(locked)

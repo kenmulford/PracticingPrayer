@@ -225,6 +225,30 @@ private func withModel(
         }
     }
 
+    @Test(arguments: [
+        (CardProtectionMode.unprotected, true), (.lockedVisible, false), (.hidden, false),
+    ])
+    func `Only an unprotected card offers Share`(mode: CardProtectionMode, canShare: Bool) async throws {
+        try await withModel { model, database in
+            let card = try #require(model.card)
+            try CardMutations(database: database, preferences: AppPreferences(
+                defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
+            ).update(
+                id: card.id, with: CardDraft(title: card.title, boxId: 0, protectionMode: mode),
+                now: .now, ownerVerified: true)
+            model.setSessionUnlocked(true)
+            model.load()
+            #expect(model.canShowShare == canShare)
+        }
+    }
+
+    @Test func `The Quick Add card offers no Share`() async throws {
+        try await withModel(cardId: 4) { model, _ in
+            #expect(model.card != nil)
+            #expect(!model.canShowShare)
+        }
+    }
+
     @Test func `A prayed card reports its last prayed date`() async throws {
         try await withModel { model, _ in
             let prayed = try Date(ticks: 638_712_864_000_000_000)

@@ -126,17 +126,39 @@ final class CardDetailUITests: XCTestCase {
 
     // MARK: - Tests
 
+    func testToolbarHoldsShareEditNewPrayerAndMore() throws {
+        let database = try prepareDatabase([
+            insertCard("DetailToolbar"),
+            insertRequest(for: "DetailToolbar", "DetailToolbar Prayer"),
+        ])
+        let app = launch(database: database, arguments: standardArguments())
+        open(app, card: "DetailToolbar")
+        for name in ["Share", "Edit", "New Prayer", "More"] {
+            let button = app.navigationBars["DetailToolbar"].buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(name) missing")
+            XCTAssertTrue(button.isEnabled, "\(name) disabled")
+        }
+    }
+
     func testMoreMenuOrder() throws {
         let database = try prepareDatabase([insertCard("DetailMenu")])
         let app = launch(database: database, arguments: standardArguments())
         open(app, card: "DetailMenu")
+        XCTAssertTrue(app.navigationBars["DetailMenu"].buttons["Edit"].waitForExistence(timeout: 10))
+        let shares = app.buttons.matching(identifier: "Share")
+        let edits = app.buttons.matching(identifier: "Edit")
+        let shareCount = shares.count
+        let editCount = edits.count
         openMore(app)
-        let labels = ["Favorite", "Edit", "Move To…", "Archive", "Delete"]
+        let labels = ["Favorite", "Move To…", "Archive", "Delete…"]
         let items = labels.map { app.buttons[$0].firstMatch }
         XCTAssertTrue(items[0].waitForExistence(timeout: 5))
         XCTAssertTrue(items.allSatisfy { $0.exists }, "missing menu item")
         let positions = items.map { $0.frame.minY }
         XCTAssertEqual(positions, positions.sorted(), "menu out of order: \(positions)")
+        // The toolbar's own buttons can stay readable under the menu, so only an added one shows it holds them.
+        XCTAssertLessThanOrEqual(shares.count, shareCount, "Share must not be in More")
+        XCTAssertLessThanOrEqual(edits.count, editCount, "Edit must not be in More")
     }
 
     func testMoveToUpdatesSubtitle() throws {
@@ -155,15 +177,14 @@ final class CardDetailUITests: XCTestCase {
             header(app, "DetailMove", in: "DetailMove Box").waitForExistence(timeout: 5), "header not updated")
     }
 
-    func testArchiveConfirmsAndPops() throws {
+    func testArchivePopsWithoutAsking() throws {
         let database = try prepareDatabase([insertCard("DetailArchive")])
         let app = launch(database: database, arguments: standardArguments())
         open(app, card: "DetailArchive")
         openMore(app)
         app.buttons["Archive"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Archive Card?"].waitForExistence(timeout: 5))
-        app.buttons["Archive"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["DetailArchive"].waitForNonExistence(timeout: 10), "detail still shown")
+        XCTAssertFalse(app.staticTexts["Archive Card?"].exists)
     }
 
     func testUnarchiveStays() throws {
@@ -187,7 +208,7 @@ final class CardDetailUITests: XCTestCase {
         let app = launch(database: database, arguments: standardArguments())
         open(app, card: "DetailDelete")
         openMore(app)
-        app.buttons["Delete"].firstMatch.tap()
+        app.buttons["Delete…"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Delete “DetailDelete”?"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["This also deletes its 2 prayers."].exists)
         // An iPad popover has no Cancel button; tapping outside it cancels.
@@ -206,6 +227,11 @@ final class CardDetailUITests: XCTestCase {
         open(app, card: "DetailEmpty")
         XCTAssertTrue(app.staticTexts["No Prayers"].waitForExistence(timeout: 5))
         XCTAssertTrue(header(app, "DetailEmpty").exists)
+        let bar = app.navigationBars["DetailEmpty"]
+        XCTAssertFalse(bar.buttons["Share"].isEnabled, "nothing to share")
+        for name in ["Edit", "New Prayer", "More"] {
+            XCTAssertTrue(bar.buttons[name].isEnabled, "\(name) disabled")
+        }
         let pray = app.buttons["CardDetail_PrayButton"]
         XCTAssertTrue(pray.exists)
         XCTAssertFalse(pray.isEnabled, "nothing to pray for")
@@ -289,9 +315,13 @@ final class CardDetailUITests: XCTestCase {
     func testSystemCardMenu() throws {
         let app = launch(database: try prepareDatabase(), arguments: standardArguments())
         open(app, card: "Quick Add", in: "System")
+        let bar = app.navigationBars["Quick Add"]
+        XCTAssertTrue(bar.buttons["New Prayer"].waitForExistence(timeout: 10))
+        XCTAssertFalse(bar.buttons["Share"].exists, "Share must be hidden")
+        XCTAssertFalse(bar.buttons["Edit"].exists, "Edit must be hidden")
         openMore(app)
         XCTAssertTrue(app.buttons["Move To…"].firstMatch.waitForExistence(timeout: 5))
-        for hidden in ["Delete", "Edit", "Archive", "Favorite"] {
+        for hidden in ["Delete…", "Edit", "Share", "Archive", "Unarchive", "Favorite", "Unfavorite"] {
             XCTAssertFalse(app.buttons[hidden].firstMatch.exists, "\(hidden) must be hidden")
         }
     }

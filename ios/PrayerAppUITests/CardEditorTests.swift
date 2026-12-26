@@ -81,17 +81,7 @@ final class CardEditorTests: XCTestCase {
         let row = element(app, labelStartingWith: title)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) row missing")
         row.tap()
-        openedCard = title
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "\(title) detail missing")
-    }
-
-    // A collection's card list also has a More menu, so scope the lookup to the open card's navigation bar.
-    private var openedCard = ""
-
-    private func openMore(_ app: XCUIApplication) {
-        let more = app.navigationBars[openedCard].buttons["More"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
     }
 
     private func waitForList(_ app: XCUIApplication, collection: String = "Loose Cards") {
@@ -102,9 +92,8 @@ final class CardEditorTests: XCTestCase {
 
     private func openEditor(_ app: XCUIApplication, card title: String) {
         open(app, card: title)
-        openMore(app)
-        let edit = app.buttons["Edit"].firstMatch
-        XCTAssertTrue(edit.waitForExistence(timeout: 5), "Edit missing")
+        let edit = app.navigationBars[title].buttons["Edit"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Edit missing")
         edit.tap()
         XCTAssertTrue(app.navigationBars["Edit Card"].waitForExistence(timeout: 10), "editor missing")
     }

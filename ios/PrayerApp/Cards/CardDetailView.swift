@@ -145,7 +145,6 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isMoving = false
     @State private var prayScope: PrayerTimeScope?
-    @State private var confirmArchive = false
     @State private var confirmDelete = false
     @State private var prayerToDelete: PrayerRequestRecord?
     @State private var showsAnswered = false
@@ -230,14 +229,6 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
                 perform { model.move(toBox: boxId) }
             }
         }
-        .confirmationDialog("Archive Card?", isPresented: $confirmArchive, titleVisibility: .visible) {
-            Button("Archive") {
-                if model.archive() { onClose() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Are you sure you want to Archive this card? You can find it in your Archived Cards collection.")
-        }
         .confirmationDialog(
             Text("Delete “\(model.card?.title ?? "")”?"), isPresented: $confirmDelete, titleVisibility: .visible
         ) {
@@ -287,37 +278,65 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             }
         }
         if #available(iOS 27, *) {
-            ToolbarItemGroup(placement: .topBarTrailing) { toolbarButtons }
-                .visibilityPriority(.high)
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                shareButton
+                editButton
+                moreMenu
+            }
+            .visibilityPriority(.high)
+            ToolbarItem(placement: .topBarPinnedTrailing) { newPrayerButton }
         } else {
-            ToolbarItemGroup(placement: .topBarTrailing) { toolbarButtons }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                shareButton
+                editButton
+                newPrayerButton
+                moreMenu
+            }
         }
     }
 
     @ViewBuilder
-    private var toolbarButtons: some View {
+    private var shareButton: some View {
+        if model.canShowShare {
+            ShareMenuItem(item: model.shareItem)
+                .disabled(model.isMutating)
+        }
+    }
+
+    @ViewBuilder
+    private var editButton: some View {
+        if !model.isSystem {
+            Button("Edit", systemImage: "pencil") {
+                editors.open(.editCard(cardId: model.cardId, card: model.card), actions: editorActions)
+            }
+            .disabled(model.isMutating)
+        }
+    }
+
+    private var newPrayerButton: some View {
         Button(action: addPrayer) {
             Label("New Prayer", systemImage: "plus")
         }
+    }
+
+    private var moreMenu: some View {
         Menu {
-            if model.canShowShare { ShareMenuItem(item: model.shareItem) }
             if !model.isSystem {
                 Button(
                     model.card?.isFavorite == true ? "Unfavorite" : "Favorite",
                     systemImage: model.card?.isFavorite == true ? "star.slash" : "star"
                 ) { perform { model.toggleFavorite() } }
-                Button("Edit", systemImage: "pencil") {
-                    editors.open(.editCard(cardId: model.cardId, card: model.card), actions: editorActions)
-                }
             }
             Button("Move To…", systemImage: "folder") { isMoving = true }
             if !model.isSystem {
                 if model.isArchived {
                     Button("Unarchive", systemImage: "tray.and.arrow.up") { perform { model.unarchive() } }
                 } else {
-                    Button("Archive", systemImage: "archivebox") { confirmArchive = true }
+                    Button("Archive", systemImage: "archivebox") {
+                        if model.archive() { onClose() }
+                    }
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
         } label: {
             Label("More", systemImage: "ellipsis")

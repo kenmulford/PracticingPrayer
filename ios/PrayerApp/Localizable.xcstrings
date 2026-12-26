@@ -230,9 +230,6 @@
     "Archive Card" : {
 
     },
-    "Archive Card?" : {
-
-    },
     "Archive Cards" : {
 
     },
@@ -260,9 +257,6 @@
           }
         }
       }
-    },
-    "Are you sure you want to Archive this card? You can find it in your Archived Cards collection." : {
-
     },
     "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you." : {
 
@@ -533,6 +527,9 @@
 
     },
     "Delete protected collection" : {
+
+    },
+    "Delete…" : {
 
     },
     "Delete “%@” and its %lld prayers?" : {

@@ -70,7 +70,7 @@ final class ShareUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Share"].firstMatch.waitForExistence(timeout: 10), "Share missing")
     }
 
-    func testCardDetailMoreOffersShare() throws {
+    func testCardDetailToolbarOffersShare() throws {
         let app = launch(
             database: try prepareDatabase([
                 insertCard("Card ShareMore"), insertRequest(for: "Card ShareMore", "Share More Prayer"),
@@ -80,10 +80,9 @@ final class ShareUITests: XCTestCase {
         let element = row(app, "Card ShareMore")
         XCTAssertTrue(element.waitForExistence(timeout: 20), "card row missing")
         element.tap()
-        let more = app.navigationBars["Card ShareMore"].buttons["More"]
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "More missing")
-        more.tap()
-        XCTAssertTrue(app.buttons["Share"].firstMatch.waitForExistence(timeout: 5), "Share missing in More")
+        let share = app.navigationBars["Card ShareMore"].buttons["Share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10), "Share missing")
+        XCTAssertTrue(share.isEnabled)
     }
 
     func testEmptyCardShareIsDisabled() throws {
@@ -92,11 +91,8 @@ final class ShareUITests: XCTestCase {
         let element = row(app, "Card ShareEmpty")
         XCTAssertTrue(element.waitForExistence(timeout: 20), "card row missing")
         element.tap()
-        let more = app.navigationBars["Card ShareEmpty"].buttons["More"]
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "More missing")
-        more.tap()
-        let share = app.buttons["Share"].firstMatch
-        XCTAssertTrue(share.waitForExistence(timeout: 5), "Share missing in More")
+        let share = app.navigationBars["Card ShareEmpty"].buttons["Share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10), "Share missing")
         XCTAssertFalse(share.isEnabled, "Share must be disabled for an empty card")
     }
 }
