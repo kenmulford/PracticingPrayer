@@ -89,8 +89,8 @@ final class QuickAddTests: XCTestCase {
 
         app.cardsTab.tap()
         app.openCollection("System")
-        // The Home tab's "Quick Add" toolbar button shares the system card's label, so look only at list cells.
-        let card = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "Quick Add")).firstMatch
+        // The row's label is on a button inside the cell; the comma rules out the Home toolbar's "Quick Add" button.
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Quick Add,")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), "Quick Add card missing")
         card.tap()
         XCTAssertTrue(app.navigationBars["Quick Add"].waitForExistence(timeout: 10))
