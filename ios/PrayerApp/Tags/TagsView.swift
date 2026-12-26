@@ -1,6 +1,18 @@
 import PrayerKit
 import SwiftUI
 
+/// The tags column of two, and what each column adds to the system's 16 pt margin beside a Duo's fold.
+nonisolated struct TagsColumns: Equatable, Sendable {
+    var leadingWidth: CGFloat = 420
+    var foldMargin: CGFloat = 0
+
+    static func pick(fold: FoldLayout.Fold?) -> TagsColumns {
+        guard let fold, fold.runsTopToBottom else { return TagsColumns() }
+        // Content stays 20 pt from the middle, which keeps both columns off a 40 pt fold.
+        return TagsColumns(leadingWidth: fold.frame.midX, foldMargin: 20 - 16)
+    }
+}
+
 struct TagsView: View {
     @Binding var path: [TagsRoute]
     @Environment(AppServices.self) private var services
@@ -8,44 +20,167 @@ struct TagsView: View {
     @State private var model: TagsModel?
     @State private var editingTagID: Int64?
     @State private var isCreatingTag = false
+    @State private var layout = FoldLayout()
+    // Above the choice of layouts, so a fold keeps the chosen tag's segment and search text and both scroll places.
+    @State private var filter = TagPrayersFilter()
+    @State private var scrollPlaces = ScrollPlaces()
+    @State private var revision = 0
+
+    private var chosenTagId: Int64? { TagsModel.chosenTagId(in: path) }
 
     var body: some View {
-        content
+        // A container of its own, so the sheets and tasks stay while the layouts are swapped.
+        ZStack {
+            switch layout.arrangement {
+            case .oneColumn: oneColumn
+            case .twoColumns: twoColumns
+            case .splitAboveAndBelow: halfFolded
+            }
+        }
+        .environment(\.scrollPlaces, scrollPlaces)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // The whole window, because the split view measures its columns from the window's edges.
+            Color.clear
+                .onFoldLayoutChange { arrange($0) }
+                .ignoresSafeArea()
+        }
+        .detailEditorSheets()
+        .task {
+            if model == nil { model = TagsModel(database: services.database, isSessionUnlocked: { services.confidential.isUnlocked }) }
+            reload()
+        }
+        .onChange(of: chosenTagId) { filter = TagPrayersFilter() }
+        .foldSheet(isPresented: $isCreatingTag, onDismiss: reload) {
+            TagEditorView(database: services.database, tag: nil)
+        }
+        .foldSheet(isPresented: editingBinding, onDismiss: reload) {
+            TagEditorView(
+                database: services.database,
+                tag: editingTagID.flatMap { model?.summary(id: $0)?.tag })
+        }
+    }
+
+    private func arrange(_ next: FoldLayout) {
+        if next.arrangement != layout.arrangement { scrollPlaces.keep() }
+        layout = next
+    }
+
+    private func reload() {
+        model?.reload()
+        let kept = TagsModel.path(path, among: model?.load)
+        if kept != path { path = kept }
+        revision &+= 1
+    }
+
+    private var oneColumn: some View {
+        NavigationStack(path: $path) {
+            tagsColumn(selection: nil)
+                .navigationDestination(for: TagsRoute.self) { destination($0) }
+        }
+    }
+
+    private var twoColumns: some View {
+        let columns = TagsColumns.pick(fold: layout.fold)
+        return NavigationSplitView(columnVisibility: .constant(.doubleColumn)) {
+            tagsColumn(selection: chosenSelection)
+                .safeAreaPadding(.trailing, columns.foldMargin)
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(columns.leadingWidth)
+        } detail: {
+            overTagStack
+                .safeAreaPadding(.leading, columns.foldMargin)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    // The list keeps its selection binding, so a tap on a row selects it and pushes nothing.
+    private var halfFolded: some View {
+        HalfFoldedArrangement {
+            NavigationStack { tagsColumn(selection: chosenSelection) }
+        } lower: {
+            overTagStack
+        }
+    }
+
+    private var overTagStack: some View {
+        NavigationStack(path: overTag) {
+            trailingRoot
+                .navigationDestination(for: TagsRoute.self) { destination($0) }
+        }
+    }
+
+    @ViewBuilder
+    private var trailingRoot: some View {
+        if let id = chosenTagId {
+            // The page loads on appear and on its filter, not on its tag's id.
+            tagPage(id, keptFilter: $filter, isBesideTags: true).id(id)
+        } else {
+            ContentUnavailableView("Select a Tag", systemImage: "tag")
+                .pageColor()
+        }
+    }
+
+    private var chosenSelection: Binding<TagsRoute?> {
+        Binding(get: { path.first }, set: { path = TagsModel.path(path, choosing: $0) })
+    }
+
+    private var overTag: Binding<[TagsRoute]> {
+        Binding(get: { Array(path.dropFirst()) }, set: { path = TagsModel.path(path, openingOver: $0) })
+    }
+
+    // A tag's page removes its own entry when its tag is deleted.
+    private var tagPagePath: Binding<[TagsRoute]> {
+        Binding(get: { path }, set: { path = TagsModel.keepingChosenTag($0) })
+    }
+
+    @ViewBuilder
+    private func destination(_ route: TagsRoute) -> some View {
+        switch route {
+        case .tagPrayers(let id):
+            // In one column the chosen tag's page is pushed, and keeps what the column beside the list shows.
+            tagPage(id, keptFilter: layout.arrangement == .oneColumn && route == path.first ? $filter : nil)
+        case .prayer(let id):
+            PrayerDetailView(
+                prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
+                revision: revision, onChange: reload, onClose: closePage)
+        case .card(let id):
+            CardDetailView(
+                cardId: id, prayerRoute: TagsRoute.prayer(id:), revision: revision, onChange: reload,
+                onClose: closePage)
+        }
+    }
+
+    private func tagPage(
+        _ id: Int64, keptFilter: Binding<TagPrayersFilter>?, isBesideTags: Bool = false
+    ) -> some View {
+        TagPrayersView(
+            tagId: id, path: tagPagePath, tagRoute: TagsRoute.tagPrayers(id:), prayerRoute: TagsRoute.prayer(id:),
+            onChange: reload, revision: revision, keptFilter: keptFilter, isBesideTags: isBesideTags)
+    }
+
+    private func closePage() {
+        if path.count > 1 { path.removeLast() }
+        reload()
+    }
+
+    private func tagsColumn(selection: Binding<TagsRoute?>?) -> some View {
+        content(selection: selection)
             .accessibilityIdentifier("Shell_Root_tags")
             .pageColor()
             .navigationTitle(Text(AppTab.tags.title))
             .navigationBarTitleDisplayMode(.large)
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }
-            .navigationDestination(for: TagsRoute.self) { route in
-                switch route {
-                case .tagPrayers(let id):
-                    TagPrayersView(
-                        tagId: id, path: $path, tagRoute: TagsRoute.tagPrayers(id:),
-                        prayerRoute: TagsRoute.prayer(id:), onChange: {})
-                case .prayer(let id):
-                    PushedPrayerDetail(
-                        prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) })
-                case .card(let id): PushedCardDetail(cardId: id, prayerRoute: TagsRoute.prayer(id:))
-                }
-            }
-            .task {
-                if model == nil { model = TagsModel(database: services.database, isSessionUnlocked: { services.confidential.isUnlocked }) }
-                model?.reload()
-            }
-            .onAppear { model?.reload() }
-            .sheet(isPresented: $isCreatingTag, onDismiss: { model?.reload() }) {
-                TagEditorView(database: services.database, tag: nil)
-            }
-            .sheet(isPresented: editingBinding, onDismiss: { model?.reload() }) {
-                TagEditorView(
-                    database: services.database,
-                    tag: editingTagID.flatMap { model?.summary(id: $0)?.tag })
-            }
+            // On the column, which a pop back to it in one column shows again.
+            .onAppear { reload() }
             .confirmationDialog(
                 Text("Delete “\(model?.pendingDelete?.name ?? "")”?"), isPresented: deleteBinding,
                 titleVisibility: .visible, presenting: model?.pendingDelete
             ) { _ in
-                Button("Delete Tag", role: .destructive) { model?.confirmDelete() }
+                Button("Delete Tag", role: .destructive) {
+                    model?.confirmDelete()
+                    reload()
+                }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("It will be removed from all prayers.")
@@ -58,7 +193,7 @@ struct TagsView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(selection: Binding<TagsRoute?>?) -> some View {
         switch model?.load {
         case .none:
             ProgressView()
@@ -66,7 +201,7 @@ struct TagsView: View {
             ContentUnavailableView {
                 Label("Can't Load Tags", systemImage: "exclamationmark.triangle")
             } actions: {
-                Button("Try Again") { model?.reload() }
+                Button("Try Again") { reload() }
                     .buttonStyle(.borderedProminent)
                     .prominentLabel()
             }
@@ -79,7 +214,7 @@ struct TagsView: View {
                     .prominentLabel()
             }
         case .success(let summaries):
-            List {
+            List(selection: selection) {
                 ForEach(summaries, id: \.tag.id) { summary in
                     NavigationLink(value: TagsRoute.tagPrayers(id: summary.tag.id)) {
                         TagRow(summary: summary)
@@ -96,9 +231,12 @@ struct TagsView: View {
                             deleteButton(summary.tag)
                         }
                     }
+                    .tag(TagsRoute.tagPrayers(id: summary.tag.id))
+                    .scrollRow(summary.tag.id)
                 }
             }
             .listStyle(.insetGrouped)
+            .keepsScroll("tags", rows: summaries.map(\.tag.id))
         }
     }
 

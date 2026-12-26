@@ -5,6 +5,8 @@ struct PrayerDetailView<CardLink: Hashable>: View {
     let prayerId: Int64
     let cardRoute: (Int64) -> CardLink
     let openTag: (Int64) -> Void
+    /// Bumped by a screen that changed tags or prayers while this page stayed up.
+    var revision = 0
     let onChange: () -> Void
     let onClose: () -> Void
 
@@ -35,6 +37,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
             editors.pageAppeared(.prayer(prayerId), actions: editorActions)
         }
         .onChange(of: services.confidential.isUnlocked) { model?.load() }
+        .onChange(of: revision) { model?.load() }
     }
 
     private var editorActions: DetailPageActions {

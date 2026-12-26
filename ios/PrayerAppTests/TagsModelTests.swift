@@ -67,6 +67,72 @@ private func withModel(_ body: (TagsModel, TagStore) async throws -> Void) async
         }
     }
 
+    @Test func `Choosing a tag opens it`() {
+        #expect(TagsModel.path([], choosing: .tagPrayers(id: 3)) == [.tagPrayers(id: 3)])
+        #expect(TagsModel.chosenTagId(in: [.tagPrayers(id: 3), .prayer(id: 5)]) == 3)
+        #expect(TagsModel.chosenTagId(in: []) == nil)
+    }
+
+    @Test func `Choosing another tag closes what is open over the last one`() {
+        let open: [TagsRoute] = [.tagPrayers(id: 3), .prayer(id: 5)]
+
+        #expect(TagsModel.path(open, choosing: .tagPrayers(id: 4)) == [.tagPrayers(id: 4)])
+        #expect(TagsModel.path(open, choosing: nil) == [])
+        // The list sets the selection again on a tap on the selected row.
+        #expect(TagsModel.path(open, choosing: .tagPrayers(id: 3)) == open)
+    }
+
+    @Test func `A prayer opens over the chosen tag`() {
+        let chosen: [TagsRoute] = [.tagPrayers(id: 3)]
+
+        #expect(TagsModel.path(chosen, openingOver: [.prayer(id: 5)]) == [.tagPrayers(id: 3), .prayer(id: 5)])
+        #expect(TagsModel.path([.tagPrayers(id: 3), .prayer(id: 5)], openingOver: []) == chosen)
+        #expect(TagsModel.path([], openingOver: []) == [])
+    }
+
+    @Test func `A page that takes the chosen tag away leaves nothing open over it`() {
+        #expect(TagsModel.keepingChosenTag([.prayer(id: 5)]) == [])
+        #expect(TagsModel.keepingChosenTag([]) == [])
+        let open: [TagsRoute] = [.tagPrayers(id: 3), .prayer(id: 5)]
+        #expect(TagsModel.keepingChosenTag(open) == open)
+    }
+
+    @Test func `Deleting the chosen tag closes it and deleting another does not`() async throws {
+        try await withModel { model, store in
+            let chosen = try store.createTag(name: "Chosen TagsModelTests", color: "#112233", now: .now)
+            let other = try store.createTag(name: "Other TagsModelTests", color: "#112233", now: .now)
+            let open: [TagsRoute] = [.tagPrayers(id: chosen.id), .prayer(id: 5)]
+            model.reload()
+
+            model.pendingDelete = other
+            #expect(model.confirmDelete())
+            #expect(TagsModel.path(open, among: model.load) == open)
+
+            model.pendingDelete = chosen
+            #expect(model.confirmDelete())
+            #expect(TagsModel.path(open, among: model.load) == [])
+        }
+    }
+
+    @Test func `A list that did not load closes nothing`() {
+        let open: [TagsRoute] = [.tagPrayers(id: 3)]
+
+        #expect(TagsModel.path(open, among: nil) == open)
+        #expect(TagsModel.path(open, among: .failure(CocoaError(.fileReadUnknown))) == open)
+    }
+
+    @Test func `The tags column is 420 pt without a fold`() {
+        #expect(TagsColumns.pick(fold: nil) == TagsColumns(leadingWidth: 420, foldMargin: 0))
+    }
+
+    // The fold is 40 pt around x 475, and the system's margin is 16 pt, so 4 pt more keeps 20 pt from its middle.
+    @Test(arguments: [false, true])
+    func `Held wide, the columns meet in the middle of the fold`(isHalfFolded: Bool) {
+        let fold = FoldLayout.Fold(frame: CGRect(x: 455, y: 0, width: 40, height: 669), isHalfFolded: isHalfFolded)
+
+        #expect(TagsColumns.pick(fold: fold) == TagsColumns(leadingWidth: 475, foldMargin: 4))
+    }
+
     @Test func canDeleteIsFalseForSystemTag() async throws {
         try await withModel { model, store in
             let tag = try store.createTag(name: "Plain TagsModelTests", color: "#112233", now: .now)

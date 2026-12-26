@@ -280,8 +280,7 @@ struct AppShell: View {
         case .prayers:
             PrayersView(path: $prayersPath)
         case .tags:
-            NavigationStack(path: $tagsPath) { TagsView(path: $tagsPath) }
-                .detailEditorSheets()
+            TagsView(path: $tagsPath)
         case .settings:
             NavigationStack(path: $settingsPath) { SettingsView() }
         }
