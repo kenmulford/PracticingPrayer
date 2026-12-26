@@ -42,7 +42,7 @@ struct AppShell: View {
                     }
                     .fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
                     .environment(services.onboarding)
-                    .sheet(isPresented: welcomeBinding) {
+                    .foldSheet(isPresented: welcomeBinding) {
                         WelcomeSheet(
                             getStarted: {
                                 selection = .cards

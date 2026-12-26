@@ -82,13 +82,20 @@ private struct FoldSheetPresentation<Sheet: View>: ViewModifier {
         if #available(iOS 27.1, *) {
             // .large is already the default. Stating it makes a trailing sheet lay out its toolbar again
             // once it is in place; without it Close often stays under the status bar of an open Duo.
+            let isTrailing = layout.fold?.runsTopToBottom == true
             sheet()
-                .presentationPlacement(layout.fold?.runsTopToBottom == true ? .trailing : .automatic)
+                .environment(\.isTrailingFoldSheet, isTrailing)
+                .presentationPlacement(isTrailing ? .trailing : .automatic)
                 .presentationDetents([.large])
         } else {
             sheet()
         }
     }
+}
+
+nonisolated extension EnvironmentValues {
+    /// True inside a `foldSheet` that sits on the trailing side of a fold.
+    @Entry var isTrailingFoldSheet = false
 }
 
 extension View {
