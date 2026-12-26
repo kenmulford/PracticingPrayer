@@ -76,7 +76,7 @@ jobs:
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.0'
+          xcode-version: '27.1' # reservedRegions needs the iOS 27.1 SDK to compile
 
       - name: Build native app (Release, unsigned)
         run: xcodebuild build -project ios/PrayerApp.xcodeproj -scheme PrayerApp -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
