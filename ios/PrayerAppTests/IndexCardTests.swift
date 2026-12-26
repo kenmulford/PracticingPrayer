@@ -1,3 +1,4 @@
+import PrayerKit
 import SwiftUI
 import Testing
 import UIKit
@@ -179,6 +180,138 @@ struct IndexCardTests {
             #expect(try hex(of: image, at: CGPoint(x: text.minX + 6, y: row.minY + 40)) == "EBE4D3")
             #expect(try hex(of: image, at: CGPoint(x: text.minX + 30, y: row.minY + 40)) == "FFFDF5")
         }
+    }
+
+    @Test(arguments: [
+        (UIUserInterfaceStyle.light, "FFFDF5", "E3E8DA", "A9C4DC", "CFC5AC"),
+        (.dark, "322C1F", "1D2218", "6F8BA3", "5A5140"),
+    ])
+    func `Prayer Time draws a ruled paper card on its background`(
+        style: UIUserInterfaceStyle, paper: String, background: String, rule: String, border: String
+    ) async throws {
+        try await withSession(cards: [["inkA"]]) { session, _, _ in
+            try await withSessionScreen(session, style: style) { window, scrolls in
+                let scroll = try #require(scrolls.first)
+                let lines = scroll.convert(scroll.bounds, to: window)
+                let image = snapshot(window)
+                // The sixth line of the card, clear of the one short prayer.
+                let line = lines.minY + 5 * 32
+
+                #expect(try hex(of: image, at: CGPoint(x: lines.maxX - 8, y: line + 16)) == paper)
+                #expect(try hex(of: image, at: CGPoint(x: lines.maxX - 8, y: line - 0.5)) == rule)
+                #expect(try hex(of: image, at: CGPoint(x: lines.minX + 0.5, y: line + 16)) == border)
+                #expect(try hex(of: image, at: CGPoint(x: 4, y: line + 16)) == background)
+            }
+        }
+    }
+
+    @Test func `Every face of a split card fits inside the drawn card`() async throws {
+        let titles = (1...14).map { "A prayer long enough to wrap onto a second line of the card, number \($0)" }
+        try await withSession(cards: [titles]) { session, _, _ in
+            try await withSessionScreen(session, style: .light) { _, scrolls in
+                #expect(session.faces.count > 1)
+                try #require(!scrolls.isEmpty)
+                #expect(scrolls.allSatisfy { abs($0.bounds.width - 396) < 0.5 && $0.bounds.height < 610 })
+                #expect(scrolls.allSatisfy { $0.contentSize.height <= $0.bounds.height + 0.5 })
+            }
+        }
+    }
+
+    @Test(arguments: [
+        (0, 1, 0), (0, 2, 1), (0, 3, 2), (0, 4, 3), (0, 9, 3), (7, 9, 1), (8, 9, 0), (9, 9, 0),
+    ])
+    func `One edge shows for each face still to come, three at most`(faceIndex: Int, faceCount: Int, edges: Int) {
+        #expect(IndexCardStack.edgeCount(faceIndex: faceIndex, faceCount: faceCount) == edges)
+    }
+
+    @Test(arguments: [
+        // iPhone in portrait, at the default and accessibility sizes
+        (CGSize(width: 440, height: 750), UserInterfaceSizeClass.compact, UserInterfaceSizeClass.regular, false,
+         CGSize(width: 396, height: 610), CGFloat(1)),
+        (CGSize(width: 440, height: 750), .compact, .regular, true, CGSize(width: 408, height: 680), 1),
+        // iPhone in landscape, of both widths
+        (CGSize(width: 832, height: 400), .regular, .compact, false, CGSize(width: 560, height: 336), 1),
+        (CGSize(width: 750, height: 400), .compact, .compact, true, CGSize(width: 560, height: 336), 1),
+        // iPad in portrait and landscape
+        (CGSize(width: 1032, height: 1200), .regular, .regular, false, CGSize(width: 940, height: 664), 1.45),
+        (CGSize(width: 1376, height: 880), .regular, .regular, true, CGSize(width: 1100, height: 664), 1.45),
+    ])
+    func `Each window shape takes its card size and text scale`(
+        space: CGSize, horizontal: UserInterfaceSizeClass, vertical: UserInterfaceSizeClass,
+        isAccessibilitySize: Bool, card: CGSize, textScale: CGFloat
+    ) {
+        let size = IndexCardStackSize.pick(
+            space: space, horizontal: horizontal, vertical: vertical, isAccessibilitySize: isAccessibilitySize)
+
+        #expect(size.card == card)
+        #expect(size.textScale == textScale)
+    }
+
+    // The edges reach farther below a wider card, so a short window leaves more room under a wide one.
+    @Test(arguments: [
+        (CGSize(width: 375, height: 500), UserInterfaceSizeClass.compact, UserInterfaceSizeClass.regular,
+         CGSize(width: 331, height: 462), CGFloat(1)),
+        (CGSize(width: 500, height: 300), .compact, .compact, CGSize(width: 468, height: 260), 1),
+        (CGSize(width: 700, height: 600), .regular, .regular, CGSize(width: 668, height: 554), 1.45),
+    ])
+    func `A window smaller than the card gets a card that fits with its edges, and the same text`(
+        space: CGSize, horizontal: UserInterfaceSizeClass, vertical: UserInterfaceSizeClass,
+        card: CGSize, textScale: CGFloat
+    ) {
+        let size = IndexCardStackSize.pick(
+            space: space, horizontal: horizontal, vertical: vertical, isAccessibilitySize: false)
+
+        #expect(size.card == card)
+        #expect(size.textScale == textScale)
+    }
+
+    @Test(arguments: [
+        (CGSize(width: -120, height: 0), IndexCardSwipe.next),
+        (CGSize(width: 120, height: 20), .previous),
+        (CGSize(width: -40, height: 0), nil),
+        (CGSize(width: 20, height: 0), nil),
+        (CGSize(width: 80, height: 200), nil),
+        (CGSize(width: -80, height: -200), nil),
+        (CGSize(width: 0, height: -300), nil),
+    ])
+    func `A drag swipes only when it goes far enough and more across than down`(
+        translation: CGSize, swipe: IndexCardSwipe?
+    ) {
+        #expect(IndexCardSwipe.pick(translation) == swipe)
+    }
+
+    @Test func `A name too tall to leave the prayers room scrolls with them`() async throws {
+        let long = "New members to feel welcome, and time to get to know each other"
+        try await withSession(cards: [[long]]) { session, _, _ in
+            try await withSessionScreen(
+                session, style: .light, textSize: .accessibilityExtraExtraExtraLarge
+            ) { _, scrolls in
+                let scroll = try #require(scrolls.first)
+                // The scrolling area is the whole card, so the name above the prayer is inside it.
+                #expect(scroll.bounds.height > 600)
+                #expect(scroll.contentSize.height > scroll.bounds.height)
+            }
+        }
+    }
+
+    private func withSessionScreen(
+        _ session: PrayerSession, style: UIUserInterfaceStyle, textSize: UIContentSizeCategory = .large,
+        check: (UIWindow, [UIScrollView]) throws -> Void
+    ) async throws {
+        let preferences = AppPreferences(defaults: UserDefaults(suiteName: "IndexCardTests-\(UUID().uuidString)")!)
+        let controller = UIHostingController(
+            rootView: PrayerSessionView(session: session).environment(AppServices(preferences: preferences)))
+        controller.traitOverrides.preferredContentSizeCategory = textSize
+        let window = try hostedWindow(
+            controller, frame: CGRect(x: 0, y: 0, width: 440, height: 956), sizeClass: .compact)
+        defer {
+            window.isHidden = true
+            AppDelegate.setPrayerSessionActive(false)
+        }
+        window.overrideUserInterfaceStyle = style
+        try await Task.sleep(for: .milliseconds(900))
+        window.layoutIfNeeded()
+        try check(window, views(UIScrollView.self, in: window))
     }
 
     private func cards() -> some View {

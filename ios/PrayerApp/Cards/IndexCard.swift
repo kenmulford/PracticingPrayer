@@ -150,7 +150,16 @@ private struct IndexCardSingleRowStyle: ViewModifier {
     }
 }
 
-private struct IndexCardBackground: View {
+/// A sheet of the cards underneath, which shows past the card on top.
+struct IndexCardSheet: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(.cardStackPaper)
+            .strokeBorder(.cardBorder, lineWidth: 1)
+    }
+}
+
+struct IndexCardBackground: View {
     static let stackDepth: CGFloat = 12
 
     let row: IndexCardRow
@@ -190,9 +199,7 @@ private struct IndexCardBackground: View {
     }
 
     private var sheet: some View {
-        RoundedRectangle(cornerRadius: 8)
-            .fill(.cardStackPaper)
-            .strokeBorder(.cardBorder, lineWidth: 1)
+        IndexCardSheet()
             .frame(height: 32)
     }
 

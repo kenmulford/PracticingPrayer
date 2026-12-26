@@ -41,7 +41,7 @@ private func addCard(_ title: String, prayers: [String], to database: PrayerData
 
 /// A session over one card for each group of titles, in that order.
 @MainActor
-private func withSession(
+func withSession(
     cards: [[String]], reconcile: @escaping () -> Void = {},
     _ body: (PrayerSession, PrayerDatabase, [Int64]) async throws -> Void
 ) async throws {
@@ -254,26 +254,11 @@ private struct WriteFailure: Error {}
         }
     }
 
-    @Test func swipeMoveMatchesButtons() async throws {
-        try await withSession(cards: [["swipeA"], ["swipeB"]]) { session, database, ids in
-            session.move(to: 1, layout: session.layout)
-            try #expect(recorded(ids, in: database) == [1, 0])
-            session.move(to: 0, layout: session.layout)
-            try #expect(recorded(ids, in: database) == [1, 0])
-            #expect(session.faceIndex == 0)
-        }
-    }
-
     @Test func `A regrouping keeps the first prayer on screen, records nothing and is no move`() async throws {
         try await withSession(titles: ["keepA", "keepB", "keepC", "keepD", "keepE"]) { session, database, ids in
             session.regroup(measured(session, faceHeight: 270))
             session.next()
-            let before = session.layout
             session.regroup(measured(session, faceHeight: 160))
-            #expect(faceTitles(session)[session.faceIndex] == ["keepC"])
-            // The pager writing its selection back during the change carries the earlier layout.
-            session.move(to: session.faceIndex + 1, layout: before)
-            session.move(to: session.faceIndex - 1, layout: before)
             #expect(faceTitles(session)[session.faceIndex] == ["keepC"])
             session.regroup(measured(session, faceHeight: 600))
             #expect(session.faceIndex == 0)
@@ -391,16 +376,6 @@ private struct WriteFailure: Error {}
         #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: true) == "Answered, Peace for Eli")
     }
 
-    @Test(arguments: [
-        (CGSize(width: 120, height: 20), true),
-        (CGSize(width: -120, height: 0), false),
-        (CGSize(width: 80, height: 200), false),
-        (CGSize(width: 20, height: 0), false),
-    ])
-    func `Only a swipe right goes back from completion`(translation: CGSize, isBack: Bool) {
-        #expect(PrayerSession.isSwipeBack(translation) == isBack)
-    }
-
     @Test func autoIntervalNormalizes() {
         for value in [30, 60, 120] { #expect(PrayerSession.autoInterval(stored: value) == value) }
         for value in [0, 45, 300] { #expect(PrayerSession.autoInterval(stored: value) == 30) }
@@ -441,16 +416,16 @@ private struct WriteFailure: Error {}
             let window = try show(session)
             defer { close(window) }
             try await settle()
-            let layout = session.layout
+            let faces = session.faces
 
             while !session.isComplete { session.next() }
             try await settle()
             #expect(session.isComplete)
-            #expect(session.layout == layout)
+            #expect(session.faces == faces)
 
             session.previous()
             try await settle()
-            #expect(session.layout == layout)
+            #expect(session.faces == faces)
             #expect(session.faceIndex == session.faces.count - 1)
         }
     }

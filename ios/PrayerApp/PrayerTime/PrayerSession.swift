@@ -45,8 +45,6 @@ final class PrayerSession: Identifiable {
     @ObservationIgnored let cards: [[PrayerListItem]]
     private(set) var faces: [Face]
     private(set) var faceIndex = 0
-    /// Counts the regroupings that changed the faces.
-    private(set) var layout = 0
     /// Counts moves to another face. The countdown restarts on these and on no other change of `faceIndex`.
     private(set) var moves = 0
     private(set) var answeredIds: Set<Int64>
@@ -129,10 +127,6 @@ final class PrayerSession: Identifiable {
         isAnswered ? String(localized: "Answered, \(title)") : String(localized: "Mark Answered, \(title)")
     }
 
-    static func isSwipeBack(_ translation: CGSize) -> Bool {
-        translation.width > 50 && translation.width > abs(translation.height)
-    }
-
     /// Fills faces with whole prayers in order. A prayer taller than a face has one to itself, which scrolls.
     static func faceRanges(
         prayerHeights: [CGFloat], spacing: CGFloat, available: CGFloat, isAccessibilitySize: Bool
@@ -184,7 +178,6 @@ final class PrayerSession: Identifiable {
         let wasComplete = isComplete
         let firstOnScreen = face?.id
         faces = regrouped
-        layout += 1
         if wasComplete {
             faceIndex = faces.count
         } else if showsLastFace {
@@ -235,16 +228,6 @@ final class PrayerSession: Identifiable {
             announcement = String(localized: "\(item.record.title) marked as answered")
         }
         AccessibilityNotification.Announcement(announcement).post()
-    }
-
-    /// The pager's selection. One written back while the faces regroup carries the earlier layout and is ignored.
-    func move(to index: Int, layout: Int) {
-        guard layout == self.layout else { return }
-        if index == faceIndex + 1 {
-            next()
-        } else if index == faceIndex - 1 {
-            previous()
-        }
     }
 
     private func move(by step: Int) {

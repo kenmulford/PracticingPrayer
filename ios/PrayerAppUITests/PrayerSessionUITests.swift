@@ -50,6 +50,17 @@ final class PrayerSessionUITests: XCTestCase {
         XCTAssertEqual(title.label, "Card 1 of 2")
     }
 
+    func testSwipeMovesToTheNextCardAndBack() throws {
+        let app = try launch()
+        let title = app.staticTexts["PrayerSession_Title"]
+        let card = app.otherElements["PrayerSession_Card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.swipeLeft()
+        XCTAssertEqual(title.label, "Card 2 of 2")
+        card.swipeRight()
+        XCTAssertEqual(title.label, "Card 1 of 2")
+    }
+
     func testCircleMarksAndUnmarksOnTheSameCard() throws {
         let app = try launch()
         let title = app.staticTexts["PrayerSession_Title"]
