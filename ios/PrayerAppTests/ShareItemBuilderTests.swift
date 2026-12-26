@@ -46,12 +46,12 @@ private func text(_ item: ShareItem?) -> String {
         let item = try #require(try ShareItemBuilder.card(card(), prayers: prayers))
         let body = text(item)
         #expect(body.contains("/share/c?v=2&d=z."))
-        #expect(body.hasSuffix("\n\nFamily\n+ 2 requests\n\n\(footer)"))
+        #expect(body.hasSuffix("\n\nFamily\n+ 2 prayers\n\n\(footer)"))
     }
 
     @Test func cardWithOnePrayerIsSingular() throws {
         let body = text(try ShareItemBuilder.card(card(), prayers: [prayer(1, "One")]))
-        #expect(body.contains("\n+ 1 request\n"))
+        #expect(body.contains("\n+ 1 prayer\n"))
     }
 
     @Test func cardWithoutShareablePrayersIsNil() throws {

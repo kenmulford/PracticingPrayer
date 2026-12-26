@@ -13,13 +13,13 @@ struct FaqItem: Identifiable {
         ),
         FaqItem(
             id: 2,
-            question: "How do I add a prayer request?",
-            answer: "Open a prayer card by tapping its name, then tap \"+ Add prayer\" at the bottom of the expanded card. Fill in a title and any details, then tap Save (to return to the card) or Save + to save and add another prayer request on the same card."
+            question: "How do I add a prayer?",
+            answer: "Open a prayer card by tapping its name, then tap \"+ Add prayer\" at the bottom of the expanded card. Fill in a title and any details, then tap Save (to return to the card) or Save + to save and add another prayer on the same card."
         ),
         FaqItem(
             id: 3,
             question: "What is Quick Add?",
-            answer: "Quick Add lets you jot down a prayer request from the home screen without choosing a card. It saves to a special \"Quick Add\" card that you can reorganize later."
+            answer: "Quick Add lets you jot down a prayer from the home screen without choosing a card. It saves to a special \"Quick Add\" card that you can reorganize later."
         ),
         FaqItem(
             id: 4,
@@ -54,7 +54,7 @@ struct FaqItem: Identifiable {
         FaqItem(
             id: 10,
             question: "How do I set up prayer reminders?",
-            answer: "Open a prayer request and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time."
+            answer: "Open a prayer and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time."
         ),
         FaqItem(
             id: 11,

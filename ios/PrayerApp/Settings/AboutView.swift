@@ -82,7 +82,7 @@ struct AboutView: View {
             Text("Version \(version) (\(build))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text("A personal worship tool for organizing your prayer life. Create prayer cards, track requests, set reminders, and spend focused time in prayer.")
+            Text("A personal worship tool for organizing your prayer life. Create prayer cards, track prayers, set reminders, and spend focused time in prayer.")
                 .font(.body)
         }
         .frame(maxWidth: .infinity)

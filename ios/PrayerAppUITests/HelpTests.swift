@@ -3,7 +3,7 @@ import XCTest
 final class HelpTests: XCTestCase {
     private static let questions = [
         "How do I create a prayer card?",
-        "How do I add a prayer request?",
+        "How do I add a prayer?",
         "What is Quick Add?",
         "How do I organize prayers with tags?",
         "Can I move a prayer to a different card?",
@@ -21,7 +21,7 @@ final class HelpTests: XCTestCase {
     private static let favoritesAnswer =
         "The star marks a card as a favorite. Swipe a card to the right in the Cards list, or touch and hold the card and choose Favorite. Favorited cards sort to the top of their collection so they're always easy to find."
     private static let remindersAnswer =
-        "Open a prayer request and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time."
+        "Open a prayer and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time."
 
     private var fixtureCopy: URL?
 

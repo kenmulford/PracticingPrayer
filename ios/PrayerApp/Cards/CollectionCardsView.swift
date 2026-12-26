@@ -108,7 +108,7 @@ struct CollectionCardsView: View {
             } message: {
                 let prayers = mutableItems.reduce(0) { $0 + ($1.activePrayerCount ?? 0) }
                 if prayers > 0 {
-                    Text("This also deletes their \(prayers) active prayer requests.")
+                    Text("This also deletes their \(prayers) active prayers.")
                 }
             }
             .alert("Couldn't Update Cards", isPresented: errorBinding) {

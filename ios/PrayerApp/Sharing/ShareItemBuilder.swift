@@ -24,7 +24,7 @@ enum ShareItemBuilder {
         guard !shared.isEmpty else { return nil }
         switch try ShareCodec.encode(card: card, prayers: shared) {
         case .link(let link):
-            let count = shared.count == 1 ? "1 request" : "\(shared.count) requests"
+            let count = shared.count == 1 ? "1 prayer" : "\(shared.count) prayers"
             let body = "\(link)\n\n\(TextNormalization.normalizeQuotes(card.title))\n+ \(count)\n\n\(footer)"
             return ShareItem(title: card.title, content: .text(body))
         case .file(let data):

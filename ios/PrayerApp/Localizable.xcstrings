@@ -90,7 +90,7 @@
     "A collection named '%@' already exists. Please choose a different name." : {
 
     },
-    "A personal worship tool for organizing your prayer life. Create prayer cards, track requests, set reminders, and spend focused time in prayer." : {
+    "A personal worship tool for organizing your prayer life. Create prayer cards, track prayers, set reminders, and spend focused time in prayer." : {
 
     },
     "A tag named '%@' already exists. Please choose a different name." : {
@@ -123,13 +123,13 @@
     "Add To" : {
 
     },
-    "Add a Prayer Request" : {
+    "Add a Prayer" : {
 
     },
     "Add a prayer to this card." : {
 
     },
-    "Add your first prayer request to this card." : {
+    "Add your first prayer to this card." : {
 
     },
     "All" : {
@@ -138,7 +138,7 @@
     "All Prayed For" : {
 
     },
-    "All Requests" : {
+    "All Prayers" : {
 
     },
     "Allow Landscape" : {
@@ -477,7 +477,7 @@
         }
       }
     },
-    "Delete All Cards & Requests" : {
+    "Delete All Cards & Prayers" : {
 
     },
     "Delete Card" : {
@@ -501,10 +501,10 @@
     "Delete protected collection" : {
 
     },
-    "Delete “%@” and its %lld prayer requests?" : {
+    "Delete “%@” and its %lld prayers?" : {
 
     },
-    "Delete “%@” and its 1 prayer request?" : {
+    "Delete “%@” and its 1 prayer?" : {
 
     },
     "Delete “%@”?" : {
@@ -631,7 +631,7 @@
     "Home" : {
 
     },
-    "How do I add a prayer request?" : {
+    "How do I add a prayer?" : {
 
     },
     "How do I back up my data?" : {
@@ -667,7 +667,7 @@
     "Is my data private?" : {
 
     },
-    "It will be removed from all prayer requests." : {
+    "It will be removed from all prayers." : {
 
     },
     "Keep Editing" : {
@@ -837,10 +837,10 @@
     "Open Settings" : {
 
     },
-    "Open a prayer card by tapping its name, then tap \"+ Add prayer\" at the bottom of the expanded card. Fill in a title and any details, then tap Save (to return to the card) or Save + to save and add another prayer request on the same card." : {
+    "Open a prayer and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time." : {
 
     },
-    "Open a prayer request and choose a reminder frequency: Never, Daily, Weekly, Monthly, or Yearly. Choose a time, and optionally a day of the week. The app will send a notification at your chosen time." : {
+    "Open a prayer card by tapping its name, then tap \"+ Add prayer\" at the bottom of the expanded card. Fill in a title and any details, then tap Save (to return to the card) or Save + to save and add another prayer on the same card." : {
 
     },
     "Open protected card" : {
@@ -910,7 +910,7 @@
     "Pray Now" : {
 
     },
-    "Pray through your requests one by one." : {
+    "Pray through your prayers one by one." : {
 
     },
     "Prayed" : {
@@ -988,7 +988,7 @@
     "Quick Add" : {
 
     },
-    "Quick Add lets you jot down a prayer request from the home screen without choosing a card. It saves to a special \"Quick Add\" card that you can reorganize later." : {
+    "Quick Add lets you jot down a prayer from the home screen without choosing a card. It saves to a special \"Quick Add\" card that you can reorganize later." : {
 
     },
     "Red" : {
@@ -1195,13 +1195,13 @@
     "These won't be added." : {
 
     },
-    "This also deletes its %lld prayer requests." : {
+    "This also deletes its %lld prayers." : {
 
     },
-    "This also deletes its 1 prayer request." : {
+    "This also deletes its 1 prayer." : {
 
     },
-    "This also deletes their %lld active prayer requests." : {
+    "This also deletes their %lld active prayers." : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -1209,13 +1209,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "This also deletes its %lld active prayer request."
+                  "value" : "This also deletes its %lld active prayer."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "This also deletes their %lld active prayer requests."
+                  "value" : "This also deletes their %lld active prayers."
                 }
               }
             }
@@ -1229,7 +1229,7 @@
     "This backup includes protected cards. Enter its passphrase to restore everything." : {
 
     },
-    "This card has no prayer requests." : {
+    "This card has no prayers." : {
 
     },
     "This file doesn't appear to be a valid Practicing Prayer backup." : {
@@ -1319,7 +1319,7 @@
     "Why am I not receiving notifications?" : {
 
     },
-    "Would you like to pray for your recently notified prayer requests now?" : {
+    "Would you like to pray for your recently notified prayers now?" : {
 
     },
     "Yearly" : {
@@ -1340,7 +1340,7 @@
     "Yes. Open the prayer, tap Edit, then use the \"Belongs to Card\" picker to choose a different card. Tap Save when done." : {
 
     },
-    "You've prayed through all your requests!" : {
+    "You've prayed through all your prayers!" : {
 
     },
     "Your data wasn't changed. Restart the app and try again." : {

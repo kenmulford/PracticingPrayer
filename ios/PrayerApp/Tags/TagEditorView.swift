@@ -100,7 +100,7 @@ struct TagEditorView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It will be removed from all prayer requests.")
+            Text("It will be removed from all prayers.")
         }
         .alert(alertTitle, isPresented: alertBinding) {
             Button("OK") {}

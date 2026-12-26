@@ -2,7 +2,7 @@ import XCTest
 
 final class UpgradeGateTests: XCTestCase {
     private static let tips = [
-        "Create Your First Prayer Card", "Add a Prayer Request", "Pray through your requests one by one.",
+        "Create Your First Prayer Card", "Add a Prayer", "Pray through your prayers one by one.",
         "Give it a name \u{2014} a person, a topic, or a place.",
     ]
 
