@@ -4,17 +4,25 @@ import PrayerKit
 import Testing
 @testable import PrayerApp
 
-private let fixtureURL = URL(fileURLWithPath: #filePath)
+private let repoRootURL = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    .appendingPathComponent("contracts/db/long-upgraded.db")
+
+private let fixtureURL = repoRootURL.appendingPathComponent("contracts/db/long-upgraded.db")
+
+private let posix = Locale(identifier: "en_US_POSIX")
 
 private let payload = SharePayload.card(
     title: "Shared",
     requests: [SharedPrayer(title: "Sample Prayer Entry 1", notes: nil), SharedPrayer(title: "New One", notes: nil)])
 
+private func marchFifth() throws -> Date {
+    try #require(DateComponents(calendar: .current, year: 2026, month: 3, day: 5, hour: 12).date)
+}
+
 @MainActor
 private func withModel(
     _ payload: SharePayload = payload,
+    cardTitle: String? = nil,
     _ body: (ConfirmImportModel, PrayerDatabase) async throws -> Void
 ) async throws {
     let copy = FileManager.default.temporaryDirectory
@@ -27,10 +35,8 @@ private func withModel(
     }
     let database = try PrayerDatabase(path: copy.path)
     defer { try? database.close() }
-    let local = DateComponents(calendar: .current, year: 2026, month: 3, day: 5, hour: 12)
-    let now = try #require(local.date)
     let model = ConfirmImportModel(
-        database: database, payload: payload, now: now, locale: Locale(identifier: "en_US_POSIX"))
+        database: database, payload: payload, cardTitle: cardTitle, now: try marchFifth(), locale: posix)
     try await body(model, database)
 }
 
@@ -40,9 +46,70 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
 @Suite struct ConfirmImportModelTests {
     @Test func seedsEntriesAndDefaultTitle() async throws {
         try await withModel { model, _ in
-            #expect(model.form.cardTitle == "Imported Mar 5")
+            #expect(model.form.cardTitle == "Shared")
             #expect(titles(model.form.prayers) == ["Sample Prayer Entry 1", "New One"])
             #expect(!model.form.isDirty)
+        }
+    }
+
+    @Test func singlePrayerTitleStartsCardTitle() async throws {
+        try await withModel(.request(SharedPrayer(title: "Safe travel", notes: nil))) { model, _ in
+            #expect(model.form.cardTitle == "Safe travel")
+        }
+    }
+
+    @Test func curlyQuotesInTitleBecomeStraight() async throws {
+        let curly = SharePayload.card(title: "\u{201C}Jo\u{2019}s\u{201D} \u{2018}Family\u{2019}", requests: [])
+        try await withModel(curly) { model, _ in
+            #expect(model.form.cardTitle == "\"Jo's\" 'Family'")
+        }
+    }
+
+    @Test(arguments: ["", " \n\t "])
+    func blankSharedTitleFallsBackToDefault(title: String) async throws {
+        try await withModel(.card(title: title, requests: [])) { model, _ in
+            #expect(model.form.cardTitle == "Imported Mar 5")
+        }
+    }
+
+    @Test func textSelectionWithoutHeaderKeepsDefaultTitle() async throws {
+        let parsed = TextSelectionParser.parse("Mom's surgery\nDad's new job", now: try marchFifth(), locale: posix)
+        let shared = SharePayload.card(title: parsed.suggestedCardTitle, requests: parsed.prayers)
+        try await withModel(shared, cardTitle: parsed.suggestedCardTitle) { model, _ in
+            #expect(model.form.cardTitle == "Imported Mar 5")
+        }
+    }
+
+    @Test func handedInTitleWinsOverPayloadTitle() async throws {
+        try await withModel(cardTitle: "Church Family") { model, _ in
+            #expect(model.form.cardTitle == "Church Family")
+        }
+    }
+
+    @Test func cardLinkFixtureStartsWithItsTitle() async throws {
+        let text = try String(
+            contentsOf: repoRootURL.appendingPathComponent("contracts/share/card.url"), encoding: .utf8)
+        let decoded = ShareCodec.decode(link: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard case .payload(let shared) = decoded else {
+            Issue.record("expected a payload, got \(decoded)")
+            return
+        }
+        try await withModel(shared) { model, _ in
+            #expect(model.form.cardTitle == "Family")
+        }
+    }
+
+    @Test func savingUntouchedFormCreatesCardWithWholeTrimmedTitle() async throws {
+        let long = String(repeating: "Family ", count: 40) + "end"
+        let shared = SharePayload.card(
+            title: "  \(long) \n", requests: [SharedPrayer(title: "New One", notes: nil)])
+        try await withModel(shared) { model, database in
+            let saved = await model.form.save()
+            #expect(saved)
+            let title = try await database.dbQueue.read {
+                try String.fetchOne($0, sql: "SELECT Title FROM PrayerCard ORDER BY Id DESC LIMIT 1")
+            }
+            #expect(title == long)
         }
     }
 
@@ -77,6 +144,7 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
 
     @Test func emptyPayloadDisablesSave() async throws {
         try await withModel(.card(title: "Empty", requests: [])) { model, _ in
+            #expect(model.form.cardTitle == "Empty")
             #expect(model.form.prayers.isEmpty)
             #expect(!model.form.canSave)
         }
@@ -88,7 +156,7 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
             model.form.addTo = .existingCard
             model.form.selectCard(id: 1, title: "General")
             model.form.addTo = .newCard
-            #expect(model.form.cardTitle == "Imported Mar 5")
+            #expect(model.form.cardTitle == "Shared")
             #expect(titles(model.form.prayers) == ["Edited Prayer", "New One"])
             #expect(model.alreadyOnCard.isEmpty)
         }

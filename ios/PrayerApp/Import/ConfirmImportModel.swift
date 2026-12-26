@@ -15,10 +15,17 @@ final class ConfirmImportModel {
         locale: Locale = .current
     ) {
         let shared: [SharedPrayer]
+        let sharedTitle: String
         switch payload {
-        case .request(let prayer): shared = [prayer]
-        case .card(_, let requests): shared = requests
+        case .request(let prayer):
+            shared = [prayer]
+            sharedTitle = prayer.title
+        case .card(let title, let requests):
+            shared = requests
+            sharedTitle = title
         }
+        let suggested = TextNormalization.normalizeQuotes(sharedTitle)
+        let suggestedIsBlank = suggested.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let entries = shared.map {
             QuickAddModel.PrayerEntry(id: UUID(), title: $0.title, details: $0.notes ?? "")
         }
@@ -27,7 +34,8 @@ final class ConfirmImportModel {
         self.seedOrder = entries.map(\.id)
         self.form = QuickAddModel(
             database: database, prayers: entries,
-            cardTitle: cardTitle ?? ImportResolver.defaultCardTitle(now: now, locale: locale),
+            cardTitle: cardTitle
+                ?? (suggestedIsBlank ? ImportResolver.defaultCardTitle(now: now, locale: locale) : suggested),
             saver: { request, now in
                 let target: ImportTarget
                 var newCardTitle: String?
