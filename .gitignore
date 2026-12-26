@@ -401,6 +401,7 @@ ios/Configuration/Local.xcconfig
 ios/PrayerKit/.build/
 !ios/**/Backup/
 !contracts/backup/
+!docs/designs/backup-*/
 /.superpowers
 /screenshots
 
