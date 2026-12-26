@@ -183,6 +183,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
                         collectionName: model.collectionName, lastPrayed: model.lastPrayed
                     )
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                    .scrollRow(0)
                 } lines: {
                     ForEach(model.activePrayers, id: \.id) { prayerRow($0) }
                     if !model.answeredPrayers.isEmpty {
@@ -195,6 +196,8 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             }
         }
         .indexCardList()
+        .keepsScroll(
+            "card-\(model.cardId)", rows: [0] + (model.activePrayers + model.answeredPrayers).map(\.id))
         .onScrollGeometryChange(for: Bool.self) { [headerBottom] geometry in
             CardDetailHeader.hasScrolledAway(
                 offset: geometry.contentOffset.y + geometry.contentInsets.top, headerBottom: headerBottom)
@@ -365,6 +368,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
         // The system's arrow keeps growing with the text size, so the row draws its own.
         .navigationLinkIndicatorVisibility(.hidden)
         .indexCardControl()
+        .scrollRow(prayer.id)
         .swipeActions(edge: .leading) { statusButton(prayer) }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) { prayerToDelete = prayer }

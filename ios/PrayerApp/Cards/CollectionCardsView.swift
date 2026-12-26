@@ -165,6 +165,7 @@ struct CollectionCardsView: View {
                         .buttonStyle(.plain)
                         .selectionDisabled()
                         .indexCardSingleRow()
+                        .scrollRow(item.card.id)
                     } else {
                         let isOpen = selection == .card(id: item.card.id)
                         NavigationLink(value: CardsRoute.card(id: item.card.id)) {
@@ -180,12 +181,14 @@ struct CollectionCardsView: View {
                             }
                         )
                         .indexCardSingleRow(isSelected: isOpen)
+                        .scrollRow(item.card.id)
                     }
                 }
                 .listSectionSeparator(.hidden)
             }
         }
         .indexCardList()
+        .keepsScroll("cards-\(boxId)", rows: section.cards.map(\.card.id))
         .bottomFade()
     }
 
@@ -197,6 +200,7 @@ struct CollectionCardsView: View {
                         CollectionCard(content: CollectionCardContent(item: item, isHidden: false))
                             .selectionDisabled()
                             .indexCardSingleRow()
+                            .scrollRow(item.card.id)
                     } else {
                         let isSelected = selectedIds.contains(item.card.id)
                         CollectionCard(
@@ -205,6 +209,7 @@ struct CollectionCardsView: View {
                         )
                         .tag(item.card.id)
                         .indexCardSingleRow(isSelected: isSelected, isBesideSelectionCircle: true)
+                        .scrollRow(item.card.id)
                     }
                 }
                 .listSectionSeparator(.hidden)
@@ -212,6 +217,7 @@ struct CollectionCardsView: View {
         }
         .indexCardList()
         .environment(\.editMode, .constant(.active))
+        .keepsScroll("cards-\(boxId)", rows: section.cards.map(\.card.id))
         .bottomFade()
     }
 

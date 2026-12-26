@@ -50,11 +50,15 @@ struct CardsSplitTests {
         #expect(split == CardsSplit(hasTwoColumns: true, leadingWidth: 475, foldMargin: 4))
     }
 
-    @Test(arguments: [false, true])
-    func `Held tall, the collections column is 280 pt`(isHalfFolded: Bool) {
-        let fold = FoldLayout.Fold(
-            frame: CGRect(x: 0, y: 455, width: 669, height: 40), isHalfFolded: isHalfFolded)
+    @Test func `Flat and held tall, the collections column is 280 pt`() {
+        let fold = FoldLayout.Fold(frame: CGRect(x: 0, y: 455, width: 669, height: 40), isHalfFolded: false)
         let split = CardsSplit.pick(horizontalSizeClass: .regular, fold: fold)
         #expect(split == CardsSplit(hasTwoColumns: true, leadingWidth: 280, foldMargin: 0))
+    }
+
+    @Test func `Half folded and held tall, Cards splits above and below`() {
+        let fold = FoldLayout.Fold(frame: CGRect(x: 0, y: 455, width: 669, height: 40), isHalfFolded: true)
+        let split = CardsSplit.pick(horizontalSizeClass: .regular, fold: fold)
+        #expect(split.isAboveAndBelow)
     }
 }

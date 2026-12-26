@@ -32,13 +32,32 @@ nonisolated struct CardsSplit: Equatable, Sendable {
     var leadingWidth: CGFloat?
     /// What each column adds to the system's 16 pt margin beside the fold.
     var foldMargin: CGFloat = 0
+    /// A half folded Duo held tall shows its two sides in place of a split view.
+    var isAboveAndBelow = false
 
     static func pick(horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?) -> CardsSplit {
+        let arrangement = FoldLayout.pick(size: .zero, horizontalSizeClass: horizontalSizeClass, fold: fold).arrangement
+        if arrangement == .splitAboveAndBelow { return CardsSplit(isAboveAndBelow: true) }
         guard horizontalSizeClass == .regular else { return CardsSplit() }
         guard let fold else { return CardsSplit(hasTwoColumns: false) }
         guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
         // Content stays 20 pt from the middle, which keeps both columns off a 40 pt fold.
         return CardsSplit(leadingWidth: fold.frame.midX, foldMargin: 20 - 16)
+    }
+}
+
+/// What a half folded Duo held tall shows on each side of the fold.
+struct CardsHalfFoldedPanes: Equatable {
+    /// Its cards are above the fold; nil shows "Select a Collection" there.
+    let collection: Int64?
+    /// The card below the fold; nil shows the collections list there.
+    let card: CardsRoute?
+
+    /// With no card open the collections list is already below, so there is nothing to go back to.
+    var showsBack: Bool { card != nil }
+
+    static func pick(selection: CardsRoute?, collection: Int64?) -> CardsHalfFoldedPanes {
+        CardsHalfFoldedPanes(collection: collection, card: selection)
     }
 }
 
@@ -69,6 +88,8 @@ struct CardsView: View {
     // Nil until the first geometry, so no columns are built to be swapped at once.
     @State private var split: CardsSplit?
     @State private var place = CardsPlace()
+    // Above the choice of arrangements, so both sides come back where they were.
+    @State private var scrollPlaces = ScrollPlaces()
     @State private var isOpenedFromResults = false
     @State private var isSelecting = false
     @State private var selectedIds: Set<Int64> = []
@@ -111,15 +132,22 @@ struct CardsView: View {
         // A container of its own, so the sheets and tasks stay while the columns are swapped.
         ZStack {
             if let split {
-                if split.hasTwoColumns { twoColumns(split) } else { threeColumns }
+                if split.isAboveAndBelow {
+                    halfFolded
+                } else if split.hasTwoColumns {
+                    twoColumns(split)
+                } else {
+                    threeColumns
+                }
             }
         }
+        .environment(\.scrollPlaces, scrollPlaces)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: {
-                    split = .pick(horizontalSizeClass: horizontalSizeClass, fold: $0.fold)
+                    arrange(.pick(horizontalSizeClass: horizontalSizeClass, fold: $0.fold))
                 }
                 .ignoresSafeArea()
         }
@@ -130,7 +158,7 @@ struct CardsView: View {
         .onChange(of: horizontalSizeClass) {
             // Three columns wait for the geometry, which on unfolding knows of the fold.
             if horizontalSizeClass == .compact {
-                split = .pick(horizontalSizeClass: .compact, fold: nil)
+                arrange(.pick(horizontalSizeClass: .compact, fold: nil))
                 showPlaceOnFold()
             }
             selectCollection(shownBefore: collectionRows)
@@ -178,6 +206,47 @@ struct CardsView: View {
             reload()
             reloadTags()
         }
+    }
+
+    private func arrange(_ next: CardsSplit) {
+        if let split, split.isAboveAndBelow != next.isAboveAndBelow { scrollPlaces.keep() }
+        split = next
+    }
+
+    // Both lists keep their selection bindings, so a tap on a row selects it and pushes nothing.
+    private var halfFolded: some View {
+        let panes = CardsHalfFoldedPanes.pick(selection: selection, collection: collectionSelection)
+        return HalfFoldedArrangement {
+            NavigationStack {
+                contentColumn
+                    .toolbar {
+                        if panes.showsBack {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Back", systemImage: "chevron.backward", action: closeCard)
+                            }
+                        }
+                    }
+            }
+        } lower: {
+            NavigationStack(path: $path) {
+                Group {
+                    if let card = panes.card {
+                        destination(card)
+                    } else {
+                        sidebarColumn
+                    }
+                }
+                .navigationDestination(for: CardsRoute.self) { route in
+                    destination(route)
+                }
+            }
+        }
+    }
+
+    private func closeCard() {
+        place.personTapped()
+        selection = nil
+        path = []
     }
 
     // Compact width and an open Duo.
@@ -421,7 +490,7 @@ struct CardsView: View {
             listTips
             Section {
                 ForEach(rootSections.user, id: \.boxId) { section in
-                    collectionLink(section).modifier(
+                    collectionLink(section).scrollRow(section.boxId).modifier(
                         CollectionRowMenu(
                             box: section.box, canPray: prayableCollectionIds.contains(section.boxId),
                             pray: { collectionPrayScope = .collection($0.id) },
@@ -429,10 +498,11 @@ struct CardsView: View {
                 }
             }
             Section {
-                ForEach(rootSections.system, id: \.boxId) { collectionLink($0) }
+                ForEach(rootSections.system, id: \.boxId) { collectionLink($0).scrollRow($0.boxId) }
             }
         }
         .listStyle(.insetGrouped)
+        .keepsScroll("collections", rows: (rootSections.user + rootSections.system).map(\.boxId))
     }
 
     @ViewBuilder
@@ -493,6 +563,7 @@ struct CardsView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .selectionDisabled()
+                                .scrollRow(item.card.id)
                             } else {
                                 NavigationLink(value: CardsRoute.card(id: item.card.id)) {
                                     CardRow(item: item, isHidden: isHidden(item, in: section))
@@ -501,6 +572,7 @@ struct CardsView: View {
                                     CardRowActions(
                                         item: item, archivedFolderId: Int64(services.preferences.archivedFolderId)
                                     ) { perform($0, item) })
+                                .scrollRow(item.card.id)
                             }
                         }
                     } header: {
@@ -511,6 +583,7 @@ struct CardsView: View {
                 }
             }
             .listStyle(.sidebar)
+            .keepsScroll("results", rows: list.sections.flatMap { $0.cards.map(\.card.id) })
         }
     }
 

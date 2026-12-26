@@ -413,6 +413,28 @@ final class FoldSheetUITests: XCTestCase {
 
     // MARK: - Tests
 
+    // Held tall, flat and half folded share one window size, so `setHinge` can't move between them.
+    @MainActor
+    func testCardEditorKeptThroughHalfFoldHeldTall() throws {
+        let app = try launch(.cards)
+        setHinge(.pi, app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5)
+        openCardPage(app, from: .cards)
+        tap(app.buttons["Edit"].firstMatch)
+        let title = app.textFields["CardEditor_Title"]
+        type(" typed", into: title)
+        for angle in [CGFloat(2.0), .pi, 2.0] {
+            XCUIDevice.shared.hinge?.angle = angle
+            Thread.sleep(forTimeInterval: 1.5)
+            expect(title, "\(card) typed")
+        }
+        tap(app.buttons["Cancel"].firstMatch)
+        tap(app.buttons["Discard Changes"].firstMatch)
+        XCTAssertTrue(app.buttons["Back"].firstMatch.waitForExistence(timeout: 10), "no half folded split")
+        XCTAssertTrue(app.navigationBars[card].exists, "card page missing")
+    }
+
     @MainActor
     func testPrayerEditorFromPrayers() throws { try checkPrayerEditor(from: .prayers) }
 
