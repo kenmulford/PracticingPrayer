@@ -9,18 +9,29 @@ enum HomeCountUnit { case prayers, cards }
 final class HomeModel {
     private(set) var metrics = HomeMetrics(
         overdue: [], activeCards: 0, unanswered: 0, lastPrayed: nil, answeredOnThisDay: [])
+    private(set) var active: [PrayerListItem] = []
     /// The day Home shows. It moves only with a read, so the date and the counts agree.
     private(set) var readAt = Date.now
     private(set) var loadFailed = false
+    private var hasLoaded = false
 
-    func load(_ read: @escaping @Sendable () throws -> HomeMetrics) async {
+    func load(_ read: @escaping @Sendable () throws -> HomeRead) async {
         do {
-            metrics = try await Task.detached { try read() }.value
+            let result = try await Task.detached { try read() }.value
+            metrics = result.metrics
+            active = result.active
             readAt = .now
+            hasLoaded = true
             loadFailed = false
         } catch {
             loadFailed = true
         }
+    }
+
+    /// Empty until a load finishes, so no card says there is nothing before anything was read.
+    func trailingCards(limit: Int) -> [HomeTrailingCard] {
+        guard hasLoaded, !loadFailed else { return [] }
+        return HomeTrailingCard.pick(metrics: metrics, active: active, limit: limit)
     }
 
     static func lastPrayedText(
@@ -54,9 +65,29 @@ struct HomeView: View {
     @State private var showingQuickAdd = false
     @State private var showingPrayerTime = false
     @State private var prayerTimeSheet: PrayerTimeSheet?
+    @State private var layout = FoldLayout()
+    @State private var frame = CGRect.zero
+    /// Once the second list exists it stays, hidden, so closing and opening a Duo keeps its scroll position.
+    @State private var hasSecondList = false
+    @State private var isAtTop = true
+    /// Where the second group of one scroll would start with no room added, as last measured and at rest.
+    @State private var secondGroupTop: CGFloat?
+    @State private var restingSecondGroupTop: CGFloat?
+
+    private var placement: HomePlacement { .pick(layout, width: frame.width) }
 
     var body: some View {
-        content
+        columns
+            .onFoldLayoutChange(openTallRule: .splitAboveAndBelow) { layout = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .pageColor()
+            .background(LargeTitleInset(leading: placement.cardLeading(width: frame.width)))
+            .onChange(of: placement.hasTwoLists, initial: true) { _, hasTwo in
+                if hasTwo { hasSecondList = true }
+            }
+            .onChange(of: isAtTop ? secondGroupTop : nil) { _, top in
+                if let top { restingSecondGroupTop = top }
+            }
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: HomeRoute.self) { route in
@@ -77,7 +108,7 @@ struct HomeView: View {
                     ToolbarItem(placement: .topBarTrailing) { quickAddButton }
                 }
             }
-            .sheet(isPresented: $showingQuickAdd, onDismiss: reload) {
+            .foldSheet(isPresented: $showingQuickAdd, onDismiss: reload) {
                 QuickAddView(database: services.database)
             }
             .prayerTimeSheets($prayerTimeSheet)
@@ -95,8 +126,38 @@ struct HomeView: View {
         Button("Quick Add", systemImage: "plus") { showingQuickAdd = true }
     }
 
-    private var content: some View {
-        List {
+    // AnyLayout and a frame that changes in place keep each list, so folding never rebuilds one and loses its scroll.
+    private var columns: some View {
+        let placement = placement
+        let stack: AnyLayout
+        var firstWidth: CGFloat?
+        var firstHeight: CGFloat?
+        switch placement {
+        case .sideBySide(let width, _, _):
+            stack = AnyLayout(HStackLayout(spacing: 0))
+            firstWidth = width
+        case .stacked(let above, let gap):
+            stack = AnyLayout(VStackLayout(spacing: gap))
+            firstHeight = above
+        case .oneColumn, .oneScroll:
+            stack = AnyLayout(ZStackLayout())
+        }
+        return stack {
+            firstList(placement)
+                .frame(width: firstWidth, height: firstHeight)
+            if hasSecondList || placement.hasTwoLists {
+                secondList(placement)
+                    .opacity(placement.hasTwoLists ? 1 : 0)
+                    .allowsHitTesting(placement.hasTwoLists)
+                    .accessibilityHidden(!placement.hasTwoLists)
+            }
+        }
+    }
+
+    private func firstList(_ placement: HomePlacement) -> some View {
+        var margins: EdgeInsets?
+        if case .sideBySide(_, let leading, _) = placement { margins = leading }
+        return List {
             if model.loadFailed {
                 ContentUnavailableView {
                     Label("Unable to Load Home", systemImage: "exclamationmark.triangle")
@@ -114,11 +175,45 @@ struct HomeView: View {
                 }
                 .listSectionSeparator(.hidden)
                 todayCard
+                if case .oneScroll(let foldMidY) = placement {
+                    let space = restingSecondGroupTop.map {
+                        HomePlacement.spaceAboveSecondGroup(cardTop: $0, foldMidY: frame.minY + foldMidY)
+                    }
+                    secondGroup(spaceAbove: space ?? 0) { top in
+                        secondGroupTop = top
+                        // Scrolling away also removes the card, and the room must not change then.
+                        if top == nil, isAtTop { restingSecondGroupTop = nil }
+                    }
+                }
             }
         }
-        .indexCardList()
+        .indexCardList(margins: margins)
+        .onScrollGeometryChange(for: Bool.self) {
+            abs($0.contentOffset.y + $0.contentInsets.top) < 1
+        } action: { _, atTop in
+            isAtTop = atTop
+        }
         .bottomFade()
         .accessibilityIdentifier("Shell_Root_home")
+    }
+
+    private func secondList(_ placement: HomePlacement) -> some View {
+        var margins: EdgeInsets?
+        if case .sideBySide(_, _, let trailing) = placement { margins = trailing }
+        return List {
+            secondGroup()
+        }
+        .indexCardList(margins: margins)
+        .bottomFade()
+        .accessibilityIdentifier("Home_SecondGroup")
+    }
+
+    private func secondGroup(spaceAbove: CGFloat = 0, onTop: ((CGFloat?) -> Void)? = nil) -> some View {
+        ForEach(model.trailingCards(limit: HomePlacement.prayerLimit(layout))) { card in
+            let isFirst = card.kind != .answeredOnThisDay
+            HomeTrailingCardView(
+                card: card, spaceAbove: isFirst ? spaceAbove : 0, onTop: isFirst ? onTop : nil)
+        }
     }
 
     private var prayerTimeRow: some View {
@@ -204,10 +299,71 @@ struct HomeView: View {
         let isUnlocked = services.confidential.isUnlocked
         Task {
             await model.load {
-                try database.homeMetrics(
-                    now: .now, overdueDayThreshold: threshold, isSessionUnlocked: isUnlocked)
+                try HomeRead(
+                    database: database, now: .now, overdueDayThreshold: threshold, isSessionUnlocked: isUnlocked)
             }
         }
+    }
+}
+
+private struct HomeTrailingCardView: View {
+    let card: HomeTrailingCard
+    let spaceAbove: CGFloat
+    /// Reports where the card would start with no room added, and nil when it leaves the screen.
+    let onTop: ((CGFloat?) -> Void)?
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let inset = IndexCardRow.pick(isHeader: true, isFirst: true, isLast: false)
+            .contentInsets(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, isInCollection: false).top
+        IndexCard(spaceAbove: spaceAbove) {
+            Text(card.title)
+                .font(.title2.bold())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .global).minY
+                } action: {
+                    onTop?($0 - inset - spaceAbove)
+                }
+                .onDisappear { onTop?(nil) }
+        } lines: {
+            if card.rows.isEmpty {
+                Text("No Unanswered Prayers")
+                    .foregroundStyle(.secondaryText)
+            }
+            ForEach(card.rows) { row in
+                link(.prayer(id: row.id)) {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: row.title)
+                        Text(verbatim: row.detail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondaryText)
+                    }
+                }
+            }
+            if card.moreCount > 0 {
+                link(card.route) {
+                    Text("… and \(card.moreCount) more prayers")
+                        .foregroundStyle(.secondaryText)
+                }
+            }
+        }
+    }
+
+    private func link(_ route: HomeRoute, @ViewBuilder label: () -> some View) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: 10) {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CardSymbol(systemName: "chevron.forward", color: .secondaryText)
+                    .accessibilityHidden(true)
+            }
+        }
+        // The system's arrow keeps growing with the text size, so the line draws its own.
+        .navigationLinkIndicatorVisibility(.hidden)
+        .indexCardControl()
     }
 }
 

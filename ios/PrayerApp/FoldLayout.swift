@@ -73,22 +73,41 @@ private struct FoldSheetPresentation<Sheet: View>: ViewModifier {
         content
             .onFoldLayoutChange { layout = $0 }
             .sheet(isPresented: $isPresented, onDismiss: onDismiss) {
-                placedSheet
+                sheet().modifier(FoldSheetPlacement(layout: layout))
             }
     }
+}
+
+private struct FoldItemSheetPresentation<Item: Identifiable, Sheet: View>: ViewModifier {
+    @Binding var item: Item?
+    let onDismiss: (() -> Void)?
+    let sheet: (Item) -> Sheet
+    @State private var layout = FoldLayout()
+
+    func body(content: Content) -> some View {
+        content
+            .onFoldLayoutChange { layout = $0 }
+            .sheet(item: $item, onDismiss: onDismiss) {
+                sheet($0).modifier(FoldSheetPlacement(layout: layout))
+            }
+    }
+}
+
+private struct FoldSheetPlacement: ViewModifier {
+    let layout: FoldLayout
 
     // A branch on the fold itself would give the sheet a new identity and lose the typed text.
-    @ViewBuilder private var placedSheet: some View {
+    func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
             // .large is already the default. Stating it makes a trailing sheet lay out its toolbar again
             // once it is in place; without it Close often stays under the status bar of an open Duo.
             let isTrailing = layout.fold?.runsTopToBottom == true
-            sheet()
+            content
                 .environment(\.isTrailingFoldSheet, isTrailing)
                 .presentationPlacement(isTrailing ? .trailing : .automatic)
                 .presentationDetents([.large])
         } else {
-            sheet()
+            content
         }
     }
 }
@@ -111,5 +130,11 @@ extension View {
         isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, content: @escaping () -> Sheet
     ) -> some View {
         modifier(FoldSheetPresentation(isPresented: isPresented, onDismiss: onDismiss, sheet: content))
+    }
+
+    func foldSheet<Item: Identifiable, Sheet: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Sheet
+    ) -> some View {
+        modifier(FoldItemSheetPresentation(item: item, onDismiss: onDismiss, sheet: content))
     }
 }

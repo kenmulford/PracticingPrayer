@@ -5,6 +5,7 @@ final class HomeListsUITests: XCTestCase {
     private var fixtureCopy: URL?
 
     override func tearDown() {
+        XCUIDevice.shared.orientation = .portrait
         if let fixtureCopy { try? FileManager.default.removeItem(at: fixtureCopy) }
         super.tearDown()
     }
@@ -76,12 +77,23 @@ final class HomeListsUITests: XCTestCase {
 
     // MARK: - Queries
 
+    // A Today card line. Home's second column has prayer rows whose labels can contain the same words.
     private func line(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
+    // Home's second column can show the same text, so a list check looks only in the pushed list.
+    private func pushedList(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "HomeList").firstMatch
     }
 
     private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        pushedList(app).descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    private func text(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        pushedList(app).staticTexts[label].firstMatch
     }
 
     private func swipeAction(_ app: XCUIApplication, on row: XCUIElement, leading: Bool, button: String) {
@@ -133,8 +145,7 @@ final class HomeListsUITests: XCTestCase {
         let app = launch(
             database: try prepareDatabase([insertCard(cardTitle), insertRequest(for: cardTitle, "Prayer \(test)")]))
         line(app, "Active Cards").tap()
-        let header = app.staticTexts.matching(NSPredicate(format: "label == %@", cardTitle)).firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 20), "section header for the card missing")
+        XCTAssertTrue(text(app, cardTitle).waitForExistence(timeout: 20), "section header for the card missing")
     }
 
     func testOverdueListsOldInteraction() throws {
@@ -162,7 +173,7 @@ final class HomeListsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Answered on This Day"].waitForExistence(timeout: 20), "list title missing")
 
         swipeAction(app, on: row(app, title), leading: true, button: "Mark Active")
-        XCTAssertTrue(app.staticTexts["No Answered Prayers"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "No Answered Prayers").waitForExistence(timeout: 10))
 
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(line(app, "Active Cards").waitForExistence(timeout: 10), "Back did not return to Home")
@@ -177,14 +188,39 @@ final class HomeListsUITests: XCTestCase {
         XCTAssertFalse(line(app, "Answered on This Day").exists)
 
         line(app, "It’s Been a While").tap()
-        XCTAssertTrue(app.staticTexts["All Prayed For"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(text(app, "All Prayed For").waitForExistence(timeout: 20))
         app.navigationBars.buttons.firstMatch.tap()
 
         line(app, "Unanswered").tap()
-        XCTAssertTrue(app.staticTexts["No Unanswered Prayers"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(text(app, "No Unanswered Prayers").waitForExistence(timeout: 20))
         app.navigationBars.buttons.firstMatch.tap()
 
         line(app, "Active Cards").tap()
-        XCTAssertTrue(app.staticTexts["No Active Cards"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(text(app, "No Active Cards").waitForExistence(timeout: 20))
+    }
+
+    func testTrailingRowOpensItsPrayerAndTheMoreLineItsList() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let test = "HomeListsTrailing"
+        let card = "Card \(test)"
+        // Six overdue, oldest first, so an iPad card lists the first five and leaves out the last.
+        let titles = (1...6).map { "Trailing Prayer \($0) \(test)" }
+        let prayers = titles.enumerated().flatMap { index, title in
+            [insertRequest(for: card, title), insertOldInteraction(title, days: 100 - index)]
+        }
+        let app = launch(
+            database: try prepareDatabase(["DELETE FROM PrayerInteraction", insertCard(card)] + prayers))
+
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", titles[0])).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "trailing row missing")
+        first.tap()
+        XCTAssertTrue(app.buttons["Edit Prayer"].firstMatch.waitForExistence(timeout: 10), "prayer page missing")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let more = app.buttons["… and 1 more prayer"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "more line missing")
+        more.tap()
+        XCTAssertTrue(app.navigationBars["It’s Been a While"].waitForExistence(timeout: 20), "list title missing")
+        XCTAssertTrue(row(app, titles[5]).waitForExistence(timeout: 20), "the prayer left off the card is missing")
     }
 }

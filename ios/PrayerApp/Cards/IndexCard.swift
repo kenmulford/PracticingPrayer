@@ -28,23 +28,30 @@ nonisolated struct IndexCardRow: Equatable, Sendable {
     }
 }
 
+/// The side margin of a list's cards: 16 pt, or what centers them at 600 pt wide.
+nonisolated func indexCardMargin(listWidth: CGFloat) -> CGFloat {
+    max(16, (listWidth - 600) / 2)
+}
+
 /// An index card behind one section of a plain `List` that takes `indexCardList()`. The header is one row and
 /// each line is a standard row, so swipe actions, selection and VoiceOver stay the system's.
 struct IndexCard<Header: View, Lines: View>: View {
     private let isSelected: Bool
     private let isStacked: Bool
     private let isInCollection: Bool
+    private let spaceAbove: CGFloat
     private let header: Header
     private let lines: Lines
 
     init(
-        isSelected: Bool = false, isStacked: Bool = false, isInCollection: Bool = false,
+        isSelected: Bool = false, isStacked: Bool = false, isInCollection: Bool = false, spaceAbove: CGFloat = 0,
         @ViewBuilder header: () -> Header = { EmptyView() },
         @ViewBuilder lines: () -> Lines = { EmptyView() }
     ) {
         self.isSelected = isSelected
         self.isStacked = isStacked
         self.isInCollection = isInCollection
+        self.spaceAbove = spaceAbove
         self.header = header()
         self.lines = lines()
     }
@@ -73,7 +80,8 @@ struct IndexCard<Header: View, Lines: View>: View {
         subview.modifier(
             IndexCardRowStyle(
                 row: row, isControl: subview.containerValues.isIndexCardControl, isSelected: isSelected,
-                isStacked: isStacked && row.roundsBottom, isInCollection: isInCollection))
+                isStacked: isStacked && row.roundsBottom, isInCollection: isInCollection,
+                spaceAbove: row.roundsTop ? spaceAbove : 0))
     }
 }
 
@@ -96,6 +104,7 @@ private struct IndexCardRowStyle: ViewModifier {
     let isSelected: Bool
     let isStacked: Bool
     let isInCollection: Bool
+    let spaceAbove: CGFloat
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func body(content: Content) -> some View {
@@ -103,11 +112,15 @@ private struct IndexCardRowStyle: ViewModifier {
             isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, isInCollection: isInCollection)
         let controlHeight = isControl ? 44 - insets.top - insets.bottom : nil
         if isStacked { insets.bottom += IndexCardBackground.stackDepth }
+        insets.top += spaceAbove
 
         return content
             .frame(minHeight: controlHeight)
             .listRowInsets(insets)
-            .listRowBackground(IndexCardBackground(row: row, isSelected: isSelected, isStacked: isStacked))
+            .listRowBackground(
+                IndexCardBackground(row: row, isSelected: isSelected, isStacked: isStacked)
+                    .padding(.top, spaceAbove)
+            )
             .listRowSeparator(.hidden)
     }
 }
@@ -195,15 +208,19 @@ private nonisolated extension ContainerValues {
 }
 
 private struct IndexCardListStyle: ViewModifier {
+    let margins: EdgeInsets?
     @State private var width: CGFloat = 0
 
     func body(content: Content) -> some View {
+        let centered = indexCardMargin(listWidth: width)
         content
             .listStyle(.plain)
             .pageColor()
             .listSectionSpacing(14)
             // `listSectionMargins` works only on a section, and the screen's other rows take the same width.
-            .contentMargins(.horizontal, max(16, (width - 600) / 2), for: .scrollContent)
+            .contentMargins(
+                .horizontal, margins ?? EdgeInsets(top: 0, leading: centered, bottom: 0, trailing: centered),
+                for: .scrollContent)
             // A text row takes only the card's spacing, and a control row sets its own 44 pt.
             .environment(\.defaultMinListRowHeight, 1)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -257,9 +274,10 @@ extension View {
         modifier(IndexCardSingleRowStyle(isSelected: isSelected, isBesideSelectionCircle: isBesideSelectionCircle))
     }
 
-    /// Goes on the plain `List` that holds index cards.
-    func indexCardList() -> some View {
-        modifier(IndexCardListStyle())
+    /// Goes on the plain `List` that holds index cards. Without margins the cards are 16 pt from the edges, or
+    /// 600 pt wide and centered.
+    func indexCardList(margins: EdgeInsets? = nil) -> some View {
+        modifier(IndexCardListStyle(margins: margins))
     }
 
     /// Goes on a scrolling view, whose content then fades into the page color above the pinned button and the

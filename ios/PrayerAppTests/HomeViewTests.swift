@@ -1,6 +1,8 @@
 import Foundation
 import PrayerKit
+import SwiftUI
 import Testing
+import UIKit
 @testable import PrayerApp
 
 private let fixtureURL = URL(fileURLWithPath: #filePath)
@@ -12,6 +14,49 @@ private func openFixture() throws -> (PrayerDatabase, URL) {
         .appendingPathComponent("HomeViewTests-\(UUID().uuidString).db")
     try FileManager.default.copyItem(at: fixtureURL, to: copy)
     return (try PrayerDatabase(path: copy.path), copy)
+}
+
+private nonisolated func homeRead(_ database: PrayerDatabase, now: Date = .now) throws -> HomeRead {
+    try HomeRead(database: database, now: now, overdueDayThreshold: 30, isSessionUnlocked: false)
+}
+
+/// Prayers in the order given, each on its own card named after it.
+private func withPrayers(
+    _ titles: [String], protectionMode: CardProtectionMode = .unprotected,
+    _ body: (PrayerDatabase, [PrayerRequestRecord]) async throws -> Void
+) async throws {
+    let path = FileManager.default.temporaryDirectory
+        .appendingPathComponent("HomeViewTests-\(UUID().uuidString).db").path
+    defer {
+        for suffix in ["", "-journal", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+    }
+    let database = try PrayerDatabase.openOrCreate(path: path)
+    defer { try? database.close() }
+    try SchemaUpkeep.runAtLaunch(on: database)
+    let preferences = AppPreferences(defaults: UserDefaults(suiteName: "HomeViewTests-\(UUID().uuidString)")!)
+    for title in titles {
+        let card = try CardMutations(database: database, preferences: preferences)
+            .create(CardDraft(title: "Card \(title)", protectionMode: protectionMode), now: .now)
+        _ = try PrayerStore(database: database)
+            .create(PrayerDraft(prayerCardId: card.id, title: title), now: .now)
+    }
+    let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
+    try await body(database, titles.compactMap { title in records.first { $0.title == title } })
+}
+
+private func metrics(
+    overdue: [PrayerRequestRecord] = [], answeredOnThisDay: [PrayerRequestRecord] = []
+) -> HomeMetrics {
+    HomeMetrics(
+        overdue: overdue, activeCards: 0, unanswered: 0, lastPrayed: nil, answeredOnThisDay: answeredOnThisDay)
+}
+
+private func answered(_ record: PrayerRequestRecord, in year: Int) throws -> PrayerRequestRecord {
+    var record = record
+    record.isAnswered = true
+    record.answeredAtTicks = try #require(Calendar.current.date(from: DateComponents(year: year, month: 6, day: 15)))
+        .ticks
+    return record
 }
 
 @MainActor
@@ -77,7 +122,7 @@ struct HomeViewTests {
         defer { try? FileManager.default.removeItem(at: copy) }
         let now = Date.now
         let model = HomeModel()
-        await model.load { try database.homeMetrics(now: now, isSessionUnlocked: false) }
+        await model.load { try homeRead(database, now: now) }
         let expected = try database.homeMetrics(now: now, isSessionUnlocked: false)
         #expect(model.metrics == expected)
         #expect(!model.loadFailed)
@@ -88,7 +133,7 @@ struct HomeViewTests {
         defer { try? FileManager.default.removeItem(at: copy) }
         let model = HomeModel()
         let before = Date.now
-        await model.load { try database.homeMetrics(now: .now, isSessionUnlocked: false) }
+        await model.load { try homeRead(database) }
         #expect(model.readAt >= before)
     }
 
@@ -107,7 +152,219 @@ struct HomeViewTests {
         let model = HomeModel()
         await model.load { throw PrayerDatabaseError.notADatabase }
         #expect(model.loadFailed)
-        await model.load { try database.homeMetrics(now: .now, isSessionUnlocked: false) }
+        await model.load { try homeRead(database) }
         #expect(!model.loadFailed)
+    }
+
+    // MARK: - The trailing cards
+
+    @Test func `With something overdue the first card is It's Been a While, in overdue order, with card names`()
+        async throws
+    {
+        try await withPrayers(["A", "B", "C"]) { database, records in
+            let read = try homeRead(database)
+            let cards = HomeTrailingCard.pick(
+                metrics: metrics(overdue: [records[2], records[0]]), active: read.active, limit: 5)
+
+            #expect(cards.map(\.kind) == [.overdue])
+            #expect(cards[0].rows.map(\.title) == ["C", "A"])
+            #expect(cards[0].rows.map(\.detail) == ["Card C", "Card A"])
+            #expect(cards[0].rows.map(\.id) == [records[2].id, records[0].id])
+            #expect(cards[0].moreCount == 0)
+            #expect(cards[0].route == .overdue)
+        }
+    }
+
+    @Test func `With nothing overdue the first card is Unanswered, in the list's order`() async throws {
+        try await withPrayers(["A", "B"]) { database, _ in
+            let read = try homeRead(database)
+            let cards = HomeTrailingCard.pick(metrics: metrics(), active: read.active, limit: 5)
+
+            #expect(cards.map(\.kind) == [.unanswered])
+            #expect(cards[0].rows.map(\.title) == read.active.map(\.record.title))
+            #expect(cards[0].rows.map(\.detail) == read.active.map(\.cardTitle))
+            #expect(cards[0].route == .unanswered)
+        }
+    }
+
+    @Test func `With nothing overdue and nothing unanswered the Unanswered card has no rows`() {
+        let cards = HomeTrailingCard.pick(metrics: metrics(), active: [], limit: 5)
+
+        #expect(cards == [HomeTrailingCard(kind: .unanswered, rows: [], moreCount: 0)])
+    }
+
+    @Test(arguments: [(3, 3, 0), (3, 4, 1), (3, 7, 4), (5, 5, 0), (5, 6, 1), (5, 8, 3)])
+    func `A trailing card lists to its limit and counts the rest`(limit: Int, count: Int, more: Int) async throws {
+        try await withPrayers((1...count).map { "Prayer \($0)" }) { database, records in
+            let read = try homeRead(database)
+            let answeredRecords = try records.map { try answered($0, in: 2020) }
+            let cards = HomeTrailingCard.pick(
+                metrics: metrics(overdue: records, answeredOnThisDay: answeredRecords), active: read.active,
+                limit: limit)
+
+            #expect(cards.map(\.rows.count) == [min(limit, count), min(limit, count)])
+            #expect(cards.map(\.moreCount) == [more, more])
+            #expect(cards[0].rows.map(\.id) == records.prefix(limit).map(\.id))
+            #expect(cards[1].rows.map(\.id) == records.prefix(limit).map(\.id))
+        }
+    }
+
+    @Test func `Answered on This Day shows each prayer with the year it was answered`() async throws {
+        try await withPrayers(["A", "B"]) { _, records in
+            let cards = HomeTrailingCard.pick(
+                metrics: metrics(answeredOnThisDay: [try answered(records[0], in: 2024), try answered(records[1], in: 2019)]),
+                active: [], limit: 5)
+
+            #expect(cards.map(\.kind) == [.unanswered, .answeredOnThisDay])
+            #expect(cards[1].rows.map(\.title) == ["A", "B"])
+            #expect(cards[1].rows.map(\.detail) == ["2024", "2019"])
+            #expect(cards[1].route == .answeredOnThisDay)
+        }
+    }
+
+    @Test func `No trailing card shows before the first load or after a failed one`() async throws {
+        try await withPrayers(["A"]) { database, _ in
+            let model = HomeModel()
+            #expect(model.trailingCards(limit: 5).isEmpty)
+            await model.load { throw PrayerDatabaseError.notADatabase }
+            #expect(model.trailingCards(limit: 5).isEmpty)
+            await model.load { try homeRead(database) }
+            #expect(model.trailingCards(limit: 5).map(\.kind) == [.unanswered])
+            #expect(model.trailingCards(limit: 5)[0].rows.map(\.title) == ["A"])
+            await model.load { throw PrayerDatabaseError.notADatabase }
+            #expect(model.trailingCards(limit: 5).isEmpty)
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func `A locked session neither lists nor counts a protected prayer`(mode: CardProtectionMode) async throws {
+        try await withPrayers(["A", "B", "C", "D"], protectionMode: mode) { database, _ in
+            let model = HomeModel()
+            await model.load { try homeRead(database) }
+
+            #expect(model.trailingCards(limit: 3) == [HomeTrailingCard(kind: .unanswered, rows: [], moreCount: 0)])
+        }
+    }
+
+    // MARK: - Columns
+
+    private static let openWideFold = CGRect(x: 455, y: 0, width: 40, height: 669)
+    private static let openTallFold = CGRect(x: 0, y: 455, width: 669, height: 40)
+
+    private func margins(_ leading: CGFloat, _ trailing: CGFloat) -> EdgeInsets {
+        EdgeInsets(top: 0, leading: leading, bottom: 0, trailing: trailing)
+    }
+
+    @Test func `One column has no second column`() {
+        #expect(HomePlacement.pick(FoldLayout(), width: 440) == .oneColumn)
+    }
+
+    // 472 pt cards 24 pt apart in a 1032 pt window, and 600 pt cards 32 pt apart, centered, in a 1376 pt one.
+    @Test(arguments: [
+        (CGFloat(1032), CGFloat(32), CGFloat(12)),
+        (1376, 72, 16),
+        (1600, 184, 16),
+    ])
+    func `Without a fold two columns are at most 600 pt and centered`(width: CGFloat, side: CGFloat, half: CGFloat) {
+        let placement = HomePlacement.pick(FoldLayout(arrangement: .twoColumns), width: width)
+
+        #expect(
+            placement
+                == .sideBySide(leadingWidth: width / 2, leading: margins(side, half), trailing: margins(half, side)))
+    }
+
+    @Test(arguments: [false, true])
+    func `A Duo held wide keeps 20 pt each side of the middle of the fold, flat or half folded`(isHalfFolded: Bool) {
+        let fold = FoldLayout.Fold(frame: Self.openWideFold, isHalfFolded: isHalfFolded)
+
+        let placement = HomePlacement.pick(FoldLayout(arrangement: .twoColumns, fold: fold), width: 887)
+
+        #expect(placement == .sideBySide(leadingWidth: 475, leading: margins(16, 20), trailing: margins(20, 16)))
+    }
+
+    @Test func `A wide column beside a fold stops at 600 pt and stays by the fold`() {
+        let fold = FoldLayout.Fold(frame: CGRect(x: 780, y: 0, width: 40, height: 900), isHalfFolded: false)
+
+        let placement = HomePlacement.pick(FoldLayout(arrangement: .twoColumns, fold: fold), width: 1600)
+
+        #expect(placement == .sideBySide(leadingWidth: 800, leading: margins(180, 20), trailing: margins(20, 180)))
+    }
+
+    @Test func `A flat Duo held tall is one scroll`() {
+        let fold = FoldLayout.Fold(frame: Self.openTallFold, isHalfFolded: false)
+
+        let placement = HomePlacement.pick(FoldLayout(arrangement: .splitAboveAndBelow, fold: fold), width: 669)
+
+        #expect(placement == .oneScroll(foldMidY: 475))
+    }
+
+    @Test func `A half folded Duo held tall stacks its groups around the fold`() {
+        let fold = FoldLayout.Fold(frame: Self.openTallFold, isHalfFolded: true)
+
+        let placement = HomePlacement.pick(FoldLayout(arrangement: .splitAboveAndBelow, fold: fold), width: 669)
+
+        #expect(placement == .stacked(above: 455, gap: 40))
+    }
+
+    @Test func `A trailing card lists three prayers where there is a fold and five where there is none`() {
+        let fold = FoldLayout.Fold(frame: Self.openWideFold, isHalfFolded: false)
+
+        #expect(HomePlacement.prayerLimit(FoldLayout(arrangement: .twoColumns, fold: fold)) == 3)
+        #expect(HomePlacement.prayerLimit(FoldLayout(arrangement: .twoColumns)) == 5)
+    }
+
+    // 472 pt columns 24 pt apart in a 1032 pt window, and 600 pt ones 32 pt apart, centered, in a 1376 pt one.
+    @Test(arguments: [(CGFloat(1032), CGFloat(32), CGFloat(472), CGFloat(528)), (1376, 72, 600, 704)])
+    func `Home draws two columns with the title over the first`(
+        width: CGFloat, x: CGFloat, column: CGFloat, secondX: CGFloat
+    ) async throws {
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HomeViewTests-\(UUID().uuidString).db")
+        try FileManager.default.copyItem(at: fixtureURL, to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let services = AppServices(
+            preferences: AppPreferences(defaults: UserDefaults(suiteName: "HomeViewTests-\(UUID().uuidString)")!),
+            databasePath: copy.path)
+        await services.open()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 1032)
+        window.rootViewController = UIHostingController(
+            rootView: NavigationStack { HomeView() }.environment(services).environment(\.horizontalSizeClass, .regular))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func cards() -> [CGRect] {
+            views(UICollectionView.self, in: window)
+                .flatMap { list in list.visibleCells.map { $0.convert($0.bounds, to: window) } }
+        }
+        for _ in 0..<100 where !cards().contains(where: { $0.minX > width / 2 }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        // The margins and the title follow the width, which arrives after the first layout.
+        try await Task.sleep(for: .milliseconds(500))
+        window.layoutIfNeeded()
+
+        let first = cards().filter { $0.minX < width / 2 }
+        let second = cards().filter { $0.minX > width / 2 }
+        #expect(!first.isEmpty && first.allSatisfy { abs($0.minX - x) < 0.5 && abs($0.width - column) < 0.5 })
+        #expect(!second.isEmpty && second.allSatisfy { abs($0.minX - secondX) < 0.5 && abs($0.width - column) < 0.5 })
+        let title = try #require(
+            views(UILabel.self, in: window).first { $0.text == "Home" && $0.font.pointSize > 30 })
+        #expect(abs(title.convert(title.bounds, to: window).minX - x) < 0.5)
+    }
+
+    private func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
+    }
+
+    @Test(arguments: [(CGFloat(440), CGFloat(16)), (669, 34.5), (1032, 216)])
+    func `The title lines up with the cards of one column`(width: CGFloat, leading: CGFloat) {
+        #expect(HomePlacement.oneColumn.cardLeading(width: width) == leading)
+    }
+
+    // The first card of the second group starts 20 pt below the middle of the fold, and never above its own place.
+    @Test(arguments: [(CGFloat(400), CGFloat(95)), (495, 0), (700, 0)])
+    func `The second group of one scroll starts below the fold`(cardTop: CGFloat, space: CGFloat) {
+        #expect(HomePlacement.spaceAboveSecondGroup(cardTop: cardTop, foldMidY: 475) == space)
     }
 }

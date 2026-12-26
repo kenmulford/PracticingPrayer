@@ -231,7 +231,7 @@ private struct PrayerTimeSheetsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $sheet, onDismiss: startPending) { sheet in
+            .foldSheet(item: $sheet, onDismiss: startPending) { sheet in
                 switch sheet {
                 case .cards: ChooseCardsSheet(launcher: launcher, onStart: choose)
                 case .tags: ChooseTagsSheet(

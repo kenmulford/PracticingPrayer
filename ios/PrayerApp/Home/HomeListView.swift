@@ -12,6 +12,9 @@ struct HomeListView: View {
 
     var body: some View {
         content
+            // Home's second column shows the same prayers, so a UI test looks for them in here.
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("HomeList")
             .pageColor()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
