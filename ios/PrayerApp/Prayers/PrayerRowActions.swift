@@ -23,7 +23,7 @@ struct PrayerRowActions: ViewModifier {
             }
             .task(id: item) { share = .prayer(item.record, database: services.database) }
             .contextMenu {
-                if let pray { Button("Pray", systemImage: "hands.and.sparkles", action: pray).disabled(isAnswered) }
+                if let pray { Button("Pray", image: .prayingHands, action: pray).disabled(isAnswered) }
                 if share.isShown { ShareMenuItem(item: share.item) }
                 statusButton
                 if let edit { Button("Edit", systemImage: "pencil", action: edit) }

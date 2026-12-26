@@ -8,7 +8,7 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
     .appendingPathComponent("contracts/db/long-upgraded.db")
 
 @Test func tabsAreInShellOrder() {
-    #expect(AppTab.allCases.map(\.systemImage) == ["house", "rectangle.stack", "hands.and.sparkles", "tag", "gearshape"])
+    #expect(AppTab.allCases.map(\.systemImage) == ["house", "rectangle.stack", "list.bullet", "tag", "gearshape"])
 }
 
 @Test func missingDatabaseFails() async {

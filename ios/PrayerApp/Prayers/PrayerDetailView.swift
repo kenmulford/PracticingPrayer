@@ -48,7 +48,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
         case .loading:
             ProgressView()
         case .notFound:
-            ContentUnavailableView("Prayer Not Found", systemImage: "hands.and.sparkles")
+            ContentUnavailableView("Prayer Not Found", systemImage: "list.bullet")
         case .loaded:
             if let prayer = model.prayer {
                 loadedList(model, prayer)

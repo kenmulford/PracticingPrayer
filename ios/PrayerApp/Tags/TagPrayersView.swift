@@ -112,9 +112,9 @@ struct TagPrayersView: View {
                 ContentUnavailableView.search(text: searchText)
             } else {
                 switch segment {
-                case .active: ContentUnavailableView("No Active Prayers", systemImage: "hands.and.sparkles")
-                case .answered: ContentUnavailableView("No Answered Prayers", systemImage: "hands.and.sparkles")
-                case .all: ContentUnavailableView("No Prayers", systemImage: "hands.and.sparkles")
+                case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")
+                case .answered: ContentUnavailableView("No Answered Prayers", systemImage: "list.bullet")
+                case .all: ContentUnavailableView("No Prayers", systemImage: "list.bullet")
                 }
             }
         case .success(let items):

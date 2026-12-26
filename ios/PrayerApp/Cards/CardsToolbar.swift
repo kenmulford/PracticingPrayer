@@ -110,7 +110,7 @@ struct CollectionCardsToolbar: ToolbarContent {
     }
 
     private var prayButton: some View {
-        Button("Pray", systemImage: "hands.and.sparkles", action: pray)
+        Button("Pray", image: .prayingHands, action: pray)
             .disabled(!canPray)
     }
 

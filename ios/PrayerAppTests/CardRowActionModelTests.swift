@@ -56,6 +56,10 @@ private func model(
         #expect(model(count: 1).canPray)
     }
 
+    @Test func `Pray is the only card action with the praying hands`() {
+        #expect(CardRowAction.allCases.filter { $0.icon == .prayingHands } == [.pray])
+    }
+
     @Test func barActionsActiveCard() {
         #expect(model().barActions == [.pray, .edit, .favorite])
     }

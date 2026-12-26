@@ -60,7 +60,7 @@ struct HomeListView: View {
     private var emptyState: some View {
         switch scope {
         case .overdue: ContentUnavailableView("All Prayed For", systemImage: "clock.fill")
-        case .unanswered: ContentUnavailableView("No Unanswered Prayers", systemImage: "hands.and.sparkles.fill")
+        case .unanswered: ContentUnavailableView("No Unanswered Prayers", systemImage: "circle")
         case .activeCards: ContentUnavailableView("No Active Cards", systemImage: "rectangle.stack.fill")
         }
     }

@@ -156,7 +156,7 @@ private struct CardDetailContent: View {
 
     @ViewBuilder
     private var toolbarButtons: some View {
-        Button("Pray", systemImage: "hands.and.sparkles") {
+        Button("Pray", image: .prayingHands) {
             if let id = model.card?.id { prayScope = .cards([id]) }
         }
         .disabled(!model.canPray)
@@ -231,7 +231,7 @@ private struct CardDetailContent: View {
             VStack {
                 addPrayerTipView.padding(.horizontal)
                 ContentUnavailableView {
-                    Label("No Prayers", systemImage: "hands.and.sparkles")
+                    Label("No Prayers", systemImage: "list.bullet")
                 } description: {
                     Text("Add a prayer to this card.")
                 } actions: {

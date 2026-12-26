@@ -10,6 +10,6 @@ nonisolated struct PrayerAppShortcuts: AppShortcutsProvider {
                 "Add a prayer to \(.applicationName)"
             ],
             shortTitle: "Save to Prayer",
-            systemImageName: "hands.and.sparkles.fill")
+            systemImageName: "square.and.arrow.down")
     }
 }

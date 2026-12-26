@@ -98,7 +98,7 @@ struct HomeView: View {
             showingPrayerTime = true
             services.onboarding.advance(from: .prayerTime)
         } label: {
-            Label("Prayer Time", systemImage: "hands.and.sparkles.fill")
+            Label("Prayer Time", image: .prayingHands)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.glassProminent)
@@ -127,7 +127,7 @@ struct HomeView: View {
         .buttonStyle(.plain)
         NavigationLink(value: HomeRoute.unanswered) {
             HomeTileView(
-                title: "Unanswered", systemImage: "hands.and.sparkles.fill", color: .accentColor,
+                title: "Unanswered", systemImage: "circle", color: .accentColor,
                 value: count(metrics.unanswered))
         }
         .buttonStyle(.plain)

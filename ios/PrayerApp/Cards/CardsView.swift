@@ -387,7 +387,7 @@ struct CollectionRowMenu: ViewModifier {
     func body(content: Content) -> some View {
         if let box, Self.isShown(for: box) {
             content.contextMenu {
-                Button("Prayer Time", systemImage: "hands.and.sparkles") { pray(box) }
+                Button("Prayer Time", image: .prayingHands) { pray(box) }
                     .disabled(!canPray)
                 Button("Edit Collection", systemImage: "pencil") { edit(box) }
             }

@@ -26,7 +26,7 @@ extension AppTab {
         switch self {
         case .home: "house"
         case .cards: "rectangle.stack"
-        case .prayers: "hands.and.sparkles"
+        case .prayers: "list.bullet"
         case .tags: "tag"
         case .settings: "gearshape"
         }

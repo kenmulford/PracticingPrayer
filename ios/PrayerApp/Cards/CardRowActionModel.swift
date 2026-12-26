@@ -2,8 +2,13 @@ import Foundation
 import Observation
 import PrayerKit
 
-enum CardRowAction: Hashable {
+enum CardRowAction: Hashable, CaseIterable {
     case pray, favorite, unfavorite, edit, moveTo, archive, unarchive, delete
+}
+
+enum CardRowIcon: Equatable {
+    case prayingHands
+    case system(String)
 }
 
 extension CardRowAction {
@@ -20,16 +25,16 @@ extension CardRowAction {
         }
     }
 
-    var systemImage: String {
+    var icon: CardRowIcon {
         switch self {
-        case .pray: "hands.and.sparkles"
-        case .favorite: "star.fill"
-        case .unfavorite: "star.slash"
-        case .edit: "pencil"
-        case .moveTo: "folder"
-        case .archive: "archivebox"
-        case .unarchive: "tray.and.arrow.up"
-        case .delete: "trash"
+        case .pray: .prayingHands
+        case .favorite: .system("star.fill")
+        case .unfavorite: .system("star.slash")
+        case .edit: .system("pencil")
+        case .moveTo: .system("folder")
+        case .archive: .system("archivebox")
+        case .unarchive: .system("tray.and.arrow.up")
+        case .delete: .system("trash")
         }
     }
 }

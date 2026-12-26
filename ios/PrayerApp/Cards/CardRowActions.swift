@@ -21,7 +21,7 @@ struct CardRowActions: ViewModifier {
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     ForEach(model.trailingActions, id: \.self) { action in
                         if action == .delete {
-                            Button(action.title, systemImage: action.systemImage, role: .destructive) { perform(action) }
+                            button(action, role: .destructive)
                         } else {
                             button(action).tint(.indigo)
                         }
@@ -31,7 +31,7 @@ struct CardRowActions: ViewModifier {
                 .contextMenu {
                     ForEach(model.menuActions, id: \.self) { action in
                         if action == .delete {
-                            Button(action.title, systemImage: action.systemImage, role: .destructive) { perform(action) }
+                            button(action, role: .destructive)
                         } else {
                             button(action).disabled(action == .pray && !model.canPray)
                             if action == .pray, share.isShown { ShareMenuItem(item: share.item) }
@@ -47,8 +47,23 @@ struct CardRowActions: ViewModifier {
         }
     }
 
-    private func button(_ action: CardRowAction) -> some View {
-        Button(action.title, systemImage: action.systemImage) { perform(action) }
+    private func button(_ action: CardRowAction, role: ButtonRole? = nil) -> some View {
+        Button(role: role) {
+            perform(action)
+        } label: {
+            CardRowActionLabel(action: action)
+        }
+    }
+}
+
+struct CardRowActionLabel: View {
+    let action: CardRowAction
+
+    var body: some View {
+        switch action.icon {
+        case .prayingHands: Label(action.title, image: .prayingHands)
+        case .system(let name): Label(action.title, systemImage: name)
+        }
     }
 }
 

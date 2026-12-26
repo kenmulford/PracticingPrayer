@@ -137,7 +137,7 @@ struct CardTile: View {
     private func barButton(_ item: BarItem) -> some View {
         switch item {
         case .action(let action):
-            Button(action.title, systemImage: action.systemImage) { perform(action) }
+            Button { perform(action) } label: { CardRowActionLabel(action: action) }
                 .disabled(action == .pray && !actionModel.canPray)
                 .buttonStyle(.borderless)
                 .lineLimit(1)
@@ -156,7 +156,8 @@ struct CardTile: View {
 private struct VerticalLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 4) {
-            configuration.icon
+            // VoiceOver can read an asset catalog image by its asset name, ahead of the title.
+            configuration.icon.accessibilityHidden(true)
             configuration.title.font(.caption)
         }
     }
