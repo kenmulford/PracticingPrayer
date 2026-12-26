@@ -53,15 +53,6 @@ struct IndexCardTests {
             row.contentInsets(isAccessibilitySize: isAccessibilitySize, isInCollection: isInCollection) == insets)
     }
 
-    @Test(arguments: [(UIUserInterfaceStyle.light, "E1E4D2"), (.dark, "454330")])
-    func `A selected card's paper is tinted`(style: UIUserInterfaceStyle, hex: String) throws {
-        let color = try #require(UIColor(named: "SelectedPaper"))
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)
-        let resolved = String(format: "%02X%02X%02X", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
-        #expect(resolved == hex)
-    }
-
     @Test(arguments: [(CGFloat(440), CGFloat(16), CGFloat(408)), (800, 100, 600)])
     func `A card sits 16 pt from the edge and is at most 600 pt wide, centered`(
         listWidth: CGFloat, x: CGFloat, width: CGFloat
@@ -246,26 +237,18 @@ struct IndexCardTests {
         _ view: some View, dynamicTypeSize: DynamicTypeSize = .large,
         check: (UIWindow, UICollectionView) throws -> Void
     ) async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(
-            rootView: view.environment(\.dynamicTypeSize, dynamicTypeSize))
-        window.makeKeyAndVisible()
+        let window = try hostedWindow(
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicTypeSize)))
         defer { window.isHidden = true }
 
         var found: UICollectionView?
         for _ in 0..<100 where found == nil {
             try await Task.sleep(for: .milliseconds(20))
-            found = collectionView(in: window)
+            found = views(UICollectionView.self, in: window).first
         }
         // The side margins follow the list's width, which arrives after the first layout.
         try await Task.sleep(for: .milliseconds(500))
         window.layoutIfNeeded()
         try check(window, try #require(found))
-    }
-
-    private func collectionView(in view: UIView) -> UICollectionView? {
-        if let list = view as? UICollectionView { return list }
-        return view.subviews.lazy.compactMap { collectionView(in: $0) }.first
     }
 }

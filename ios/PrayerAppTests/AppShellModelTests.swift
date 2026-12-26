@@ -53,6 +53,8 @@ func accentColorAppearances(style: UIUserInterfaceStyle, contrast: UIAccessibili
     ("PrayerTimeBackground", .dark, "1D2218"),
     ("CardPaper", .light, "FFFDF5"),
     ("CardPaper", .dark, "322C1F"),
+    ("SelectedPaper", .light, "E1E4D2"),
+    ("SelectedPaper", .dark, "454330"),
     ("CardStackPaper", .light, "F6F0DF"),
     ("CardStackPaper", .dark, "3D3626"),
     ("CardRedRule", .light, "CF5A52"),
@@ -68,7 +70,9 @@ func accentColorAppearances(style: UIUserInterfaceStyle, contrast: UIAccessibili
     ("FavoriteStar", .light, "9A6F00"),
     ("FavoriteStar", .dark, "E3B94A"),
 ] as [(String, UIUserInterfaceStyle, String)])
-func paletteColorAppearances(name: String, style: UIUserInterfaceStyle, hex: String) throws {
+func `A palette color takes its value in light and dark`(
+    name: String, style: UIUserInterfaceStyle, hex: String
+) throws {
     let color = try #require(UIColor(named: name))
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)

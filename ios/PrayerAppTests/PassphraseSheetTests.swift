@@ -12,7 +12,7 @@ struct PassphraseSheetTests {
     }
 
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase])
-    func presentedSheetKeepsTypedQuotesAndDashes(use: PassphraseSheet.Use) async throws {
+    func `A presented sheet keeps typed quotes and dashes`(use: PassphraseSheet.Use) async throws {
         try await expectPlainPunctuation(
             in: Color.clear.passphraseSheet(isPresented: .constant(true), onDismiss: {}) {
                 PassphraseSheet(use: use, onConfirm: { _ in }, onClose: {})
@@ -20,10 +20,7 @@ struct PassphraseSheetTests {
     }
 
     private func expectPlainPunctuation(in rootView: some View) async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: rootView)
-        window.makeKeyAndVisible()
+        let window = try hostedWindow(UIHostingController(rootView: rootView))
         defer {
             window.rootViewController?.dismiss(animated: false)
             window.isHidden = true
@@ -32,7 +29,7 @@ struct PassphraseSheetTests {
         var found: UITextField?
         for _ in 0..<100 where found == nil {
             try await Task.sleep(for: .milliseconds(20))
-            found = plainTextField(in: window)
+            found = views(UITextField.self, in: window).first { !$0.isSecureTextEntry }
         }
         let field = try #require(found)
 
@@ -43,10 +40,5 @@ struct PassphraseSheetTests {
 
         #expect(field.smartQuotesType == .no)
         #expect(field.smartDashesType == .no)
-    }
-
-    private func plainTextField(in view: UIView) -> UITextField? {
-        if let field = view as? UITextField, !field.isSecureTextEntry { return field }
-        return view.subviews.lazy.compactMap { plainTextField(in: $0) }.first
     }
 }

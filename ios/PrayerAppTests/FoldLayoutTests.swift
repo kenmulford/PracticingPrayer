@@ -91,10 +91,8 @@ struct FoldLayoutTests {
     @Test func `The reported layout follows the view's width and size class`() async throws {
         let input = ReaderInput()
         var reported: [FoldLayout] = []
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: ReaderHost(input: input) { reported.append($0) })
-        window.makeKeyAndVisible()
+        let window = try hostedWindow(
+            UIHostingController(rootView: ReaderHost(input: input) { reported.append($0) }))
         defer { window.isHidden = true }
 
         func expectReported(_ arrangement: FoldLayout.Arrangement) async throws {

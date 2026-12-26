@@ -26,11 +26,8 @@ struct WelcomeSheetTests {
 
     @MainActor
     private func presentedSize(of sheet: @escaping () -> some View) async throws -> CGSize {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
         let host = UIHostingController(rootView: SheetHost(sheet: sheet))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
+        let window = try hostedWindow(host)
         defer { window.isHidden = true }
 
         for _ in 0..<100 where host.presentedViewController == nil {

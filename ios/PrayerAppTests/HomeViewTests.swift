@@ -59,6 +59,23 @@ private func answered(_ record: PrayerRequestRecord, in year: Int) throws -> Pra
     return record
 }
 
+/// Shows `root` in a window of the app's scene. The caller hides the window when done.
+@MainActor
+func hostedWindow(_ root: UIViewController, frame: CGRect? = nil) throws -> UIWindow {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    if let frame { window.frame = frame }
+    window.rootViewController = root
+    window.makeKeyAndVisible()
+    return window
+}
+
+/// Every view of `type` in `view`'s tree, each ahead of its subviews.
+@MainActor
+func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+    ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
+}
+
 @MainActor
 struct HomeViewTests {
     private let locale = Locale(identifier: "en_US")
@@ -326,13 +343,11 @@ struct HomeViewTests {
             preferences: AppPreferences(defaults: UserDefaults(suiteName: "HomeViewTests-\(UUID().uuidString)")!),
             databasePath: copy.path)
         await services.open()
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 1032)
-        window.rootViewController = UIHostingController(
-            rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
-                .environment(\.horizontalSizeClass, .regular))
-        window.makeKeyAndVisible()
+        let window = try hostedWindow(
+            UIHostingController(
+                rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
+                    .environment(\.horizontalSizeClass, .regular)),
+            frame: CGRect(x: 0, y: 0, width: width, height: 1032))
         defer { window.isHidden = true }
         func cards() -> [CGRect] {
             views(UICollectionView.self, in: window)
@@ -352,10 +367,6 @@ struct HomeViewTests {
         let title = try #require(
             views(UILabel.self, in: window).first { $0.text == "Home" && $0.font.pointSize > 30 })
         #expect(abs(title.convert(title.bounds, to: window).minX - x) < 0.5)
-    }
-
-    private func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
-        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
     }
 
     @Test(arguments: [(CGFloat(440), CGFloat(16)), (669, 34.5), (1032, 216)])

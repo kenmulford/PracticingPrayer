@@ -73,7 +73,7 @@ private func allTags(_ database: PrayerDatabase) throws -> [PrayerTagRecord] {
     }
 
     @Test(arguments: [false, true])
-    func countsMatchTheTagsActivePrayers(isSessionUnlocked: Bool) throws {
+    func `A tag's count matches the active prayers its page lists`(isSessionUnlocked: Bool) throws {
         try withCopy("long-upgraded.db") { database in
             try database.dbQueue.write { db in
                 try db.execute(sql: """
@@ -128,7 +128,7 @@ private func allTags(_ database: PrayerDatabase) throws -> [PrayerTagRecord] {
     }
 
     @Test(arguments: [false, true])
-    func failedReadThrows(isSessionUnlocked: Bool) throws {
+    func `A failed read of the tags throws`(isSessionUnlocked: Bool) throws {
         try withCopy("long-upgraded.db") { database in
             try database.dbQueue.write { try $0.execute(sql: "DROP TABLE PrayerRequest") }
             #expect(throws: DatabaseError.self) {

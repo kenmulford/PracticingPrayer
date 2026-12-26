@@ -108,12 +108,6 @@ private struct SwitchingList: View {
     }
 }
 
-@MainActor
-private func collectionView(in view: UIView) -> UICollectionView? {
-    if let found = view as? UICollectionView { return found }
-    return view.subviews.lazy.compactMap { collectionView(in: $0) }.first
-}
-
 /// The first item with any of itself below the list's top edge. An offset would not do, because a rebuilt list
 /// only estimates the height of the rows it has not shown.
 @MainActor
@@ -132,16 +126,13 @@ struct ScrollPlacesTests {
         let places = ScrollPlaces()
 
         init(_ kind: ListKind) throws {
-            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-            window = UIWindow(windowScene: scene)
-            window.rootViewController = UIHostingController(
-                rootView: SwitchingList(arrangements: arrangements, places: places, kind: kind))
-            window.makeKeyAndVisible()
+            window = try hostedWindow(
+                UIHostingController(rootView: SwitchingList(arrangements: arrangements, places: places, kind: kind)))
         }
 
         func list() async throws -> UICollectionView {
             try await Task.sleep(for: .milliseconds(600))
-            return try #require(collectionView(in: window))
+            return try #require(views(UICollectionView.self, in: window).first)
         }
 
         func scroll(to kind: ListKind) async throws -> IndexPath? {
