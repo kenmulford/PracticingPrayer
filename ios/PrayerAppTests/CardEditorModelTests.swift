@@ -56,7 +56,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             model.title = "Created"
             model.boxId = box.id
             model.protectionMode = .hidden
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             let created = try #require(try allCards(database).first { $0.title == "Created" })
             #expect(created.boxId == box.id)
             #expect(created.protectionMode == .hidden)
@@ -71,7 +71,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             model.title = "Again"
             model.boxId = box.id
             model.protectionMode = .lockedVisible
-            #expect(model.saveAndAddAnother())
+            #expect(model.saveAndAddAnother(reconcile: {}))
             #expect(model.title == "")
             #expect(model.protectionMode == .unprotected)
             #expect(model.boxId == box.id)
@@ -126,7 +126,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             #expect(!model.isDirty)
 
             model.title = "Stored Renamed"
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             let after = try #require(try cardRecord(made.id, database))
             #expect(after.title == "Stored Renamed")
             #expect(after.boxId == hidden)
@@ -151,7 +151,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             #expect(!model.isDirty)
 
             model.title = "New in hidden"
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             #expect(try allCards(database).first { $0.title == "New in hidden" }?.boxId == hidden)
         }
     }
@@ -159,7 +159,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
     @Test func editUnchangedWritesNothing() async throws {
         try await withEditor { model, database in
             let before = try #require(try cardRecord(2, database)).updatedAtTicks
-            #expect(model.save(now: Date(timeIntervalSinceNow: 3600)))
+            #expect(model.save(now: Date(timeIntervalSinceNow: 3600), reconcile: {}))
             let after = try #require(try cardRecord(2, database)).updatedAtTicks
             #expect(after == before)
         }
@@ -208,7 +208,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let model = CardEditorModel(card: stored, database: database, preferences: preferences)
             model.load()
             model.title = "Legacy Renamed"
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             let after = try #require(try cardRecord(made.id, database))
             #expect(after.title == "Legacy Renamed")
             #expect(after.preArchiveBoxId == box.id)
@@ -219,11 +219,11 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
 
     @Test func archiveThenUnarchive() async throws {
         try await withEditor { model, database in
-            #expect(model.archive())
+            #expect(model.archive(reconcile: {}))
             #expect(model.isArchived)
             let archived = try #require(try cardRecord(2, database))
             #expect(archived.boxId == 2)
-            #expect(model.unarchive())
+            #expect(model.unarchive(reconcile: {}))
             #expect(!model.isArchived)
             #expect(model.boxId == 0)
         }
@@ -241,11 +241,11 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             model.boxId = 0
             model.protectionMode = .hidden
             #expect(model.archiveRequiresOwnerVerification)
-            #expect(!model.archive())
+            #expect(!model.archive(reconcile: {}))
             #expect(model.alert != nil)
             #expect(try cardRecord(made.id, database)?.boxId == locked)
 
-            #expect(model.archive(ownerVerified: true))
+            #expect(model.archive(ownerVerified: true, reconcile: {}))
             #expect(try cardRecord(made.id, database)?.boxId == 2)
         }
     }
@@ -271,12 +271,135 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let model = CardEditorModel(card: made, database: database, preferences: preferences)
             model.load()
             #expect(model.unarchiveRequiresOwnerVerification)
-            #expect(!model.unarchive())
+            #expect(!model.unarchive(reconcile: {}))
             #expect(model.alert != nil)
             #expect(try cardRecord(made.id, database)?.boxId == locked)
 
-            #expect(model.unarchive(ownerVerified: true))
+            #expect(model.unarchive(ownerVerified: true, reconcile: {}))
             #expect(try cardRecord(made.id, database)?.boxId == 0)
+        }
+    }
+
+    private func editor(
+        _ cardId: Int64?, initialBoxId: Int64 = 0, in harness: ReminderHarness
+    ) throws -> CardEditorModel {
+        let model = CardEditorModel(
+            card: try cardId.map { try harness.card($0) }, initialBoxId: initialBoxId, database: harness.database,
+            preferences: harness.preferences)
+        model.load()
+        return model
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func `A save that protects the card rebuilds its reminders`(mode: CardProtectionMode) async throws {
+        try await withReminders { harness in
+            let model = try editor(2, in: harness)
+            model.protectionMode = mode
+
+            let count = try await harness.rebuilds { reconcile in
+                let saved = model.save(reconcile: reconcile)
+                #expect(saved)
+            }
+
+            #expect(count == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `A save into a protected collection rebuilds the card's reminders`() async throws {
+        try await withReminders { harness in
+            let locked = try makeCollection("Editor Reminder", .lockedVisible, in: harness.database)
+            let model = try editor(2, in: harness)
+            model.boxId = locked
+
+            let count = try await harness.rebuilds { reconcile in
+                let saved = model.save(reconcile: reconcile)
+                #expect(saved)
+            }
+
+            #expect(count == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `Save and Add Another rebuilds the reminders`() async throws {
+        try await withReminders { harness in
+            try harness.mutations.update(
+                id: 2, with: CardDraft(title: "Fixture Card 1", boxId: 0, protectionMode: .lockedVisible), now: .now,
+                ownerVerified: false)
+            let model = try editor(nil, in: harness)
+            model.title = "Another"
+
+            let count = try await harness.rebuilds { reconcile in
+                let saved = model.saveAndAddAnother(reconcile: reconcile)
+                #expect(saved)
+            }
+
+            #expect(count == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `Archive Card and Unarchive Card rebuild the reminders`() async throws {
+        try await withReminders { harness in
+            _ = try await harness.protectCard()
+            let model = try editor(2, in: harness)
+
+            let archives = try await harness.rebuilds { reconcile in
+                let archived = model.archive(ownerVerified: true, reconcile: reconcile)
+                #expect(archived)
+            }
+            #expect(archives == 1)
+            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+
+            let unarchives = try await harness.rebuilds { reconcile in
+                let unarchived = model.unarchive(reconcile: reconcile)
+                #expect(unarchived)
+            }
+            #expect(unarchives == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `A refused or failed change starts no rebuild`() async throws {
+        try await withReminders { harness in
+            _ = try await harness.protectCard()
+            let existing = try editor(2, in: harness)
+            existing.boxId = 0
+            let new = try editor(nil, in: harness)
+            new.title = "Refused"
+
+            let refused = try await harness.rebuilds { reconcile in
+                let saved = existing.save(reconcile: reconcile)
+                let archived = existing.archive(reconcile: reconcile)
+                #expect(!saved && !archived)
+            }
+            try harness.failWrites()
+            let failed = try await harness.rebuilds { reconcile in
+                let saved = existing.save(ownerVerified: true, reconcile: reconcile)
+                let created = new.save(reconcile: reconcile)
+                let added = new.saveAndAddAnother(reconcile: reconcile)
+                let archived = existing.archive(ownerVerified: true, reconcile: reconcile)
+                #expect(!saved && !created && !added && !archived)
+            }
+
+            #expect(refused == 0)
+            #expect(failed == 0)
+        }
+    }
+
+    @Test func `A failed Unarchive Card starts no rebuild`() async throws {
+        try await withReminders { harness in
+            try harness.mutations.archive(id: 2, now: .now, ownerVerified: false)
+            let model = try editor(2, in: harness)
+            try harness.failWrites()
+
+            let count = try await harness.rebuilds { reconcile in
+                let unarchived = model.unarchive(reconcile: reconcile)
+                #expect(!unarchived)
+            }
+
+            #expect(count == 0)
         }
     }
 
@@ -289,7 +412,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
     @Test func failedSaveKeepsValues() async throws {
         try await withEditor(archivedFolderId: 0) { model, _ in
             let title = model.title
-            #expect(!model.archive())
+            #expect(!model.archive(reconcile: {}))
             #expect(model.alert != nil)
             #expect(model.title == title)
         }

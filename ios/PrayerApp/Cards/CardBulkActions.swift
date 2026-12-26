@@ -22,17 +22,26 @@ struct CardBulkActions {
     }
 
     func move(
-        _ ids: Set<Int64>, toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false
+        _ ids: Set<Int64>, toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void
     ) -> CardBulkResult {
-        run(ids) { try mutations.move(id: $0, toBox: boxId, now: now, ownerVerified: ownerVerified) }
+        rebuildingReminders(
+            run(ids) { try mutations.move(id: $0, toBox: boxId, now: now, ownerVerified: ownerVerified) }, reconcile)
     }
 
-    func archive(_ ids: Set<Int64>, now: Date = .now, ownerVerified: Bool = false) -> CardBulkResult {
-        run(ids) { try mutations.archive(id: $0, now: now, ownerVerified: ownerVerified) }
+    func archive(
+        _ ids: Set<Int64>, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void
+    ) -> CardBulkResult {
+        rebuildingReminders(
+            run(ids) { try mutations.archive(id: $0, now: now, ownerVerified: ownerVerified) }, reconcile)
     }
 
     func delete(_ ids: Set<Int64>) -> CardBulkResult {
         run(ids) { try mutations.delete(id: $0) }
+    }
+
+    private func rebuildingReminders(_ result: CardBulkResult, _ reconcile: () -> Void) -> CardBulkResult {
+        if !result.succeeded.isEmpty { reconcile() }
+        return result
     }
 
     private func run(_ ids: Set<Int64>, _ work: (Int64) throws -> Void) -> CardBulkResult {

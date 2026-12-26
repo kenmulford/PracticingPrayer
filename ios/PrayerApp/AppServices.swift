@@ -8,6 +8,34 @@ protocol ReminderReconciling {
 
 extension ReminderScheduler: ReminderReconciling {}
 
+/// Runs one rebuild at a time, because a rebuild that read a card before it was protected would otherwise add the
+/// prayer's title back after a newer one.
+final class ReminderReconciler: ReminderReconciling {
+    private let scheduler: () -> any ReminderReconciling
+    private var last: Task<Void, any Error>?
+
+    init(scheduler: @escaping () -> any ReminderReconciling) {
+        self.scheduler = scheduler
+    }
+
+    func reconcile(now: Date) async throws {
+        try await enqueue(now: now).value
+    }
+
+    /// Synchronous, so a request takes its place before anything else can run. The task is never cancelled, because
+    /// a rebuild stopped between removing and adding would leave reminders missing.
+    func enqueue(now: Date) -> Task<Void, any Error> {
+        let scheduler = scheduler()
+        let previous = last
+        let task = Task {
+            _ = await previous?.result
+            try await scheduler.reconcile(now: now)
+        }
+        last = task
+        return task
+    }
+}
+
 @Observable
 final class AppServices {
     enum Phase: Equatable { case opening, open, restoring, failed }
@@ -171,16 +199,19 @@ final class AppServices {
         return URL.libraryDirectory.appendingPathComponent("prayer_app.db").path
     }
 
-    var reminders: any ReminderReconciling {
+    // One for the app's life, so a rebuild asked for after a restore still waits for the one before it.
+    @ObservationIgnored private lazy var reconciler = ReminderReconciler { [unowned self] in
         ReminderScheduler(database: database, preferences: preferences, center: reminderCenter)
     }
 
+    var reminders: any ReminderReconciling { reconciler }
+
     @discardableResult
     func reconcileReminders() -> Task<Void, Never> {
-        let reminders = reminders
+        let rebuild = reconciler.enqueue(now: .now)
         return Task {
             do {
-                try await reminders.reconcile(now: .now)
+                try await rebuild.value
             } catch {
                 ReminderScheduler.logError("Reminder reconcile failed: \(error.localizedDescription)")
             }

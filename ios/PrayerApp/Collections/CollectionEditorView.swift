@@ -86,7 +86,10 @@ struct CollectionEditorView: View {
             verified = true
         }
         // Read at save time: the app can relock while this sheet stays open.
-        if model.save(ownerVerified: verified, isSessionUnlocked: services.confidential.isUnlocked) { finish() }
+        let saved = model.save(
+            ownerVerified: verified, isSessionUnlocked: services.confidential.isUnlocked,
+            reconcile: { services.reconcileReminders() })
+        if saved { finish() }
     }
 
     private func delete(_ option: CollectionDeleteOption) async {

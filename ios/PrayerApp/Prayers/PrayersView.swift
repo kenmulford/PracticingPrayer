@@ -151,7 +151,8 @@ struct PrayersView: View {
         // Above the choice of layouts, so folding a Duo keeps the typed text.
         .foldSheet(item: $editingPrayer, onDismiss: reload) { target in
             PrayerEditorView(
-                prayerId: target.prayerId, database: services.database, isSessionUnlocked: isSessionUnlocked
+                prayerId: target.prayerId, database: services.database, reminders: services.reminders,
+                isSessionUnlocked: isSessionUnlocked
             ) { outcome in
                 if outcome == .deleted, let id = target.prayerId { deselect(id) }
             }

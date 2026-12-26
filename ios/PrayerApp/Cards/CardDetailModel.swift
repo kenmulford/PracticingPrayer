@@ -116,17 +116,26 @@ final class CardDetailModel {
         (try? mutations.unarchiveLowersProtection(id: cardId)) ?? false
     }
 
-    func move(toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false) {
-        mutate { try mutations.move(id: cardId, toBox: boxId, now: now, ownerVerified: ownerVerified) }
+    func move(toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) {
+        mutate {
+            try mutations.move(id: cardId, toBox: boxId, now: now, ownerVerified: ownerVerified)
+            reconcile()
+        }
     }
 
     @discardableResult
-    func archive(now: Date = .now, ownerVerified: Bool = false) -> Bool {
-        mutate { try mutations.archive(id: cardId, now: now, ownerVerified: ownerVerified) }
+    func archive(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) -> Bool {
+        mutate {
+            try mutations.archive(id: cardId, now: now, ownerVerified: ownerVerified)
+            reconcile()
+        }
     }
 
-    func unarchive(now: Date = .now, ownerVerified: Bool = false) {
-        mutate { try mutations.unarchive(id: cardId, now: now, ownerVerified: ownerVerified) }
+    func unarchive(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) {
+        mutate {
+            try mutations.unarchive(id: cardId, now: now, ownerVerified: ownerVerified)
+            reconcile()
+        }
     }
 
     func delete() -> Bool {

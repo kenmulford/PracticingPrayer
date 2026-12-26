@@ -462,7 +462,9 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
         let move = CardMove(currentBoxId: model.card.map { $0.boxId ?? 0 }) { boxId in
             let lowers = model.moveRequiresOwnerVerification(toBox: boxId)
             services.confidential.changeCard(lowering: lowers) { verified in
-                perform { model.move(toBox: boxId, ownerVerified: verified) }
+                perform {
+                    model.move(toBox: boxId, ownerVerified: verified, reconcile: { services.reconcileReminders() })
+                }
             }
         }
         editors.open(.moveCards(move), from: .card(model.cardId), actions: editorActions)
@@ -470,13 +472,14 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
 
     private func archive() {
         services.confidential.changeCard(lowering: model.archiveRequiresOwnerVerification) { verified in
-            if model.archive(ownerVerified: verified) { onClose() }
+            let archived = model.archive(ownerVerified: verified, reconcile: { services.reconcileReminders() })
+            if archived { onClose() }
         }
     }
 
     private func unarchive() {
         services.confidential.changeCard(lowering: model.unarchiveRequiresOwnerVerification) { verified in
-            perform { model.unarchive(ownerVerified: verified) }
+            perform { model.unarchive(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
         }
     }
 

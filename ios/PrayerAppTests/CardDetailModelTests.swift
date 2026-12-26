@@ -82,7 +82,7 @@ private func withModel(
             #expect(
                 CardRowActionsHost<EmptyView>.moveTargets(database, isSessionUnlocked: false).map(\.name)
                     == ["Alpha", "Zeta"])
-            model.move(toBox: alpha.id)
+            model.move(toBox: alpha.id, reconcile: {})
             #expect(model.collectionName == "Alpha")
         }
     }
@@ -140,7 +140,7 @@ private func withModel(
             let store = CollectionStore(database: database)
             let box = try store.create(name: "Detail New Page", now: .now)
             let card = try #require(model.card)
-            model.move(toBox: box.id)
+            model.move(toBox: box.id, reconcile: {})
             try store.setProtection(
                 id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             let fresh = CardDetailModel(
@@ -177,9 +177,9 @@ private func withModel(
 
     @Test func archiveThenUnarchive() async throws {
         try await withModel(archivedFolderId: 2) { model, _ in
-            #expect(model.archive())
+            #expect(model.archive(reconcile: {}))
             #expect(model.isArchived)
-            model.unarchive()
+            model.unarchive(reconcile: {})
             #expect(!model.isArchived)
         }
     }
@@ -187,7 +187,7 @@ private func withModel(
     @Test func failedArchiveKeepsCard() async throws {
         try await withModel(archivedFolderId: 0) { model, _ in
             let before = model.card?.boxId
-            #expect(!model.archive())
+            #expect(!model.archive(reconcile: {}))
             #expect(model.errorMessage != nil)
             #expect(model.card?.boxId == before)
         }
@@ -200,24 +200,24 @@ private func withModel(
         try await withModel(archivedFolderId: 2) { model, database in
             let locked = try makeCollection("Detail Lowering", .lockedVisible, in: database)
             #expect(!model.moveRequiresOwnerVerification(toBox: locked))
-            model.move(toBox: locked)
+            model.move(toBox: locked, reconcile: {})
             model.setSessionUnlocked(isSessionUnlocked)
             #expect(model.moveRequiresOwnerVerification(toBox: 0))
             #expect(!model.moveRequiresOwnerVerification(toBox: locked))
             #expect(model.archiveRequiresOwnerVerification)
             #expect(!model.unarchiveRequiresOwnerVerification)
 
-            model.move(toBox: 0)
+            model.move(toBox: 0, reconcile: {})
             #expect(model.errorMessage != nil)
-            #expect(!model.archive())
+            #expect(!model.archive(reconcile: {}))
             model.load()
             #expect(model.card?.boxId == locked)
 
             model.errorMessage = nil
-            model.move(toBox: 0, ownerVerified: true)
+            model.move(toBox: 0, ownerVerified: true, reconcile: {})
             #expect(model.card?.boxId == 0)
-            model.move(toBox: locked)
-            #expect(model.archive(ownerVerified: true))
+            model.move(toBox: locked, reconcile: {})
+            #expect(model.archive(ownerVerified: true, reconcile: {}))
             #expect(model.isArchived)
             #expect(model.errorMessage == nil)
         }
@@ -230,22 +230,68 @@ private func withModel(
         try await withModel(archivedFolderId: 2, sql: protectedArchive) { model, _ in
             model.setSessionUnlocked(true)
             #expect(model.unarchiveRequiresOwnerVerification)
-            model.unarchive()
+            model.unarchive(reconcile: {})
             #expect(model.errorMessage != nil)
             #expect(model.isArchived)
 
             model.errorMessage = nil
-            model.unarchive(ownerVerified: true)
+            model.unarchive(ownerVerified: true, reconcile: {})
             #expect(model.card?.boxId == 0)
         }
     }
 
     @Test func `A change the write would refuse asks for no check`() async throws {
         try await withModel { model, database in
-            model.move(toBox: try makeCollection("Detail Refused", .lockedVisible, in: database))
+            model.move(toBox: try makeCollection("Detail Refused", .lockedVisible, in: database), reconcile: {})
             #expect(!model.moveRequiresOwnerVerification(toBox: 999))
             // No Archived folder is set here.
             #expect(!model.archiveRequiresOwnerVerification)
+        }
+    }
+
+    private func page(in harness: ReminderHarness) -> CardDetailModel {
+        let model = CardDetailModel(cardId: 2, database: harness.database, preferences: harness.preferences)
+        model.load()
+        return model
+    }
+
+    @Test func `Move To, Archive and Unarchive rebuild the reminders`() async throws {
+        try await withReminders { harness in
+            let locked = try makeCollection("Detail Reminder", .lockedVisible, in: harness.database)
+            let model = page(in: harness)
+
+            let moves = try await harness.rebuilds { model.move(toBox: locked, reconcile: $0) }
+            #expect(moves == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+
+            let archives = try await harness.rebuilds { model.archive(ownerVerified: true, reconcile: $0) }
+            #expect(archives == 1)
+            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+
+            let unarchives = try await harness.rebuilds { model.unarchive(reconcile: $0) }
+            #expect(unarchives == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `A refused or failed Move To, Archive or Unarchive starts no rebuild`() async throws {
+        try await withReminders { harness in
+            _ = try await harness.protectCard()
+            let model = page(in: harness)
+
+            let refused = try await harness.rebuilds { reconcile in
+                model.move(toBox: 0, reconcile: reconcile)
+                model.archive(reconcile: reconcile)
+            }
+            try harness.mutations.archive(id: 2, now: .now, ownerVerified: true)
+            try harness.failWrites()
+            let failed = try await harness.rebuilds { reconcile in
+                model.move(toBox: 0, ownerVerified: true, reconcile: reconcile)
+                model.unarchive(ownerVerified: true, reconcile: reconcile)
+            }
+
+            #expect(refused == 0)
+            #expect(failed == 0)
         }
     }
 
@@ -352,7 +398,7 @@ private func withModel(
         try await withModel { model, database in
             let store = CollectionStore(database: database)
             let box = try store.create(name: "Detail Marked", now: .now)
-            model.move(toBox: box.id)
+            model.move(toBox: box.id, reconcile: {})
             try store.setProtection(
                 id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             model.setSessionUnlocked(true)

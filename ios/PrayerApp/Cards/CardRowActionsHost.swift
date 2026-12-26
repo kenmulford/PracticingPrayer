@@ -33,7 +33,8 @@ struct CardRowActionsHost<Content: View>: View {
                 ) { card in
                     rowError = CardRowActionModel.perform(
                         .delete, cardId: card.card.id, database: services.database,
-                        preferences: services.preferences, isSessionUnlocked: isSessionUnlocked)
+                        preferences: services.preferences, isSessionUnlocked: isSessionUnlocked,
+                        reconcile: { services.reconcileReminders() })
                     if rowError == nil {
                         services.reconcileReminders()
                         onRemoved(card.card.id)
@@ -77,7 +78,8 @@ struct CardRowActionsHost<Content: View>: View {
             services.confidential.changeCard(lowering: lowers) { verified in
                 rowError = CardRowActionModel.perform(
                     action, cardId: item.card.id, database: services.database, preferences: services.preferences,
-                    isSessionUnlocked: isSessionUnlocked, ownerVerified: verified)
+                    isSessionUnlocked: isSessionUnlocked, ownerVerified: verified,
+                    reconcile: { services.reconcileReminders() })
                 if rowError == nil, action == .archive { onRemoved(item.card.id) }
                 onChange()
             }
@@ -90,7 +92,8 @@ struct CardRowActionsHost<Content: View>: View {
         services.confidential.changeCard(lowering: lowers) { verified in
             rowError = CardRowActionModel.move(
                 cardId: cardId, toBox: boxId, database: services.database, preferences: services.preferences,
-                isSessionUnlocked: isSessionUnlocked, ownerVerified: verified)
+                isSessionUnlocked: isSessionUnlocked, ownerVerified: verified,
+                reconcile: { services.reconcileReminders() })
             onChange()
         }
     }

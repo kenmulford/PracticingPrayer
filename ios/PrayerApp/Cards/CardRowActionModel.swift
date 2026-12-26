@@ -114,15 +114,15 @@ final class CardRowActionModel {
 
     static func perform(
         _ action: CardRowAction, cardId: Int64, database: PrayerDatabase, preferences: AppPreferences,
-        isSessionUnlocked: Bool, ownerVerified: Bool = false
+        isSessionUnlocked: Bool, ownerVerified: Bool = false, reconcile: () -> Void
     ) -> String? {
         let model = CardDetailModel(
             cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked)
         model.load()
         switch action {
         case .favorite, .unfavorite: model.toggleFavorite()
-        case .archive: model.archive(ownerVerified: ownerVerified)
-        case .unarchive: model.unarchive(ownerVerified: ownerVerified)
+        case .archive: model.archive(ownerVerified: ownerVerified, reconcile: reconcile)
+        case .unarchive: model.unarchive(ownerVerified: ownerVerified, reconcile: reconcile)
         case .delete: _ = model.delete()
         case .pray, .edit, .moveTo: return nil
         }
@@ -131,12 +131,12 @@ final class CardRowActionModel {
 
     static func move(
         cardId: Int64, toBox boxId: Int64, database: PrayerDatabase, preferences: AppPreferences,
-        isSessionUnlocked: Bool, ownerVerified: Bool = false
+        isSessionUnlocked: Bool, ownerVerified: Bool = false, reconcile: () -> Void
     ) -> String? {
         let model = CardDetailModel(
             cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked)
         model.load()
-        model.move(toBox: boxId, ownerVerified: ownerVerified)
+        model.move(toBox: boxId, ownerVerified: ownerVerified, reconcile: reconcile)
         return model.errorMessage
     }
 

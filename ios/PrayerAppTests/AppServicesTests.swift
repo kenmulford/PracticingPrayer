@@ -161,6 +161,69 @@ private let upgradedFixture = URL(fileURLWithPath: #filePath)
         }
     }
 
+    @MainActor
+    @Test(arguments: [false, true])
+    func `A rebuild waits for the one before it, so a held one can't put a title back`(
+        secondAwaitsReminders: Bool
+    ) async throws {
+        try await withReminders { harness in
+            try #require(harness.pendingBodies == ["Fixture Prayer 1"])
+            harness.center.holdNextRemoval()
+            let first = harness.services.reconcileReminders()
+            for _ in 0..<200 where !harness.center.isHolding { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(harness.center.isHolding)
+
+            let locked = try makeCollection("Overlap Locked", .lockedVisible, in: harness.database)
+            try harness.mutations.move(id: 2, toBox: locked, now: .now, ownerVerified: false)
+            let second = Task {
+                if secondAwaitsReminders {
+                    try await harness.services.reminders.reconcile(now: .now)
+                } else {
+                    await harness.services.reconcileReminders().value
+                }
+            }
+            // Long enough for the second rebuild to finish if nothing made it wait.
+            try await Task.sleep(for: .milliseconds(300))
+            harness.center.release()
+            await first.value
+            try await second.value
+
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @MainActor
+    @Test func `A failed rebuild throws to its caller, and the next one still runs`() async throws {
+        try await withReminders { harness in
+            try await harness.database.dbQueue.write { try $0.execute(sql: "ALTER TABLE PrayerRequest RENAME TO Away") }
+            await #expect(throws: (any Error).self) {
+                try await harness.services.reminders.reconcile(now: .now)
+            }
+            await harness.services.reconcileReminders().value
+            try await harness.database.dbQueue.write { try $0.execute(sql: "ALTER TABLE Away RENAME TO PrayerRequest") }
+
+            let locked = try makeCollection("Failure Locked", .lockedVisible, in: harness.database)
+            try harness.mutations.move(id: 2, toBox: locked, now: .now, ownerVerified: false)
+            await harness.services.reconcileReminders().value
+
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @MainActor
+    @Test(arguments: [(true, false), (false, true)])
+    func `A rebuild with no reminder turned on, or notifications off, leaves nothing pending`(
+        allowNotifications: Bool, turnedOn: Bool
+    ) async throws {
+        try await withReminders(allowNotifications: allowNotifications, turnedOn: turnedOn) { harness in
+            let locked = try makeCollection("Quiet Locked", .lockedVisible, in: harness.database)
+            try harness.mutations.move(id: 2, toBox: locked, now: .now, ownerVerified: false)
+            await harness.services.reconcileReminders().value
+
+            #expect(harness.pendingBodies.isEmpty)
+        }
+    }
+
     @Test func openReconcilesRemindersOnce() async throws {
         let path = tempPath("reconcile.db")
         try FileManager.default.copyItem(at: upgradedFixture, to: URL(fileURLWithPath: path))

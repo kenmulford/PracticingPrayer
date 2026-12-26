@@ -63,7 +63,9 @@ struct CardEditorView: View {
                 if model.isNew {
                     Section {
                         Button("Save and Add Another") {
-                            if model.saveAndAddAnother() { titleFocused = true }
+                            if model.saveAndAddAnother(reconcile: { services.reconcileReminders() }) {
+                                titleFocused = true
+                            }
                         }
                         .disabled(!model.canSave)
                         .accessibilityIdentifier("CardEditor_SaveAndAdd")
@@ -136,19 +138,19 @@ struct CardEditorView: View {
 
     private func save() {
         services.confidential.changeCard(lowering: model.requiresOwnerVerification) { verified in
-            run(.saved) { model.save(ownerVerified: verified) }
+            run(.saved) { model.save(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
         }
     }
 
     private func archive() {
         services.confidential.changeCard(lowering: model.archiveRequiresOwnerVerification) { verified in
-            run(.archived) { model.archive(ownerVerified: verified) }
+            run(.archived) { model.archive(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
         }
     }
 
     private func unarchive() {
         services.confidential.changeCard(lowering: model.unarchiveRequiresOwnerVerification) { verified in
-            run(.unarchived) { model.unarchive(ownerVerified: verified) }
+            run(.unarchived) { model.unarchive(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
         }
     }
 

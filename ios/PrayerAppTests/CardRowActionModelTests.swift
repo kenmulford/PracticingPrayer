@@ -89,7 +89,7 @@ private func model(
 
     @Test func performFavoritePersists() async throws {
         try await withDatabase { database, preferences in
-            #expect(CardRowActionModel.perform(.favorite, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false) == nil)
+            #expect(CardRowActionModel.perform(.favorite, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false, reconcile: {}) == nil)
             let fresh = CardDetailModel(cardId: 2, database: database, preferences: preferences)
             fresh.load()
             #expect(fresh.card?.isFavorite == true)
@@ -98,11 +98,11 @@ private func model(
 
     @Test func archiveThenUnarchiveRestoresBox() async throws {
         try await withDatabase(archivedFolderId: 2) { database, preferences in
-            _ = CardRowActionModel.perform(.archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false)
+            _ = CardRowActionModel.perform(.archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false, reconcile: {})
             let archived = CardDetailModel(cardId: 2, database: database, preferences: preferences)
             archived.load()
             #expect(archived.card?.boxId == 2)
-            _ = CardRowActionModel.perform(.unarchive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false)
+            _ = CardRowActionModel.perform(.unarchive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false, reconcile: {})
             let restored = CardDetailModel(cardId: 2, database: database, preferences: preferences)
             restored.load()
             #expect(restored.isArchived == false)
@@ -126,7 +126,7 @@ private func model(
             @MainActor func move(toBox boxId: Int64, ownerVerified: Bool = false) -> String? {
                 CardRowActionModel.move(
                     cardId: 2, toBox: boxId, database: database, preferences: preferences, isSessionUnlocked: false,
-                    ownerVerified: ownerVerified)
+                    ownerVerified: ownerVerified, reconcile: {})
             }
             #expect(move(toBox: locked) == nil)
 
@@ -139,21 +139,87 @@ private func model(
 
             #expect(move(toBox: 0) != nil)
             #expect(CardRowActionModel.perform(
-                .archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false) != nil)
+                .archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false,
+                reconcile: {}) != nil)
             #expect(stored() == locked)
 
             #expect(CardRowActionModel.perform(
                 .archive, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false,
-                ownerVerified: true) == nil)
+                ownerVerified: true, reconcile: {}) == nil)
             #expect(stored() == 2)
             // Going back into the Locked collection raises protection.
             #expect(!asks(.unarchive))
         }
     }
 
+    private func perform(
+        _ action: CardRowAction, in harness: ReminderHarness, ownerVerified: Bool = false, reconcile: () -> Void
+    ) -> String? {
+        CardRowActionModel.perform(
+            action, cardId: 2, database: harness.database, preferences: harness.preferences,
+            isSessionUnlocked: false, ownerVerified: ownerVerified, reconcile: reconcile)
+    }
+
+    private func move(toBox boxId: Int64, in harness: ReminderHarness, reconcile: () -> Void) -> String? {
+        CardRowActionModel.move(
+            cardId: 2, toBox: boxId, database: harness.database, preferences: harness.preferences,
+            isSessionUnlocked: false, reconcile: reconcile)
+    }
+
+    @Test func `A row's Move To, Archive and Unarchive rebuild the reminders`() async throws {
+        try await withReminders { harness in
+            let locked = try makeCollection("Row Reminder", .lockedVisible, in: harness.database)
+
+            let moves = try await harness.rebuilds { reconcile in
+                let error = move(toBox: locked, in: harness, reconcile: reconcile)
+                #expect(error == nil)
+            }
+            #expect(moves == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+
+            let archives = try await harness.rebuilds { reconcile in
+                let error = perform(.archive, in: harness, ownerVerified: true, reconcile: reconcile)
+                #expect(error == nil)
+            }
+            #expect(archives == 1)
+            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+
+            let unarchives = try await harness.rebuilds { reconcile in
+                let error = perform(.unarchive, in: harness, reconcile: reconcile)
+                #expect(error == nil)
+            }
+            #expect(unarchives == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `A favorite, or a refused or failed row change, starts no rebuild`() async throws {
+        try await withReminders { harness in
+            _ = try await harness.protectCard()
+
+            let count = try await harness.rebuilds { reconcile in
+                let favorite = perform(.favorite, in: harness, reconcile: reconcile)
+                let unfavorite = perform(.unfavorite, in: harness, reconcile: reconcile)
+                let moved = move(toBox: 0, in: harness, reconcile: reconcile)
+                let archived = perform(.archive, in: harness, reconcile: reconcile)
+                #expect(favorite == nil && unfavorite == nil)
+                #expect(moved != nil && archived != nil)
+            }
+            try harness.mutations.archive(id: 2, now: .now, ownerVerified: true)
+            try harness.failWrites()
+            let failed = try await harness.rebuilds { reconcile in
+                let unarchived = perform(.unarchive, in: harness, ownerVerified: true, reconcile: reconcile)
+                #expect(unarchived != nil)
+            }
+
+            #expect(count == 0)
+            #expect(failed == 0)
+        }
+    }
+
     @Test func performFailureReturnsMessage() async throws {
         try await withDatabase { database, preferences in
-            #expect(CardRowActionModel.perform(.delete, cardId: 999_999, database: database, preferences: preferences, isSessionUnlocked: false) != nil)
+            #expect(CardRowActionModel.perform(.delete, cardId: 999_999, database: database, preferences: preferences, isSessionUnlocked: false, reconcile: {}) != nil)
         }
     }
 
@@ -174,10 +240,12 @@ private func model(
                 return m.card?.isFavorite
             }
             _ = CardRowActionModel.perform(
-                .favorite, cardId: made.id, database: database, preferences: preferences, isSessionUnlocked: false)
+                .favorite, cardId: made.id, database: database, preferences: preferences, isSessionUnlocked: false,
+                reconcile: {})
             #expect(isFavorite() == false)
             #expect(CardRowActionModel.perform(
-                .favorite, cardId: made.id, database: database, preferences: preferences, isSessionUnlocked: true) == nil)
+                .favorite, cardId: made.id, database: database, preferences: preferences, isSessionUnlocked: true,
+                reconcile: {}) == nil)
             #expect(isFavorite() == true)
         }
     }

@@ -295,16 +295,18 @@ struct CollectionCardsView: View {
         // Read before the check, so a passed one changes the cards that were selected when it was asked.
         let ids = selectedIds
         services.confidential.changeCard(lowering: bulk.moveRequiresOwnerVerification(ids, toBox: boxId)) { verified in
-            finish(bulk.move(ids, toBox: boxId, ownerVerified: verified)) {
-                String(localized: "Moved \($0) cards to \(name)")
-            }
+            let result = bulk.move(
+                ids, toBox: boxId, ownerVerified: verified, reconcile: { services.reconcileReminders() })
+            finish(result) { String(localized: "Moved \($0) cards to \(name)") }
         }
     }
 
     private func archiveSelected() {
         let ids = Set(mutableItems.map(\.card.id))
         services.confidential.changeCard(lowering: bulk.archiveRequiresOwnerVerification(ids)) { verified in
-            finish(bulk.archive(ids, ownerVerified: verified)) { String(localized: "Archived \($0) cards") }
+            let result = bulk.archive(
+                ids, ownerVerified: verified, reconcile: { services.reconcileReminders() })
+            finish(result) { String(localized: "Archived \($0) cards") }
         }
     }
 
