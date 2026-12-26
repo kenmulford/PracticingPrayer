@@ -107,6 +107,46 @@ private func ids(_ records: [PrayerRequestRecord]) -> [Int64] { records.map(\.id
         }
     }
 
+    @Test func `Last prayed on a card is the latest interaction of the prayers now on it`() throws {
+        try withDatabase("long-upgraded.db") { database in
+            let base: Int64 = 638712864000000000
+            // Card 2 holds prayer 5 (active) and 6 (answered).
+            try database.dbQueue.write { db in
+                try db.execute(sql: "DELETE FROM PrayerInteraction")
+                for (prayer, type, offset) in [(1, "Prayed", 1), (5, "Prayed", 2), (6, "Other", 3), (7, "Prayed", 4)] {
+                    try db.execute(
+                        sql: "INSERT INTO PrayerInteraction (PrayerId, InteractionType, InteractionAt) VALUES (?, ?, ?)",
+                        arguments: [prayer, type, base + Int64(offset) * 10_000_000])
+                }
+            }
+            let second = try Date(ticks: base + 20_000_000)
+            let third = try Date(ticks: base + 30_000_000)
+            let fourth = try Date(ticks: base + 40_000_000)
+            #expect(try database.lastPrayed(cardId: 2) == third)
+            #expect(try database.lastPrayed(cardId: 3) == fourth)
+
+            try database.dbQueue.write { db in try db.execute(sql: "UPDATE PrayerRequest SET PrayerCardId = 1 WHERE Id = 6") }
+            #expect(try database.lastPrayed(cardId: 2) == second)
+            #expect(try database.lastPrayed(cardId: 1) == third)
+        }
+    }
+
+    // Card 1 was never prayed, card 4 has no prayers and card 999 does not exist.
+    @Test(arguments: [1, 4, 999] as [Int64])
+    func `Last prayed is nil without an interaction`(cardId: Int64) throws {
+        try withDatabase("long-upgraded.db") { database in
+            let last = try database.lastPrayed(cardId: cardId)
+            #expect(last == nil)
+        }
+    }
+
+    @Test func `Last prayed on a card throws when the interactions can't be read`() throws {
+        try withDatabase("long-upgraded.db") { database in
+            try database.dbQueue.write { db in try db.execute(sql: "DROP TABLE PrayerInteraction") }
+            #expect(throws: DatabaseError.self) { try database.lastPrayed(cardId: 2) }
+        }
+    }
+
     @Test func answeredOnThisDayMatchesEarlierYear() throws {
         try withDatabase("long-upgraded.db") { database in
             let r7 = try (ids(database.answeredOnThisDay(now: local(2026, 1, 1, 9), isSessionUnlocked: true)) == [6])

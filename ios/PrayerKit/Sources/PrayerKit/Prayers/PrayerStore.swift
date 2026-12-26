@@ -236,13 +236,17 @@ public struct PrayerStore: Sendable {
                 switch a.cardTitle.compare(b.cardTitle, options: .caseInsensitive) {
                 case .orderedAscending: return true
                 case .orderedDescending: return false
-                default: break
-                }
-                switch a.record.title.compare(b.record.title, options: .caseInsensitive) {
-                case .orderedAscending: return true
-                case .orderedDescending: return false
-                default: return a.record.id < b.record.id
+                default: return Self.precedesOnCard(a.record, b.record)
                 }
             }
+    }
+
+    // `cardList` previews with this too, so a preview and the card's page can't order differently.
+    static func precedesOnCard(_ a: PrayerRequestRecord, _ b: PrayerRequestRecord) -> Bool {
+        switch a.title.compare(b.title, options: .caseInsensitive) {
+        case .orderedAscending: true
+        case .orderedDescending: false
+        default: a.id < b.id
+        }
     }
 }
