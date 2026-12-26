@@ -108,6 +108,27 @@ func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
     ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
 }
 
+/// The window as drawn, for a test that reads its colors or its words.
+@MainActor
+func snapshot(_ window: UIWindow) -> UIImage {
+    UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+}
+
+/// The color at a point, as "RRGGBB" in sRGB.
+func hex(of image: UIImage, at point: CGPoint) throws -> String {
+    let pixel = CGRect(x: point.x * image.scale, y: point.y * image.scale, width: 1, height: 1)
+    let cropped = try #require(image.cgImage?.cropping(to: pixel))
+    var rgba = [UInt8](repeating: 0, count: 4)
+    let context = try #require(
+        CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return String(format: "%02X%02X%02X", rgba[0], rgba[1], rgba[2])
+}
+
 @MainActor
 struct HomeViewTests {
     private let locale = Locale(identifier: "en_US")
@@ -515,6 +536,38 @@ struct HomeViewTests {
         let title = try #require(
             views(UILabel.self, in: window).first { $0.text == "Home" && $0.font.pointSize > 30 })
         #expect(abs(title.convert(title.bounds, to: window).minX - x) < 0.5)
+    }
+
+    // An open tab sidebar is a safe area of 280 pt, and the columns are centered in the 1096 pt beside it.
+    @Test func `Home centers its two columns beside an open tab sidebar`() async throws {
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HomeViewTests-\(UUID().uuidString).db")
+        try FileManager.default.copyItem(at: fixtureURL, to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let services = AppServices(
+            preferences: AppPreferences(defaults: UserDefaults(suiteName: "HomeViewTests-\(UUID().uuidString)")!),
+            databasePath: copy.path)
+        await services.open()
+        let controller = UIHostingController(
+            rootView: NavigationStack { HomeView(path: .constant([])) }.environment(services)
+                .environment(\.horizontalSizeClass, .regular))
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 280, bottom: 0, right: 0)
+        let window = try hostedWindow(controller, frame: CGRect(x: 0, y: 0, width: 1376, height: 1032))
+        defer { window.isHidden = true }
+        func cards() -> [CGRect] {
+            views(UICollectionView.self, in: window)
+                .flatMap { list in list.visibleCells.map { $0.convert($0.bounds, to: window) } }
+        }
+        for _ in 0..<100 where !cards().contains(where: { $0.minX > 700 }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        window.layoutIfNeeded()
+
+        let first = cards().filter { $0.minX < 700 }
+        let second = cards().filter { $0.minX > 700 }
+        #expect(!first.isEmpty && first.allSatisfy { abs($0.minX - 312) < 0.5 && abs($0.width - 504) < 0.5 }, "\(first)")
+        #expect(!second.isEmpty && second.allSatisfy { abs($0.minX - 840) < 0.5 && abs($0.width - 504) < 0.5 }, "\(second)")
     }
 
     @Test(arguments: [(CGFloat(440), CGFloat(16)), (669, 34.5), (1032, 216)])

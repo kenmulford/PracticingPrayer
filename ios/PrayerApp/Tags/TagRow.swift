@@ -13,21 +13,22 @@ struct TagRow: View {
             VStack(alignment: .leading) {
                 Text(summary.tag.name)
                     .font(.body)
+                    .foregroundStyle(Color.primary)
                 if summary.tag.isSystem == true {
                     Text("System")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .secondaryRowStyle()
                 }
                 if isLargeText {
                     Text(Self.countText(summary.prayerCount))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .secondaryRowStyle()
                 }
             }
             Spacer()
             if !isLargeText {
                 Text(summary.prayerCount, format: .number)
-                    .foregroundStyle(.secondary)
+                    .secondaryRowStyle()
                     .monospacedDigit()
             }
         }

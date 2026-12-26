@@ -30,7 +30,14 @@ extension View {
             }
     }
 
-    /// Secondary text in a row that a sidebar draws straight on the page color.
+    /// A row of an inset grouped list on card paper. The paper covers the system's highlight, so the row is told
+    /// when it is chosen. A chosen row turns unstyled text white, so the row's content states its own colors.
+    func paperRow(isSelected: Bool = false) -> some View {
+        environment(\.backgroundProminence, .standard)
+            .listRowBackground(isSelected ? Color.selectedPaper : Color.cardPaper)
+    }
+
+    /// Secondary text in a row, on card paper or straight on the page color.
     func secondaryRowStyle() -> some View {
         modifier(SecondaryRowStyle())
     }

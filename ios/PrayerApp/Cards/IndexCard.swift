@@ -209,21 +209,36 @@ private nonisolated extension ContainerValues {
 
 private struct IndexCardListStyle: ViewModifier {
     let margins: EdgeInsets?
-    @State private var width: CGFloat = 0
 
     func body(content: Content) -> some View {
-        let centered = indexCardMargin(listWidth: width)
         content
             .listStyle(.plain)
             .pageColor()
             .listSectionSpacing(14)
             // `listSectionMargins` works only on a section, and the screen's other rows take the same width.
-            .contentMargins(
-                .horizontal, margins ?? EdgeInsets(top: 0, leading: centered, bottom: 0, trailing: centered),
-                for: .scrollContent)
+            .sideMargins { width in
+                let centered = indexCardMargin(listWidth: width)
+                return margins ?? EdgeInsets(top: 0, leading: centered, bottom: 0, trailing: centered)
+            }
             // A text row takes only the card's spacing, and a control row sets its own 44 pt.
             .environment(\.defaultMinListRowHeight, 1)
+    }
+}
+
+private struct SideMargins: ViewModifier {
+    let margins: (CGFloat) -> EdgeInsets?
+    @State private var width: CGFloat = 0
+    @State private var safeArea = EdgeInsets()
+
+    func body(content: Content) -> some View {
+        let insets = margins(width)
+        content
+            // `contentMargins` is measured from the list's own edges, which reach under a sidebar or a Duo's
+            // side rail, so the safe area is added back.
+            .contentMargins(.leading, insets.map { $0.leading + safeArea.leading }, for: .scrollContent)
+            .contentMargins(.trailing, insets.map { $0.trailing + safeArea.trailing }, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }
     }
 }
 
@@ -278,6 +293,11 @@ extension View {
     /// 600 pt wide and centered.
     func indexCardList(margins: EdgeInsets? = nil) -> some View {
         modifier(IndexCardListStyle(margins: margins))
+    }
+
+    /// A list's side margins inside the safe area, from its width. Nil leaves them to the system.
+    func sideMargins(_ margins: @escaping (_ listWidth: CGFloat) -> EdgeInsets?) -> some View {
+        modifier(SideMargins(margins: margins))
     }
 
     /// Goes on a scrolling view, whose content then fades into the page color above the pinned button and the

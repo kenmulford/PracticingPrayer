@@ -54,6 +54,23 @@ struct CardsToolbar: ToolbarContent {
     }
 }
 
+/// The praying hands alone in a bar, with the title kept for VoiceOver and the overflow menu.
+struct PrayingHandsBarButton: View {
+    let title: LocalizedStringKey
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                Text(title)
+            } icon: {
+                // A bar draws the title of a symbol named from the asset catalog, but draws this image.
+                Image(uiImage: UIImage(resource: .prayingHands))
+            }
+        }
+    }
+}
+
 struct ConfidentialButton: View {
     let isUnlocked: Bool
     let toggle: () -> Void
@@ -123,7 +140,7 @@ struct CollectionCardsToolbar: ToolbarContent {
     }
 
     private var prayButton: some View {
-        Button("Pray", image: .prayingHands, action: pray)
+        PrayingHandsBarButton(title: "Pray", action: pray)
             .disabled(!canPray)
     }
 

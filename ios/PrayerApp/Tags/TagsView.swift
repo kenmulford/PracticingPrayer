@@ -44,6 +44,8 @@ struct TagsView: View {
                 .onFoldLayoutChange { arrange($0) }
                 .ignoresSafeArea()
         }
+        // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
+        .background(.pageBackground, ignoresSafeAreaEdges: .all)
         .detailEditorSheets()
         .task {
             if model == nil { model = TagsModel(database: services.database, isSessionUnlocked: { services.confidential.isUnlocked }) }
@@ -235,6 +237,9 @@ struct TagsView: View {
                     }
                     .tag(TagsRoute.tagPrayers(id: summary.tag.id))
                     .scrollRow(summary.tag.id)
+                    .paperRow(isSelected: selection?.wrappedValue == .tagPrayers(id: summary.tag.id))
+                    // A leading column would leave the arrow out.
+                    .navigationLinkIndicatorVisibility(.visible)
                 }
             }
             .listStyle(.insetGrouped)

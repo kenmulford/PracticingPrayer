@@ -8,6 +8,8 @@ nonisolated struct CardsColumns: Equatable, Sendable {
     // nil leaves a width to the system.
     var collectionsWidth: CGFloat?
     var cardsWidth: CGFloat?
+    /// The system tiles three columns at 1032 pt only when the card column states a minimum this narrow.
+    var detailMinimumWidth: CGFloat?
 
     static func pick(width: CGFloat, isTabSidebarOpen: Bool) -> CardsColumns {
         var columns = CardsColumns()
@@ -18,6 +20,7 @@ nonisolated struct CardsColumns: Equatable, Sendable {
         } else if width >= 1032 {
             (columns.collectionsWidth, columns.cardsWidth) = (300, 370)
         }
+        if width >= 1032 { columns.detailMinimumWidth = 320 }
         // The tab sidebar is a column of its own, and Cards shows three at most.
         columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
         return columns
@@ -68,6 +71,7 @@ struct CardsView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.tabBarPlacement) private var tabBarPlacement
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
     private let tip = CollectionsTip()
@@ -153,6 +157,8 @@ struct CardsView: View {
                 }
                 .ignoresSafeArea()
         }
+        // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
+        .background(.pageBackground, ignoresSafeAreaEdges: .all)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Set only on these changes, so a column the person hides stays hidden.
         .onChange(of: width) { showColumns() }
@@ -295,6 +301,9 @@ struct CardsView: View {
                         destination(route)
                     }
             }
+            .navigationSplitViewColumnWidth(
+                min: columns.detailMinimumWidth,
+                ideal: columns.detailMinimumWidth ?? UISplitViewController.automaticDimension)
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -492,24 +501,39 @@ struct CardsView: View {
         }
     }
 
+    /// A collections column is 300 pt wide at its narrowest, where the largest text needs the row's full width.
+    private var collectionInsets: EdgeInsets? {
+        dynamicTypeSize.isAccessibilitySize ? EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10) : nil
+    }
+
     private func collectionsList() -> some View {
         List(selection: listedCollectionSelection) {
             listTips
             Section {
                 ForEach(rootSections.user, id: \.boxId) { section in
-                    collectionLink(section).scrollRow(section.boxId).modifier(
-                        CollectionRowMenu(
-                            box: section.box, canPray: prayableCollectionIds.contains(section.boxId),
-                            pray: { collectionPrayScope = .collection($0.id) },
-                            edit: editCollection, delete: deleteCollection))
+                    collectionLink(section).scrollRow(section.boxId).listRowInsets(collectionInsets)
+                        .paperRow(isSelected: isChosen(section))
+                        .modifier(
+                            CollectionRowMenu(
+                                box: section.box, canPray: prayableCollectionIds.contains(section.boxId),
+                                pray: { collectionPrayScope = .collection($0.id) },
+                                edit: editCollection, delete: deleteCollection))
                 }
             }
             Section {
-                ForEach(rootSections.system, id: \.boxId) { collectionLink($0).scrollRow($0.boxId) }
+                ForEach(rootSections.system, id: \.boxId) { section in
+                    collectionLink(section).scrollRow(section.boxId).listRowInsets(collectionInsets)
+                        .paperRow(isSelected: isChosen(section))
+                }
             }
         }
         .listStyle(.insetGrouped)
         .keepsScroll("collections", rows: (rootSections.user + rootSections.system).map(\.boxId))
+    }
+
+    // One compact column shows no chosen row.
+    private func isChosen(_ section: CardSection) -> Bool {
+        horizontalSizeClass == .regular && section.boxId == collectionSelection
     }
 
     @ViewBuilder
@@ -526,6 +550,8 @@ struct CardsView: View {
             NavigationLink(value: section.boxId) {
                 CollectionRow(section: section)
             }
+            // A leading column would leave the arrow out, and at the largest sizes the row draws its own.
+            .navigationLinkIndicatorVisibility(dynamicTypeSize.isAccessibilitySize ? .hidden : .visible)
             .tag(section.boxId)
         }
     }
@@ -571,15 +597,18 @@ struct CardsView: View {
                                 .buttonStyle(.plain)
                                 .selectionDisabled()
                                 .scrollRow(item.card.id)
+                                .paperRow()
                             } else {
                                 NavigationLink(value: CardsRoute.card(id: item.card.id)) {
                                     CardRow(item: item, isHidden: isHidden(item, in: section))
                                 }
+                                .navigationLinkIndicatorVisibility(.visible)
                                 .modifier(
                                     CardRowActions(
                                         item: item, archivedFolderId: Int64(services.preferences.archivedFolderId)
                                     ) { perform($0, item) })
                                 .scrollRow(item.card.id)
+                                .paperRow(isSelected: resultSelection.wrappedValue == .card(id: item.card.id))
                             }
                         }
                     } header: {
@@ -589,7 +618,7 @@ struct CardsView: View {
                     }
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.insetGrouped)
             .keepsScroll("results", rows: list.sections.flatMap { $0.cards.map(\.card.id) })
         }
     }
@@ -794,16 +823,39 @@ struct CollectionRowMenu: ViewModifier {
 
 private struct CollectionRow: View {
     let section: CardSection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var name: String { section.box?.name ?? String(localized: "Loose Cards") }
 
     var body: some View {
         HStack {
-            Label(
-                section.box?.name ?? String(localized: "Loose Cards"),
-                systemImage: section.boxId == 0 ? "tray" : "folder")
-            Spacer()
-            Text(section.cards.count, format: .number)
-                .monospacedDigit()
-                .secondaryRowStyle()
+            // At the largest sizes anything beside the name breaks it inside a word, so the arrow sits by the count.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading) {
+                    Text(verbatim: name)
+                        .foregroundStyle(Color.primary)
+                    HStack {
+                        Text(HomeModel.countText(section.cards.count, of: .cards))
+                            .font(.subheadline)
+                            .secondaryRowStyle()
+                        Spacer(minLength: 0)
+                        CardSymbol(systemName: "chevron.forward", color: .secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                }
+            } else {
+                Label {
+                    Text(verbatim: name)
+                        .foregroundStyle(Color.primary)
+                } icon: {
+                    Image(systemName: section.boxId == 0 ? "tray" : "folder")
+                        .foregroundStyle(Color.accentColor)
+                }
+                Spacer()
+                Text(section.cards.count, format: .number)
+                    .monospacedDigit()
+                    .secondaryRowStyle()
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -813,10 +865,21 @@ private struct CollectionRow: View {
 
 private struct LockedCollectionRow: View {
     let section: CardSection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack {
-            CollectionNameLabel(name: section.box?.name ?? "", isLocked: true)
+            if dynamicTypeSize.isAccessibilitySize {
+                // The lock sits above, so the name has the row's whole width.
+                VStack(alignment: .leading) {
+                    Image(systemName: "lock.fill")
+                    Text(verbatim: section.box?.name ?? "")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(String(localized: "\(section.box?.name ?? ""), locked"))
+            } else {
+                CollectionNameLabel(name: section.box?.name ?? "", isLocked: true)
+            }
             Spacer()
         }
         .contentShape(Rectangle())

@@ -172,27 +172,13 @@ struct IndexCardTests {
             let cell = try #require(list.cellForItem(at: IndexPath(item: 0, section: 0)) as? UICollectionViewListCell)
             let text = cell.contentView.convert(cell.contentView.bounds, to: window)
             let row = cell.convert(cell.bounds, to: window)
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-            }
+            let image = snapshot(window)
 
             #expect(text.minX > row.minX + 20, "the system indents the text past its circle")
             #expect(try hex(of: image, at: CGPoint(x: row.minX + 4, y: row.minY + 4)) == "EBE4D3")
             #expect(try hex(of: image, at: CGPoint(x: text.minX + 6, y: row.minY + 40)) == "EBE4D3")
             #expect(try hex(of: image, at: CGPoint(x: text.minX + 30, y: row.minY + 40)) == "FFFDF5")
         }
-    }
-
-    private func hex(of image: UIImage, at point: CGPoint) throws -> String {
-        let pixel = CGRect(x: point.x * image.scale, y: point.y * image.scale, width: 1, height: 1)
-        let cropped = try #require(image.cgImage?.cropping(to: pixel))
-        var rgba = [UInt8](repeating: 0, count: 4)
-        let context = try #require(
-            CGContext(
-                data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return String(format: "%02X%02X%02X", rgba[0], rgba[1], rgba[2])
     }
 
     private func cards() -> some View {

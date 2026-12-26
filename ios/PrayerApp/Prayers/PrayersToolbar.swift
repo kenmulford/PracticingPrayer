@@ -28,7 +28,7 @@ struct PrayersToolbar: ToolbarContent {
     }
 
     private var prayerTimeButton: some View {
-        Button("Prayer Time", image: .prayingHands) {
+        PrayingHandsBarButton(title: "Prayer Time") {
             if let prayerTime { startPrayerTime(prayerTime) }
         }
         .disabled(prayerTime == nil)

@@ -38,7 +38,7 @@ struct TagPrayersToolbar: ToolbarContent {
     }
 
     private var editButton: some View {
-        Button("Edit", action: edit)
+        Button("Edit", systemImage: "pencil", action: edit)
     }
 
     @ViewBuilder

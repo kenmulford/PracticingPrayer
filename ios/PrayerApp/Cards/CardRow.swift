@@ -32,6 +32,7 @@ struct CardRow: View {
                     .secondaryRowStyle()
             }
         }
+        .foregroundStyle(Color.primary)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)

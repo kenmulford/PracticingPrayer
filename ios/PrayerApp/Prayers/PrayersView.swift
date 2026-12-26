@@ -105,6 +105,8 @@ struct PrayersView: View {
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
                 .ignoresSafeArea()
         }
+        // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
+        .background(.pageBackground, ignoresSafeAreaEdges: .all)
         .onChange(of: picked) { _, picked in
             if let picked { arrange(picked) }
         }
@@ -347,8 +349,14 @@ struct PrayersView: View {
                         edit: { editingPrayer = .edit(item.record.id) },
                         requestDelete: { pendingDelete = item })
                     .scrollRow(item.record.id)
+                    // One compact column shows no chosen row.
+                    .paperRow(
+                        isSelected: horizontalSizeClass == .regular && selection == .prayer(id: item.record.id))
+                    // A leading column would leave the arrow out.
+                    .navigationLinkIndicatorVisibility(.visible)
                 }
             }
+            .listStyle(.insetGrouped)
             .keepsScroll("prayers", rows: items.map(\.record.id))
         }
     }

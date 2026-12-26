@@ -17,6 +17,7 @@ struct PrayerListRow: View {
             VStack(alignment: .leading) {
                 Text(verbatim: prayer.title)
                     .font(.body)
+                    .foregroundStyle(Color.primary)
                 HStack(spacing: 4) {
                     Text(verbatim: cardTitle)
                     if isImported {

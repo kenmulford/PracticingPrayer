@@ -26,7 +26,6 @@ struct TagPrayersView<Route: Hashable>: View {
 
     @State private var model: TagsModel?
     @State private var ownFilter = TagPrayersFilter()
-    @State private var width: CGFloat = 0
     @State private var load: Result<[PrayerListItem], any Error>?
     @State private var pendingDelete: PrayerListItem?
     @State private var errorMessage: String?
@@ -42,7 +41,6 @@ struct TagPrayersView<Route: Hashable>: View {
         content
             .accessibilityIdentifier("TagPrayers_Root")
             .pageColor()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle(tag?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: filter.searchText, prompt: Text("Search Prayers"))
@@ -171,9 +169,15 @@ struct TagPrayersView<Route: Hashable>: View {
                             },
                             requestDelete: { pendingDelete = item })
                     .scrollRow(item.record.id)
+                    .paperRow()
                 }
             }
-            .contentMargins(.horizontal, isBesideTags ? indexCardMargin(listWidth: width) : nil, for: .scrollContent)
+            .listStyle(.insetGrouped)
+            .sideMargins { width in
+                guard isBesideTags else { return nil }
+                let margin = indexCardMargin(listWidth: width)
+                return EdgeInsets(top: 0, leading: margin, bottom: 0, trailing: margin)
+            }
             .keepsScroll("tag-\(tagId)", rows: items.map(\.record.id))
         }
     }

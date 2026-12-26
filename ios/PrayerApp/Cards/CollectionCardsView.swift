@@ -155,6 +155,7 @@ struct CollectionCardsView: View {
     ) -> some View {
         List(selection: $selection) {
             ForEach(section.cards, id: \.card.id) { item in
+                // `scrollRow` goes inside the card's style, because its `id` drops the row traits set below it.
                 Section {
                     if item.isMasked {
                         Button {
@@ -164,8 +165,8 @@ struct CollectionCardsView: View {
                         }
                         .buttonStyle(.plain)
                         .selectionDisabled()
-                        .indexCardSingleRow()
                         .scrollRow(item.card.id)
+                        .indexCardSingleRow()
                     } else {
                         let isOpen = selection == .card(id: item.card.id)
                         NavigationLink(value: CardsRoute.card(id: item.card.id)) {
@@ -180,8 +181,8 @@ struct CollectionCardsView: View {
                                 perform($0, item)
                             }
                         )
-                        .indexCardSingleRow(isSelected: isOpen)
                         .scrollRow(item.card.id)
+                        .indexCardSingleRow(isSelected: isOpen)
                     }
                 }
                 .listSectionSeparator(.hidden)
@@ -199,8 +200,8 @@ struct CollectionCardsView: View {
                     if item.isMasked {
                         CollectionCard(content: CollectionCardContent(item: item, isHidden: false))
                             .selectionDisabled()
-                            .indexCardSingleRow()
                             .scrollRow(item.card.id)
+                            .indexCardSingleRow()
                     } else {
                         let isSelected = selectedIds.contains(item.card.id)
                         CollectionCard(
@@ -208,8 +209,8 @@ struct CollectionCardsView: View {
                             isSelected: isSelected
                         )
                         .tag(item.card.id)
-                        .indexCardSingleRow(isSelected: isSelected, isBesideSelectionCircle: true)
                         .scrollRow(item.card.id)
+                        .indexCardSingleRow(isSelected: isSelected, isBesideSelectionCircle: true)
                     }
                 }
                 .listSectionSeparator(.hidden)

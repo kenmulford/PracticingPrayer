@@ -89,6 +89,8 @@ struct CollectionCard: View {
                     }
             }
         }
+        // A chosen row turns unstyled text white, which the card's paper can't carry.
+        .foregroundStyle(Color.primary)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.voiceOverLabel)

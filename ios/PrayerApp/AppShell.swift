@@ -258,6 +258,8 @@ struct AppShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // An open sidebar takes the collections column's place on Cards, so a 13-inch iPad starts without it.
+        .defaultAdaptableTabBarPlacement(.tabBar)
         .id(TabsIdentity(database: services.databaseGeneration, relock: relockGeneration))
         .onChange(of: services.databaseGeneration) {
             homePath = []
