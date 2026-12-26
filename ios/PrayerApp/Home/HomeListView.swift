@@ -30,9 +30,10 @@ struct HomeListView: View {
 
     private var title: LocalizedStringResource {
         switch scope {
-        case .overdue: "Overdue"
+        case .overdue: "It’s Been a While"
         case .unanswered: "Unanswered"
         case .activeCards: "Active Cards"
+        case .answeredOnThisDay: "Answered on This Day"
         }
     }
 
@@ -45,6 +46,8 @@ struct HomeListView: View {
                 } actions: {
                     Button("Try Again") { model.load() }
                         .buttonStyle(.borderedProminent)
+                        // The regular size is shorter than 44 pt.
+                        .controlSize(.large)
                         .prominentLabel()
                 }
             } else if model.isEmpty {
@@ -63,6 +66,7 @@ struct HomeListView: View {
         case .overdue: ContentUnavailableView("All Prayed For", systemImage: "clock.fill")
         case .unanswered: ContentUnavailableView("No Unanswered Prayers", systemImage: "circle")
         case .activeCards: ContentUnavailableView("No Active Cards", systemImage: "rectangle.stack.fill")
+        case .answeredOnThisDay: ContentUnavailableView("No Answered Prayers", systemImage: "checkmark.circle")
         }
     }
 

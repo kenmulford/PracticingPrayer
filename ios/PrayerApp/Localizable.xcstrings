@@ -369,9 +369,6 @@
     "Choose Cards…" : {
 
     },
-    "Choose what to pray for" : {
-
-    },
     "Clear Filter" : {
 
     },
@@ -704,13 +701,41 @@
     "It will be removed from all prayers." : {
 
     },
+    "It’s Been a While" : {
+
+    },
+    "It’s Been a While After %lld Days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It’s Been a While After %lld Day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It’s Been a While After %lld Days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Keep Editing" : {
 
     },
-    "Last Prayed" : {
+    "Last prayed %@" : {
 
     },
-    "Last prayed %@" : {
+    "Last prayed today" : {
+
+    },
+    "Last prayed yesterday" : {
 
     },
     "Let's set up your first prayer card." : {
@@ -865,9 +890,6 @@
     "Not prayed yet" : {
 
     },
-    "Not Yet" : {
-
-    },
     "Notifications" : {
 
     },
@@ -900,31 +922,6 @@
     },
     "Orange" : {
 
-    },
-    "Overdue" : {
-
-    },
-    "Overdue After %lld Days" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Overdue After %lld Day"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Overdue After %lld Days"
-                }
-              }
-            }
-          }
-        }
-      }
     },
     "PIN" : {
 
@@ -1004,7 +1001,7 @@
     "Prayers" : {
 
     },
-    "Prayers not prayed within this many days appear in your overdue list on the home page." : {
+    "Prayers not prayed within this many days appear in your It’s Been a While list on the home page." : {
 
     },
     "Previous" : {
@@ -1300,6 +1297,9 @@
 
     },
     "Title" : {
+
+    },
+    "Today" : {
 
     },
     "Too many attempts. Try again in %@." : {

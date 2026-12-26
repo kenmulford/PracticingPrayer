@@ -42,14 +42,14 @@ struct AppSettingsView: View {
 
             Section {
                 Stepper(value: $overdueDays, in: 1...365) {
-                    Text("Overdue After \(overdueDays) Days").monospacedDigit()
+                    Text("It’s Been a While After \(overdueDays) Days").monospacedDigit()
                 }
             } header: {
-                Text("Overdue")
+                Text("It’s Been a While")
                     .foregroundStyle(.secondaryText)
                     .accessibilityAddTraits(.isHeader)
             } footer: {
-                Text("Prayers not prayed within this many days appear in your overdue list on the home page.")
+                Text("Prayers not prayed within this many days appear in your It’s Been a While list on the home page.")
                     .foregroundStyle(.secondaryText)
             }
 

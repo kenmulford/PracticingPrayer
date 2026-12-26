@@ -73,7 +73,7 @@ final class SettingsTests: XCTestCase {
         openAppSettings(app)
         XCTAssertEqual(control(app, "appSettings.allowNotifications").value as? String, "1")
         XCTAssertTrue(control(app, "appSettings.reminderTime").exists)
-        XCTAssertTrue(app.staticTexts["Overdue After 30 Days"].exists)
+        XCTAssertTrue(app.staticTexts["It’s Been a While After 30 Days"].exists)
         XCTAssertEqual(control(app, "appSettings.allowLandscape").value as? String, "1")
         XCTAssertTrue(app.staticTexts["Developer"].exists)
     }
@@ -84,7 +84,7 @@ final class SettingsTests: XCTestCase {
             "-DefaultNotifyHour", "7", "-DefaultNotifyMinute", "30",
         ])
         openAppSettings(app)
-        XCTAssertTrue(app.staticTexts["Overdue After 45 Days"].exists)
+        XCTAssertTrue(app.staticTexts["It’s Been a While After 45 Days"].exists)
         XCTAssertEqual(control(app, "appSettings.allowLandscape").value as? String, "0")
         let time = control(app, "appSettings.reminderTime")
         XCTAssertTrue(time.exists)
@@ -97,12 +97,12 @@ final class SettingsTests: XCTestCase {
         app.steppers.firstMatch.buttons["Increment"].tap()
         control(app, "appSettings.allowLandscape").switches.firstMatch.tap()
         control(app, "appSettings.allowNotifications").switches.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Overdue After 31 Days"].exists)
+        XCTAssertTrue(app.staticTexts["It’s Been a While After 31 Days"].exists)
         app.terminate()
 
         app = try launchWithFixture(usesSuite: true)
         openAppSettings(app)
-        XCTAssertTrue(app.staticTexts["Overdue After 31 Days"].exists)
+        XCTAssertTrue(app.staticTexts["It’s Been a While After 31 Days"].exists)
         XCTAssertEqual(control(app, "appSettings.allowLandscape").value as? String, "0")
         XCTAssertEqual(control(app, "appSettings.allowNotifications").value as? String, "0")
         XCTAssertFalse(control(app, "appSettings.reminderTime").exists)

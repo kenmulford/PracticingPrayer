@@ -67,9 +67,16 @@ final class HomeListsUITests: XCTestCase {
             + "FROM PrayerRequest WHERE Title = '\(title)'"
     }
 
+    // Ticks are local wall-clock time, so the epoch seconds are taken from the local date.
+    private func answerLastYear(_ title: String) -> String {
+        "UPDATE PrayerRequest SET IsAnswered = 1, AnsweredAt = "
+            + "(strftime('%s','now','localtime','-1 years') * 10000000) + 621355968000000000 "
+            + "WHERE Title = '\(title)'"
+    }
+
     // MARK: - Queries
 
-    private func tile(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+    private func line(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
     }
 
@@ -92,7 +99,7 @@ final class HomeListsUITests: XCTestCase {
         let title = "Unanswered Prayer \(test)"
         let app = launch(
             database: try prepareDatabase([insertCard("Card \(test)"), insertRequest(for: "Card \(test)", title)]))
-        tile(app, "Unanswered").tap()
+        line(app, "Unanswered").tap()
         XCTAssertTrue(row(app, title).waitForExistence(timeout: 20), "prayer missing under Unanswered")
 
         swipeAction(app, on: row(app, title), leading: true, button: "Mark Answered")
@@ -105,7 +112,7 @@ final class HomeListsUITests: XCTestCase {
         let title = "Delete Prayer \(test)"
         let app = launch(
             database: try prepareDatabase([insertCard("Card \(test)"), insertRequest(for: "Card \(test)", title)]))
-        tile(app, "Unanswered").tap()
+        line(app, "Unanswered").tap()
 
         swipeAction(app, on: row(app, title), leading: false, button: "Delete")
         let confirm = app.buttons["Delete Prayer"].firstMatch
@@ -125,7 +132,7 @@ final class HomeListsUITests: XCTestCase {
         let cardTitle = "Card \(test)"
         let app = launch(
             database: try prepareDatabase([insertCard(cardTitle), insertRequest(for: cardTitle, "Prayer \(test)")]))
-        tile(app, "Active Cards").tap()
+        line(app, "Active Cards").tap()
         let header = app.staticTexts.matching(NSPredicate(format: "label == %@", cardTitle)).firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 20), "section header for the card missing")
     }
@@ -138,21 +145,46 @@ final class HomeListsUITests: XCTestCase {
                 insertCard("Card \(test)"), insertRequest(for: "Card \(test)", title),
                 insertOldInteraction(title, days: 60),
             ]))
-        tile(app, "Overdue").tap()
+        line(app, "It’s Been a While").tap()
+        XCTAssertTrue(app.navigationBars["It’s Been a While"].waitForExistence(timeout: 20), "list title missing")
         XCTAssertTrue(row(app, title).waitForExistence(timeout: 20), "overdue prayer missing")
     }
 
+    func testAnsweredOnThisDayListsAndMarkActiveEmptiesIt() throws {
+        let test = "HomeListsAnswered"
+        let title = "Answered Prayer \(test)"
+        let app = launch(
+            database: try prepareDatabase([
+                "DELETE FROM PrayerRequest WHERE IsAnswered = 1",
+                insertCard("Card \(test)"), insertRequest(for: "Card \(test)", title), answerLastYear(title),
+            ]))
+        line(app, "Answered on This Day").tap()
+        XCTAssertTrue(app.navigationBars["Answered on This Day"].waitForExistence(timeout: 20), "list title missing")
+
+        swipeAction(app, on: row(app, title), leading: true, button: "Mark Active")
+        XCTAssertTrue(app.staticTexts["No Answered Prayers"].firstMatch.waitForExistence(timeout: 10))
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(line(app, "Active Cards").waitForExistence(timeout: 10), "Back did not return to Home")
+        XCTAssertFalse(line(app, "Answered on This Day").exists, "an empty line should be left out")
+    }
+
     func testEmptyStates() throws {
-        let app = launch(database: try prepareDatabase(["DELETE FROM PrayerRequest"]))
-        tile(app, "Overdue").tap()
+        let app = launch(
+            database: try prepareDatabase(["DELETE FROM PrayerRequest", "DELETE FROM PrayerInteraction"]))
+        XCTAssertTrue(app.staticTexts["Not prayed yet"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Home_PrayerTimeButton"].firstMatch.isEnabled)
+        XCTAssertFalse(line(app, "Answered on This Day").exists)
+
+        line(app, "It’s Been a While").tap()
         XCTAssertTrue(app.staticTexts["All Prayed For"].firstMatch.waitForExistence(timeout: 20))
         app.navigationBars.buttons.firstMatch.tap()
 
-        tile(app, "Unanswered").tap()
+        line(app, "Unanswered").tap()
         XCTAssertTrue(app.staticTexts["No Unanswered Prayers"].firstMatch.waitForExistence(timeout: 20))
         app.navigationBars.buttons.firstMatch.tap()
 
-        tile(app, "Active Cards").tap()
+        line(app, "Active Cards").tap()
         XCTAssertTrue(app.staticTexts["No Active Cards"].firstMatch.waitForExistence(timeout: 20))
     }
 }

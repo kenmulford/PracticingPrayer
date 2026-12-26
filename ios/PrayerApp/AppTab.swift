@@ -33,7 +33,7 @@ extension AppTab {
     }
 }
 
-enum HomeRoute: Hashable { case overdue, unanswered, activeCards; case prayer(id: Int64), card(id: Int64) }
+enum HomeRoute: Hashable { case overdue, unanswered, activeCards, answeredOnThisDay; case prayer(id: Int64), card(id: Int64) }
 enum CardsRoute: Hashable {
     case card(id: Int64)
     case prayer(id: Int64)

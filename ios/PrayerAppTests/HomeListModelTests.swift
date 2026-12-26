@@ -93,6 +93,73 @@ private func ids(_ model: HomeListModel) -> [Int64] {
         }
     }
 
+    @Test(arguments: [false, true])
+    func `Answered on This Day lists earlier years in the store's order`(isUnlocked: Bool) async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            let now = try day(2040, 6, 15)
+            let visible = try answeredPrayer("Visible", answeredAt: day(2038, 6, 15), in: database)
+            let thisYear = try answeredPrayer("This year", answeredAt: day(2040, 6, 15), in: database)
+            let otherDay = try answeredPrayer("Other day", answeredAt: day(2039, 6, 14), in: database)
+            let hidden = try answeredPrayer(
+                "Hidden", answeredAt: day(2039, 6, 15), protectionMode: .hidden, in: database)
+
+            let model = HomeListModel(
+                scope: .answeredOnThisDay, database: database, overdueDayThreshold: 30,
+                isSessionUnlocked: { isUnlocked }, now: { now })
+            model.load()
+
+            let expected = try database.answeredOnThisDay(now: now, isSessionUnlocked: isUnlocked).map(\.id)
+            #expect(ids(model) == expected)
+            #expect(ids(model).contains(visible))
+            #expect(!ids(model).contains(thisYear))
+            #expect(!ids(model).contains(otherDay))
+            #expect(ids(model).contains(hidden) == isUnlocked)
+            #expect(model.sections?.count == 1)
+            #expect(model.sections?.first?.title == nil)
+            #expect(model.sections?.first?.items.first { $0.record.id == visible }?.cardTitle == "Card Visible")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A changed row leaves Answered on This Day`(deletes: Bool) async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            let now = try day(2040, 6, 15)
+            let id = try answeredPrayer("Changed", answeredAt: day(2039, 6, 15), in: database)
+            let model = HomeListModel(
+                scope: .answeredOnThisDay, database: database, overdueDayThreshold: 30, now: { now })
+            model.load()
+            let item = try #require((model.sections ?? []).flatMap(\.items).first { $0.record.id == id })
+
+            if deletes {
+                model.pendingDelete = item
+                model.confirmDelete()
+            } else {
+                model.setAnswered(item, answered: false)
+            }
+
+            #expect(!ids(model).contains(id))
+            #expect(model.errorMessage == nil)
+        }
+    }
+
+    private func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+        try #require(Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+    }
+
+    private func answeredPrayer(
+        _ title: String, answeredAt: Date, protectionMode: CardProtectionMode = .unprotected,
+        in database: PrayerDatabase
+    ) throws -> Int64 {
+        let preferences = AppPreferences(
+            defaults: try #require(UserDefaults(suiteName: "HomeListModelTests-\(UUID().uuidString)")))
+        let card = try CardMutations(database: database, preferences: preferences)
+            .create(CardDraft(title: "Card \(title)", protectionMode: protectionMode), now: .now)
+        let store = PrayerStore(database: database)
+        let id = try store.create(PrayerDraft(prayerCardId: card.id, title: title), now: .now)
+        try store.markAnswered(id: id, now: answeredAt)
+        return id
+    }
+
     @Test func failedDeleteKeepsRowsAndSetsError() async throws {
         try await withModel(scope: .unanswered) { model, _ in
             let first = try #require((model.sections ?? []).flatMap(\.items).first)

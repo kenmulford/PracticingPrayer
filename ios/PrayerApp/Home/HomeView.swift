@@ -3,33 +3,53 @@ import PrayerKit
 import SwiftUI
 import TipKit
 
+enum HomeCountUnit { case prayers, cards }
+
 @Observable
 final class HomeModel {
     private(set) var metrics = HomeMetrics(
         overdue: [], activeCards: 0, unanswered: 0, lastPrayed: nil, answeredOnThisDay: [])
+    /// The day Home shows. It moves only with a read, so the date and the counts agree.
+    private(set) var readAt = Date.now
     private(set) var loadFailed = false
 
     func load(_ read: @escaping @Sendable () throws -> HomeMetrics) async {
         do {
             metrics = try await Task.detached { try read() }.value
+            readAt = .now
             loadFailed = false
         } catch {
             loadFailed = true
         }
     }
 
-    static func columnCount(
-        dynamicTypeSize: DynamicTypeSize, horizontalSizeClass: UserInterfaceSizeClass?
-    ) -> Int {
-        if dynamicTypeSize.isAccessibilitySize { return 1 }
-        return horizontalSizeClass == .regular ? 4 : 2
+    static func lastPrayedText(
+        _ date: Date?, now: Date, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        if let date {
+            if calendar.isDate(date, inSameDayAs: now) { return String(localized: "Last prayed today") }
+            if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+                calendar.isDate(date, inSameDayAs: yesterday)
+            {
+                return String(localized: "Last prayed yesterday")
+            }
+        }
+        return CardDetailHeader.lastPrayedText(
+            date, now: now, isAccessibilitySize: false, calendar: calendar, locale: locale)
+    }
+
+    static func countText(_ count: Int, of unit: HomeCountUnit) -> String {
+        switch unit {
+        case .prayers: TagRow.countText(count)
+        case .cards: String(localized: "\(count) cards")
+        }
     }
 }
 
 struct HomeView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = HomeModel()
     @State private var showingQuickAdd = false
     @State private var showingPrayerTime = false
@@ -37,7 +57,6 @@ struct HomeView: View {
 
     var body: some View {
         content
-            .pageColor()
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: HomeRoute.self) { route in
@@ -45,6 +64,7 @@ struct HomeView: View {
                 case .overdue: HomeListView(scope: .overdue)
                 case .unanswered: HomeListView(scope: .unanswered)
                 case .activeCards: HomeListView(scope: .activeCards)
+                case .answeredOnThisDay: HomeListView(scope: .answeredOnThisDay)
                 case .prayer(let id): PushedPrayerDetail(prayerId: id, cardRoute: HomeRoute.card(id:))
                 case .card(let id): PushedCardDetail(cardId: id, prayerRoute: HomeRoute.prayer(id:))
                 }
@@ -62,6 +82,13 @@ struct HomeView: View {
             }
             .prayerTimeSheets($prayerTimeSheet)
             .onAppear(perform: reload)
+            // Prayer Time is a cover on `AppShell`, so closing it may not call `onAppear` here.
+            .onChange(of: services.prayerSession == nil) { _, isOver in
+                if isOver { reload() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { reload() }
+            }
     }
 
     private var quickAddButton: some View {
@@ -69,29 +96,43 @@ struct HomeView: View {
     }
 
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if model.loadFailed {
-                    ContentUnavailableView {
-                        Label("Unable to Load Home", systemImage: "exclamationmark.triangle")
-                    } actions: {
-                        PageActionButton(title: "Retry", action: reload)
-                    }
-                } else {
-                    prayerTimeButton
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        tiles
-                    }
-                    if !model.metrics.answeredOnThisDay.isEmpty {
-                        AnsweredOnThisDaySection(prayers: model.metrics.answeredOnThisDay)
-                    }
+        List {
+            if model.loadFailed {
+                ContentUnavailableView {
+                    Label("Unable to Load Home", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    PageActionButton(title: "Retry", action: reload)
                 }
+                // A row's default button style makes the whole row the button.
+                .buttonStyle(.borderless)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listSectionSeparator(.hidden)
+            } else {
+                Section {
+                    prayerTimeRow
+                }
+                .listSectionSeparator(.hidden)
+                todayCard
             }
-            .frame(maxWidth: 700)
-            .padding(.horizontal)
-            .frame(maxWidth: .infinity)
         }
+        .indexCardList()
+        .bottomFade()
         .accessibilityIdentifier("Shell_Root_home")
+    }
+
+    private var prayerTimeRow: some View {
+        VStack(spacing: 8) {
+            prayerTimeButton
+            Text(verbatim: HomeModel.lastPrayedText(model.metrics.lastPrayed, now: model.readAt))
+                .font(.subheadline)
+                .foregroundStyle(.secondaryText)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 
     private var prayerTimeButton: some View {
@@ -99,8 +140,10 @@ struct HomeView: View {
             showingPrayerTime = true
             services.onboarding.advance(from: .prayerTime)
         } label: {
-            Label("Prayer Time", image: .prayingHands)
+            prayerTimeLabel
+                .bold()
                 .frame(maxWidth: .infinity)
+                .prominentLabel()
         }
         .buttonStyle(.glassProminent)
         .controlSize(.large)
@@ -110,56 +153,49 @@ struct HomeView: View {
         .prayerTimeLauncher(isPresented: $showingPrayerTime, sheet: $prayerTimeSheet)
     }
 
-    private var columns: [GridItem] {
-        let count = HomeModel.columnCount(
-            dynamicTypeSize: dynamicTypeSize, horizontalSizeClass: horizontalSizeClass)
-        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
-    }
-
     @ViewBuilder
-    private var tiles: some View {
-        let metrics = model.metrics
-        NavigationLink(value: HomeRoute.overdue) {
-            HomeTileView(
-                title: "Overdue", systemImage: "clock.fill", color: .orange,
-                value: count(metrics.overdue.count),
-                caption: metrics.overdue.isEmpty ? "All Prayed For" : nil)
-        }
-        .buttonStyle(.plain)
-        NavigationLink(value: HomeRoute.unanswered) {
-            HomeTileView(
-                title: "Unanswered", systemImage: "circle", color: .accentColor,
-                value: count(metrics.unanswered))
-        }
-        .buttonStyle(.plain)
-        NavigationLink(value: HomeRoute.activeCards) {
-            HomeTileView(
-                title: "Active Cards", systemImage: "rectangle.stack.fill", color: .blue,
-                value: count(metrics.activeCards))
-        }
-        .buttonStyle(.plain)
-        Button {
-            showingPrayerTime = true
-        } label: {
-            HomeTileView(
-                title: "Last Prayed", systemImage: "calendar", color: .gray,
-                value: lastPrayedText(metrics.lastPrayed))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Choose what to pray for")
-        .disabled(metrics.unanswered == 0)
-    }
-
-    private func count(_ n: Int) -> Text {
-        Text(n, format: .number).font(.title).bold().monospacedDigit()
-    }
-
-    private func lastPrayedText(_ date: Date?) -> Text {
-        if let date {
-            Text(date.formatted(date: .abbreviated, time: .omitted)).font(.headline)
+    private var prayerTimeLabel: some View {
+        if dynamicTypeSize >= .accessibility3 {
+            Text("Prayer Time")
         } else {
-            Text("Not Yet").font(.headline)
+            Label("Prayer Time", image: .prayingHands)
+                .labelStyle(.titleAndIcon)
+                // The custom symbol vanishes from a button at accessibility sizes without this.
+                .imageScale(.medium)
         }
+    }
+
+    private var todayCard: some View {
+        let metrics = model.metrics
+        return IndexCard(isStacked: true) {
+            TodayHeader(date: model.readAt)
+        } lines: {
+            line(.overdue, "It’s Been a While", systemImage: "clock", count: metrics.overdue.count)
+            line(.unanswered, "Unanswered", systemImage: "circle", count: metrics.unanswered)
+            line(
+                .activeCards, "Active Cards", systemImage: "rectangle.stack", count: metrics.activeCards,
+                unit: .cards)
+            if !metrics.answeredOnThisDay.isEmpty {
+                line(
+                    .answeredOnThisDay, "Answered on This Day", systemImage: "checkmark.circle",
+                    count: metrics.answeredOnThisDay.count)
+            }
+        }
+    }
+
+    private func line(
+        _ route: HomeRoute, _ title: LocalizedStringResource, systemImage: String, count: Int,
+        unit: HomeCountUnit = .prayers
+    ) -> some View {
+        let countText = HomeModel.countText(count, of: unit)
+        return NavigationLink(value: route) {
+            HomeLineLabel(title: title, systemImage: systemImage, count: count, countText: countText)
+        }
+        // The system's arrow keeps growing with the text size, so the line draws its own.
+        .navigationLinkIndicatorVisibility(.hidden)
+        .indexCardControl()
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(verbatim: countText))
     }
 
     private func reload() {
@@ -171,6 +207,83 @@ struct HomeView: View {
                 try database.homeMetrics(
                     now: .now, overdueDayThreshold: threshold, isSessionUnlocked: isUnlocked)
             }
+        }
+    }
+}
+
+private struct TodayHeader: View {
+    let date: Date
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer(minLength: 8)
+                    dateText
+                }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title
+            dateText
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: some View {
+        Text("Today")
+            .font(.title2.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var dateText: some View {
+        Text(date, format: .dateTime.weekday(.wide).month(.wide).day())
+            .font(.subheadline)
+            .foregroundStyle(.secondaryText)
+    }
+}
+
+private struct HomeLineLabel: View {
+    let title: LocalizedStringResource
+    let systemImage: String
+    let count: Int
+    let countText: String
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let isLargeText = dynamicTypeSize.isAccessibilitySize
+        HStack(spacing: 10) {
+            // The symbol sits beside the title, not centered on a title with its count under it.
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                CardSymbol(systemName: systemImage, color: .accentColor)
+                    .frame(minWidth: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading) {
+                    Text(title)
+                    if isLargeText {
+                        Text(verbatim: countText)
+                            .foregroundStyle(.secondaryText)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            if !isLargeText {
+                Text(count, format: .number)
+                    .foregroundStyle(.secondaryText)
+                    .monospacedDigit()
+            }
+            CardSymbol(systemName: "chevron.forward", color: .secondaryText)
+                .accessibilityHidden(true)
         }
     }
 }
