@@ -27,6 +27,30 @@ struct PrayersSplitTests {
         #expect(split == PrayersSplit(isBalanced: true))
     }
 
+    @Test(arguments: [
+        CGSize(width: 800, height: 1000), CGSize(width: 820, height: 1180), CGSize(width: 1032, height: 1376),
+    ])
+    func `Held tall and 800 pt wide or more, iPad holds both columns`(size: CGSize) {
+        let split = PrayersSplit.pick(size: size, horizontalSizeClass: .regular, fold: nil, idiom: .pad)
+
+        #expect(split == PrayersSplit(arrangement: .columns, leadingWidth: 420, foldMargin: 0, isBalanced: true))
+    }
+
+    @Test(arguments: [
+        (CGSize(width: 744, height: 1133), UserInterfaceSizeClass.regular),
+        (CGSize(width: 799, height: 1180), .regular),
+        (CGSize(width: 820, height: 1180), .compact),
+        (CGSize(width: 1180, height: 820), .regular),
+        (CGSize(width: 1000, height: 1000), .regular),
+    ])
+    func `Narrow, compact or landscape, iPad's split view is left to the system`(
+        size: CGSize, sizeClass: UserInterfaceSizeClass
+    ) {
+        let split = PrayersSplit.pick(size: size, horizontalSizeClass: sizeClass, fold: nil, idiom: .pad)
+
+        #expect(split == PrayersSplit())
+    }
+
     // The fold is 40 pt around x 475, and the system's margin is 16 pt, so 4 pt more keeps 20 pt from its middle.
     @Test(arguments: [false, true])
     func `Held wide, the columns meet in the middle of the fold`(isHalfFolded: Bool) {
@@ -64,5 +88,10 @@ struct PrayersSplitTests {
         #expect(PrayersSplit(arrangement: .stack).rebuilds(PrayersSplit()))
         #expect(!PrayersSplit(leadingWidth: 475, foldMargin: 4).rebuilds(PrayersSplit()))
         #expect(!PrayersSplit().rebuilds(nil))
+    }
+
+    @Test func `The lists are rebuilt when only the style changes`() {
+        #expect(PrayersSplit(isBalanced: true).rebuilds(PrayersSplit()))
+        #expect(PrayersSplit().rebuilds(PrayersSplit(isBalanced: true)))
     }
 }

@@ -43,8 +43,6 @@ final class PrayersListTests: XCTestCase {
         let tab = app.tabBars.buttons["Prayers"].exists ? app.tabBars.buttons["Prayers"] : app.buttons["Prayers"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "Prayers tab missing")
         tab.tap()
-        // An iPad in portrait keeps the list hidden, behind the same button as the collections column.
-        if UIDevice.current.userInterfaceIdiom == .pad { app.showCollections(for: app.searchFields.firstMatch) }
         return app
     }
 
@@ -226,6 +224,41 @@ final class PrayersListTests: XCTestCase {
         newPrayer.tap()
         XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10), "New Prayer editor missing")
         XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
+    }
+
+    // MARK: - iPad (`Test iPad`)
+
+    @MainActor
+    func testHeldTallShowsTheListBesideThePrayerAndRotatingKeepsBoth() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let test = "BesideList"
+        let title = "Beside Prayer \(test)"
+        let app = launch(
+            database: try prepareDatabase([insertCard("Card \(test)"), insertRequest(for: "Card \(test)", title)]))
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Select a Prayer"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row.isHittable, "the list is hidden")
+        XCTAssertFalse(app.buttons["Show Sidebar"].exists)
+
+        let field = searchField(app)
+        field.tap()
+        field.typeText(title)
+        row.tap()
+        let link = cardLink(app, test)
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
+        XCTAssertTrue(row.isHittable, "the prayer covers the list")
+        XCTAssertLessThanOrEqual(row.frame.maxX, link.frame.minX)
+
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the open prayer is gone")
+            XCTAssertEqual(searchField(app).value as? String, title)
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "the list is hidden after rotating back")
+        XCTAssertFalse(app.buttons["Show Sidebar"].exists)
     }
 
     // MARK: - Fold (`Dev Duo`)

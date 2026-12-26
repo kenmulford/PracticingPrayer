@@ -2,12 +2,20 @@ import PrayerKit
 import SwiftUI
 import TipKit
 
+/// What an opened card's page is narrowed to and shows of its answered prayers.
+struct CardDetailFilter: Hashable {
+    var searchText = ""
+    var showsAnswered = false
+}
+
 struct CardDetailView<PrayerLink: Hashable>: View {
     let cardId: Int64
     let prayerRoute: (Int64) -> PrayerLink
     var revision = 0
     let onChange: () -> Void
     let onClose: () -> Void
+    /// Held by a screen that rebuilds this page when its layout changes.
+    var keptFilter: Binding<CardDetailFilter>?
 
     @Environment(AppServices.self) private var services
     @State private var model: CardDetailModel?
@@ -15,7 +23,9 @@ struct CardDetailView<PrayerLink: Hashable>: View {
     var body: some View {
         Group {
             if let model {
-                CardDetailContent(model: model, prayerRoute: prayerRoute, onChange: onChange, onClose: onClose)
+                CardDetailContent(
+                    model: model, prayerRoute: prayerRoute, onChange: onChange, onClose: onClose,
+                    keptFilter: keptFilter)
             } else {
                 Color.clear
             }
@@ -39,6 +49,8 @@ struct CardDetailView<PrayerLink: Hashable>: View {
             let loaded = CardDetailModel(
                 cardId: cardId, database: services.database, preferences: services.preferences,
                 isSessionUnlocked: services.confidential.isUnlocked)
+            // Ahead of the first load, so the list's scroll place is restored against the same rows.
+            loaded.searchText = keptFilter?.wrappedValue.searchText ?? ""
             loaded.load()
             model = loaded
         }
@@ -144,6 +156,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     let prayerRoute: (Int64) -> PrayerLink
     let onChange: () -> Void
     let onClose: () -> Void
+    let keptFilter: Binding<CardDetailFilter>?
 
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
@@ -151,10 +164,12 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     @State private var prayScope: PrayerTimeScope?
     @State private var confirmDelete = false
     @State private var prayerToDelete: PrayerRequestRecord?
-    @State private var showsAnswered = false
+    @State private var ownShowsAnswered = false
     @State private var tipHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     @State private var isHeaderScrolledAway = false
+
+    private var showsAnswered: Binding<Bool> { keptFilter?.showsAnswered ?? $ownShowsAnswered }
 
     private var isSearching: Bool {
         !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -192,7 +207,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
                 } lines: {
                     ForEach(model.activePrayers, id: \.id) { prayerRow($0) }
                     if !model.answeredPrayers.isEmpty {
-                        AnsweredPrayersDisclosure(prayers: model.answeredPrayers, isExpanded: $showsAnswered) {
+                        AnsweredPrayersDisclosure(prayers: model.answeredPrayers, isExpanded: showsAnswered) {
                             prayerRow($0)
                         }
                     }
@@ -488,6 +503,7 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             get: { model.searchText },
             set: {
                 model.searchText = $0
+                keptFilter?.wrappedValue.searchText = $0
                 model.load()
             })
     }

@@ -87,6 +87,62 @@ private struct Hosted {
         window.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
     }
 
+    func makeRegularPortrait() {
+        window.traitOverrides.horizontalSizeClass = .regular
+        window.frame = CGRect(x: 0, y: 0, width: 820, height: 1180)
+    }
+
+    /// The list on screen with more than 30 rows in one section, and that section.
+    func longList() -> (list: UICollectionView, section: Int)? {
+        for list in lists where list.window != nil {
+            for section in 0..<list.numberOfSections where list.numberOfItems(inSection: section) > 30 {
+                return (list, section)
+            }
+        }
+        return nil
+    }
+
+    func longListTopItem() -> IndexPath? {
+        guard let list = longList()?.list else { return nil }
+        let edge = list.contentOffset.y + list.adjustedContentInset.top + 1
+        return list.indexPathsForVisibleItems
+            .filter { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > edge }
+            .min()
+    }
+
+    /// Scrolls the long list to its middle and returns the row left at the top.
+    func scrollLongList() async throws -> IndexPath {
+        let (list, section) = try #require(longList())
+        for row in [30, 10, 20] {
+            list.scrollToItem(at: IndexPath(item: row, section: section), at: .top, animated: false)
+            try await settle()
+        }
+        let top = try #require(longListTopItem())
+        try #require(top.item > 5)
+        return top
+    }
+
+    /// The page of that title that is on screen.
+    private func page(titled title: String) -> UIViewController? {
+        navigationControllers.compactMap(\.topViewController)
+            .first { $0.viewIfLoaded?.window != nil && $0.navigationItem.title == title }
+    }
+
+    func searchText(on title: String) -> String? {
+        page(titled: title)?.navigationItem.searchController?.searchBar.text
+    }
+
+    func search(_ text: String, on title: String) async throws {
+        let controller = try #require(page(titled: title)?.navigationItem.searchController)
+        controller.searchBar.text = text
+        controller.searchBar.delegate?.searchBar?(controller.searchBar, textDidChange: text)
+        try await settle()
+    }
+
+    func segments(on title: String) -> UISegmentedControl? {
+        page(titled: title).flatMap { views(UISegmentedControl.self, in: $0.view).first { $0.window != nil } }
+    }
+
     func close() {
         window.rootViewController?.dismiss(animated: false)
         window.isHidden = true
@@ -359,32 +415,72 @@ private struct MoveToHost: View {
     @Test func `A result's open card keeps its scroll position when the width changes`() async throws {
         try await withResults { hosted, _, _ in
             try #require(try await hosted.tapRow(opening: plainTitle) != nil)
-            @MainActor func cardList() -> UICollectionView? {
-                hosted.lists.first { list in
-                    list.window != nil && (0..<list.numberOfSections).contains { list.numberOfItems(inSection: $0) > 30 }
-                }
-            }
-            @MainActor func topItem() -> IndexPath? {
-                guard let list = cardList() else { return nil }
-                let edge = list.contentOffset.y + list.adjustedContentInset.top + 1
-                return list.indexPathsForVisibleItems
-                    .filter { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > edge }
-                    .min()
-            }
-            let list = try #require(cardList())
-            let section = try #require(
-                (0..<list.numberOfSections).first { list.numberOfItems(inSection: $0) > 30 })
-            for row in [30, 10, 20] {
-                list.scrollToItem(at: IndexPath(item: row, section: section), at: .top, animated: false)
-                try await hosted.settle()
-            }
-            let scrolled = try #require(topItem())
-            try #require(scrolled.item > 5)
+            let scrolled = try await hosted.scrollLongList()
 
             hosted.makeRegular()
             try await hosted.settle()
 
-            #expect(topItem() == scrolled)
+            #expect(hosted.longListTopItem() == scrolled)
+        }
+    }
+
+    @Test func `A card page on Prayers is kept when a tall window turns wide`() async throws {
+        try await withServices { services, seeded in
+            let store = PrayerStore(database: services.database)
+            let answered = try #require(
+                try store.prayers(cardId: seeded.card).first { $0.record.title == "Line 1" })
+            try store.markAnswered(id: answered.record.id, now: .now)
+            let path = Path<PrayersRoute>()
+            let hosted = try Hosted(PrayersHost(path: path), services: services, isCompact: false)
+            defer { hosted.close() }
+            hosted.makeRegularPortrait()
+            try await hosted.settle()
+            path.routes = [.card(id: seeded.card)]
+            try await hosted.settle()
+            // Leaves out "Plain prayer": the header, 39 lines and the answered row stay.
+            try await hosted.search("Line", on: plainTitle)
+            let found = try #require(hosted.longList())
+            try #require(found.list.numberOfItems(inSection: found.section) == 41)
+            // A row off screen takes no tap.
+            let disclosure = IndexPath(item: 40, section: found.section)
+            found.list.scrollToItem(at: disclosure, at: .centeredVertically, animated: false)
+            try await hosted.settle()
+            // The row is a button, which a list runs as its primary action.
+            found.list.delegate?.collectionView?(found.list, performPrimaryActionForItemAt: disclosure)
+            try await hosted.settle()
+            try #require(found.list.numberOfItems(inSection: found.section) == 42)
+            let scrolled = try await hosted.scrollLongList()
+
+            hosted.makeRegular()
+            try await hosted.settle()
+
+            #expect(hosted.longListTopItem() == scrolled)
+            #expect(hosted.searchText(on: plainTitle) == "Line")
+            let kept = try #require(hosted.longList())
+            #expect(kept.list.numberOfItems(inSection: kept.section) == 42)
+        }
+    }
+
+    @Test func `A tag page on Prayers keeps its search and segment when a tall window turns wide`() async throws {
+        try await withServices { services, seeded in
+            let path = Path<PrayersRoute>()
+            let hosted = try Hosted(PrayersHost(path: path), services: services, isCompact: false)
+            defer { hosted.close() }
+            hosted.makeRegularPortrait()
+            try await hosted.settle()
+            path.routes = [.tagPrayers(id: seeded.tag)]
+            try await hosted.settle()
+            let segments = try #require(hosted.segments(on: "Family"))
+            segments.selectedSegmentIndex = 2
+            segments.sendActions(for: .valueChanged)
+            try await hosted.settle()
+            try await hosted.search("Plain", on: "Family")
+
+            hosted.makeRegular()
+            try await hosted.settle()
+
+            #expect(hosted.segments(on: "Family")?.selectedSegmentIndex == 2)
+            #expect(hosted.searchText(on: "Family") == "Plain")
         }
     }
 

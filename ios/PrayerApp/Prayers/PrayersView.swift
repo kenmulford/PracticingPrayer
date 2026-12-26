@@ -11,7 +11,8 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
     var leadingWidth: CGFloat?
     /// What each column adds to the system's 16 pt margin beside the fold.
     var foldMargin: CGFloat = 0
-    /// The system's style can lay the list over the open prayer, across a Duo's fold. iPad keeps that style.
+    /// The system's style can lay the list over the open prayer, across a Duo's fold or on an iPad held tall.
+    /// A wide iPad keeps that style.
     var isBalanced = false
 
     static func pick(
@@ -20,7 +21,16 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
         // A phone before its fold is read too: unfolding widens the window first, and a system-style split view
         // shown then stays over the prayer after the style changes.
         var split = PrayersSplit(isBalanced: idiom == .phone)
-        guard let fold else { return split }
+        guard let fold else {
+            // The system hides the list of a window that is taller than wide, however wide it is.
+            if size.height > size.width,
+                FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: nil).arrangement
+                    == .twoColumns
+            {
+                (split.leadingWidth, split.isBalanced) = (TagsColumns().leadingWidth, true)
+            }
+            return split
+        }
         switch FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: fold).arrangement {
         case .splitAboveAndBelow:
             split.arrangement = .aboveAndBelow
@@ -37,8 +47,33 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
 
     func rebuilds(_ shown: PrayersSplit?) -> Bool {
         guard let shown else { return false }
-        return arrangement != shown.arrangement
+        // The style is chosen with an `if`, so a change of it rebuilds the split view too.
+        return arrangement != shown.arrangement || isBalanced != shown.isBalanced
     }
+}
+
+/// One page of the Prayers path, which can hold the same card's or tag's page twice.
+private struct PathPage: Hashable {
+    let route: PrayersRoute
+    let occurrence: Int
+}
+
+private struct PageFilters {
+    var card = CardDetailFilter()
+    var tag = TagPrayersFilter()
+}
+
+/// Keeps the occurrence a page had when it was pushed, so a second page of its route starts with its own filter.
+private struct NumberedPage<Content: View>: View {
+    @State private var occurrence: Int
+    private let content: (Int) -> Content
+
+    init(_ occurrence: Int, @ViewBuilder content: @escaping (Int) -> Content) {
+        self.content = content
+        self.occurrence = occurrence
+    }
+
+    var body: some View { content(occurrence) }
 }
 
 struct PrayersView: View {
@@ -56,6 +91,8 @@ struct PrayersView: View {
     @State private var split: PrayersSplit?
     // Above the choice of layouts, so each side comes back where it was.
     @State private var scrollPlaces = ScrollPlaces()
+    // Above the choice of layouts too, so a rebuilt card or tag page is narrowed as it was.
+    @State private var pageFilters: [PathPage: PageFilters] = [:]
     @State private var segment: PrayerSegment = .active
     @State private var searchText = ""
     @State private var selectedTagIds: Set<Int64> = []
@@ -129,6 +166,18 @@ struct PrayersView: View {
             path = []
             showPlace()
         }
+        .onChange(of: path) {
+            pageFilters = pageFilters.filter { page, _ in occurrences(of: page.route) > page.occurrence }
+        }
+    }
+
+    private func occurrences(of route: PrayersRoute) -> Int {
+        path.count { $0 == route }
+    }
+
+    private func filters(of route: PrayersRoute, _ occurrence: Int) -> Binding<PageFilters> {
+        let page = PathPage(route: route, occurrence: occurrence)
+        return Binding(get: { pageFilters[page] ?? PageFilters() }, set: { pageFilters[page] = $0 })
     }
 
     private func arrange(_ picked: PrayersSplit) {
@@ -272,16 +321,21 @@ struct PrayersView: View {
                 prayerId: id, cardRoute: PrayersRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
                 onChange: reload, onClose: { closeDetail(route) })
         case .card(let id):
-            CardDetailView(
-                cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload,
-                onClose: { closeDetail(route) })
+            NumberedPage(occurrences(of: route) - 1) { occurrence in
+                CardDetailView(
+                    cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload,
+                    onClose: { closeDetail(route) }, keptFilter: filters(of: route, occurrence).card)
+            }
         case .tagPrayers(let id):
-            TagPrayersView(
-                tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:), prayerRoute: PrayersRoute.prayer(id:),
-                onChange: {
-                    reloadTags()
-                    reload()
-                })
+            NumberedPage(occurrences(of: route) - 1) { occurrence in
+                TagPrayersView(
+                    tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:),
+                    prayerRoute: PrayersRoute.prayer(id:),
+                    onChange: {
+                        reloadTags()
+                        reload()
+                    }, keptFilter: filters(of: route, occurrence).tag)
+            }
         }
     }
 
