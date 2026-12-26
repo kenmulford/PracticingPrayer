@@ -43,6 +43,8 @@ final class PrayersListTests: XCTestCase {
         let tab = app.tabBars.buttons["Prayers"].exists ? app.tabBars.buttons["Prayers"] : app.buttons["Prayers"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "Prayers tab missing")
         tab.tap()
+        // An iPad in portrait keeps the list hidden, behind the same button as the collections column.
+        if UIDevice.current.userInterfaceIdiom == .pad { app.showCollections(for: app.searchFields.firstMatch) }
         return app
     }
 
@@ -228,16 +230,16 @@ final class PrayersListTests: XCTestCase {
 
     // MARK: - Fold (`Dev Duo`)
 
-    /// A closed Duo on Prayers, with one active prayer so no list needs scrolling.
+    /// A Duo on Prayers, closed unless `hinge` opens it, with one active prayer so no list needs scrolling.
     @MainActor
-    private func launchClosedDuo(_ test: String, prayer: String) throws -> XCUIApplication {
+    private func launchDuo(_ test: String, prayer: String, hinge: CGFloat = 0) throws -> XCUIApplication {
         try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
         addTeardownBlock { @MainActor in
             XCUIDevice.shared.hinge?.angle = 0
             XCUIDevice.shared.orientation = .portrait
         }
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.hinge?.angle = 0
+        XCUIDevice.shared.hinge?.angle = hinge
         return launch(
             database: try prepareDatabase([
                 insertCard("Card \(test)"), insertRequest(for: "Card \(test)", prayer),
@@ -271,7 +273,10 @@ final class PrayersListTests: XCTestCase {
     func testHeldWideShowsListAndPrayerOnEitherSideOfTheFold() throws {
         let test = "HeldWide"
         let title = "Wide Prayer \(test)"
-        let app = try launchClosedDuo(test, prayer: title)
+        // Launched open, because an app launched closed unfolds with the list over its detail once any earlier
+        // run of it has unfolded since the simulator booted.
+        let app = try launchDuo(test, prayer: title, hinge: .pi)
+        app.setHinge(0)
         app.setHinge(.pi)
         let row = listRow(app, title)
         XCTAssertTrue(row.waitForExistence(timeout: 20))
@@ -289,10 +294,26 @@ final class PrayersListTests: XCTestCase {
     }
 
     @MainActor
+    func testHalfFoldedHeldWideEndsTheRowsWithTheControls() throws {
+        let test = "HalfWide"
+        let title = "Half Prayer \(test)"
+        let app = try launchDuo(test, prayer: title)
+        app.setHinge(2.0)
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let field = searchField(app)
+        let segments = app.segmentedControls.firstMatch
+        // The fold is 40 pt wide at the middle, and both columns stop 20 pt short of it.
+        let edge = app.windows.firstMatch.frame.midX - 40
+        XCTAssertEqual(row.frame.maxX, edge, accuracy: 1, "rows \(row.frame), field \(field.frame), \(segments.frame)")
+        XCTAssertEqual(field.frame.maxX, edge, accuracy: 1, "field \(field.frame)")
+    }
+
+    @MainActor
     func testHalfFoldedHeldTallShowsListAboveAndPrayerBelow() throws {
         let test = "HeldTall"
         let title = "Tall Prayer \(test)"
-        let app = try launchClosedDuo(test, prayer: title)
+        let app = try launchDuo(test, prayer: title)
         app.setHinge(.pi)
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.5)
@@ -321,7 +342,7 @@ final class PrayersListTests: XCTestCase {
     func testFoldingReturnsToTheListOrTheOpenPrayer() throws {
         let test = "FoldReturn"
         let title = "Kept Prayer \(test)"
-        let app = try launchClosedDuo(test, prayer: title)
+        let app = try launchDuo(test, prayer: title)
         let row = listRow(app, title)
         let link = cardLink(app, test)
         XCTAssertTrue(row.waitForExistence(timeout: 20))
@@ -354,7 +375,7 @@ final class PrayersListTests: XCTestCase {
     func testFoldingKeepsTheSegmentAndSearchText() throws {
         let test = "FoldSearch"
         let title = "Found Prayer \(test)"
-        let app = try launchClosedDuo(test, prayer: title)
+        let app = try launchDuo(test, prayer: title)
         XCTAssertTrue(listRow(app, title).waitForExistence(timeout: 20))
         segment(app, "All").tap()
         let field = searchField(app)
@@ -373,7 +394,7 @@ final class PrayersListTests: XCTestCase {
     @MainActor
     func testNewPrayerFromTheListKeepsItsTextThroughFolding() throws {
         let test = "FoldNewPrayer"
-        let app = try launchClosedDuo(test, prayer: "Listed Prayer \(test)")
+        let app = try launchDuo(test, prayer: "Listed Prayer \(test)")
         let newPrayer = app.buttons["New Prayer"].firstMatch
         XCTAssertTrue(newPrayer.waitForExistence(timeout: 20))
         newPrayer.tap()

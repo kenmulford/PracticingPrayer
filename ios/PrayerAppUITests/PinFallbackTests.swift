@@ -44,7 +44,9 @@ final class PinFallbackTests: XCTestCase {
 
     private func tapLockButton(_ app: XCUIApplication, _ name: String) {
         let button = app.buttons[name].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "\(name) missing")
+        // The lock button is on the Collections screen, not on a collection.
+        app.showCollections(for: button)
+        XCTAssertTrue(button.exists, "\(name) missing")
         button.tap()
     }
 
@@ -63,9 +65,14 @@ final class PinFallbackTests: XCTestCase {
             field.typeText("123456")
         }
         app.buttons["SetPin_Save"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Set PIN"].waitForNonExistence(timeout: 10))
+        app.openCollection("Loose Cards")
         XCTAssertTrue(app.cardRow(title).waitForExistence(timeout: 10), "title not revealed after Set PIN")
 
         tapLockButton(app, "Hide Confidential")
+        app.openCollection("Loose Cards")
+        // The masked row shows the list has loaded, so the missing title means something.
+        XCTAssertTrue(app.cardRow("Protected, locked").waitForExistence(timeout: 10))
         XCTAssertTrue(app.cardRow(title).waitForNonExistence(timeout: 10), "title still visible after Hide")
 
         tapLockButton(app, "Show Confidential")
@@ -74,6 +81,8 @@ final class PinFallbackTests: XCTestCase {
         entry.typeText("000000")
         XCTAssertTrue(app.staticTexts["Incorrect PIN. 4 attempts left."].waitForExistence(timeout: 10))
         entry.typeText("123456")
+        XCTAssertTrue(app.navigationBars["Enter PIN"].waitForNonExistence(timeout: 10))
+        app.openCollection("Loose Cards")
         XCTAssertTrue(app.cardRow(title).waitForExistence(timeout: 10), "title not revealed after Enter PIN")
     }
 }

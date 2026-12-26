@@ -169,7 +169,17 @@ final class FoldSheetUITests: XCTestCase {
             openPrayerPage(app, from: origin)
             tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Card' AND label CONTAINS %@", card)).firstMatch)
         }
-        XCTAssertTrue(app.navigationBars[card].waitForExistence(timeout: 10), "card page missing")
+        XCTAssertTrue(app.cardHeader(card).waitForExistence(timeout: 10), "card page missing")
+    }
+
+    /// A closed Duo's rail and a narrow card column leave Edit to the system's overflow menu.
+    @MainActor
+    private func openCardEditor(_ app: XCUIApplication) {
+        let edit = app.buttons["Edit"].firstMatch
+        if !edit.waitForExistence(timeout: 5) {
+            tap(app.buttons.matching(NSPredicate(format: "identifier ENDSWITH 'OverflowBarButtonItem'")).firstMatch)
+        }
+        tap(edit)
     }
 
     @MainActor
@@ -391,7 +401,7 @@ final class FoldSheetUITests: XCTestCase {
     private func checkCardEditor(from origin: Origin) throws {
         let app = try launch(origin)
         openCardPage(app, from: origin)
-        tap(app.buttons["Edit"].firstMatch)
+        openCardEditor(app)
         let locked = app.segmentedControls.buttons["Locked"].firstMatch
         tap(locked)
         let title = app.textFields["CardEditor_Title"]
@@ -409,7 +419,7 @@ final class FoldSheetUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.5)
         openCardPage(app, from: .cards)
-        tap(app.buttons["Edit"].firstMatch)
+        openCardEditor(app)
         let title = app.textFields["CardEditor_Title"]
         type(" typed", into: title)
         for angle in [CGFloat(2.0), .pi, 2.0] {

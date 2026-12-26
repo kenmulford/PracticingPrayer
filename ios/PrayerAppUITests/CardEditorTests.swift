@@ -103,7 +103,8 @@ final class CardEditorTests: XCTestCase {
         if cancel.exists, cancel.identifier != "CardEditor_Cancel" {
             cancel.tap()
         } else {
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.98)).tap()
+            // Outside the popover and clear of the screen's edge, where the system swallows a tap.
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
         }
     }
 
@@ -122,6 +123,8 @@ final class CardEditorTests: XCTestCase {
         XCTAssertTrue(save.isEnabled)
         save.tap()
         XCTAssertTrue(app.navigationBars["New Card"].waitForNonExistence(timeout: 10))
+        // The Add menu is on the Collections screen, so one column is back there.
+        waitForList(app)
         XCTAssertTrue(element(app, labelStartingWith: "EditorCreated").waitForExistence(timeout: 10), "new card row missing")
     }
 
@@ -164,12 +167,20 @@ final class CardEditorTests: XCTestCase {
             ("EditorTwo", "This also deletes its 2 prayers."),
         ]
         for (index, (title, message)) in cases.enumerated() {
+            // Each card starts from the Collections screen, which the card opened before covers on one column.
+            if index > 0 {
+                app.terminate()
+                app.launch()
+                openCardsTab(app)
+            }
             openEditor(app, card: title)
             app.buttons["Delete Card"].firstMatch.tap()
             XCTAssertTrue(app.staticTexts["Delete “\(title)”?"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts[message].exists, "missing: \(message)")
             if index < cases.count - 1 {
                 dismissPopover(app)
+                // A tap on Cancel lands nowhere while the dialog is still closing.
+                XCTAssertTrue(app.staticTexts["Delete “\(title)”?"].waitForNonExistence(timeout: 5))
                 app.buttons["CardEditor_Cancel"].firstMatch.tap()
                 XCTAssertTrue(app.navigationBars["Edit Card"].waitForNonExistence(timeout: 5))
             } else {

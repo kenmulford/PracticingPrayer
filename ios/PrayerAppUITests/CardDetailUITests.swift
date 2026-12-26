@@ -104,7 +104,7 @@ final class CardDetailUITests: XCTestCase {
     private func open(_ app: XCUIApplication, card title: String, in collection: String = "Loose Cards") {
         waitForList(app, collection: collection)
         // The Home tab's "Quick Add" toolbar button shares the system card's label, so look only at list cells.
-        let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        let row = app.cardListRow(title)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) row missing")
         row.tap()
         openedCard = title

@@ -15,10 +15,12 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
     var isBalanced = false
 
     static func pick(
-        size: CGSize, horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?
+        size: CGSize, horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?, idiom: UIUserInterfaceIdiom
     ) -> PrayersSplit {
-        guard let fold else { return PrayersSplit() }
-        var split = PrayersSplit(isBalanced: true)
+        // A phone before its fold is read too: unfolding widens the window first, and a system-style split view
+        // shown then stays over the prayer after the style changes.
+        var split = PrayersSplit(isBalanced: idiom == .phone)
+        guard let fold else { return split }
         switch FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: fold).arrangement {
         case .splitAboveAndBelow:
             split.arrangement = .aboveAndBelow
@@ -33,16 +35,9 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
         return split
     }
 
-    /// Once balanced it stays so, because changing the style rebuilds both columns.
-    func following(_ shown: PrayersSplit?) -> PrayersSplit {
-        var next = self
-        next.isBalanced = isBalanced || shown?.isBalanced == true
-        return next
-    }
-
     func rebuilds(_ shown: PrayersSplit?) -> Bool {
         guard let shown else { return false }
-        return arrangement != shown.arrangement || isBalanced != shown.isBalanced
+        return arrangement != shown.arrangement
     }
 }
 
@@ -83,7 +78,11 @@ struct PrayersView: View {
     }
 
     private var picked: PrayersSplit? {
-        geometry.map { .pick(size: $0.size, horizontalSizeClass: horizontalSizeClass, fold: $0.fold) }
+        geometry.map {
+            .pick(
+                size: $0.size, horizontalSizeClass: horizontalSizeClass, fold: $0.fold,
+                idiom: UIDevice.current.userInterfaceIdiom)
+        }
     }
 
     var body: some View {
@@ -133,10 +132,9 @@ struct PrayersView: View {
     }
 
     private func arrange(_ picked: PrayersSplit) {
-        let next = picked.following(split)
-        if next.rebuilds(split) { scrollPlaces.keep() }
+        if picked.rebuilds(split) { scrollPlaces.keep() }
         showPlace()
-        split = next
+        split = picked
     }
 
     // A collapsed split view shows the open prayer, or the card or tag page opened from it, and else the list.
@@ -218,7 +216,10 @@ struct PrayersView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.prayers.title))
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $searchText, prompt: Text("Search Prayers"))
+            // Left to the system, the field is missing from the screen on some openings of the tab.
+            .searchable(
+                text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text("Search Prayers"))
             .safeAreaBar(edge: .top) {
                 Picker("Prayers", selection: $segment) {
                     Text("Active").tag(PrayerSegment.active)
@@ -327,6 +328,7 @@ struct PrayersView: View {
                 }
             }
         case .success(let items):
+            let isBesideFold = (split?.foldMargin ?? 0) > 0
             List(selection: listedSelection) {
                 ForEach(items, id: \.record.id) { item in
                     NavigationLink(value: PrayersRoute.prayer(id: item.record.id)) {
@@ -357,6 +359,10 @@ struct PrayersView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            // Left to the system, the rows reach 16 pt past the search field and segments toward a Duo's fold.
+            .sideMargins { _ in
+                isBesideFold ? EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 16) : nil
+            }
             .keepsScroll("prayers", rows: items.map(\.record.id))
         }
     }

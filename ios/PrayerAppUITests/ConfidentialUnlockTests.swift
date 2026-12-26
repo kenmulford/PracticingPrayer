@@ -72,7 +72,9 @@ final class ConfidentialUnlockTests: XCTestCase {
 
     private func showConfidential(_ app: XCUIApplication) {
         let show = app.buttons["Show Confidential"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
+        // The lock button is on the Collections screen, not on a collection.
+        app.showCollections(for: show)
+        XCTAssertTrue(show.exists, "Show Confidential missing")
         show.tap()
     }
 
@@ -81,14 +83,16 @@ final class ConfidentialUnlockTests: XCTestCase {
         createLockedCard(app, title: "ConfidentialUnlockReveal")
         XCTAssertFalse(app.cardRow("ConfidentialUnlockReveal").exists, "title must be masked while locked")
         showConfidential(app)
-        XCTAssertTrue(app.cardRow("ConfidentialUnlockReveal").waitForExistence(timeout: 10), "title not revealed")
         XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
+        app.openCollection("Loose Cards")
+        XCTAssertTrue(app.cardRow("ConfidentialUnlockReveal").waitForExistence(timeout: 10), "title not revealed")
     }
 
     func testStubCancelKeepsCardProtected() throws {
         let app = try launch(authStub: "cancel")
         createLockedCard(app, title: "ConfidentialUnlockCancel")
         showConfidential(app)
+        app.openCollection("Loose Cards")
         XCTAssertFalse(app.cardRow("ConfidentialUnlockCancel").waitForExistence(timeout: 3))
         XCTAssertTrue(app.cardRow("Protected, locked").exists)
     }

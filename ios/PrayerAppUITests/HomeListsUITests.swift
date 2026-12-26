@@ -199,7 +199,9 @@ final class HomeListsUITests: XCTestCase {
         XCTAssertTrue(text(app, "No Active Cards").waitForExistence(timeout: 20))
     }
 
+    @MainActor
     func testTrailingRowOpensItsPrayerAndTheMoreLineItsList() throws {
+        try skipWithoutColumns()
         XCUIDevice.shared.orientation = .landscapeLeft
         let test = "HomeListsTrailing"
         let card = "Card \(test)"

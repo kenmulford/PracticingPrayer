@@ -141,7 +141,7 @@ final class PrayerDetailUITests: XCTestCase {
         let test = "TagCards"
         let app = try launchTagged(test, tab: "Cards")
         app.openCollection("Box \(test)")
-        tap(app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "Card \(test)")).firstMatch, "card row")
+        tap(app.cardListRow("Card \(test)"), "card row")
         tap(row(app, "Tagged Prayer \(test)"), "prayer line")
         openSecondTagAndGoBack(app, test)
     }

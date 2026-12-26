@@ -91,7 +91,9 @@ final class CardsListTests: XCTestCase {
     }
 
     private func waitForList(_ app: XCUIApplication) {
-        XCTAssertTrue(collectionRow(app, "Archived").waitForExistence(timeout: 20), "collections list did not load")
+        let archived = collectionRow(app, "Archived")
+        app.showCollections(for: archived)
+        XCTAssertTrue(archived.waitForExistence(timeout: 10), "collections list did not load")
     }
 
     // MARK: - Tests
@@ -162,7 +164,9 @@ final class CardsListTests: XCTestCase {
         XCTAssertFalse(app.inFirstColumn(labelStartingWith: "SearchNeedleCard").exists)
     }
 
+    @MainActor
     func testRegularWidthOpensOnFirstCollection() throws {
+        try skipWithoutColumns()
         // Landscape is wide enough for all three columns.
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -234,7 +238,9 @@ final class CardsListTests: XCTestCase {
         XCTAssertFalse(app.buttons["Close"].exists)
     }
 
+    @MainActor
     func testSelectingRowShowsDetailPlaceholder() throws {
+        try skipWithoutColumns()
         let app = launch(database: try prepareDatabase(), arguments: standardArguments())
         waitForList(app)
         app.openCollection("Loose Cards")

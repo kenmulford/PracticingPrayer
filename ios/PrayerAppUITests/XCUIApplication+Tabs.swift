@@ -6,18 +6,48 @@ extension XCUIApplication {
         tabBars.buttons["Cards"].exists ? tabBars.buttons["Cards"] : buttons["Cards"].firstMatch
     }
 
-    /// Opens a collection from the Cards root by tapping its row, found by the start of its label.
+    /// Opens a collection from the Collections screen by tapping its row, found by the start of its label.
     func openCollection(_ name: String) {
         let row = descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH %@", name))
             .firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "collection row \(name) missing")
+        showCollections(for: row)
+        XCTAssertTrue(row.exists, "collection row \(name) missing")
         row.tap()
+        // An iPad narrower than 1032 pt lays the collections column over the cards until a tap beside it.
+        let window = windows.firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad, window.frame.width < 1032 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "collections column still over the cards")
+        }
+    }
+
+    /// Brings up an element of the Collections screen: Back from a collection's page on one column, and the
+    /// split view's button on an iPad narrower than 1032 pt, which keeps that column hidden.
+    func showCollections(for element: XCUIElement) {
+        let back = navigationBars.buttons.matching(
+            NSPredicate(format: "identifier == 'BackButton' AND label == 'Collections'")).firstMatch
+        let sidebar = buttons["Show Sidebar"].firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        while !element.waitForExistence(timeout: 1), Date() < deadline {
+            if back.exists { back.tap() } else if sidebar.exists { sidebar.tap() }
+        }
     }
 
     // A card's row label goes on past its name with what the card shows.
     func cardRow(_ title: String) -> XCUIElement {
         descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    /// A card's row in a list, which the Home tab's "Quick Add" toolbar button is not.
+    func cardListRow(_ title: String) -> XCUIElement {
+        cells.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    /// The header of an opened card. A closed Duo draws no navigation bar there to name the page.
+    func cardHeader(_ title: String) -> XCUIElement {
+        staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'rayed'", "\(title), "))
+            .firstMatch
     }
 
     /// A match in the first column only, because the second column shows the selected collection's cards too.
@@ -65,5 +95,15 @@ extension XCUIApplication {
             Thread.sleep(forTimeInterval: 0.25)
         } while Date() < deadline
         return nil
+    }
+}
+
+extension XCTestCase {
+    /// An iPhone that does not fold is portrait only, so none of its windows shows columns.
+    @MainActor
+    func skipWithoutColumns() throws {
+        try XCTSkipIf(
+            UIDevice.current.userInterfaceIdiom == .phone && XCUIDevice.shared.hinge == nil,
+            "Needs a window wide enough for columns")
     }
 }
