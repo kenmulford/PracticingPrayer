@@ -89,6 +89,7 @@ final class TagsTests: XCTestCase {
         app.buttons["Delete"].firstMatch.tap()
         let confirm = app.buttons["Delete Tag"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["It will be removed from all prayers."].exists)
         confirm.tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 10))
     }

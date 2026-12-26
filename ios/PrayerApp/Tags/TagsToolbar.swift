@@ -47,7 +47,7 @@ struct TagPrayersToolbar: ToolbarContent {
             Menu {
                 Button("Delete Tag", systemImage: "trash", role: .destructive, action: requestDelete)
             } label: {
-                Label("More", systemImage: "ellipsis.circle")
+                Label("More", systemImage: "ellipsis")
             }
         }
     }

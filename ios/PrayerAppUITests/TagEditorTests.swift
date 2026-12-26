@@ -86,6 +86,30 @@ final class TagEditorTests: XCTestCase {
         XCTAssertFalse(app.buttons["TagEditor_Confirm"].isEnabled)
     }
 
+    func testSystemCloseAndSaveWithSelectedSwatch() throws {
+        let app = launch(database: try prepareDatabase())
+        let field = openNewTag(app)
+        let close = app.buttons["TagEditor_Cancel"].firstMatch
+        XCTAssertEqual(close.label, "Close")
+        XCTAssertEqual(app.buttons["TagEditor_Confirm"].firstMatch.label, "Save")
+
+        let red = app.buttons["TagEditor_Swatch_B84040"]
+        XCTAssertTrue(red.isSelected)
+        XCTAssertTrue(red.label.hasPrefix("Red"), red.label)
+        XCTAssertGreaterThanOrEqual(red.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(red.frame.height, 44)
+
+        close.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "An unchanged sheet closes at once")
+
+        clearAndTypeText("Tag EditorTestsDiscard", in: openNewTag(app))
+        app.buttons["TagEditor_Cancel"].firstMatch.tap()
+        let discard = app.buttons["Discard Changes"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        XCTAssertTrue(app.textFields["TagEditor_Name"].waitForNonExistence(timeout: 5))
+    }
+
     func testSwipeEditRenames() throws {
         let app = launch(database: try prepareDatabase([insertTag("Tag EditorTestsEdit", "#336699")]))
         let target = row(app, "Tag EditorTestsEdit")
