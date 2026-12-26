@@ -87,7 +87,8 @@ final class SingleWindowTests: XCTestCase {
         app.openCollection(collection)
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed")
 
-        XCUIDevice.shared.press(.home)
+        // Home does not leave the app on an iPhone Duo.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
         app.activate()
 
