@@ -3,7 +3,6 @@ import SwiftUI
 
 struct CardRow: View {
     let item: CardListItem
-    var isSelected = false
     var isHidden = false
 
     private var count: Int { item.activePrayerCount ?? 0 }
@@ -36,7 +35,6 @@ struct CardRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var accessibilityText: String {

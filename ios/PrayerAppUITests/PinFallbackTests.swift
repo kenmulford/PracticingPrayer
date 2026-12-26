@@ -42,6 +42,11 @@ final class PinFallbackTests: XCTestCase {
         app.openCollection("Loose Cards")
     }
 
+    // A card's row label goes on past its name with what the card shows.
+    private func cardRow(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
     private func tapLockButton(_ app: XCUIApplication, _ name: String) {
         let button = app.buttons[name].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 10), "\(name) missing")
@@ -63,10 +68,10 @@ final class PinFallbackTests: XCTestCase {
             field.typeText("123456")
         }
         app.buttons["SetPin_Save"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed after Set PIN")
+        XCTAssertTrue(cardRow(app, title).waitForExistence(timeout: 10), "title not revealed after Set PIN")
 
         tapLockButton(app, "Hide Confidential")
-        XCTAssertTrue(app.staticTexts[title].waitForNonExistence(timeout: 10), "title still visible after Hide")
+        XCTAssertTrue(cardRow(app, title).waitForNonExistence(timeout: 10), "title still visible after Hide")
 
         tapLockButton(app, "Show Confidential")
         XCTAssertTrue(app.navigationBars["Enter PIN"].waitForExistence(timeout: 10), "Enter PIN sheet missing")
@@ -74,6 +79,6 @@ final class PinFallbackTests: XCTestCase {
         entry.typeText("000000")
         XCTAssertTrue(app.staticTexts["Incorrect PIN. 4 attempts left."].waitForExistence(timeout: 10))
         entry.typeText("123456")
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed after Enter PIN")
+        XCTAssertTrue(cardRow(app, title).waitForExistence(timeout: 10), "title not revealed after Enter PIN")
     }
 }

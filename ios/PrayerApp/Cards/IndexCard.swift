@@ -77,6 +77,19 @@ struct IndexCard<Header: View, Lines: View>: View {
     }
 }
 
+/// A rule inside a card that is one row. It stops at the card's 1 pt border.
+struct IndexCardRule: View {
+    let rule: IndexCardRow.Rule
+
+    var body: some View {
+        Rectangle()
+            .fill(rule == .red ? .cardRedRule : .cardBlueRule)
+            .frame(height: rule.thickness)
+            .padding(.horizontal, 1)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct IndexCardRowStyle: ViewModifier {
     let row: IndexCardRow
     let isControl: Bool
@@ -96,6 +109,31 @@ private struct IndexCardRowStyle: ViewModifier {
             .listRowInsets(insets)
             .listRowBackground(IndexCardBackground(row: row, isSelected: isSelected, isStacked: isStacked))
             .listRowSeparator(.hidden)
+    }
+}
+
+private struct IndexCardSingleRowStyle: ViewModifier {
+    let isSelected: Bool
+    let isBesideSelectionCircle: Bool
+
+    func body(content: Content) -> some View {
+        // The selection circle grows with the text size and indents only the row's content, not its background,
+        // so beside a circle the card is drawn behind the content.
+        content
+            .background { if isBesideSelectionCircle { card } }
+            .padding(.leading, isBesideSelectionCircle ? 12 : 0)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(
+                ZStack {
+                    if isBesideSelectionCircle { Color.clear } else { card }
+                }
+            )
+            .listRowSeparator(.hidden)
+    }
+
+    private var card: some View {
+        IndexCardBackground(
+            row: .pick(isHeader: false, isFirst: true, isLast: true), isSelected: isSelected, isStacked: false)
     }
 }
 
@@ -211,6 +249,12 @@ extension View {
     /// Marks an `IndexCard` row that is a control, so it keeps a 44 pt touch height.
     func indexCardControl() -> some View {
         containerValue(\.isIndexCardControl, true)
+    }
+
+    /// Goes on a row that is a whole card. The row pads its own text and draws its `IndexCardRule`s, because a row
+    /// background can't know where the lines inside the row end.
+    func indexCardSingleRow(isSelected: Bool = false, isBesideSelectionCircle: Bool = false) -> some View {
+        modifier(IndexCardSingleRowStyle(isSelected: isSelected, isBesideSelectionCircle: isBesideSelectionCircle))
     }
 
     /// Goes on the plain `List` that holds index cards.

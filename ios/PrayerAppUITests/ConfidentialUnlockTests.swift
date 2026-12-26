@@ -70,6 +70,11 @@ final class ConfidentialUnlockTests: XCTestCase {
         app.openCollection("Loose Cards")
     }
 
+    // A card's row label goes on past its name with what the card shows.
+    private func cardRow(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
     private func showConfidential(_ app: XCUIApplication) {
         let show = app.buttons["Show Confidential"].firstMatch
         XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
@@ -79,9 +84,9 @@ final class ConfidentialUnlockTests: XCTestCase {
     func testStubSuccessRevealsLockedCardAndFlipsLockButton() throws {
         let app = try launch(authStub: "success")
         createLockedCard(app, title: "ConfidentialUnlockReveal")
-        XCTAssertFalse(app.staticTexts["ConfidentialUnlockReveal"].exists, "title must be masked while locked")
+        XCTAssertFalse(cardRow(app, "ConfidentialUnlockReveal").exists, "title must be masked while locked")
         showConfidential(app)
-        XCTAssertTrue(app.staticTexts["ConfidentialUnlockReveal"].waitForExistence(timeout: 10), "title not revealed")
+        XCTAssertTrue(cardRow(app, "ConfidentialUnlockReveal").waitForExistence(timeout: 10), "title not revealed")
         XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
     }
 
@@ -89,8 +94,8 @@ final class ConfidentialUnlockTests: XCTestCase {
         let app = try launch(authStub: "cancel")
         createLockedCard(app, title: "ConfidentialUnlockCancel")
         showConfidential(app)
-        XCTAssertFalse(app.staticTexts["ConfidentialUnlockCancel"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Protected"].firstMatch.exists)
+        XCTAssertFalse(cardRow(app, "ConfidentialUnlockCancel").waitForExistence(timeout: 3))
+        XCTAssertTrue(cardRow(app, "Protected, locked").exists)
     }
 
     func testTapTrailingAreaOfLockedRowOpensCardDetail() throws {

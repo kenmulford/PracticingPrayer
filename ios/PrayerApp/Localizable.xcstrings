@@ -4,6 +4,28 @@
     "" : {
 
     },
+    "… and %lld more prayers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "… and %lld more prayer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "… and %lld more prayers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%@ %lld of %lld" : {
 
     },
@@ -353,9 +375,6 @@
     "Close" : {
 
     },
-    "Collapse %@" : {
-
-    },
     "Collection" : {
 
     },
@@ -595,9 +614,6 @@
     "Existing Card" : {
 
     },
-    "Expand %@" : {
-
-    },
     "Export your prayer data to a file you can restore on another device." : {
 
     },
@@ -783,6 +799,9 @@
     "No Active Prayers" : {
 
     },
+    "No active prayers" : {
+
+    },
     "No Answered Prayers" : {
 
     },
@@ -802,6 +821,9 @@
 
     },
     "No Prayers" : {
+
+    },
+    "No prayers yet" : {
 
     },
     "No Results" : {
@@ -1296,6 +1318,9 @@
 
     },
     "Unfavorite" : {
+
+    },
+    "Unlock to see prayers" : {
 
     },
     "Version %@ (%@)" : {

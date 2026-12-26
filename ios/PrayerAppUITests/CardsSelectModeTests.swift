@@ -175,7 +175,7 @@ final class CardsSelectModeTests: XCTestCase {
         let database = try prepareDatabase([insertCard("SelectLocked", protection: 1)])
         let app = launch(database: database, arguments: standardArguments())
         waitForList(app, row: "Protected")
-        let row = element(app, label: "Protected")
+        let row = element(app, label: "Protected, locked")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(app.navigationBars["None Selected"].exists)

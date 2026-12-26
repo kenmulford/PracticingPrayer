@@ -82,7 +82,10 @@ final class SingleWindowTests: XCTestCase {
         XCTAssertTrue(show.waitForExistence(timeout: 10), "Show Confidential missing")
         show.tap()
         app.openCollection(collection)
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "title not revealed")
+        // A card's row label goes on past its name with what the card shows.
+        let card = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "title not revealed")
 
         // Home does not leave the app on an iPhone Duo.
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
@@ -93,7 +96,9 @@ final class SingleWindowTests: XCTestCase {
         // The relock rebuilds the tabs, so the collection is opened again from the Cards root.
         showCollectionsColumn(app)
         app.openCollection(collection)
-        XCTAssertTrue(app.staticTexts["Protected"].firstMatch.waitForExistence(timeout: 10), "card not locked again")
-        XCTAssertFalse(app.staticTexts[title].exists)
+        let masked = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Protected, locked")).firstMatch
+        XCTAssertTrue(masked.waitForExistence(timeout: 10), "card not locked again")
+        XCTAssertFalse(card.exists)
     }
 }

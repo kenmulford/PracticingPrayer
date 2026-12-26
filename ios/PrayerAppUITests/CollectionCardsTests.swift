@@ -34,11 +34,10 @@ final class CollectionCardsTests: XCTestCase {
         return copy
     }
 
-    private func launch(database: URL, expandedCardIds: String? = "none") -> XCUIApplication {
+    private func launch(database: URL) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = database.path
         app.launchArguments = ["-ResetTips", "-CollectionsBannerDismissed", "YES"]
-        if let expandedCardIds { app.launchArguments += ["-ExpandedCardIds", expandedCardIds] }
         app.launch()
         let tab = app.cardsTab
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "Cards tab missing")
@@ -69,6 +68,10 @@ final class CollectionCardsTests: XCTestCase {
 
     private func element(_ app: XCUIApplication, labelStartingWith prefix: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    private func element(_ app: XCUIApplication, label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
     // MARK: - Tests
@@ -173,84 +176,66 @@ final class CollectionCardsTests: XCTestCase {
         XCTAssertTrue(text.contains("A CollectionCardsAdd"), "collection not preselected: \(text)")
     }
 
-    // MARK: - Card tiles
+    // MARK: - Index cards
 
-    private func tileFixture(_ suffix: String, answered: Bool = false) -> [String] {
-        let box = "A Tile\(suffix)", card = "Tile Card \(suffix)"
-        var statements = [insertBox(box), insertCard(card, box: box), insertRequest(for: card, "Tile Prayer \(suffix)")]
-        if answered { statements.append(insertRequest(for: card, "Tile Answered \(suffix)", answered: true)) }
+    private func cardFixture(_ suffix: String, prayers: [String] = [], answered: Bool = false) -> [String] {
+        let box = "A Index\(suffix)", card = "Index Card \(suffix)"
+        var statements = [insertBox(box), insertCard(card, box: box)]
+        statements += prayers.map { insertRequest(for: card, "\($0) \(suffix)") }
+        if answered { statements.append(insertRequest(for: card, "Answered \(suffix)", answered: true)) }
         return statements
     }
 
-    func testTileExpandsAndCollapses() throws {
-        let app = launch(database: try prepareDatabase(tileFixture("Toggle")))
-        app.openCollection("A TileToggle")
-        let expand = app.buttons["Expand Tile Card Toggle"]
-        XCTAssertTrue(expand.waitForExistence(timeout: 10))
-        expand.tap()
-        XCTAssertTrue(app.buttons["Collapse Tile Card Toggle"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Tile Prayer Toggle"].waitForExistence(timeout: 10))
-        app.buttons["Collapse Tile Card Toggle"].tap()
-        XCTAssertTrue(app.buttons["Expand Tile Card Toggle"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Tile Prayer Toggle"].exists)
+    func testCardReadsCountAndTwoPreviewsWithNoExpandButtonOrAddPrayerRow() throws {
+        let app = launch(database: try prepareDatabase(
+            cardFixture("Preview", prayers: ["A Prayer", "B Prayer", "C Prayer"], answered: true)))
+        app.openCollection("A IndexPreview")
+        let card = element(app, label: "Index Card Preview, 3 active prayers, A Prayer Preview, B Prayer Preview")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, labelStartingWith: "Expand").exists)
+        XCTAssertFalse(app.buttons["Add Prayer"].exists)
     }
 
-    func testTileHeaderOpensCardDetail() throws {
-        let app = launch(database: try prepareDatabase(tileFixture("Header")))
-        app.openCollection("A TileHeader")
-        let header = element(app, labelStartingWith: "Tile Card Header")
-        XCTAssertTrue(header.waitForExistence(timeout: 10))
-        header.tap()
-        XCTAssertTrue(app.navigationBars["Tile Card Header"].waitForExistence(timeout: 10))
+    func testCardTapOpensCardDetail() throws {
+        let app = launch(database: try prepareDatabase(cardFixture("Open", prayers: ["Prayer"])))
+        app.openCollection("A IndexOpen")
+        let card = element(app, labelStartingWith: "Index Card Open")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Index Card Open"].waitForExistence(timeout: 10))
     }
 
-    func testTileAddPrayerOpensEditor() throws {
-        let app = launch(database: try prepareDatabase(tileFixture("AddPrayer")))
-        app.openCollection("A TileAddPrayer")
-        app.buttons["Expand Tile Card AddPrayer"].tap()
-        let add = app.buttons["Add Prayer"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
-        XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10))
+    func testEmptyCardSaysNoPrayersYet() throws {
+        let app = launch(database: try prepareDatabase(cardFixture("Empty")))
+        app.openCollection("A IndexEmpty")
+        XCTAssertTrue(element(app, label: "Index Card Empty, No prayers yet").waitForExistence(timeout: 10))
     }
 
-    func testTileExpansionSurvivesRelaunch() throws {
-        let database = try prepareDatabase(tileFixture("Relaunch"))
-        let first = launch(database: database)
-        first.openCollection("A TileRelaunch")
-        first.buttons["Expand Tile Card Relaunch"].tap()
-        XCTAssertTrue(first.buttons["Collapse Tile Card Relaunch"].waitForExistence(timeout: 10))
-        first.terminate()
-        let second = launch(database: database, expandedCardIds: nil)
-        second.openCollection("A TileRelaunch")
-        XCTAssertTrue(second.buttons["Collapse Tile Card Relaunch"].waitForExistence(timeout: 10))
+    func testAnsweredOnlyCardSaysNoActivePrayers() throws {
+        let app = launch(database: try prepareDatabase(cardFixture("Done", answered: true)))
+        app.openCollection("A IndexDone")
+        XCTAssertTrue(element(app, label: "Index Card Done, No active prayers").waitForExistence(timeout: 10))
     }
 
-    func testQuickAddTileBarIsPrayAndShare() throws {
+    func testQuickAddCardHasNoSwipeAction() throws {
         let app = launch(database: try prepareDatabase())
         app.openCollection("System")
-        let expand = element(app, labelStartingWith: "Expand Quick Add")
-        XCTAssertTrue(expand.waitForExistence(timeout: 10))
-        expand.tap()
-        XCTAssertTrue(app.buttons["Share"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Edit"].exists)
-        XCTAssertFalse(app.buttons["Favorite"].exists)
+        let card = element(app, labelStartingWith: "Quick Add")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.swipeLeft()
+        XCTAssertFalse(app.buttons["Delete"].waitForExistence(timeout: 3))
+        card.swipeRight()
+        XCTAssertFalse(app.buttons["Favorite"].waitForExistence(timeout: 3))
     }
 
-    func testLockedCardHasNoDisclosure() throws {
-        let box = "A TileLocked", card = "Tile Card Locked"
-        let app = launch(database: try prepareDatabase([insertBox(box), insertCard(card, protection: 1, box: box)]))
+    func testLockedCardShowsNothingOfItsOwn() throws {
+        let box = "A IndexLocked", card = "Index Card Locked"
+        let app = launch(database: try prepareDatabase([
+            insertBox(box), insertCard(card, protection: 1, box: box), insertRequest(for: card, "Locked Prayer"),
+        ]))
         app.openCollection(box)
-        XCTAssertTrue(element(app, labelStartingWith: "Protected").waitForExistence(timeout: 10))
-        XCTAssertFalse(element(app, labelStartingWith: "Expand").exists)
-    }
-
-    func testTileAnsweredRowCollapsed() throws {
-        let app = launch(database: try prepareDatabase(tileFixture("Answered", answered: true)))
-        app.openCollection("A TileAnswered")
-        app.buttons["Expand Tile Card Answered"].tap()
-        XCTAssertTrue(app.staticTexts["Tile Prayer Answered"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Tile Answered Answered"].exists)
+        XCTAssertTrue(element(app, label: "Protected, locked").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, labelStartingWith: card).exists)
     }
 
     func testLoadFailureShowsTryAgain() throws {

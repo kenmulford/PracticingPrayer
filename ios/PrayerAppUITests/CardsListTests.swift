@@ -127,7 +127,8 @@ final class CardsListTests: XCTestCase {
         let app = launch(database: database, arguments: standardArguments())
         waitForList(app)
         app.openCollection("Loose Cards")
-        XCTAssertTrue(element(app, label: "RowCard, Favorite, 2 active prayers").waitForExistence(timeout: 10))
+        let label = "RowCard, Favorite, 2 active prayers, Row Request One, Row Request Two"
+        XCTAssertTrue(element(app, label: label).waitForExistence(timeout: 10))
     }
 
     func testLockedRowMaskedAndHiddenAbsent() throws {
@@ -139,7 +140,7 @@ final class CardsListTests: XCTestCase {
         let app = launch(database: database, arguments: standardArguments())
         waitForList(app)
         app.openCollection("Loose Cards")
-        XCTAssertTrue(element(app, label: "Protected").waitForExistence(timeout: 10), "masked row shows Protected with no count")
+        XCTAssertTrue(element(app, label: "Protected, locked").waitForExistence(timeout: 10), "masked card says no count")
         XCTAssertFalse(element(app, labelStartingWith: "LockedCardTitle").exists)
         XCTAssertFalse(element(app, labelStartingWith: "HiddenCardTitle").exists)
     }
