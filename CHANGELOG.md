@@ -20,7 +20,7 @@ Release notes for Practicing Prayer, newest first.
 ### Consumer notes (upgrading from 1.7.2, or from 1.7.0 on the App Store)
 
 - The last App Store version is 1.7.0, so iPad rotation from 1.7.2 is also new to iPhone and iPad users.
-- On iPhone, Prayer Time no longer turns to landscape by itself. It follows the device while Allow Landscape is on.
+- On iPhone, Prayer Time still opens in landscape while Landscape Mode is on, and can now be turned to portrait.
 - The minimum is iOS 26.0 and iPadOS 26.0.
 - Android is unchanged.
 - **No schema changes** to the app database.
