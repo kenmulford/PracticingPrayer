@@ -29,7 +29,7 @@ private func withModel(
     let store = PrayerStore(database: database)
     let id = try store.create(PrayerDraft(prayerCardId: 2, title: title, tagIds: tagIds), now: .now)
     for _ in 0..<interactions {
-        _ = try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: id, now: .now)
+        try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [id], now: .now)
     }
     let reconciler = RecordingReconciler()
     let model = PrayerDetailModel(prayerId: id, database: database, reminders: reconciler)

@@ -362,7 +362,7 @@ private func withModel(
         try await withModel(cardId: 1) { model, database in
             let prayer = try #require(model.activePrayers.first)
             let now = Date(timeIntervalSince1970: 1_800_000_000)
-            try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: prayer.id, now: now)
+            try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [prayer.id], now: now)
             model.load()
             #expect(model.lastPrayed == now)
         }
