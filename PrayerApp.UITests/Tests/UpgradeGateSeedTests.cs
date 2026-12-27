@@ -5,7 +5,7 @@ using Xunit;
 namespace PrayerApp.UITests.Tests;
 
 /// <summary>
-/// Sets PIN 135790 and grants notification permission on the shipped 1.7.2 build for ios/scripts/upgrade-gate.sh.
+/// Sets PIN 135790 and grants notification permission on the shipped 1.7.0 build for ios/scripts/upgrade-gate.sh.
 /// Runs only when UPGRADE_GATE=1: the shared suite must not set a PIN (CLAUDE.md, E2E test isolation).
 /// </summary>
 [Collection("Appium")]
@@ -40,7 +40,7 @@ public class UpgradeGateSeedTests
     }
 
     // The seed writes reminders straight into the database, so nothing else asks iOS for permission. The preference
-    // defaults to on, so the toggle is cycled off and on: switching it on is what makes 1.7.2 request authorization.
+    // defaults to on, so the toggle is cycled off and on: switching it on is what makes 1.7.0 request authorization.
     private void GrantNotificationPermission(OpenQA.Selenium.Appium.AppiumDriver driver)
     {
         driver.EnsureOnTab("Settings", _setup);

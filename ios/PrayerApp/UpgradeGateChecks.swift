@@ -68,7 +68,7 @@ nonisolated enum UpgradeGateChecks {
         }
     }
 
-    /// The nine values `TestDataSeed.SeedUpgradeGatePreferencesAsync` writes on the 1.7.2 install.
+    /// The nine values `TestDataSeed.SeedUpgradeGatePreferencesAsync` writes on the 1.7.0 install.
     static func settingFailures(_ preferences: AppPreferences) -> [String] {
         var failures: [String] = []
         func check<T: Equatable>(_ key: String, _ expected: T, _ actual: T) {

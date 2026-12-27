@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Upgrade-in-place gate for the 2.0.0 spike (#381).
-# Installs the shipped 1.7.2 MAUI build on the "Test iPad" simulator, seeds data and PIN 135790
+# Installs the shipped 1.7.0 MAUI build on the "Test iPad" simulator, seeds data and PIN 135790
 # through the Appium suite, records row counts, installs the native build over it (no uninstall),
 # then runs the UpgradeGateTests XCUITest, which asserts the counts and the PIN in-app.
 # Exit 0 only when every check passes. Needs Appium on 127.0.0.1:4725 (prayer-app-e2e-run skill).
@@ -9,7 +9,9 @@ set -euo pipefail
 SIM="Test iPad"
 SIM_OS="${IOS_VERSION:-27.3}"
 BUNDLE_ID="com.multithreadedllc.prayercards"
-OLD_TAG="v1.7.2"
+OLD_VERSION="1.7.0"
+# 1.7.0 has no tag; this is the commit the App Store build was made from.
+OLD_COMMIT="5f8751e91ed75b66902a80cc3f21a3f04aeb6e37"
 APPIUM_URL="http://127.0.0.1:4725"
 HARD_CAP_SECONDS=900
 GRACE_SECONDS=30
@@ -17,7 +19,7 @@ GRACE_SECONDS=30
 ROOT="$(git rev-parse --show-toplevel)"
 # Resolved because the MAUI resizetizer fails when the project path goes through the /var symlink.
 TMP="$(realpath "$(mktemp -d)")"
-WORKTREE="$TMP/pp-1.7.2-issue-381"
+WORKTREE="$TMP/pp-$OLD_VERSION-issue-381"
 DERIVED="$TMP/derived"
 RESULT_BUNDLE="$TMP/gate.xcresult"
 XCODE_LOG="$TMP/xcodebuild-test.log"
@@ -138,38 +140,41 @@ NATIVE_APP="$DERIVED/Build/Products/Debug-iphonesimulator/PrayerApp.app"
 tail_log "$TMP/build-native.log" 3
 [ -d "$NATIVE_APP" ] || fail "native app not found at build output"
 
-# GATE_V172_APP names a built 1.7.2 .app to reuse; when it does not exist yet, the fresh build is copied there.
-if [ -n "${GATE_V172_APP:-}" ] && [ -d "$GATE_V172_APP" ]; then
-  step "reuse built $OLD_TAG app"
-  OLD_APP="$GATE_V172_APP"
+# GATE_OLD_APP names a built 1.7.0 .app to reuse; when it does not exist yet, the fresh build is copied there.
+if [ -n "${GATE_OLD_APP:-}" ] && [ -d "$GATE_OLD_APP" ]; then
+  step "reuse built $OLD_VERSION app"
+  OLD_APP="$GATE_OLD_APP"
 else
-  step "build $OLD_TAG"
-  git -C "$ROOT" worktree add "$WORKTREE" "$OLD_TAG" >/dev/null 2>&1 || fail "cannot create worktree for $OLD_TAG"
+  step "build $OLD_VERSION"
+  git -C "$ROOT" worktree add --detach "$WORKTREE" "$OLD_COMMIT" >/dev/null 2>&1 || fail "cannot create worktree for $OLD_VERSION at $OLD_COMMIT"
   if [ -f "$ROOT/PrayerApp/iOS-signing.local.props" ]; then
     cp "$ROOT/PrayerApp/iOS-signing.local.props" "$WORKTREE/PrayerApp/iOS-signing.local.props"
   fi
   dotnet build "$WORKTREE/PrayerApp/PrayerApp.csproj" -f net10.0-ios -c Debug -r iossimulator-arm64 \
     -p:ValidateXcodeVersion=false >"$TMP/build-maui.log" 2>&1 \
-    || { tail -30 "$TMP/build-maui.log" >&2; fail "$OLD_TAG build failed"; }
+    || { tail -30 "$TMP/build-maui.log" >&2; fail "$OLD_VERSION build failed"; }
   OLD_APP="$WORKTREE/PrayerApp/bin/Debug/net10.0-ios/iossimulator-arm64/PrayerApp.app"
   tail_log "$TMP/build-maui.log" 5
-  [ -d "$OLD_APP" ] || fail "$OLD_TAG app not found at build output"
-  if [ -n "${GATE_V172_APP:-}" ]; then
-    mkdir -p "$(dirname "$GATE_V172_APP")"
-    ditto "$OLD_APP" "$GATE_V172_APP"
+  [ -d "$OLD_APP" ] || fail "$OLD_VERSION app not found at build output"
+  if [ -n "${GATE_OLD_APP:-}" ]; then
+    mkdir -p "$(dirname "$GATE_OLD_APP")"
+    ditto "$OLD_APP" "$GATE_OLD_APP"
   fi
 fi
+
+OLD_APP_VERSION="$(plutil -extract CFBundleShortVersionString raw -o - "$OLD_APP/Info.plist" 2>/dev/null)" || OLD_APP_VERSION="unreadable"
+[ "$OLD_APP_VERSION" = "$OLD_VERSION" ] || fail "old app at $OLD_APP is version '$OLD_APP_VERSION', expected $OLD_VERSION"
 
 step "keychain access group guard"
 OLD_ID="$(app_identifier "$OLD_APP")"
 NEW_ID="$(app_identifier "$NATIVE_APP")"
-echo "1.7.2 application-identifier: ${OLD_ID:-none}"
+echo "$OLD_VERSION application-identifier: ${OLD_ID:-none}"
 echo "native application-identifier: ${NEW_ID:-none}"
 if [ -z "$OLD_ID" ] || [ "$OLD_ID" != "$NEW_ID" ]; then
   fail "keychain access group mismatch"
 fi
 
-step "install $OLD_TAG"
+step "install $OLD_VERSION"
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 xcrun simctl keychain "$SIM" reset
@@ -207,10 +212,10 @@ IMPORT_TEXT="$(plutil -extract raw raw -o - "$APP_GROUP/pending-import.json" | h
 
 step "notification authorization"
 AUTH="$(wait_notification_status)"
-echo "1.7.2 notification authorization status: $AUTH"
-[ "$AUTH" = 2 ] || fail "1.7.2 is not authorized for notifications (status '$AUTH'; 2 = authorized, 0 = undecided, 1 = denied, missing/error:... = SpringBoard record unreadable); the seed step did not get the system alert accepted"
+echo "$OLD_VERSION notification authorization status: $AUTH"
+[ "$AUTH" = 2 ] || fail "$OLD_VERSION is not authorized for notifications (status '$AUTH'; 2 = authorized, 0 = undecided, 1 = denied, missing/error:... = SpringBoard record unreadable); the seed step did not get the system alert accepted"
 
-step "install native app over $OLD_TAG"
+step "install native app over $OLD_VERSION"
 xcrun simctl install "$SIM" "$NATIVE_APP"
 
 step "run gate"
