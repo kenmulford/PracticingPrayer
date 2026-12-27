@@ -27,16 +27,13 @@ struct PrayerEditorView: View {
     init(
         prayerId: Int64?, cardId: Int64? = nil, cardTitle: String? = nil, database: PrayerDatabase,
         preferences: AppPreferences = AppServices.defaultPreferences,
-        reminders: (any ReminderReconciling)? = nil,
+        reminders: any ReminderReconciling,
         isSessionUnlocked: Bool = false,
         onFinish: @escaping (PrayerEditorModel.Outcome) -> Void = { _ in }
     ) {
         let model = PrayerEditorModel(
             prayerId: prayerId, cardId: cardId, cardTitle: cardTitle, database: database,
-            preferences: preferences,
-            reminders: reminders
-                ?? ReminderScheduler(database: database, preferences: preferences, center: SystemReminderCenter()),
-            isSessionUnlocked: isSessionUnlocked)
+            preferences: preferences, reminders: reminders, isSessionUnlocked: isSessionUnlocked)
         model.load()
         self.model = model
         self.database = database
@@ -118,7 +115,7 @@ struct PrayerEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) {
+                    Button(role: .close) {
                         if model.isDirty { showingDiscard = true } else { finish(.saved) }
                     }
                     .accessibilityIdentifier("PrayerEditor_Cancel")

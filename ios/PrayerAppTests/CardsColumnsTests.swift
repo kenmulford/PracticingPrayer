@@ -10,14 +10,14 @@ struct CardsColumnsTests {
         (1032, 300, 370),
     ])
     func `A wide view shows all three columns at set widths`(width: CGFloat, collections: CGFloat, cards: CGFloat) {
-        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false)
+        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: .large)
         #expect(columns.visibility == .all)
         #expect(columns.collectionsWidth == collections)
         #expect(columns.cardsWidth == cards)
     }
 
     @Test func `A view narrower than 1032 pt keeps the system's columns`() {
-        let columns = CardsColumns.pick(width: 1031, isTabSidebarOpen: false)
+        let columns = CardsColumns.pick(width: 1031, isTabSidebarOpen: false, textSize: .large)
         #expect(columns.visibility == .automatic)
         #expect(columns.collectionsWidth == nil)
         #expect(columns.cardsWidth == nil)
@@ -25,8 +25,27 @@ struct CardsColumnsTests {
 
     @Test(arguments: [CGFloat(1376), 1032, 1031])
     func `An open tab sidebar hides the collections column`(width: CGFloat) {
-        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: true)
+        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: true, textSize: .large)
         #expect(columns.visibility == .doubleColumn)
+    }
+
+    // The word "Collections" is 311 pt wide as a large title at the largest size.
+    @Test(
+        arguments: [CGFloat(820), 1032, 1376],
+        [DynamicTypeSize.accessibility1, .accessibility5])
+    func `An accessibility text size widens the collections column for its title`(width: CGFloat, textSize: DynamicTypeSize) {
+        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: textSize)
+        let usual = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: .large)
+
+        #expect(columns.collectionsWidth == 360)
+        #expect(columns.cardsWidth == usual.cardsWidth)
+        #expect(columns.visibility == usual.visibility)
+    }
+
+    @Test func `The largest size short of accessibility keeps the usual widths`() {
+        let columns = CardsColumns.pick(width: 1032, isTabSidebarOpen: false, textSize: .xxxLarge)
+
+        #expect(columns.collectionsWidth == 300)
     }
 }
 

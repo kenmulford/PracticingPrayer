@@ -52,7 +52,8 @@ struct CollectionsView: View {
                 Label("Can't Load Collections", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
+                    .prominentLabel()
             }
         case .success(let loaded):
             list(loaded)

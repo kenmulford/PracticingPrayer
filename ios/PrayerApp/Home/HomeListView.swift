@@ -48,9 +48,7 @@ struct HomeListView: View {
                     Label("Can't Load Prayers", systemImage: "exclamationmark.triangle")
                 } actions: {
                     Button("Try Again") { model.load() }
-                        .buttonStyle(.borderedProminent)
-                        // The regular size is shorter than 44 pt.
-                        .controlSize(.large)
+                        .stateButtonStyle()
                         .prominentLabel()
                 }
             } else if model.isEmpty {

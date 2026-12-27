@@ -9,12 +9,7 @@ final class PrayerTimeAutoTests: XCTestCase {
     }
 
     private func launch() throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PrayerTimeAutoUITests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
@@ -29,8 +24,11 @@ final class PrayerTimeAutoTests: XCTestCase {
         let button = app.buttons["PrayerSession_PauseResume"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertEqual(button.label, "Pause")
+        let menu = app.buttons["PrayerSession_AutoMenu"]
+        XCTAssertEqual(menu.value as? String, "On")
         button.tap()
         XCTAssertEqual(button.label, "Resume")
+        XCTAssertEqual(menu.value as? String, "On", "A paused auto-advance is still on")
     }
 
     func testIPadRotationUnchanged() throws {

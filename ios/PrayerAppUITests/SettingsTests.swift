@@ -21,12 +21,7 @@ final class SettingsTests: XCTestCase {
 
     private func launchWithFixture(arguments: [String] = [], usesSuite: Bool = false) throws -> XCUIApplication {
         if fixtureCopy == nil {
-            let source = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("contracts/db/long-upgraded.db")
-            let copy = FileManager.default.temporaryDirectory
-                .appendingPathComponent("SettingsTests-\(UUID().uuidString).db")
-            try FileManager.default.copyItem(at: source, to: copy)
+            let copy = try copyFixtureDatabase()
             fixtureCopy = copy
         }
         if usesSuite && suite == nil { suite = "SettingsTests-\(UUID().uuidString)" }

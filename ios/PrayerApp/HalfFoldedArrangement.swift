@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// Two related views above and below the fold of a half folded Duo held tall, for Cards, Prayers and Tags. It
-/// takes the place of a split view and never sits inside one.
+/// Two related views above and below the fold of a half folded Duo held tall, for Cards, Prayers, Tags and Prayer
+/// Time. It takes the place of a split view and never sits inside one.
 struct HalfFoldedArrangement<Upper: View, Lower: View>: View {
+    private let background: Color
     private let upper: Upper
     private let lower: Lower
     // In global coordinates, which both sides can read.
     @State private var foldMiddle: CGFloat?
 
-    init(@ViewBuilder upper: () -> Upper, @ViewBuilder lower: () -> Lower) {
+    init(background: Color = .pageBackground, @ViewBuilder upper: () -> Upper, @ViewBuilder lower: () -> Lower) {
+        self.background = background
         self.upper = upper()
         self.lower = lower()
     }
@@ -21,7 +23,7 @@ struct HalfFoldedArrangement<Upper: View, Lower: View>: View {
                 lower.modifier(FoldSide(edge: .top, foldMiddle: foldMiddle))
             }
             .arrangementViewStyle(.split.axes(.vertical))
-            .background(.pageBackground, ignoresSafeAreaEdges: .all)
+            .background(background, ignoresSafeAreaEdges: .all)
             .onGeometryChange(for: CGFloat?.self) { proxy in
                 FoldGeometry(proxy).fold.map { proxy.frame(in: .global).minY + $0.frame.midY }
             } action: { foldMiddle = $0 }

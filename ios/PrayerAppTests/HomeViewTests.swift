@@ -353,7 +353,7 @@ struct HomeViewTests {
     // Until the locked read lands nothing may say there is nothing: no cards, and the same last prayed day.
     @Test func `A locked session drops unlocked values before it reads again`() async throws {
         try await withPrayers(["A"], protectionMode: .hidden) { database, records in
-            _ = try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: records[0].id, now: .now)
+            try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [records[0].id], now: .now)
             let model = HomeModel()
             await model.load(isSessionUnlocked: true) { try homeRead(database, isSessionUnlocked: true) }
             let lastPrayed = try #require(model.metrics.lastPrayed)

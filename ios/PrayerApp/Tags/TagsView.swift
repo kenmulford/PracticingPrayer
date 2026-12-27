@@ -15,6 +15,7 @@ nonisolated struct TagsColumns: Equatable, Sendable {
 struct TagsView: View {
     @Binding var path: [TagsRoute]
     @Environment(AppServices.self) private var services
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var model: TagsModel?
     @State private var editingTagID: Int64?
@@ -23,16 +24,24 @@ struct TagsView: View {
     // Above the choice of layouts, so a fold keeps the chosen tag's segment and search text and both scroll places.
     @State private var filter = TagPrayersFilter()
     @State private var scrollPlaces = ScrollPlaces()
+    // There too, so a rebuilt card or tag page over the chosen tag's page is narrowed as it was.
+    @State private var pageFilters: [PathPage<TagsRoute>: PageFilters] = [:]
     @State private var revision = 0
+    // The split view's identity, so a new value builds it again.
+    @State private var unfolds = 0
 
     private var chosenTagId: Int64? { TagsModel.chosenTagId(in: path) }
+
+    private var hasLargeTitles: Bool {
+        showsLargeTagTitles(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
+    }
 
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the layouts are swapped.
         ZStack {
             switch layout.arrangement {
             case .oneColumn: oneColumn
-            case .twoColumns: twoColumns
+            case .twoColumns: twoColumns.id(unfolds)
             case .splitAboveAndBelow: halfFolded
             }
         }
@@ -42,6 +51,7 @@ struct TagsView: View {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onFoldLayoutChange { arrange($0) }
+                .onUnfold(keeping: scrollPlaces, rebuilding: $unfolds)
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
@@ -52,6 +62,7 @@ struct TagsView: View {
             reload()
         }
         .onChange(of: chosenTagId) { filter = TagPrayersFilter() }
+        .onChange(of: path) { pageFilters = pageFilters.pruned(to: path) }
         .foldSheet(isPresented: $isCreatingTag, onDismiss: reload) {
             TagEditorView(database: services.database, tag: nil)
         }
@@ -142,15 +153,19 @@ struct TagsView: View {
             // In one column the chosen tag's page is pushed, and keeps what the column beside the list shows.
             tagPage(id, keptFilter: layout.arrangement == .oneColumn ? $filter : nil)
         case .openedTag(let id):
-            tagPage(id, tagRoute: TagsRoute.openedTag(id:), keptFilter: nil)
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
+                tagPage(id, tagRoute: TagsRoute.openedTag(id:), keptFilter: filters.tag)
+            }
         case .prayer(let id):
             PrayerDetailView(
                 prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.openedTag(id: $0)) },
                 revision: revision, onChange: reload, onClose: { closePage(route) })
         case .card(let id):
-            CardDetailView(
-                cardId: id, prayerRoute: TagsRoute.prayer(id:), revision: revision, onChange: reload,
-                onClose: { closePage(route) })
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
+                CardDetailView(
+                    cardId: id, prayerRoute: TagsRoute.prayer(id:), revision: revision, onChange: reload,
+                    onClose: { closePage(route) }, keptFilter: filters.card)
+            }
         }
     }
 
@@ -160,7 +175,8 @@ struct TagsView: View {
     ) -> some View {
         TagPrayersView(
             tagId: id, path: tagPagePath, tagRoute: tagRoute, prayerRoute: TagsRoute.prayer(id:),
-            onChange: reload, revision: revision, keptFilter: keptFilter, isBesideTags: isBesideTags)
+            onChange: reload, revision: revision, keptFilter: keptFilter, isBesideTags: isBesideTags,
+            hasLargeTitle: hasLargeTitles)
     }
 
     private func closePage(_ route: TagsRoute) {
@@ -174,6 +190,7 @@ struct TagsView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.tags.title))
             .navigationBarTitleDisplayMode(.large)
+            .background(LargeTitleRoom(isLarge: hasLargeTitles).ignoresSafeArea())
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }
             // On the column, which a pop back to it in one column shows again.
             .onAppear { reload() }
@@ -206,7 +223,7 @@ struct TagsView: View {
                 Label("Can't Load Tags", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let summaries) where summaries.isEmpty:
@@ -214,7 +231,7 @@ struct TagsView: View {
                 Label("No Tags", systemImage: "tag")
             } actions: {
                 Button("New Tag") { isCreatingTag = true }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let summaries):

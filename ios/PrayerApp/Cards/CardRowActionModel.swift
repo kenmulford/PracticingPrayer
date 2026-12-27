@@ -93,30 +93,50 @@ final class CardRowActionModel {
         }
     }
 
+    /// Move To has its own question, because the answer depends on the chosen collection.
+    static func requiresOwnerVerification(
+        _ action: CardRowAction, cardId: Int64, database: PrayerDatabase, preferences: AppPreferences
+    ) -> Bool {
+        let model = CardDetailModel(cardId: cardId, database: database, preferences: preferences)
+        switch action {
+        case .archive: return model.archiveRequiresOwnerVerification
+        case .unarchive: return model.unarchiveRequiresOwnerVerification
+        case .pray, .favorite, .unfavorite, .edit, .moveTo, .delete: return false
+        }
+    }
+
+    static func moveRequiresOwnerVerification(
+        cardId: Int64, toBox boxId: Int64, database: PrayerDatabase, preferences: AppPreferences
+    ) -> Bool {
+        CardDetailModel(cardId: cardId, database: database, preferences: preferences)
+            .moveRequiresOwnerVerification(toBox: boxId)
+    }
+
     static func perform(
         _ action: CardRowAction, cardId: Int64, database: PrayerDatabase, preferences: AppPreferences,
-        isSessionUnlocked: Bool
+        isSessionUnlocked: Bool, ownerVerified: Bool = false, reconcile: () -> Void
     ) -> String? {
         let model = CardDetailModel(
             cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked)
         model.load()
         switch action {
         case .favorite, .unfavorite: model.toggleFavorite()
-        case .archive: _ = model.archive()
-        case .unarchive: model.unarchive()
-        case .delete: _ = model.delete()
+        case .archive: model.archive(ownerVerified: ownerVerified, reconcile: reconcile)
+        case .unarchive: model.unarchive(ownerVerified: ownerVerified, reconcile: reconcile)
+        case .delete: if model.delete() { reconcile() }
         case .pray, .edit, .moveTo: return nil
         }
         return model.errorMessage
     }
 
     static func move(
-        cardId: Int64, toBox boxId: Int64, database: PrayerDatabase, preferences: AppPreferences, isSessionUnlocked: Bool
+        cardId: Int64, toBox boxId: Int64, database: PrayerDatabase, preferences: AppPreferences,
+        isSessionUnlocked: Bool, ownerVerified: Bool = false, reconcile: () -> Void
     ) -> String? {
         let model = CardDetailModel(
             cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked)
         model.load()
-        model.move(toBox: boxId)
+        model.move(toBox: boxId, ownerVerified: ownerVerified, reconcile: reconcile)
         return model.errorMessage
     }
 

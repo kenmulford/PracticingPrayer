@@ -35,11 +35,11 @@ struct ChooseCollectionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(role: .close) { dismiss() }
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") {
+                    Button("Start", systemImage: "checkmark", role: .confirm) {
                         if let selected { onStart(.collection(selected)) }
                     }
                     .disabled(selected == nil || !loader.isLoaded)

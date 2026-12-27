@@ -9,12 +9,7 @@ final class QuickAddTests: XCTestCase {
     }
 
     private func launchWithFixture() throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QuickAddTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         return launch(database: copy)
     }
@@ -107,6 +102,9 @@ final class QuickAddTests: XCTestCase {
         XCTAssertTrue(prayerTitle.waitForExistence(timeout: 5))
         prayerTitle.tap()
         prayerTitle.typeText("Unsaved")
+
+        XCTAssertEqual(app.buttons["QuickAdd_Cancel"].firstMatch.label, "Close")
+        XCTAssertEqual(app.buttons["QuickAdd_Confirm"].firstMatch.label, "Save")
 
         app.buttons["QuickAdd_Cancel"].firstMatch.tap()
         // On iPad the dialog is a popover that omits the cancel-role "Keep Editing" button.

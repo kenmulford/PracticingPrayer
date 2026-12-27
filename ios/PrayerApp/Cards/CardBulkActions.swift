@@ -12,16 +12,36 @@ struct CardBulkActions {
 
     private var mutations: CardMutations { CardMutations(database: database, preferences: preferences) }
 
-    func move(_ ids: Set<Int64>, toBox boxId: Int64, now: Date = .now) -> CardBulkResult {
-        run(ids) { try mutations.move(id: $0, toBox: boxId, now: now) }
+    // One check covers the selection, so one card that would be lowered is enough to ask.
+    func moveRequiresOwnerVerification(_ ids: Set<Int64>, toBox boxId: Int64) -> Bool {
+        ids.contains { (try? mutations.moveLowersProtection(id: $0, toBox: boxId)) ?? false }
     }
 
-    func archive(_ ids: Set<Int64>, now: Date = .now) -> CardBulkResult {
-        run(ids) { try mutations.archive(id: $0, now: now) }
+    func archiveRequiresOwnerVerification(_ ids: Set<Int64>) -> Bool {
+        ids.contains { (try? mutations.archiveLowersProtection(id: $0)) ?? false }
+    }
+
+    func move(
+        _ ids: Set<Int64>, toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void
+    ) -> CardBulkResult {
+        rebuildingReminders(
+            run(ids) { try mutations.move(id: $0, toBox: boxId, now: now, ownerVerified: ownerVerified) }, reconcile)
+    }
+
+    func archive(
+        _ ids: Set<Int64>, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void
+    ) -> CardBulkResult {
+        rebuildingReminders(
+            run(ids) { try mutations.archive(id: $0, now: now, ownerVerified: ownerVerified) }, reconcile)
     }
 
     func delete(_ ids: Set<Int64>) -> CardBulkResult {
         run(ids) { try mutations.delete(id: $0) }
+    }
+
+    private func rebuildingReminders(_ result: CardBulkResult, _ reconcile: () -> Void) -> CardBulkResult {
+        if !result.succeeded.isEmpty { reconcile() }
+        return result
     }
 
     private func run(_ ids: Set<Int64>, _ work: (Int64) throws -> Void) -> CardBulkResult {

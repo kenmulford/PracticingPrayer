@@ -20,7 +20,7 @@ struct TagPickerView: View {
                     Label("Can't Load Tags", systemImage: "exclamationmark.triangle")
                 } actions: {
                     Button("Try Again") { model.load(using: store) }
-                        .buttonStyle(.borderedProminent)
+                        .stateButtonStyle()
                         .prominentLabel()
                 }
             } else {

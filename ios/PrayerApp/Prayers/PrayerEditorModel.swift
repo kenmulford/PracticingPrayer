@@ -244,6 +244,7 @@ final class PrayerEditorModel {
             try await write(now: now)
             announceSaved(reminderChanged: reminderChanged)
             createdId = nil
+            originalAnswered = false
             title = ""
             details = ""
             isAnswered = false
@@ -266,17 +267,21 @@ final class PrayerEditorModel {
     private func write(now: Date) async throws {
         guard let draft else { return }
         let store = PrayerStore(database: database)
-        if let prayerId {
-            try store.update(id: prayerId, with: draft, now: now)
-            if isAnswered {
-                try store.markAnswered(id: prayerId, on: answeredOn, now: now)
-            } else if originalAnswered {
-                try store.markActive(id: prayerId, now: now)
-            }
+        let id: Int64
+        if let storedId = prayerId ?? createdId {
+            try store.update(id: storedId, with: draft, now: now)
+            id = storedId
         } else {
-            let id = try createdId ?? store.create(draft, now: now)
+            id = try store.create(draft, now: now)
+            // Kept before any later step can throw, so a retry never creates a second prayer.
             createdId = id
-            if isAnswered { try store.markAnswered(id: id, on: answeredOn, now: now) }
+        }
+        if isAnswered {
+            try store.markAnswered(id: id, on: answeredOn, now: now)
+            originalAnswered = true
+        } else if originalAnswered {
+            try store.markActive(id: id, now: now)
+            originalAnswered = false
         }
         try await reminders.reconcile(now: now)
     }

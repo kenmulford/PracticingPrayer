@@ -20,12 +20,7 @@ final class AppShellTests: XCTestCase {
     }
 
     private func launchWithFixture() throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AppShellTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         return launch(databasePath: copy.path)
     }

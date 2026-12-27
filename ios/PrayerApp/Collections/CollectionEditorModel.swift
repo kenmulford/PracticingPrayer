@@ -59,7 +59,9 @@ final class CollectionEditorModel {
         box.protectAllCards && box.cardProtectionMode != .unprotected
     }
 
-    func save(now: Date = .now, ownerVerified: Bool = false, isSessionUnlocked: Bool = false) -> Bool {
+    func save(
+        now: Date = .now, ownerVerified: Bool = false, isSessionUnlocked: Bool = false, reconcile: () -> Void
+    ) -> Bool {
         guard canSave else { return false }
         let store = CollectionStore(database: database)
         do {
@@ -78,6 +80,7 @@ final class CollectionEditorModel {
                     mode: protectAllCards || isNew ? protectionMode : (original?.cardProtectionMode ?? protectionMode),
                     now: now, ownerVerified: ownerVerified)
             }
+            reconcile()
             AccessibilityNotification.Announcement(String(localized: "Collection saved")).post()
             return true
         } catch CollectionError.duplicateName {

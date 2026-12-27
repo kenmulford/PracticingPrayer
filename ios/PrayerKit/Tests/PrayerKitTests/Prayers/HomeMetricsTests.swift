@@ -41,8 +41,7 @@ private func ids(_ records: [PrayerRequestRecord]) -> [Int64] { records.map(\.id
     @Test func recordPrayedInsertsOnePrayedRow() throws {
         try withDatabase("long-upgraded.db") { database in
             let now = local(2025, 2, 1, 8, 30)
-            let id = try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: 1, now: now)
-            #expect(id == 4)
+            try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [1], now: now)
             let row = try database.dbQueue.read { db in
                 try Row.fetchOne(db, sql: "SELECT * FROM PrayerInteraction WHERE Id = 4")
             }
@@ -86,7 +85,7 @@ private func ids(_ records: [PrayerRequestRecord]) -> [Int64] { records.map(\.id
 
     @Test func overdueOrdersOldestLatestFirst() throws {
         try withDatabase("long-upgraded.db") { database in
-            try PrayerInteractionRecorder(database: database).recordPrayed(prayerId: 5, now: local(2025, 1, 10))
+            try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [5], now: local(2025, 1, 10))
             let r5 = try (ids(database.overduePrayers(now: local(2025, 3, 1), isSessionUnlocked: true)) == [7, 5])
             #expect(r5)
         }

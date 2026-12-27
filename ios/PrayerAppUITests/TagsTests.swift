@@ -1,4 +1,3 @@
-import SQLite3
 import XCTest
 
 final class TagsTests: XCTestCase {
@@ -11,27 +10,9 @@ final class TagsTests: XCTestCase {
 
     // MARK: - Fixture
 
-    private func run(_ statements: [String], at path: String) {
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
-        defer { sqlite3_close(handle) }
-        for statement in statements {
-            var message: UnsafeMutablePointer<CChar>?
-            let result = sqlite3_exec(handle, statement, nil, nil, &message)
-            XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
-            sqlite3_free(message)
-        }
-    }
-
     private func prepareDatabase(_ statements: [String] = []) throws -> URL {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TagsTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase(statements)
         fixtureCopy = copy
-        run(statements, at: copy.path)
         return copy
     }
 
@@ -60,6 +41,11 @@ final class TagsTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 
+    // A list's row only, which a large title with the same name is not.
+    private func cell(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
     // MARK: - Tests
 
     func testRowOpensTagPrayers() throws {
@@ -80,7 +66,7 @@ final class TagsTests: XCTestCase {
             tagRequest("Tag TagsTestsBeside", "Sample Prayer Entry 1"),
         ])
         let app = launch(database: database)
-        let open = row(app, "Tag TagsTestsBeside")
+        let open = cell(app, "Tag TagsTestsBeside")
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         try XCTSkipIf(app.windows.firstMatch.frame.width < 800, "Needs room for two columns, as on Test iPad")
         XCTAssertTrue(app.staticTexts["Select a Tag"].exists)
@@ -95,6 +81,85 @@ final class TagsTests: XCTestCase {
         prayer.tap()
         XCTAssertTrue(app.buttons["Edit Prayer"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(open.isHittable, "The tags must stay beside the prayer")
+    }
+
+    /// Opens the tag's page on a closed Duo, after the app has run unfolded once.
+    @MainActor
+    private func launchClosedWithPageOpen(
+        of name: String, prayers: [String], setup: [String] = []
+    ) throws -> XCUIApplication {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCUIDevice.shared.orientation = .portrait
+        let database = try prepareDatabase(
+            setup + [insertTag(name, "#336699")] + prayers.map { tagRequest(name, $0) })
+        // Only an app that has run unfolded before unfolds with its list over the page.
+        XCUIDevice.shared.hinge?.angle = .pi
+        let earlier = launch(database: database)
+        XCTAssertTrue(row(earlier, name).waitForExistence(timeout: 20))
+        earlier.terminate()
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = launch(database: database)
+        let tag = cell(app, name)
+        XCTAssertTrue(tag.waitForExistence(timeout: 20))
+        tag.tap()
+        XCTAssertTrue(cell(app, prayers[0]).waitForExistence(timeout: 10), "tag page missing")
+        return app
+    }
+
+    @MainActor
+    func testUnfoldingWithATagOpenShowsItsPageBesideTheList() throws {
+        let name = "Tag TagsTestsUnfold"
+        let app = try launchClosedWithPageOpen(of: name, prayers: ["Sample Prayer Entry 1"])
+        let tag = cell(app, name)
+        let prayer = cell(app, "Sample Prayer Entry 1")
+
+        app.setHinge(.pi)
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertTrue(tag.waitForExistence(timeout: 10), "the tags are gone")
+        XCTAssertLessThanOrEqual(tag.frame.maxX, middle, "the tags cross the fold")
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10) && prayer.isHittable, "the tags cover the tag's page")
+        XCTAssertGreaterThanOrEqual(prayer.frame.minX, middle, "the tag's page crosses the fold")
+    }
+
+    @MainActor
+    func testUnfoldingHalfwayWithATagOpenLeavesEveryRowAndTabReachable() throws {
+        // Titles long enough to wrap beside the fold.
+        let prayers = [
+            "Grandpa and his long recovery", "Mom and her recovery from knee surgery",
+            "Healing after the second knee surgery",
+        ]
+        let renames = prayers.enumerated().map {
+            "UPDATE PrayerRequest SET Title = '\($1)' WHERE Title = 'Sample Prayer Entry \($0 + 1)'"
+        }
+        let app = try launchClosedWithPageOpen(of: "Health", prayers: prayers, setup: renames)
+
+        continueAfterFailure = false
+        // The unfold did not break the page every time, so it is run from closed several times.
+        for attempt in 1...3 {
+            app.setHinge(.pi)
+            Thread.sleep(forTimeInterval: 1.5)
+            XCUIDevice.shared.hinge?.angle = 2.0
+            Thread.sleep(forTimeInterval: 1.5)
+            app.setHinge(0)
+            // Long enough for the app to read the closed window.
+            Thread.sleep(forTimeInterval: 1.5)
+            app.setHinge(2.0)
+            // Longer than the wait for the window to settle after an unfold.
+            Thread.sleep(forTimeInterval: 2)
+            for prayer in prayers {
+                XCTAssertTrue(cell(app, prayer).isHittable, "\(prayer) is covered, unfold \(attempt)")
+            }
+            for name in ["Home", "Cards", "Prayers", "Tags", "Settings"] {
+                let tab = app.tabBars.buttons[name].exists ? app.tabBars.buttons[name] : app.buttons[name].firstMatch
+                XCTAssertTrue(tab.isHittable, "the \(name) tab is gone, unfold \(attempt)")
+            }
+            app.setHinge(0)
+            Thread.sleep(forTimeInterval: 1.5)
+        }
     }
 
     func testDeleteConfirmsAndCancelKeeps() throws {

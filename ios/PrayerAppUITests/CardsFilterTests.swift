@@ -1,4 +1,3 @@
-import SQLite3
 import XCTest
 
 final class CardsFilterTests: XCTestCase {
@@ -11,30 +10,9 @@ final class CardsFilterTests: XCTestCase {
 
     // MARK: - Fixture
 
-    private func run(_ statements: [String], at path: String) {
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
-        defer { sqlite3_close(handle) }
-        for statement in statements {
-            var message: UnsafeMutablePointer<CChar>?
-            let result = sqlite3_exec(handle, statement, nil, nil, &message)
-            XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
-            if statement.hasPrefix("UPDATE") {
-                XCTAssertGreaterThan(sqlite3_changes(handle), 0, "\(statement) changed no rows")
-            }
-            sqlite3_free(message)
-        }
-    }
-
     private func prepareDatabase(_ statements: [String] = []) throws -> URL {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("CardsFilterTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase(statements, assertingUpdates: true)
         fixtureCopy = copy
-        run(statements, at: copy.path)
         return copy
     }
 
@@ -242,7 +220,7 @@ final class CardsFilterTests: XCTestCase {
         let app = launch(database: database, arguments: seeded("7"))
         XCTAssertTrue(subtitle(app, "TagA \(test)").waitForExistence(timeout: 20))
 
-        run(
+        runSQL(
             [
                 "DELETE FROM PrayerCardTag WHERE PrayerTagId = (SELECT Id FROM PrayerTag WHERE Name = 'TagA \(test)')",
                 "DELETE FROM PrayerTag WHERE Name = 'TagA \(test)'",

@@ -12,6 +12,7 @@ struct AppSettingsView: View {
     @State private var allowLandscape: Bool
     @State private var authorization: UNAuthorizationStatus = .notDetermined
 
+    @Environment(AppServices.self) private var services
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
@@ -86,17 +87,51 @@ struct AppSettingsView: View {
                 Task {
                     let granted = await NotificationAuthorization.request()
                     authorization = await NotificationAuthorization.status()
-                    preferences.allowNotifications = granted
-                    if !granted { allowNotifications = false }
+                    Self.notificationsAnswered(
+                        granted: granted, isOn: &allowNotifications, preferences: preferences,
+                        rebuild: { services.reconcileReminders() })
                 }
             } else {
-                preferences.allowNotifications = false
-                NotificationAuthorization.clearAll()
+                Self.notificationsTurnedOff(
+                    preferences: preferences, rebuild: { services.reconcileReminders() },
+                    clear: NotificationAuthorization.clearAll)
             }
         }
         .onChange(of: reminderTime) { _, time in preferences.defaultReminderTime = time }
         .onChange(of: overdueDays) { _, days in preferences.overdueDayThreshold = days }
         .onChange(of: allowLandscape) { _, isOn in preferences.prayerTimeLandscape = isOn }
+    }
+
+    /// `isOn` is the switch as it is now, so one turned off while the permission request was up takes no answer.
+    /// The preference is stored before the rebuild starts, because a rebuild schedules nothing while it is off.
+    @discardableResult
+    static func notificationsAnswered(
+        granted: Bool, isOn: inout Bool, preferences: AppPreferences, rebuild: () -> Task<Void, Never>
+    ) -> Task<Void, Never>? {
+        guard isOn else { return nil }
+        preferences.allowNotifications = granted
+        guard granted else {
+            isOn = false
+            return nil
+        }
+        return rebuild()
+    }
+
+    /// A rebuild reads the preference once, so one already past that read adds its requests after the first clear.
+    /// The rebuild asked for here ends after it, and the second clear takes those requests away.
+    @discardableResult
+    static func notificationsTurnedOff(
+        preferences: AppPreferences, rebuild: () -> Task<Void, Never>,
+        clear: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        preferences.allowNotifications = false
+        let rebuilding = rebuild()
+        // Immediate, so the first clear does not wait for a later turn of the main actor.
+        return Task.immediate {
+            await clear()
+            await rebuilding.value
+            if !preferences.allowNotifications { await clear() }
+        }
     }
 
     @ViewBuilder

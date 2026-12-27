@@ -11,7 +11,7 @@ nonisolated struct CardsColumns: Equatable, Sendable {
     /// The system tiles three columns at 1032 pt only when the card column states a minimum this narrow.
     var detailMinimumWidth: CGFloat?
 
-    static func pick(width: CGFloat, isTabSidebarOpen: Bool) -> CardsColumns {
+    static func pick(width: CGFloat, isTabSidebarOpen: Bool, textSize: DynamicTypeSize) -> CardsColumns {
         var columns = CardsColumns()
         // 1372 pt holds both columns beside a 600 pt card with 16 pt on each side. 1032 pt is the portrait width of a
         // 13-inch iPad.
@@ -21,6 +21,8 @@ nonisolated struct CardsColumns: Equatable, Sendable {
             (columns.collectionsWidth, columns.cardsWidth) = (300, 370)
         }
         if width >= 1032 { columns.detailMinimumWidth = 320 }
+        // At these sizes the large title "Collections" is up to 311 pt wide, and is cut off in the narrower column.
+        if textSize.isAccessibilitySize { columns.collectionsWidth = 360 }
         // The tab sidebar is a column of its own, and Cards shows three at most.
         columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
         return columns
@@ -93,9 +95,13 @@ struct CardsView: View {
     @State private var width: CGFloat = 0
     // Nil until the first geometry, so no columns are built to be swapped at once.
     @State private var split: CardsSplit?
+    // The two column split view's identity, so a new value builds it again.
+    @State private var unfolds = 0
     @State private var place = CardsPlace()
     // Above the choice of arrangements, so both sides come back where they were.
     @State private var scrollPlaces = ScrollPlaces()
+    // There too, so a rebuilt card or tag page is narrowed as it was.
+    @State private var pageFilters: [PathPage<CardsRoute>: PageFilters] = [:]
     @State private var isOpenedFromResults = false
     @State private var isSelecting = false
     @State private var selectedIds: Set<Int64> = []
@@ -130,7 +136,9 @@ struct CardsView: View {
 
     private var isTabSidebarOpen: Bool { tabBarPlacement == .sidebar }
 
-    private var columns: CardsColumns { .pick(width: width, isTabSidebarOpen: isTabSidebarOpen) }
+    private var columns: CardsColumns {
+        .pick(width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: dynamicTypeSize)
+    }
 
     private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
 
@@ -141,7 +149,7 @@ struct CardsView: View {
                 if split.isAboveAndBelow {
                     halfFolded
                 } else if split.hasTwoColumns {
-                    twoColumns(split)
+                    twoColumns(split).id(unfolds)
                 } else {
                     threeColumns
                 }
@@ -155,6 +163,7 @@ struct CardsView: View {
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: {
                     arrange(.pick(horizontalSizeClass: horizontalSizeClass, fold: $0.fold))
                 }
+                .onUnfold(keeping: scrollPlaces, rebuilding: $unfolds)
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
@@ -214,6 +223,7 @@ struct CardsView: View {
             reload()
             reloadTags()
         }
+        .onChange(of: pages) { pageFilters = pageFilters.pruned(to: pages) }
     }
 
     private func arrange(_ next: CardsSplit) {
@@ -313,6 +323,7 @@ struct CardsView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.cards.title))
             .navigationBarTitleDisplayMode(.large)
+            .background(LargeTitleRoom(isLarge: split?.hasTwoColumns == false).ignoresSafeArea())
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search Cards"))
             .pageSubtitle(filterSubtitle)
             .toolbar {
@@ -434,7 +445,7 @@ struct CardsView: View {
                     Label("Can't Load Prayer Cards", systemImage: "exclamationmark.triangle")
                 } actions: {
                     Button("Try Again") { reload() }
-                        .buttonStyle(.borderedProminent)
+                        .stateButtonStyle()
                         .prominentLabel()
                 }
             case .success(let list) where list.totalMatchCount == 0:
@@ -662,20 +673,26 @@ struct CardsView: View {
     private func destination(_ route: CardsRoute) -> some View {
         switch route {
         case .card(let id):
-            CardDetailView(
-                cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
-                onClose: { closeDetail(route) })
+            FilteredPage(route, in: pages, filters: $pageFilters) { filters in
+                CardDetailView(
+                    cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
+                    onClose: { closeDetail(route) }, keptFilter: filters.card)
+            }
         case .prayer(let id):
             PrayerDetailView(
                 prayerId: id, cardRoute: CardsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
                 onChange: reload, onClose: { closeDetail(route) })
         case .tagPrayers(let id):
-            TagPrayersView(
-                tagId: id, path: $path, tagRoute: CardsRoute.tagPrayers(id:), prayerRoute: CardsRoute.prayer(id:),
-                onChange: {
-                    reloadTags()
-                    reload()
-                })
+            FilteredPage(route, in: pages, filters: $pageFilters) { filters in
+                TagPrayersView(
+                    tagId: id, path: $path, tagRoute: CardsRoute.tagPrayers(id:), prayerRoute: CardsRoute.prayer(id:),
+                    onChange: {
+                        reloadTags()
+                        reload()
+                    }, keptFilter: filters.tag,
+                    // Three columns are built only for a regular width with no fold.
+                    hasLargeTitle: split?.hasTwoColumns == false)
+            }
         }
     }
 

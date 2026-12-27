@@ -39,13 +39,13 @@ struct QuickAddView<Extra: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(role: .close) {
                         if model.isDirty { showingDiscard = true } else { dismiss() }
                     }
                     .accessibilityIdentifier("QuickAdd_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", role: .confirm) {
+                    Button("Save", systemImage: "checkmark", role: .confirm) {
                         Task { if await model.save() { dismiss() } }
                     }
                     .disabled(!model.canSave)

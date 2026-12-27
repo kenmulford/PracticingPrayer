@@ -129,7 +129,7 @@ struct CollectionCardsView: View {
                 Label("Can't Load Prayer Cards", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success:
@@ -292,11 +292,22 @@ struct CollectionCardsView: View {
     private func moveSelected(toBox boxId: Int64) {
         let name = boxId == 0
             ? String(localized: "Loose Cards") : moveTargets.first { $0.id == boxId }?.name ?? ""
-        finish(bulk.move(selectedIds, toBox: boxId)) { String(localized: "Moved \($0) cards to \(name)") }
+        // Read before the check, so a passed one changes the cards that were selected when it was asked.
+        let ids = selectedIds
+        services.confidential.changeCard(lowering: bulk.moveRequiresOwnerVerification(ids, toBox: boxId)) { verified in
+            let result = bulk.move(
+                ids, toBox: boxId, ownerVerified: verified, reconcile: { services.reconcileReminders() })
+            finish(result) { String(localized: "Moved \($0) cards to \(name)") }
+        }
     }
 
     private func archiveSelected() {
-        finish(bulk.archive(Set(mutableItems.map(\.card.id)))) { String(localized: "Archived \($0) cards") }
+        let ids = Set(mutableItems.map(\.card.id))
+        services.confidential.changeCard(lowering: bulk.archiveRequiresOwnerVerification(ids)) { verified in
+            let result = bulk.archive(
+                ids, ownerVerified: verified, reconcile: { services.reconcileReminders() })
+            finish(result) { String(localized: "Archived \($0) cards") }
+        }
     }
 
     private func deleteSelected() {

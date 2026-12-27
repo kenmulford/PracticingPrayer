@@ -1,4 +1,3 @@
-import SQLite3
 import XCTest
 
 final class PrayerTimeScopeTests: XCTestCase {
@@ -11,27 +10,9 @@ final class PrayerTimeScopeTests: XCTestCase {
 
     // MARK: - Fixture
 
-    private func run(_ statements: [String], at path: String) {
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
-        defer { sqlite3_close(handle) }
-        for statement in statements {
-            var message: UnsafeMutablePointer<CChar>?
-            let result = sqlite3_exec(handle, statement, nil, nil, &message)
-            XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
-            sqlite3_free(message)
-        }
-    }
-
     private func prepareDatabase(_ statements: [String] = []) throws -> URL {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PrayerTimeScopeTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase(statements)
         fixtureCopy = copy
-        run(statements, at: copy.path)
         return copy
     }
 
@@ -120,7 +101,8 @@ final class PrayerTimeScopeTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(startButton.isEnabled)
-        XCTAssertEqual(startButton.label, "Start (1)")
+        XCTAssertEqual(startButton.label, "Start")
+        XCTAssertTrue(app.staticTexts["1 selected"].firstMatch.waitForExistence(timeout: 5), "count missing")
     }
 
     func testByTagsStartsSession() throws {

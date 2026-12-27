@@ -68,6 +68,15 @@ struct PageActionButton: View {
     }
 }
 
+extension View {
+    /// The filled button of an empty or error state.
+    func stateButtonStyle() -> some View {
+        buttonStyle(.borderedProminent)
+            // The regular size is shorter than 44 pt.
+            .controlSize(.large)
+    }
+}
+
 // `ContentUnavailableView.search` takes a color for its description only by recoloring its title too.
 struct PageSearchEmptyState: View {
     let text: String

@@ -96,7 +96,7 @@ final class CardEditorModel {
         }
     }
 
-    func save(now: Date = .now, ownerVerified: Bool = false) -> Bool {
+    func save(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) -> Bool {
         guard canSave else { return false }
         return perform {
             if let original {
@@ -110,33 +110,48 @@ final class CardEditorModel {
                 _ = try mutations.create(
                     CardDraft(title: trimmedTitle, boxId: boxId, protectionMode: protectionMode), now: now)
             }
+            reconcile()
             AccessibilityNotification.Announcement(String(localized: "Card saved")).post()
         }
     }
 
-    func saveAndAddAnother(now: Date = .now) -> Bool {
+    func saveAndAddAnother(now: Date = .now, reconcile: () -> Void) -> Bool {
         guard isNew, canSave else { return false }
         return perform {
             _ = try mutations.create(
                 CardDraft(title: trimmedTitle, boxId: boxId, protectionMode: protectionMode), now: now)
+            reconcile()
             AccessibilityNotification.Announcement(String(localized: "Card saved")).post()
             title = ""
             protectionMode = .unprotected
         }
     }
 
-    func archive(now: Date = .now) -> Bool {
+    // Archive Card and Unarchive Card write the stored card, so the pickers' unsaved values have no part here.
+    var archiveRequiresOwnerVerification: Bool {
+        guard let original else { return false }
+        return (try? mutations.archiveLowersProtection(id: original.id)) ?? false
+    }
+
+    var unarchiveRequiresOwnerVerification: Bool {
+        guard let original else { return false }
+        return (try? mutations.unarchiveLowersProtection(id: original.id)) ?? false
+    }
+
+    func archive(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) -> Bool {
         guard let original else { return false }
         return perform {
-            try mutations.archive(id: original.id, now: now)
+            try mutations.archive(id: original.id, now: now, ownerVerified: ownerVerified)
+            reconcile()
             try refreshStoredBox(id: original.id)
         }
     }
 
-    func unarchive(now: Date = .now) -> Bool {
+    func unarchive(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) -> Bool {
         guard let original else { return false }
         return perform {
-            try mutations.unarchive(id: original.id, now: now)
+            try mutations.unarchive(id: original.id, now: now, ownerVerified: ownerVerified)
+            reconcile()
             try refreshStoredBox(id: original.id)
         }
     }

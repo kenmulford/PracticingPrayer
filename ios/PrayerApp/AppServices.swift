@@ -8,10 +8,62 @@ protocol ReminderReconciling {
 
 extension ReminderScheduler: ReminderReconciling {}
 
+/// Runs one rebuild at a time, because a rebuild that read a card before it was protected would otherwise add the
+/// prayer's title back after a newer one.
+final class ReminderReconciler: ReminderReconciling {
+    private let scheduler: () -> any ReminderReconciling
+    private var last: Task<Void, any Error>?
+
+    init(scheduler: @escaping () -> any ReminderReconciling) {
+        self.scheduler = scheduler
+    }
+
+    func reconcile(now: Date) async throws {
+        try await enqueue(now: now).value
+    }
+
+    /// Synchronous, so a request takes its place before anything else can run. The task is never cancelled, because
+    /// a rebuild stopped between removing and adding would leave reminders missing.
+    func enqueue(now: Date) -> Task<Void, any Error> {
+        let scheduler = scheduler()
+        let previous = last
+        let task = Task {
+            _ = await previous?.result
+            try await scheduler.reconcile(now: now)
+        }
+        last = task
+        return task
+    }
+}
+
 @Observable
 final class AppServices {
     enum Phase: Equatable { case opening, open, restoring, failed }
-    enum RestoreCompletion: Equatable { case everything, protectedCardsLeftOut }
+    enum RestoreFailure: Equatable {
+        case general, insufficientStorage
+
+        var message: LocalizedStringResource {
+            switch self {
+            case .general: "Your data wasn't changed. Restart the app and try again."
+            case .insufficientStorage: "Your data wasn't changed. Free up some storage, then try again."
+            }
+        }
+    }
+
+    enum RestoreCompletion: Equatable {
+        case everything, protectedCardsLeftOut, protectedCardsNotAdded
+
+        var message: LocalizedStringResource {
+            switch self {
+            case .everything: "Everything in this backup was restored."
+            case .protectedCardsLeftOut:
+                "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase."
+            case .protectedCardsNotAdded:
+                "Your passphrase is correct, but the protected cards couldn't be restored. Everything else was restored. Keep this backup file."
+            }
+        }
+    }
+
     typealias OpenStep = @Sendable (String) throws -> (PrayerDatabase, Int)
     /// The live database couldn't be closed, so no file moved and the connection is still open.
     nonisolated struct CloseFailure: Error {}
@@ -31,14 +83,18 @@ final class AppServices {
     let confidential: ConfidentialSession
     var prayerSession: PrayerSession?
     /// Lives here and not on `RestoreFlow`, because `didReplaceDatabase()` destroys the screen that owns the flow.
-    var restoreFailed = false
+    var restoreFailure: RestoreFailure?
+    var showsRestoreFailure: Bool {
+        get { restoreFailure != nil }
+        set { if !newValue { restoreFailure = nil } }
+    }
     var restoreCompletion: RestoreCompletion?
     var showsRestoreCompletion: Bool {
         get { restoreCompletion != nil }
         set { if !newValue { restoreCompletion = nil } }
     }
     /// Every other prompt waits for this, so none covers or replaces the result alert.
-    var isShowingRestoreResult: Bool { restoreFailed || restoreCompletion != nil }
+    var isShowingRestoreResult: Bool { restoreFailure != nil || restoreCompletion != nil }
 
     @ObservationIgnored private var openedDatabase: PrayerDatabase?
     @ObservationIgnored let databasePath: String
@@ -143,16 +199,19 @@ final class AppServices {
         return URL.libraryDirectory.appendingPathComponent("prayer_app.db").path
     }
 
-    var reminders: any ReminderReconciling {
+    // One for the app's life, so a rebuild asked for after a restore still waits for the one before it.
+    @ObservationIgnored private lazy var reconciler = ReminderReconciler { [unowned self] in
         ReminderScheduler(database: database, preferences: preferences, center: reminderCenter)
     }
 
+    var reminders: any ReminderReconciling { reconciler }
+
     @discardableResult
     func reconcileReminders() -> Task<Void, Never> {
-        let reminders = reminders
+        let rebuild = reconciler.enqueue(now: .now)
         return Task {
             do {
-                try await reminders.reconcile(now: .now)
+                try await rebuild.value
             } catch {
                 ReminderScheduler.logError("Reminder reconcile failed: \(error.localizedDescription)")
             }

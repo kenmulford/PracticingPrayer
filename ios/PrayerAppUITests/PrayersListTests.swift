@@ -1,4 +1,3 @@
-import SQLite3
 import XCTest
 
 final class PrayersListTests: XCTestCase {
@@ -11,27 +10,9 @@ final class PrayersListTests: XCTestCase {
 
     // MARK: - Fixture
 
-    private func run(_ statements: [String], at path: String) {
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
-        defer { sqlite3_close(handle) }
-        for statement in statements {
-            var message: UnsafeMutablePointer<CChar>?
-            let result = sqlite3_exec(handle, statement, nil, nil, &message)
-            XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
-            sqlite3_free(message)
-        }
-    }
-
     private func prepareDatabase(_ statements: [String] = []) throws -> URL {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PrayersListTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase(statements)
         fixtureCopy = copy
-        run(statements, at: copy.path)
         return copy
     }
 
@@ -43,8 +24,6 @@ final class PrayersListTests: XCTestCase {
         let tab = app.tabBars.buttons["Prayers"].exists ? app.tabBars.buttons["Prayers"] : app.buttons["Prayers"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "Prayers tab missing")
         tab.tap()
-        // An iPad in portrait keeps the list hidden, behind the same button as the collections column.
-        if UIDevice.current.userInterfaceIdiom == .pad { app.showCollections(for: app.searchFields.firstMatch) }
         return app
     }
 
@@ -228,6 +207,44 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
     }
 
+    // MARK: - iPad (`Test iPad`)
+
+    @MainActor
+    func testHeldTallShowsTheListBesideThePrayerAndRotatingKeepsBoth() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let test = "BesideList"
+        let title = "Beside Prayer \(test)"
+        let app = launch(
+            database: try prepareDatabase([insertCard("Card \(test)"), insertRequest(for: "Card \(test)", title)]))
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Select a Prayer"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row.isHittable, "the list is hidden")
+        XCTAssertFalse(app.buttons["Show Sidebar"].exists)
+
+        let field = searchField(app)
+        field.tap()
+        field.typeText(title)
+        row.tap()
+        let link = cardLink(app, test)
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
+        XCTAssertTrue(row.isHittable, "the prayer covers the list")
+        XCTAssertLessThanOrEqual(row.frame.maxX, link.frame.minX)
+
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the open prayer is gone")
+            // A tab sidebar left open makes iPadOS keep the list behind Show Sidebar in landscape.
+            let sidebar = app.buttons["Show Sidebar"].firstMatch
+            if orientation.isLandscape, sidebar.exists { sidebar.tap() }
+            XCTAssertEqual(searchField(app).value as? String, title)
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "the list is hidden after rotating back")
+        XCTAssertFalse(app.buttons["Show Sidebar"].exists)
+    }
+
     // MARK: - Fold (`Dev Duo`)
 
     /// A Duo on Prayers, closed unless `hinge` opens it, with one active prayer so no list needs scrolling.
@@ -273,8 +290,6 @@ final class PrayersListTests: XCTestCase {
     func testHeldWideShowsListAndPrayerOnEitherSideOfTheFold() throws {
         let test = "HeldWide"
         let title = "Wide Prayer \(test)"
-        // Launched open, because an app launched closed unfolds with the list over its detail once any earlier
-        // run of it has unfolded since the simulator booted.
         let app = try launchDuo(test, prayer: title, hinge: .pi)
         app.setHinge(0)
         app.setHinge(.pi)
@@ -291,6 +306,30 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
         XCTAssertGreaterThanOrEqual(link.frame.minX, middle, "the prayer crosses the fold")
         XCTAssertTrue(app.buttons["New Prayer"].firstMatch.isHittable)
+    }
+
+    @MainActor
+    func testUnfoldingWithAPrayerOpenShowsItBesideTheList() throws {
+        let test = "UnfoldBeside"
+        let title = "Unfold Prayer \(test)"
+        // Only an app that has run unfolded before unfolds with its list over the page.
+        let earlier = try launchDuo(test, prayer: title, hinge: .pi)
+        XCTAssertTrue(listRow(earlier, title).waitForExistence(timeout: 20))
+        earlier.terminate()
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = launch(database: try XCTUnwrap(fixtureCopy))
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let link = cardLink(app, test)
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
+
+        app.setHinge(.pi)
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list is gone")
+        XCTAssertLessThanOrEqual(row.frame.maxX, middle, "the list crosses the fold")
+        XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the list covers the prayer")
+        XCTAssertGreaterThanOrEqual(link.frame.minX, middle, "the prayer crosses the fold")
     }
 
     @MainActor

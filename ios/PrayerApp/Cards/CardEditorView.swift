@@ -63,7 +63,9 @@ struct CardEditorView: View {
                 if model.isNew {
                     Section {
                         Button("Save and Add Another") {
-                            if model.saveAndAddAnother() { titleFocused = true }
+                            if model.saveAndAddAnother(reconcile: { services.reconcileReminders() }) {
+                                titleFocused = true
+                            }
                         }
                         .disabled(!model.canSave)
                         .accessibilityIdentifier("CardEditor_SaveAndAdd")
@@ -71,9 +73,9 @@ struct CardEditorView: View {
                 } else {
                     Section {
                         if model.isArchived {
-                            Button("Unarchive Card") { run(.unarchived) { model.unarchive() } }
+                            Button("Unarchive Card", action: unarchive)
                         } else {
-                            Button("Archive Card") { run(.archived) { model.archive() } }
+                            Button("Archive Card", action: archive)
                         }
                         Button("Delete Card", role: .destructive) { showingDelete = true }
                     }
@@ -84,15 +86,13 @@ struct CardEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) {
+                    Button(role: .close) {
                         if model.isDirty { showingDiscard = true } else { finish(.saved) }
                     }
                     .accessibilityIdentifier("CardEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
-                        Task { await save() }
-                    }
+                    Button("Save", systemImage: "checkmark", role: .confirm, action: save)
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("CardEditor_Confirm")
                 }
@@ -136,13 +136,22 @@ struct CardEditorView: View {
         }
     }
 
-    private func save() async {
-        var verified = false
-        if model.requiresOwnerVerification {
-            guard await services.confidential.verifyOwner(reason: "Change card protection") else { return }
-            verified = true
+    private func save() {
+        services.confidential.changeCard(lowering: model.requiresOwnerVerification) { verified in
+            run(.saved) { model.save(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
         }
-        run(.saved) { model.save(ownerVerified: verified) }
+    }
+
+    private func archive() {
+        services.confidential.changeCard(lowering: model.archiveRequiresOwnerVerification) { verified in
+            run(.archived) { model.archive(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
+        }
+    }
+
+    private func unarchive() {
+        services.confidential.changeCard(lowering: model.unarchiveRequiresOwnerVerification) { verified in
+            run(.unarchived) { model.unarchive(ownerVerified: verified, reconcile: { services.reconcileReminders() }) }
+        }
     }
 
     private func run(_ outcome: CardEditorModel.Outcome, _ work: () -> Bool) {

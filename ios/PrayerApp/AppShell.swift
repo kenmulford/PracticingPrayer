@@ -29,7 +29,7 @@ struct AppShell: View {
                     Button("Try Again") {
                         Task { await services.open() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
                 }
                 .pageColor()
@@ -117,9 +117,13 @@ struct AppShell: View {
             initial: true
         ) { _, ready in
             guard ready else { return }
-            NotificationTapHandler.shared.hasPendingTap = false
-            notifiedPrayers = NotificationTapHandler.recentlyNotifiedPrayers(database: services.database)
-            showsPrayerTimeAlert = !notifiedPrayers.isEmpty
+            let tap = NotificationTapHandler.shared
+            tap.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
+            // Not `.task(id:)` on the pending flag: taking the tap clears it, which would cancel the task.
+            Task {
+                notifiedPrayers = await tap.prayersToOffer(services)
+                showsPrayerTimeAlert = !notifiedPrayers.isEmpty
+            }
         }
         .alert("Prayer Time", isPresented: $showsPrayerTimeAlert) {
             Button("Cancel", role: .cancel) {}
@@ -130,10 +134,13 @@ struct AppShell: View {
         } message: {
             Text("Would you like to pray for your recently notified prayers now?")
         }
-        .alert("Restore Failed", isPresented: Bindable(services).restoreFailed) {
+        .alert(
+            "Restore Failed", isPresented: Bindable(services).showsRestoreFailure,
+            presenting: services.restoreFailure
+        ) { _ in
             Button("OK") {}
-        } message: {
-            Text("Your data wasn't changed. Restart the app and try again.")
+        } message: { failure in
+            Text(failure.message)
         }
         .alert(
             "Restore Complete", isPresented: Bindable(services).showsRestoreCompletion,
@@ -141,12 +148,7 @@ struct AppShell: View {
         ) { _ in
             Button("OK") {}
         } message: { completion in
-            switch completion {
-            case .everything:
-                Text("Everything in this backup was restored.")
-            case .protectedCardsLeftOut:
-                Text("The protected cards in this backup weren't restored. To include them, restore it again with the passphrase.")
-            }
+            Text(completion.message)
         }
         .task(id: isReadyForNotificationPrompt) {
             guard isReadyForNotificationPrompt else { return }
@@ -201,6 +203,7 @@ struct AppShell: View {
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
         services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
+            && !NotificationTapHandler.shared.holdsImports
             && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
     }
 

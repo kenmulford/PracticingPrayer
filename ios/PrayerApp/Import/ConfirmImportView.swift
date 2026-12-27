@@ -49,10 +49,15 @@ struct ConfirmImportView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer()
-            Button("Add") { model.addBack(id: entry.id) }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Add \(entry.title)")
-                .accessibilityIdentifier("ConfirmImport_AddBack")
+            Button { model.addBack(id: entry.id) } label: {
+                Text("Add")
+                    // Trailing keeps the word where the row's edge is.
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Add \(entry.title)")
+            .accessibilityIdentifier("ConfirmImport_AddBack")
         }
     }
 }

@@ -25,6 +25,26 @@ private func withEditor(_ body: (PrayerDatabase) async throws -> Void) async thr
     try await body(database)
 }
 
+private struct ReconcileFailure: Error {}
+
+@MainActor
+private func newEditor(
+    _ database: PrayerDatabase, prayerId: Int64? = nil, reminders: RecordingReconciler
+) -> PrayerEditorModel {
+    let model = PrayerEditorModel(prayerId: prayerId, cardId: prayerId == nil ? 2 : nil, cardTitle: "Card",
+        database: database, preferences: testPreferences, reminders: reminders)
+    model.load()
+    return model
+}
+
+private func allPrayers(_ database: PrayerDatabase) throws -> [PrayerListItem] {
+    try PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: true)
+}
+
+private func daysAgo(_ days: Int) throws -> Date {
+    try #require(Calendar.current.date(byAdding: .day, value: -days, to: Calendar.current.startOfDay(for: .now)))
+}
+
 @MainActor
 @Suite struct PrayerEditorModelTests {
     @Test func newWithoutCardCannotSave() async throws {
@@ -122,6 +142,187 @@ private func withEditor(_ body: (PrayerDatabase) async throws -> Void) async thr
             #expect(!(await model.save()))
             #expect(model.alert != nil)
             #expect(model.title == "failedSaveKeepsEntries")
+        }
+    }
+
+    @Test func `A retry stores every current value`() async throws {
+        try await withEditor { database in
+            let tags = TagStore(database: database)
+            let first = try tags.createTag(name: "retryFirst", color: "#336699", now: .now)
+            let second = try tags.createTag(name: "retrySecond", color: "#993366", now: .now)
+            let before = try allPrayers(database).count
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, reminders: reconciler)
+            model.title = "retryOld"
+            model.details = "old"
+            model.tagIds = [first.id]
+            model.remindMe = true
+            model.frequency = .daily
+            #expect(!(await model.save()))
+
+            model.selectCard(id: 3, title: "Fixture Card 2")
+            model.title = "retryNew"
+            model.details = "new"
+            model.tagIds = [second.id]
+            model.frequency = .weekly
+            model.dayOfWeek = 3
+            model.reminderTime = try #require(
+                Calendar.current.date(bySettingHour: 6, minute: 45, second: 0, of: .now))
+            reconciler.error = nil
+            #expect(await model.save())
+
+            let items = try allPrayers(database)
+            #expect(items.count == before + 1)
+            let item = try #require(items.first { $0.record.title == "retryNew" })
+            #expect(item.record.prayerCardId == 3)
+            #expect(item.record.details == "new")
+            #expect(item.tagIds == [second.id])
+            #expect(item.record.canNotify)
+            #expect(item.record.prayerFrequency == .weekly)
+            #expect(item.record.notifyDayOfWeek == 3)
+            #expect(item.record.notifyHour == 6)
+            #expect(item.record.notifyMinute == 45)
+        }
+    }
+
+    @Test func `A retry stores Answered turned on, and then its new date`() async throws {
+        try await withEditor { database in
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, reminders: reconciler)
+            model.title = "retryAnsweredDate"
+            #expect(!(await model.save()))
+
+            model.isAnswered = true
+            model.answeredOn = try daysAgo(3)
+            #expect(!(await model.save()))
+            var record = try #require(allPrayers(database).first { $0.record.title == "retryAnsweredDate" }).record
+            #expect(record.isAnswered)
+            #expect(record.answeredAtTicks == (try daysAgo(3)).ticks)
+
+            model.answeredOn = try daysAgo(1)
+            reconciler.error = nil
+            #expect(await model.save())
+            record = try #require(allPrayers(database).first { $0.record.title == "retryAnsweredDate" }).record
+            #expect(record.isAnswered)
+            #expect(record.answeredAtTicks == (try daysAgo(1)).ticks)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A retry with Answered off makes the prayer active`(isExisting: Bool) async throws {
+        try await withEditor { database in
+            let title = "retryAnsweredOff"
+            let existing = isExisting
+                ? try PrayerStore(database: database).create(PrayerDraft(prayerCardId: 2, title: title), now: .now)
+                : nil
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, prayerId: existing, reminders: reconciler)
+            model.title = title
+            model.isAnswered = true
+            #expect(!(await model.save()))
+
+            model.isAnswered = false
+            reconciler.error = nil
+            #expect(await model.save())
+            let record = try #require(allPrayers(database).first { $0.record.title == title }).record
+            #expect(!record.isAnswered)
+            #expect(record.answeredAtTicks == nil)
+        }
+    }
+
+    @Test func `A retry stores cleared details, tags and reminder`() async throws {
+        try await withEditor { database in
+            let tag = try TagStore(database: database).createTag(name: "retryCleared", color: "#336699", now: .now)
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, reminders: reconciler)
+            model.title = "retryCleared"
+            model.details = "notes"
+            model.tagIds = [tag.id]
+            model.remindMe = true
+            #expect(!(await model.save()))
+
+            model.details = ""
+            model.tagIds = []
+            model.remindMe = false
+            reconciler.error = nil
+            #expect(await model.save())
+            let item = try #require(allPrayers(database).first { $0.record.title == "retryCleared" })
+            #expect(item.record.details == nil)
+            #expect(item.tagIds.isEmpty)
+            #expect(!item.record.canNotify)
+        }
+    }
+
+    @Test func `Repeated failed saves leave one prayer`() async throws {
+        try await withEditor { database in
+            let before = try allPrayers(database).count
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, reminders: reconciler)
+            for title in ["repeatedOne", "repeatedTwo", "repeatedThree"] {
+                model.alert = nil
+                model.title = title
+                #expect(!(await model.save()))
+                #expect(model.alert != nil)
+                #expect(model.title == title)
+            }
+            let items = try allPrayers(database)
+            #expect(items.count == before + 1)
+            #expect(items.contains { $0.record.title == "repeatedThree" })
+        }
+    }
+
+    @Test func `A title emptied after a failed save leaves the prayer unchanged`() async throws {
+        try await withEditor { database in
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, reminders: reconciler)
+            model.title = "emptiedTitle"
+            #expect(!(await model.save()))
+            let created = try #require(allPrayers(database).first { $0.record.title == "emptiedTitle" })
+
+            model.title = "  "
+            reconciler.error = nil
+            #expect(!model.canSave)
+            #expect(!(await model.save()))
+            #expect(!(await model.saveAndAddAnother()))
+            #expect(try allPrayers(database).first { $0.record.id == created.record.id } == created)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `Save and Add Another after a failure updates the created prayer`(failedOnAddAnother: Bool) async throws {
+        try await withEditor { database in
+            let before = try allPrayers(database).count
+            let reconciler = RecordingReconciler()
+            reconciler.error = ReconcileFailure()
+            let model = newEditor(database, reminders: reconciler)
+            model.title = "addAnotherOld"
+            model.isAnswered = true
+            if failedOnAddAnother {
+                #expect(!(await model.saveAndAddAnother()))
+            } else {
+                #expect(!(await model.save()))
+            }
+
+            model.title = "addAnotherNew"
+            reconciler.error = nil
+            #expect(await model.saveAndAddAnother())
+            #expect(try allPrayers(database).count == before + 1)
+            #expect(model.title == "")
+            #expect(!model.isAnswered)
+            #expect(model.cardId == 2)
+
+            model.title = "addAnotherNext"
+            #expect(await model.save())
+            let items = try allPrayers(database)
+            #expect(items.count == before + 2)
+            #expect(items.first { $0.record.title == "addAnotherNew" }?.record.isAnswered == true)
+            #expect(items.first { $0.record.title == "addAnotherNext" }?.record.isAnswered == false)
         }
     }
 

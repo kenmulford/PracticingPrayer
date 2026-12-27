@@ -68,7 +68,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
         try await withDatabase { database in
             let model = CollectionEditorModel(database: database, collection: nil)
             model.name = " Ministry "
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             let saved = try CollectionStore(database: database).collections().first { $0.name == "Ministry" }
             #expect(saved != nil)
             #expect(saved?.protectAllCards == false)
@@ -80,7 +80,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
             _ = try CollectionStore(database: database).create(name: "Family", now: .now)
             let model = CollectionEditorModel(database: database, collection: nil)
             model.name = "Family"
-            #expect(!model.save())
+            #expect(!model.save(reconcile: {}))
             #expect(model.alert == .duplicateName("Family"))
             #expect(model.name == "Family")
         }
@@ -94,7 +94,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
             let box = editing ? try store.create(name: "Home", now: .now) : nil
             let model = CollectionEditorModel(database: database, collection: box)
             model.name = "Family"
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             #expect(model.alert == nil)
             let saved = try store.collections()
             #expect(saved.first { $0.id == hidden }?.name == "Family 2")
@@ -109,7 +109,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
             let before = try store.collections()
             let model = CollectionEditorModel(database: database, collection: nil)
             model.name = "Family"
-            #expect(!model.save(isSessionUnlocked: true))
+            #expect(!model.save(isSessionUnlocked: true, reconcile: {}))
             #expect(model.alert == .duplicateName("Family"))
             #expect(try store.collections() == before)
         }
@@ -123,11 +123,57 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
             model.name = "After"
             model.protectAllCards = true
             model.protectionMode = .hidden
-            #expect(model.save())
+            #expect(model.save(reconcile: {}))
             let saved = try store.collections().first { $0.id == box.id }
             #expect(saved?.name == "After")
             #expect(saved?.protectAllCards == true)
             #expect(saved?.cardProtectionMode == .hidden)
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func `A save that protects a collection's cards rebuilds their reminders`(mode: CardProtectionMode) async throws {
+        try await withReminders { harness in
+            let id = try makeCollection("Collection Reminder", .unprotected, in: harness.database)
+            try harness.mutations.move(id: 2, toBox: id, now: .now, ownerVerified: false)
+            let box = try #require(try CollectionStore(database: harness.database).collections().first { $0.id == id })
+            let model = CollectionEditorModel(database: harness.database, collection: box)
+            model.protectAllCards = true
+            model.protectionMode = mode
+
+            let count = try await harness.rebuilds { reconcile in
+                let saved = model.save(reconcile: reconcile)
+                #expect(saved)
+            }
+
+            #expect(count == 1)
+            #expect(harness.pendingBodies == [ReminderScheduler.protectedBody])
+        }
+    }
+
+    @Test func `A refused or failed collection save starts no rebuild`() async throws {
+        try await withReminders { harness in
+            let locked = try await harness.protectCard()
+            let store = CollectionStore(database: harness.database)
+            let box = try #require(try store.collections().first { $0.id == locked })
+            let lowering = CollectionEditorModel(database: harness.database, collection: box)
+            lowering.protectAllCards = false
+            let duplicate = CollectionEditorModel(database: harness.database, collection: nil)
+            duplicate.name = box.name
+
+            let refused = try await harness.rebuilds { reconcile in
+                let lowered = lowering.save(reconcile: reconcile)
+                let created = duplicate.save(isSessionUnlocked: true, reconcile: reconcile)
+                #expect(!lowered && !created)
+            }
+            try harness.failWrites()
+            let failed = try await harness.rebuilds { reconcile in
+                let saved = lowering.save(ownerVerified: true, reconcile: reconcile)
+                #expect(!saved)
+            }
+
+            #expect(refused == 0)
+            #expect(failed == 0)
         }
     }
 

@@ -11,7 +11,8 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
     var leadingWidth: CGFloat?
     /// What each column adds to the system's 16 pt margin beside the fold.
     var foldMargin: CGFloat = 0
-    /// The system's style can lay the list over the open prayer, across a Duo's fold. iPad keeps that style.
+    /// The system's style can lay the list over the open prayer, across a Duo's fold or on an iPad held tall.
+    /// A wide iPad keeps that style.
     var isBalanced = false
 
     static func pick(
@@ -20,7 +21,16 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
         // A phone before its fold is read too: unfolding widens the window first, and a system-style split view
         // shown then stays over the prayer after the style changes.
         var split = PrayersSplit(isBalanced: idiom == .phone)
-        guard let fold else { return split }
+        guard let fold else {
+            // The system hides the list of a window that is taller than wide, however wide it is.
+            if size.height > size.width,
+                FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: nil).arrangement
+                    == .twoColumns
+            {
+                (split.leadingWidth, split.isBalanced) = (TagsColumns().leadingWidth, true)
+            }
+            return split
+        }
         switch FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: fold).arrangement {
         case .splitAboveAndBelow:
             split.arrangement = .aboveAndBelow
@@ -37,7 +47,8 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
 
     func rebuilds(_ shown: PrayersSplit?) -> Bool {
         guard let shown else { return false }
-        return arrangement != shown.arrangement
+        // The style is chosen with an `if`, so a change of it rebuilds the split view too.
+        return arrangement != shown.arrangement || isBalanced != shown.isBalanced
     }
 }
 
@@ -54,8 +65,12 @@ struct PrayersView: View {
     @State private var geometry: FoldGeometry?
     // Nil until the first geometry, so no layout is built to be swapped at once.
     @State private var split: PrayersSplit?
+    // The split view's identity, so a new value builds it again.
+    @State private var unfolds = 0
     // Above the choice of layouts, so each side comes back where it was.
     @State private var scrollPlaces = ScrollPlaces()
+    // Above the choice of layouts too, so a rebuilt card or tag page is narrowed as it was.
+    @State private var pageFilters: [PathPage<PrayersRoute>: PageFilters] = [:]
     @State private var segment: PrayerSegment = .active
     @State private var searchText = ""
     @State private var selectedTagIds: Set<Int64> = []
@@ -90,7 +105,7 @@ struct PrayersView: View {
         ZStack {
             if let split {
                 switch split.arrangement {
-                case .columns: columns(split)
+                case .columns: columns(split).id(unfolds)
                 case .stack: oneColumn
                 case .aboveAndBelow: halfFolded
                 }
@@ -102,6 +117,7 @@ struct PrayersView: View {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
+                .onUnfold(keeping: scrollPlaces, rebuilding: $unfolds)
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
@@ -114,7 +130,8 @@ struct PrayersView: View {
         // Above the choice of layouts, so folding a Duo keeps the typed text.
         .foldSheet(item: $editingPrayer, onDismiss: reload) { target in
             PrayerEditorView(
-                prayerId: target.prayerId, database: services.database, isSessionUnlocked: isSessionUnlocked
+                prayerId: target.prayerId, database: services.database, reminders: services.reminders,
+                isSessionUnlocked: isSessionUnlocked
             ) { outcome in
                 if outcome == .deleted, let id = target.prayerId { deselect(id) }
             }
@@ -129,6 +146,7 @@ struct PrayersView: View {
             path = []
             showPlace()
         }
+        .onChange(of: path) { pageFilters = pageFilters.pruned(to: path) }
     }
 
     private func arrange(_ picked: PrayersSplit) {
@@ -272,16 +290,23 @@ struct PrayersView: View {
                 prayerId: id, cardRoute: PrayersRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
                 onChange: reload, onClose: { closeDetail(route) })
         case .card(let id):
-            CardDetailView(
-                cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload,
-                onClose: { closeDetail(route) })
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
+                CardDetailView(
+                    cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload,
+                    onClose: { closeDetail(route) }, keptFilter: filters.card)
+            }
         case .tagPrayers(let id):
-            TagPrayersView(
-                tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:), prayerRoute: PrayersRoute.prayer(id:),
-                onChange: {
-                    reloadTags()
-                    reload()
-                })
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
+                TagPrayersView(
+                    tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:),
+                    prayerRoute: PrayersRoute.prayer(id:),
+                    onChange: {
+                        reloadTags()
+                        reload()
+                    }, keptFilter: filters.tag,
+                    hasLargeTitle: showsLargeTagTitles(
+                        horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold))
+            }
         }
     }
 
@@ -314,7 +339,7 @@ struct PrayersView: View {
                 Label("Can't Load Prayers", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let items) where items.isEmpty:

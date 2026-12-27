@@ -72,8 +72,16 @@ private func record(
         createdAtTicks: createdAt.ticks, updatedAtTicks: createdAt.ticks)
 }
 
+private func requests(_ r: PrayerRequestRecord, hour: Int = 9, minute: Int = 0, now: Date) throws -> [ReminderRequest] {
+    try ReminderTrigger.requests(for: r, hour: hour, minute: minute, now: now, calendar: calendar)
+}
+
 private func request(_ r: PrayerRequestRecord, hour: Int = 9, minute: Int = 0, now: Date) throws -> ReminderRequest? {
-    try ReminderTrigger.request(for: r, hour: hour, minute: minute, now: now, calendar: calendar)
+    try requests(r, hour: hour, minute: minute, now: now).first
+}
+
+private func monthlyOnDay(_ day: Int) -> String {
+    "UPDATE PrayerRequest SET PrayerFrequency = \(PrayerFrequency.monthly.rawValue), NotifyDayOfMonth = \(day)"
 }
 
 private func insertNotifying(_ database: PrayerDatabase, count: Int) throws {
@@ -145,6 +153,141 @@ private func scheduler(
         #expect(result.repeats)
         let explicit = try #require(try request(record(frequency: .monthly, dayOfMonth: 5), now: date(2026, 10, 28)))
         #expect(explicit.dateComponents.day == 5)
+    }
+
+    @Test func `Day 31 monthly prayer also fires on the last day of each shorter month`() throws {
+        let result = try requests(record(id: 7, frequency: .monthly, dayOfMonth: 31), hour: 7, minute: 30, now: date(2026, 10, 28))
+        #expect(result.map(\.identifier) == ["monthly_7", "monthly_7_2", "monthly_7_4", "monthly_7_6", "monthly_7_9", "monthly_7_11"])
+        #expect(result.map(\.dateComponents) == [
+            DateComponents(day: 31, hour: 7, minute: 30),
+            DateComponents(year: 2027, month: 2, day: 28, hour: 7, minute: 30),
+            DateComponents(month: 4, day: 30, hour: 7, minute: 30),
+            DateComponents(month: 6, day: 30, hour: 7, minute: 30),
+            DateComponents(month: 9, day: 30, hour: 7, minute: 30),
+            DateComponents(month: 11, day: 30, hour: 7, minute: 30),
+        ])
+        #expect(result.map(\.repeats) == [true, false, true, true, true, true])
+        #expect(result.allSatisfy { $0.title == "Practicing Prayer" && $0.body == "Heal" })
+    }
+
+    @Test(arguments: [
+        (day: 28, now: date(2026, 10, 28), count: 1, february: nil as Int?),
+        (day: 29, now: date(2026, 10, 28), count: 2, february: 28),
+        (day: 29, now: date(2027, 10, 28), count: 1, february: nil),
+        (day: 30, now: date(2026, 10, 28), count: 2, february: 28),
+        (day: 30, now: date(2027, 10, 28), count: 2, february: 29),
+        (day: 31, now: date(2026, 10, 28), count: 6, february: 28),
+        (day: 31, now: date(2027, 10, 28), count: 6, february: 29),
+    ])
+    func `Reminder count and February day follow the prayer's day`(day: Int, now: Date, count: Int, february: Int?) throws {
+        let chosen = record(frequency: .monthly, dayOfMonth: day)
+        let createdOnDay = record(frequency: .monthly, dayOfMonth: 0, createdAt: date(2026, 8, day, 8))
+        for r in [chosen, createdOnDay] {
+            let result = try requests(r, now: now)
+            #expect(result.count == count)
+            #expect(result.first?.identifier == "monthly_1")
+            #expect(result.first { $0.identifier == "monthly_1_2" }?.dateComponents.day == february)
+        }
+    }
+
+    @Test(arguments: [
+        (now: date(2027, 2, 28, 8, 59), year: 2027, day: 28),
+        (now: date(2027, 2, 28, 9), year: 2028, day: 29),
+        (now: date(2028, 2, 29, 10), year: 2029, day: 28),
+    ])
+    func `February reminder is dated for the next February still ahead`(now: Date, year: Int, day: Int) throws {
+        let result = try requests(record(frequency: .monthly, dayOfMonth: 31), now: now)
+        let february = try #require(result.first { $0.identifier == "monthly_1_2" })
+        #expect(february.dateComponents == DateComponents(year: year, month: 2, day: day, hour: 9, minute: 0))
+        #expect(february.repeats == false)
+    }
+
+    @Test(arguments: [PrayerFrequency.daily, .weekly, .yearly, .oneTime])
+    func `Only monthly prayers get added reminders`(frequency: PrayerFrequency) throws {
+        let r = record(frequency: frequency, dayOfMonth: 31, notifyDate: date(2026, 12, 31))
+        #expect(try requests(r, now: date(2026, 10, 28)).map(\.identifier) == ["1"])
+    }
+
+    @Test(arguments: [date(2026, 10, 1, 8), date(2027, 3, 1, 8)])
+    func `Day 31 prayer is recently notified after the last day of a shorter month`(now: Date) throws {
+        let r = record(frequency: .monthly, dayOfMonth: 31, createdAt: date(2026, 8, 31, 8))
+        let ids = try ReminderTrigger.recentlyNotifiedIds(
+            [r], defaultHour: 9, defaultMinute: 0, now: now, calendar: calendar)
+        #expect(ids == [1])
+    }
+
+    private func withDay31Prayer(
+        _ setup: [String] = [], _ body: (PrayerDatabase, AppPreferences, Int64) async throws -> Void
+    ) async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                try insertNotifying(database, count: 1)
+                try await database.dbQueue.write { db in
+                    for sql in [monthlyOnDay(31)] + setup { try db.execute(sql: sql) }
+                }
+                let id = try await database.dbQueue.read { try Int64.fetchOne($0, sql: "SELECT Id FROM PrayerRequest") }
+                try await body(database, preferences, try #require(id))
+            }
+        }
+    }
+
+    private func day31Identifiers(_ id: Int64) -> Set<String> {
+        Set(["", "_2", "_4", "_6", "_9", "_11"].map { "monthly_\(id)\($0)" })
+    }
+
+    @Test func `Pending identifiers include the added reminders`() async throws {
+        try await withDay31Prayer { database, preferences, id in
+            let center = FakeReminderCenter()
+            let s = scheduler(database, preferences, center)
+            let now = date(2026, 10, 28)
+            let derived = try await s.pendingIdentifiers(now: now)
+            try await s.reconcile(now: now)
+            #expect(derived == day31Identifiers(id))
+            #expect(Set(center.pending.map(\.identifier)) == day31Identifiers(id))
+        }
+    }
+
+    @Test func `Every reminder of a protected card has the generic body`() async throws {
+        try await withDay31Prayer(["UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1"]) { database, preferences, _ in
+            let center = FakeReminderCenter()
+            try await scheduler(database, preferences, center).reconcile(now: date(2026, 10, 28))
+            #expect(center.pending.map(\.body) == Array(repeating: ReminderScheduler.protectedBody, count: 6))
+        }
+    }
+
+    @Test func `A rejected reminder is logged and the others are still scheduled`() async throws {
+        try await withDay31Prayer { database, preferences, id in
+            let center = FakeReminderCenter()
+            center.failingIdentifiers = ["monthly_\(id)_4"]
+            var messages: [String] = []
+            let s = ReminderScheduler(
+                database: database, preferences: preferences, center: center, calendar: calendar,
+                log: { messages.append($0) })
+            try await s.reconcile(now: date(2026, 10, 28))
+            #expect(Set(center.pending.map(\.identifier)) == day31Identifiers(id).subtracting(["monthly_\(id)_4"]))
+            #expect(messages.count == 1)
+            #expect(messages.first?.contains("monthly_\(id)_4") == true)
+        }
+    }
+
+    @Test func `Notifications off leaves no reminder and no pending identifier`() async throws {
+        try await withDay31Prayer { database, preferences, _ in
+            preferences.allowNotifications = false
+            let center = FakeReminderCenter()
+            let s = scheduler(database, preferences, center)
+            try await s.reconcile(now: date(2026, 10, 28))
+            #expect(center.pending.isEmpty)
+            #expect(try await s.pendingIdentifiers(now: date(2026, 10, 28)).isEmpty)
+        }
+    }
+
+    @Test(arguments: ["UPDATE PrayerRequest SET IsAnswered = 1", "UPDATE PrayerRequest SET CanNotify = 0"])
+    func `Answered or silenced day 31 prayer gets nothing`(setup: String) async throws {
+        try await withDay31Prayer([setup]) { database, preferences, _ in
+            let center = FakeReminderCenter()
+            try await scheduler(database, preferences, center).reconcile(now: date(2026, 10, 28))
+            #expect(center.pending.isEmpty)
+        }
     }
 
     @Test func yearlyFiresAtNextAnniversary() throws {
@@ -255,6 +398,59 @@ private func scheduler(
                 #expect(try tagRows(database, tag: 6).isEmpty)
             }
         }
+    }
+
+    @Test func `A prayer prayed since its reminder fired is not tagged again`() async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                try insertNotifying(database, count: 2)
+                let ids = try await database.dbQueue.read { try Int64.fetchAll($0, sql: "SELECT Id FROM PrayerRequest ORDER BY Id") }
+                let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
+                let recorder = PrayerInteractionRecorder(database: database)
+                try recorder.recordPrayed(prayerIds: [ids[0]], now: date(2025, 3, 1, 10))
+                try recorder.recordPrayed(prayerIds: [ids[1]], now: date(2025, 3, 1, 8))
+                let s = scheduler(database, preferences, FakeReminderCenter())
+
+                try await s.reconcile(now: date(2025, 3, 1, 12))
+                #expect(try tagRows(database, tag: tag) == [ids[1]])
+
+                try await s.reconcile(now: date(2025, 3, 2, 12))
+                #expect(try tagRows(database, tag: tag) == ids)
+            }
+        }
+    }
+
+    @Test func `Only the 64 reminders that fire soonest are left pending`() async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                try insertNotifying(database, count: 45)
+                let ids = try await database.dbQueue.read { try Int64.fetchAll($0, sql: "SELECT Id FROM PrayerRequest ORDER BY Id") }
+                let monthly = ids.prefix(5)
+                try await database.dbQueue.write {
+                    try $0.execute(sql: monthlyOnDay(31) + " WHERE Id <= ?", arguments: [monthly.last])
+                }
+                let center = FakeReminderCenter()
+                let s = scheduler(database, preferences, center)
+                let now = date(2026, 10, 28, 12)
+
+                try await s.reconcile(now: now)
+
+                let pending = Set(center.pending.map(\.identifier))
+                let soonest = Set(
+                    ids.dropFirst(5).map { "\($0)" }
+                        + monthly.flatMap { id in ["", "_11", "_2", "_4"].map { "monthly_\(id)\($0)" } })
+                #expect(pending.count == 64)
+                #expect(pending.isSuperset(of: soonest))
+                // The four places left go to June 30, which comes before September 30.
+                #expect(pending.subtracting(soonest).allSatisfy { $0.hasSuffix("_6") })
+                #expect(try await s.pendingIdentifiers(now: now) == pending)
+            }
+        }
+    }
+
+    @Test func `A day a month lacks is not the next fire of a repeating reminder`() throws {
+        let main = try #require(try request(record(frequency: .monthly, dayOfMonth: 31), now: date(2027, 2, 1)))
+        #expect(ReminderTrigger.nextFire(main, after: date(2027, 2, 1), calendar: calendar) == date(2027, 3, 31, 9))
     }
 
     @Test func oneFailureDoesNotStopOthers() async throws {

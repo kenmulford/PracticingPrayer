@@ -33,6 +33,17 @@ nonisolated struct FoldLayout: Equatable, Sendable {
             else { openTallRule ?? bySize }
         return FoldLayout(arrangement: arrangement, fold: fold)
     }
+
+    static func isBesideFold(horizontalSizeClass: UserInterfaceSizeClass?, fold: Fold?) -> Bool {
+        horizontalSizeClass == .regular && fold?.runsTopToBottom == true
+    }
+
+    /// `wasBesideFold` is nil on the first reading of the window, which is a launch and not an unfold. A half folded
+    /// unfold shows its columns right as they are, and a rebuild there has left the page's search, which the system
+    /// moves beside the tabs, stuck open over the page with the tab bar collapsed.
+    static func rebuildsColumns(wasBesideFold: Bool?, isBesideFold: Bool, isHalfFolded: Bool) -> Bool {
+        wasBesideFold == false && isBesideFold && !isHalfFolded
+    }
 }
 
 nonisolated struct FoldGeometry: Equatable {
@@ -66,6 +77,89 @@ private struct FoldLayoutReader: ViewModifier {
         content
             .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
             .onChange(of: layout, initial: true) { action($1) }
+    }
+}
+
+private struct UnfoldReader: ViewModifier {
+    let places: ScrollPlaces
+    @Binding var unfolds: Int
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var geometry: FoldGeometry?
+    @State private var wasBesideFold: Bool?
+
+    private struct Reading: Equatable {
+        let geometry: FoldGeometry?
+        let isBesideFold: Bool
+    }
+
+    private var reading: Reading {
+        Reading(
+            geometry: geometry,
+            isBesideFold: FoldLayout.isBesideFold(horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold))
+    }
+
+    func body(content: Content) -> some View {
+        let reading = reading
+        return content
+            .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
+            .task(id: reading) {
+                guard reading.geometry != nil else { return }
+                // An unfolding window goes on changing, and a newer reading cancels this wait.
+                if wasBesideFold != nil {
+                    guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                }
+                if FoldLayout.rebuildsColumns(
+                    wasBesideFold: wasBesideFold, isBesideFold: reading.isBesideFold,
+                    isHalfFolded: reading.geometry?.fold?.isHalfFolded == true)
+                {
+                    places.keep()
+                    unfolds += 1
+                }
+                wasBesideFold = reading.isBesideFold
+            }
+    }
+}
+
+/// One page of a screen's path, which can hold the same card's or tag's page twice.
+struct PathPage<Route: Hashable>: Hashable {
+    let route: Route
+    let occurrence: Int
+}
+
+struct PageFilters {
+    var card = CardDetailFilter()
+    var tag = TagPrayersFilter()
+}
+
+/// A card or tag page of a path, narrowed by what `filters` holds for it. The screen holds `filters` above its
+/// choice of layouts, so a rebuilt page is narrowed as it was.
+struct FilteredPage<Route: Hashable, Content: View>: View {
+    @Binding private var filters: [PathPage<Route>: PageFilters]
+    // Kept from the push, so a second page of its route starts with its own filter.
+    @State private var occurrence: Int
+    private let route: Route
+    private let content: (Binding<PageFilters>) -> Content
+
+    init(
+        _ route: Route, in path: [Route], filters: Binding<[PathPage<Route>: PageFilters]>,
+        @ViewBuilder content: @escaping (Binding<PageFilters>) -> Content
+    ) {
+        _filters = filters
+        self.route = route
+        self.content = content
+        occurrence = path.count { $0 == route } - 1
+    }
+
+    var body: some View {
+        let page = PathPage(route: route, occurrence: occurrence)
+        content(Binding(get: { filters[page] ?? PageFilters() }, set: { filters[page] = $0 }))
+    }
+}
+
+extension Dictionary {
+    /// Without the filters of the pages that `path` no longer holds.
+    func pruned<Route>(to path: [Route]) -> Self where Key == PathPage<Route>, Value == PageFilters {
+        filter { page, _ in path.count { $0 == page.route } > page.occurrence }
     }
 }
 
@@ -129,6 +223,14 @@ extension View {
         openTallRule: FoldLayout.Arrangement? = nil, action: @escaping (FoldLayout) -> Void
     ) -> some View {
         modifier(FoldLayoutReader(openTallRule: openTallRule, action: action))
+    }
+
+    /// Builds a split view again once the window has settled after opening flat into two columns at a top to bottom
+    /// fold, by counting up `unfolds`, the split view's identity. One shown while the window is still changing can
+    /// leave its list over the open page, whatever its style and column visibility. Its lists keep their place in
+    /// `places`. Attach to the view that positions the content.
+    func onUnfold(keeping places: ScrollPlaces, rebuilding unfolds: Binding<Int>) -> some View {
+        modifier(UnfoldReader(places: places, unfolds: unfolds))
     }
 
     /// A sheet that sits on the trailing side of a top to bottom fold, and elsewhere where the system puts it.

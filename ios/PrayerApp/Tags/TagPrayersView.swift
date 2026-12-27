@@ -1,6 +1,11 @@
 import PrayerKit
 import SwiftUI
 
+/// Tags and a tag's page take large titles only on iPad, which is a regular width with no fold.
+nonisolated func showsLargeTagTitles(horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?) -> Bool {
+    horizontalSizeClass == .regular && fold == nil
+}
+
 /// What a tag's page is narrowed to.
 struct TagPrayersFilter: Hashable {
     var segment: PrayerSegment = .active
@@ -19,6 +24,8 @@ struct TagPrayersView<Route: Hashable>: View {
     var keptFilter: Binding<TagPrayersFilter>?
     /// True beside or below the tags list, where the prayers are 600 pt wide at most.
     var isBesideTags = false
+    /// Read by the screen above any split view column, because a column's own width class is compact.
+    var hasLargeTitle = false
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
 
@@ -42,7 +49,8 @@ struct TagPrayersView<Route: Hashable>: View {
             .accessibilityIdentifier("TagPrayers_Root")
             .pageColor()
             .navigationTitle(tag?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(hasLargeTitle ? .large : .inline)
+            .background(LargeTitleRoom(isLarge: hasLargeTitle).ignoresSafeArea())
             .searchable(text: filter.searchText, prompt: Text("Search Prayers"))
             .safeAreaBar(edge: .top) {
                 Picker("Prayers", selection: filter.segment) {
@@ -132,7 +140,7 @@ struct TagPrayersView<Route: Hashable>: View {
                 Label("Can't Load Prayers", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let items) where items.isEmpty:

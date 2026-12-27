@@ -106,12 +106,13 @@ private struct DetailEditorSheetsModifier: ViewModifier {
         switch request {
         case .editPrayer(let id):
             PrayerEditorView(
-                prayerId: id, database: services.database, isSessionUnlocked: services.confidential.isUnlocked
+                prayerId: id, database: services.database, reminders: services.reminders,
+                isSessionUnlocked: services.confidential.isUnlocked
             ) { if $0 == .deleted { presenter.closePage() } }
         case .addPrayer(_, let card):
             PrayerEditorView(
                 prayerId: nil, cardId: card?.id, cardTitle: card?.title, database: services.database,
-                isSessionUnlocked: services.confidential.isUnlocked)
+                reminders: services.reminders, isSessionUnlocked: services.confidential.isUnlocked)
         case .editCard(_, let card):
             CardEditorView(
                 card: card, database: services.database, preferences: services.preferences,
