@@ -92,8 +92,30 @@ struct PrayersView: View {
         var tagIds: Set<Int64>
     }
 
-    private var isNarrowed: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selectedTagIds.isEmpty
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isNarrowed: Bool { isSearching || !selectedTagIds.isEmpty }
+
+    private var query: Query { Query(segment: segment, searchText: searchText, tagIds: selectedTagIds) }
+
+    /// The title of the empty message of a narrowed list. A tag filter on its own has no spelling to check.
+    static func emptyTitle(searchText: String, hasTagFilter: Bool) -> String {
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return hasTagFilter && !isSearching
+            ? String(localized: "No Matching Prayers") : PageSearchEmptyState.title(for: searchText)
+    }
+
+    private var emptyTitle: String {
+        Self.emptyTitle(searchText: searchText, hasTagFilter: !selectedTagIds.isEmpty)
+    }
+
+    private var resultText: String? {
+        guard case .success(let items)? = load else { return nil }
+        return ResultAnnouncement.text(
+            isNarrowed: isNarrowed, count: items.count, unit: .prayers, emptyTitle: emptyTitle,
+            tagNames: TagFilterMenu.selectedNames(selectedTagIds, in: tags))
     }
 
     private var picked: PrayersSplit? {
@@ -146,7 +168,8 @@ struct PrayersView: View {
             reload()
             reloadTags()
         }
-        .task(id: Query(segment: segment, searchText: searchText, tagIds: selectedTagIds)) { reload() }
+        .task(id: query) { reload() }
+        .announcesResult(resultText, for: query)
         .onChange(of: selection) {
             path = []
             showPlace()
@@ -348,8 +371,15 @@ struct PrayersView: View {
                     .prominentLabel()
             }
         case .success(let items) where items.isEmpty:
-            if isNarrowed {
+            if isSearching {
                 PageSearchEmptyState(text: searchText)
+            } else if !selectedTagIds.isEmpty {
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("No prayers have the selected tags.")
+                        .foregroundStyle(.secondaryText)
+                }
             } else {
                 switch segment {
                 case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")

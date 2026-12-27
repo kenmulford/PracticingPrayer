@@ -56,6 +56,18 @@ struct CardPickerView: View {
         .task(id: LoadKey(searchText: searchText, isCollectionListUnlocked: services.confidential.isUnlocked)) {
             await load()
         }
+        .announcesResult(resultText, for: trimmedSearchText)
+    }
+
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var resultText: String? {
+        guard case .loaded(let sections) = state else { return nil }
+        return ResultAnnouncement.text(
+            isNarrowed: !trimmedSearchText.isEmpty, count: sections.reduce(0) { $0 + $1.section.cards.count },
+            unit: .cards, emptyTitle: PageSearchEmptyState.title(for: searchText), tagNames: [])
     }
 
     private func list(_ visible: [PickerSection]) -> some View {

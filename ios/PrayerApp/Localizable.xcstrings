@@ -853,10 +853,16 @@
     "No Matching Cards" : {
 
     },
+    "No Matching Prayers" : {
+
+    },
     "No Prayer Cards" : {
 
     },
     "No Prayers" : {
+
+    },
+    "No prayers have the selected tags." : {
 
     },
     "No prayers yet" : {

@@ -81,13 +81,13 @@ extension View {
 struct PageSearchEmptyState: View {
     let text: String
 
-    private var title: LocalizedStringKey {
-        text.isEmpty ? "No Results" : "No Results for “\(text)”"
+    static func title(for text: String) -> String {
+        text.isEmpty ? String(localized: "No Results") : String(localized: "No Results for “\(text)”")
     }
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "magnifyingglass")
+            Label(Self.title(for: text), systemImage: "magnifyingglass")
         } description: {
             Text("Check the spelling or try a new search.")
                 .foregroundStyle(.secondaryText)
