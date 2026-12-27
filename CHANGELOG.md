@@ -2,6 +2,27 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Prayer Time and Sheets
+
+- #533 Ask for the owner check when moving, archiving or unarchiving a card lowers its protection
+- #534 Rebuild reminders after every change that protects a card, one rebuild at a time
+- #535 Say what to do when a restore lacks storage or can't add the protected cards
+- #536 Keep later edits when a new prayer was saved but its reminder failed
+- #537 Schedule the reminders again when Allow Notifications is turned back on
+- #538 Fire monthly reminders for day 29, 30 or 31 on the last day of shorter months
+- #539 Offer the right prayers after a tap on a reminder
+- #540 Show the Prayers list beside the prayer on iPad in portrait
+- #541 Show the open page beside its list after unfolding a Duo
+- #542 Show large Tags titles on iPad and the whole Collections title at the largest text size
+- #543 Move a Prayer Time session by card faces
+- #544 Say so when Prayer Time can't record a face, and record a face all or nothing
+- #545 Draw Prayer Time as a stack of index cards on iPhone and iPad
+- #546 Build Prayer Time's bars and completion screen as drawn on iPhone and iPad
+- #547 Lay out Prayer Time for every iPhone Duo state
+- #548 Update the Prayer Time and Auto Advance answers in Help
+- #549 Use the system X and checkmark in every sheet
+- #550 Make every remaining touch target at least 44 by 44 pt
+
 ## 2.0.0 Home, Cards and Tags
 
 - #499 Give card lists the prayer previews and last prayed date the index cards show
