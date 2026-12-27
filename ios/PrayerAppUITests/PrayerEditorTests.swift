@@ -63,13 +63,13 @@ final class PrayerEditorTests: XCTestCase {
         let (app, title) = try openPrayer("Fill")
         app.buttons["Edit Prayer"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Edit Prayer"].waitForExistence(timeout: 10), "editor missing")
-        XCTAssertEqual(app.textFields["PrayerEditor_Title"].value as? String, title)
+        XCTAssertEqual(app.textViews["PrayerEditor_Title"].value as? String, title)
     }
 
     func testEditSavePersistsTitle() throws {
         let (app, _) = try openPrayer("Save")
         app.buttons["Edit Prayer"].firstMatch.tap()
-        let field = app.textFields["PrayerEditor_Title"]
+        let field = app.textViews["PrayerEditor_Title"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "title field missing")
         field.tap()
         field.typeText(" Edited")

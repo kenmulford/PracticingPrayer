@@ -39,9 +39,12 @@ struct ChooseCollectionSheet: View {
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         if let selected { onStart(.collection(selected)) }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Start")
                     .disabled(selected == nil || !loader.isLoaded)
                     .accessibilityIdentifier("PrayerTimeScope_Start")
                 }

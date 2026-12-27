@@ -220,7 +220,7 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(newPrayer.waitForExistence(timeout: 20), "New Prayer is not in the toolbar")
         newPrayer.tap()
         XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10), "New Prayer editor missing")
-        XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
+        XCTAssertTrue(app.textViews["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
     }
 
     func testAddPrayerOnTheEmptyActiveListOpensTheEditor() throws {
@@ -232,7 +232,7 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5), "Add Prayer is not on the empty list")
         add.tap()
         XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10), "New Prayer editor missing")
-        XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
+        XCTAssertTrue(app.textViews["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
     }
 
     // MARK: - iPad (`Test iPad`)
@@ -487,7 +487,7 @@ final class PrayersListTests: XCTestCase {
         let newPrayer = app.buttons["New Prayer"].firstMatch
         XCTAssertTrue(newPrayer.waitForExistence(timeout: 20))
         newPrayer.tap()
-        let field = app.textFields["PrayerEditor_Title"]
+        let field = app.textViews["PrayerEditor_Title"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "editor missing")
         field.typeText("Typed")
 

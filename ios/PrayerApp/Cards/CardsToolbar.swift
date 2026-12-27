@@ -128,7 +128,14 @@ struct CollectionCardsToolbar: ToolbarContent {
 
     private var doneItem: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
-            Button("Done", role: .confirm, action: select.done).disabled(select.isWorking)
+            Button(role: .confirm, action: select.done) {
+                if select.isWorking {
+                    Text("Done")
+                } else {
+                    Text("Done").prominentLabel()
+                }
+            }
+            .disabled(select.isWorking)
         }
     }
 

@@ -1331,6 +1331,138 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    /// The colors drawn where a sheet's trailing bar button has its symbol or title.
+    private func trailingButtonColors(in window: UIWindow) throws -> Set<String> {
+        let bar = try #require(controllers(UINavigationController.self, in: window).first).navigationBar
+        let frame = bar.convert(bar.bounds, to: window)
+        let symbol = CGRect(x: frame.maxX - 50, y: frame.minY + 10, width: 24, height: 24)
+        return try colors(in: snapshot(window), symbol)
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [false, true])
+    func `A confirm button's checkmark is black on the dark accent only while enabled`(
+        style: UIUserInterfaceStyle, isEnabled: Bool
+    ) async throws {
+        try await withLibrary { services, library in
+            let tags = try TagStore(database: services.database).tags(isSessionUnlocked: false).map(\.tag)
+            // A new tag has no name, so its Save is disabled.
+            let tag = isEnabled ? try #require(tags.first { $0.id == library.tag }) : nil
+            let window = try await show(
+                TagEditorView(database: services.database, tag: tag), services, style: style)
+            defer { close(window) }
+
+            let drawn = try trailingButtonColors(in: window)
+
+            if !isEnabled {
+                #expect(!drawn.contains(RowColors(style).accent), "\(drawn.sorted())")
+                if style == .dark { #expect(!drawn.contains("000000"), "\(drawn.sorted())") }
+            } else if style == .dark {
+                #expect(drawn.contains(where: isDark), "\(drawn.sorted())")
+            } else {
+                #expect(drawn.contains("FFFFFF"), "\(drawn.sorted())")
+            }
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `Select mode's Done is black on the dark accent`(style: UIUserInterfaceStyle) async throws {
+        try await withLibrary { services, library in
+            let window = try await show(
+                CollectionPage(box: library.box, isSelecting: true), services, style: style)
+            defer { close(window) }
+
+            let drawn = try trailingButtonColors(in: window)
+
+            if style == .dark {
+                #expect(drawn.contains(where: isDark), "\(drawn.sorted())")
+            } else {
+                #expect(drawn.contains("FFFFFF"), "\(drawn.sorted())")
+            }
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `The Settings Collections tile's folder is black in dark and white in light`(
+        style: UIUserInterfaceStyle
+    ) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(SettingsView(path: .constant([])), services, style: style)
+            defer { close(window) }
+            // Collections is under App Settings.
+            let row = try #require(rows(in: window).first)[1]
+            let image = snapshot(window)
+            let accent = RowColors(style).accent
+            var tile = CGRect.null
+            for y in stride(from: row.minY + 0.5, to: row.maxY, by: 1) {
+                for x in stride(from: row.minX + 0.5, to: row.minX + 80, by: 1)
+                where try hex(of: image, at: CGPoint(x: x, y: y)) == accent {
+                    tile = tile.union(CGRect(x: x, y: y, width: 0.5, height: 0.5))
+                }
+            }
+            try #require(tile.width > 20 && tile.height > 20, "\(tile)")
+
+            // Inside the tile's rounded corners, where only the folder differs from the accent.
+            let drawn = try colors(in: image, tile.insetBy(dx: 5, dy: 5).integral)
+
+            #expect(drawn.contains(style == .dark ? "000000" : "FFFFFF"), "\(drawn.sorted())")
+        }
+    }
+
+    // A closed Duo's window.
+    @Test(arguments: [false, true])
+    func `A collection picker reads its long name in full at the largest size`(isQuickAdd: Bool) async throws {
+        try await withLibrary { services, _ in
+            let database = services.database
+            let box = try makeCollection("Neighbours from the old street", .unprotected, in: database)
+            let card = try CardMutations(database: database, preferences: services.preferences)
+                .create(CardDraft(title: "Al", boxId: box), now: .now)
+            let view: AnyView
+            if isQuickAdd {
+                let model = QuickAddModel(database: database, preselectsSystemCard: false)
+                model.collectionId = box
+                view = AnyView(QuickAddView(database: database, model: model, title: "Quick Add") { EmptyView() })
+            } else {
+                view = AnyView(
+                    CardEditorView(card: card, database: database, preferences: services.preferences, onFinish: { _ in }))
+            }
+            let window = try await show(
+                view, services, width: 466, height: 1376, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+
+            let drawn = try frames.map { try words(in: image, $0) }
+
+            #expect(
+                drawn.contains { row in ["Collection", "Neighbours", "street"].allSatisfy(row.contains) }, "\(drawn)")
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `A chosen row's checkmark is the accent color`(style: UIUserInterfaceStyle) async throws {
+        try await withLibrary { services, library in
+            let collections = CollectionProtection.listed(
+                try CollectionStore(database: services.database).collections(), isSessionUnlocked: false)
+            let option = PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false)
+            for view in [
+                AnyView(
+                    NavigationStack {
+                        CardPickerView(
+                            database: services.database, selectedCardId: library.card, onSelect: { _, _ in })
+                    }),
+                AnyView(MoveToCollectionSheet(collections: collections, currentBoxId: library.box, select: { _ in })),
+                AnyView(List { ScopeOptionRow(option: option, isSelected: true, action: {}) }),
+            ] {
+                let window = try await show(view, services, style: style)
+                defer { close(window) }
+
+                let drawn = try rowColors(in: window)
+
+                #expect(drawn.filter { $0.contains(RowColors(style).accent) }.count == 1)
+            }
+        }
+    }
+
     private func tabs(in window: UIWindow) throws -> UITabBarController {
         try #require(controllers(UITabBarController.self, in: window).first)
     }

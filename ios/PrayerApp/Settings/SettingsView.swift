@@ -165,7 +165,8 @@ struct SettingsView: View {
     @ViewBuilder
     private func row(_ route: SettingsRoute, selection: Binding<SettingsRoute?>?) -> some View {
         let link = NavigationLink(value: route) {
-            SettingsRow(title: route.title, systemImage: route.systemImage, tint: route.tint)
+            SettingsRow(
+                title: route.title, systemImage: route.systemImage, tint: route.tint, symbolColor: route.symbolColor)
         }
         .accessibilityIdentifier("settings.row.\(route.identifier)")
         .tag(route)
@@ -238,6 +239,14 @@ private extension SettingsRoute {
         case .collections: Color.accentColor
         case .backup: Color(.systemBlue)
         case .help: Color(.systemPurple)
+        }
+    }
+
+    /// The accent is light in dark mode, where white on it is too faint.
+    var symbolColor: Color {
+        switch self {
+        case .collections: Color.onAccent
+        case .appSettings, .backup, .help, .about: Color.white
         }
     }
 }

@@ -44,9 +44,12 @@ struct SetPinSheet: View {
                         .accessibilityIdentifier("SetPin_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         Task { await flow.save(pin: pin) }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Save")
                     .disabled(!PinFallbackFlow.canSave(pin: pin, confirm: confirm))
                     .accessibilityIdentifier("SetPin_Save")
                 }

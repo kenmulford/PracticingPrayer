@@ -27,10 +27,14 @@ struct CardEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
+                    TextField(
+                        "Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
+                        .nameField($model.title)
                         .focused($titleFocused)
                         .accessibilityIdentifier("CardEditor_Title")
-                    Picker("Collection", selection: $model.boxId) {
+                    CollectionPicker(selection: $model.boxId) {
                         if let stored = model.storedSystemBox {
                             Text(verbatim: stored.name).tag(stored.id).disabled(true)
                         }
@@ -42,8 +46,15 @@ struct CardEditorView: View {
                             CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
                                 .tag(collection.id)
                         }
+                    } value: {
+                        if let stored = model.storedSystemBox, stored.id == model.boxId {
+                            Text(verbatim: stored.name)
+                        } else if let chosen = model.collections.first(where: { $0.id == model.boxId }) {
+                            CollectionNameLabel(name: chosen.name, isLocked: chosen.isLocked)
+                        } else if model.boxId == 0 {
+                            Text("Loose Cards")
+                        }
                     }
-                    .pickerStyle(.menu)
                     .pickerValueColor()
                     .accessibilityIdentifier("CardEditor_Collection")
                 }
@@ -94,7 +105,10 @@ struct CardEditorView: View {
                     .accessibilityIdentifier("CardEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm, action: save)
+                    Button(role: .confirm, action: save) {
+                        ConfirmSymbol()
+                    }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("CardEditor_Confirm")
                 }

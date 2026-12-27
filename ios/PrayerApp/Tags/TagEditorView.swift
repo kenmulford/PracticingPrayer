@@ -25,7 +25,11 @@ struct TagEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText))
+                    TextField(
+                        "Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
+                        .nameField($model.name)
                         .disabled(!model.isNameEditable)
                         .accessibilityIdentifier("TagEditor_Name")
                 }
@@ -71,10 +75,13 @@ struct TagEditorView: View {
                     .accessibilityIdentifier("TagEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         failureTitle = "Couldn't Save"
                         if model.save() { dismiss() }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("TagEditor_Confirm")
                 }

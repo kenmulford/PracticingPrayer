@@ -35,7 +35,8 @@ struct ChooseCardsSheet: View {
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start", systemImage: "checkmark", role: .confirm) { onStart(.cards(selected)) }
+                    Button(role: .confirm) { onStart(.cards(selected)) } label: { ConfirmSymbol() }
+                        .accessibilityLabel("Start")
                         .disabled(selected.isEmpty)
                         .accessibilityIdentifier("PrayerTimeScope_Start")
                 }

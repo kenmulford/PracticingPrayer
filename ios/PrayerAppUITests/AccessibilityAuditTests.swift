@@ -400,7 +400,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let app = try launch(["-confirmImportHarness"])
         require(app.navigationBars["Confirm Import"])
         for text in ["Shared", "Sample Prayer Entry 1", "New One"] {
-            require(app.textFields.matching(NSPredicate(format: "value == %@", text)).firstMatch)
+            require(app.textViews.matching(NSPredicate(format: "value == %@", text)).firstMatch)
         }
 
         // The audit reports text near the bottom of the sheet, which its larger sizes push out of view. Each was

@@ -122,7 +122,6 @@ struct CardPickerView: View {
                 }
             }
         }
-        .foregroundStyle(.primary)
         .accessibilityLabel(item.isMasked ? String(localized: "Protected, locked") : item.card.title)
         .accessibilityInputLabels([item.isMasked ? String(localized: "Protected") : item.card.title])
         .accessibilityAddTraits(item.card.id == selectedCardId ? .isSelected : [])
@@ -135,8 +134,10 @@ struct CardPickerView: View {
                 .secondaryRowStyle()
                 .accessibilityHidden(true)
             Text("Protected")
+                .foregroundStyle(Color.primary)
         } else {
             Text(item.card.title)
+                .foregroundStyle(Color.primary)
         }
     }
 

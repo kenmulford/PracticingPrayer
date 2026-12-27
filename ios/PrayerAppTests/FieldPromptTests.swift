@@ -150,6 +150,33 @@ private struct Bitmap {
         }
     }
 
+    // The name fields are the first in their form, ahead of any Details field, which keeps its line breaks.
+    @Test(arguments: [(EmptyForm.card, 1), (.collection, 1), (.tag, 1), (.prayer, 1), (.quickAdd, 2)])
+    fileprivate func `A name takes no line break, and Return ends editing`(form: EmptyForm, names: Int) async throws {
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let window = try await show(Editor(form: form, database: services.database, services: services), services)
+            defer { close(window) }
+            let fields = views(UITextView.self, in: window)
+                .sorted { $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY }
+                .prefix(names)
+            try #require(fields.count == names)
+
+            for field in fields {
+                try #require(field.becomeFirstResponder())
+                try await pause()
+                field.insertText("Ann\r\n\nBo")
+                try await pause()
+                #expect(field.text == "Ann Bo")
+                #expect(field.isFirstResponder)
+
+                field.insertText("\n")
+                try await pause()
+                #expect(field.text == "Ann Bo")
+                #expect(!field.isFirstResponder)
+            }
+        }
+    }
+
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase], Appearance.allCases)
     fileprivate func `Both passphrase fields draw their placeholder in the secondary text color`(
         use: PassphraseSheet.Use, appearance: Appearance

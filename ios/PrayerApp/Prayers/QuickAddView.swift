@@ -45,9 +45,12 @@ struct QuickAddView<Extra: View>: View {
                     .accessibilityIdentifier("QuickAdd_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         Task { if await model.save() { dismiss() } }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("QuickAdd_Confirm")
                 }
@@ -101,8 +104,11 @@ struct QuickAddView<Extra: View>: View {
             switch model.addTo {
             case .newCard:
                 TextField(
-                    "Card Title", text: $model.cardTitle, prompt: Text("Card Title").foregroundStyle(.secondaryText))
-                Picker("Collection", selection: $model.collectionId) {
+                    "Card Title", text: $model.cardTitle, prompt: Text("Card Title").foregroundStyle(.secondaryText),
+                    axis: .vertical
+                )
+                .nameField($model.cardTitle)
+                CollectionPicker(selection: $model.collectionId) {
                     if let hidden = model.hiddenCollectionId {
                         Text(verbatim: "").tag(hidden).disabled(true)
                     }
@@ -110,6 +116,12 @@ struct QuickAddView<Extra: View>: View {
                     ForEach(model.collections) { collection in
                         CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
                             .tag(collection.id)
+                    }
+                } value: {
+                    if let chosen = model.collections.first(where: { $0.id == model.collectionId }) {
+                        CollectionNameLabel(name: chosen.name, isLocked: chosen.isLocked)
+                    } else if model.collectionId == 0 {
+                        Text("Loose Cards")
                     }
                 }
                 .pickerValueColor()
@@ -136,7 +148,10 @@ struct QuickAddView<Extra: View>: View {
     private func prayerSection(_ entry: Binding<QuickAddModel.PrayerEntry>) -> some View {
         let number = (model.prayers.firstIndex { $0.id == entry.wrappedValue.id } ?? 0) + 1
         return Section {
-            TextField("Title", text: entry.title, prompt: Text("Title").foregroundStyle(.secondaryText))
+            TextField(
+                "Title", text: entry.title, prompt: Text("Title").foregroundStyle(.secondaryText), axis: .vertical
+            )
+                .nameField(entry.title)
                 .swipeActions(edge: .trailing) {
                     if model.prayers.count > 1 {
                         Button("Delete", role: .destructive) {

@@ -230,7 +230,7 @@ final class FoldSheetUITests: XCTestCase {
         for opening in 1...3 {
             for opener in [app.buttons["Collections_Add"].firstMatch, row(app, collection)] {
                 tap(opener)
-                let name = app.textFields["CollectionEditor_Name"]
+                let name = app.textViews["CollectionEditor_Name"]
                 XCTAssertTrue(name.waitForExistence(timeout: 10), "collection editor missing")
                 Thread.sleep(forTimeInterval: 1.5)
                 // A centered sheet's field has the window's middle for its own.
@@ -253,7 +253,7 @@ final class FoldSheetUITests: XCTestCase {
     func testSettingsCollectionEditorKeepsInputThroughFold() throws {
         let app = try launchSettingsCollections(angle: 0)
         tap(app.buttons["Collections_Add"].firstMatch)
-        let name = app.textFields["CollectionEditor_Name"]
+        let name = app.textViews["CollectionEditor_Name"]
         type("New", into: name)
         let protect = app.switches["Protect All Cards"].firstMatch
         tap(protect.switches.firstMatch)
@@ -436,7 +436,7 @@ final class FoldSheetUITests: XCTestCase {
     // A prayer's title field, found by its placeholder because its value changes as it is typed in.
     @MainActor
     private func prayerTitle(_ app: XCUIApplication) -> XCUIElement {
-        app.textFields.matching(NSPredicate(format: "placeholderValue == 'Title'")).firstMatch
+        app.textViews.matching(NSPredicate(format: "placeholderValue == 'Title' OR label == 'Title'")).firstMatch
     }
 
     @MainActor
@@ -466,7 +466,7 @@ final class FoldSheetUITests: XCTestCase {
         row.press(forDuration: 1)
         tap(app.buttons["Edit Collection"].firstMatch)
         expectBarKept(
-            app, into: app.textFields["CollectionEditor_Name"],
+            app, into: app.textViews["CollectionEditor_Name"],
             ["CollectionEditor_Cancel", "CollectionEditor_Confirm"])
     }
 
@@ -475,7 +475,7 @@ final class FoldSheetUITests: XCTestCase {
         let app = try launch(.cards)
         openCardPage(app, from: .cards)
         openCardEditor(app)
-        expectBarKept(app, into: app.textFields["CardEditor_Title"], ["CardEditor_Cancel", "CardEditor_Confirm"])
+        expectBarKept(app, into: app.textViews["CardEditor_Title"], ["CardEditor_Cancel", "CardEditor_Confirm"])
     }
 
     @MainActor
@@ -484,14 +484,14 @@ final class FoldSheetUITests: XCTestCase {
         openPrayerPage(app, from: .prayers)
         tap(app.buttons["Edit Prayer"].firstMatch)
         expectBarKept(
-            app, into: app.textFields["PrayerEditor_Title"], ["PrayerEditor_Cancel", "PrayerEditor_Confirm"])
+            app, into: app.textViews["PrayerEditor_Title"], ["PrayerEditor_Cancel", "PrayerEditor_Confirm"])
     }
 
     @MainActor
     func testTagEditorKeepsItsBarClosed() throws {
         let app = try launch(.tags)
         tap(app.buttons["New Tag"].firstMatch)
-        expectBarKept(app, into: app.textFields["TagEditor_Name"], ["TagEditor_Cancel", "TagEditor_Confirm"])
+        expectBarKept(app, into: app.textViews["TagEditor_Name"], ["TagEditor_Cancel", "TagEditor_Confirm"])
     }
 
     @MainActor
@@ -547,7 +547,7 @@ final class FoldSheetUITests: XCTestCase {
         let app = try launch(origin)
         openPrayerPage(app, from: origin)
         tap(app.buttons["Edit Prayer"].firstMatch)
-        let title = app.textFields["PrayerEditor_Title"]
+        let title = app.textViews["PrayerEditor_Title"]
         let details = app.descendants(matching: .any)["PrayerEditor_Details"].firstMatch
         type(" typed", into: title)
         type("more", into: details)
@@ -559,7 +559,7 @@ final class FoldSheetUITests: XCTestCase {
         let app = try launch(origin)
         openCardPage(app, from: origin)
         tap(app.buttons["New Prayer"].firstMatch)
-        let title = app.textFields["PrayerEditor_Title"]
+        let title = app.textViews["PrayerEditor_Title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "editor missing")
 
         // Nothing is typed yet, and the new editor has focused Title itself.
@@ -588,7 +588,7 @@ final class FoldSheetUITests: XCTestCase {
         openCardEditor(app)
         let locked = app.segmentedControls.buttons["Locked"].firstMatch
         tap(locked)
-        let title = app.textFields["CardEditor_Title"]
+        let title = app.textViews["CardEditor_Title"]
         type(" typed", into: title)
         unfoldThenFold(app, typingInto: title) { expectSelected(locked) }
     }
@@ -604,7 +604,7 @@ final class FoldSheetUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         openCardPage(app, from: .cards)
         openCardEditor(app)
-        let title = app.textFields["CardEditor_Title"]
+        let title = app.textViews["CardEditor_Title"]
         type(" typed", into: title)
         for angle in [CGFloat(2.0), .pi, 2.0] {
             XCUIDevice.shared.hinge?.angle = angle

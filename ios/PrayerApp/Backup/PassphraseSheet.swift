@@ -62,7 +62,10 @@ struct PassphraseSheet: View {
                     if isChecking {
                         ProgressView()
                     } else {
-                        Button(confirmLabel, systemImage: "checkmark", role: .confirm, action: confirm)
+                        Button(role: .confirm, action: confirm) {
+                            ConfirmSymbol()
+                        }
+                            .accessibilityLabel(confirmLabel)
                             .disabled(!Self.canConfirm(passphrase, for: use))
                             .accessibilityIdentifier(confirmIdentifier)
                     }

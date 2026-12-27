@@ -305,3 +305,17 @@ extension View {
         modifier(ProminentLabel())
     }
 }
+
+/// A confirm button's symbol, which the caller names for VoiceOver. A plain image, because a bar does not pass the
+/// color to a `Label`'s symbol, and unstyled while disabled, where the system's own color is the signal.
+struct ConfirmSymbol: View {
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        if isEnabled {
+            Image(systemName: "checkmark").prominentLabel()
+        } else {
+            Image(systemName: "checkmark")
+        }
+    }
+}

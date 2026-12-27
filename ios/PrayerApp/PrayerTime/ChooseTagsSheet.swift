@@ -39,7 +39,8 @@ struct ChooseTagsSheet: View {
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start", systemImage: "checkmark", role: .confirm) { onStart(.tags(selected)) }
+                    Button(role: .confirm) { onStart(.tags(selected)) } label: { ConfirmSymbol() }
+                        .accessibilityLabel("Start")
                         .disabled(selected.isEmpty || !loader.isLoaded)
                         .accessibilityIdentifier("PrayerTimeScope_Start")
                 }
@@ -73,6 +74,7 @@ struct ScopeOptionRow: View {
                         .accessibilityHidden(true)
                 }
                 Text(option.name)
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 if !option.isLocked {
                     Text(option.activeCount, format: .number)
@@ -86,7 +88,6 @@ struct ScopeOptionRow: View {
                 }
             }
         }
-        .foregroundStyle(.primary)
         .accessibilityElement(children: .combine)
         .accessibilityValue(option.isLocked ? Text("Locked") : Text(verbatim: ""))
         .accessibilityAddTraits(isSelected ? .isSelected : [])

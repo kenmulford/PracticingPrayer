@@ -184,7 +184,7 @@ final class CardsListTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["New Collection"].waitForExistence(timeout: 10))
         let confirm = app.buttons["CollectionEditor_Confirm"].firstMatch
         XCTAssertFalse(confirm.isEnabled, "Save must be disabled until a name is entered")
-        let field = app.textFields["CollectionEditor_Name"]
+        let field = app.textViews["CollectionEditor_Name"]
         field.tap()
         field.typeText(name)
         confirm.tap()

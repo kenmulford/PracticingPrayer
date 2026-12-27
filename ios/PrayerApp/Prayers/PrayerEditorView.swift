@@ -56,7 +56,11 @@ struct PrayerEditorView: View {
                         }
                     }
                     .accessibilityIdentifier("PrayerEditor_Card")
-                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
+                    TextField(
+                        "Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
+                        .nameField($model.title)
                         .focused($titleFocused)
                         .accessibilityIdentifier("PrayerEditor_Title")
                     TextField(
@@ -121,9 +125,12 @@ struct PrayerEditorView: View {
                     .accessibilityIdentifier("PrayerEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         Task { if await model.save() { finish(.saved) } }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("PrayerEditor_Confirm")
                 }
