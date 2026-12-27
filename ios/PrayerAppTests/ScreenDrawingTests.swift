@@ -618,6 +618,60 @@ private nonisolated let iPadSizes = [
         }
     }
 
+    // 320 pt is the narrowest iPhone window.
+    @Test func `A Settings collection's row keeps its name whole at the largest size`() async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                NavigationStack { CollectionsView() }, services, width: 320, height: 1376,
+                textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+
+            let drawn = try frames.map { try words(in: image, $0) }
+
+            #expect(drawn.contains { $0.contains("Church") && $0.contains("3 cards") }, "\(drawn)")
+        }
+    }
+
+    @Test func `A card's result row counts its prayer in words at the largest size`() async throws {
+        try await withLibrary { services, _ in
+            let items = try services.database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards)
+            let window = try await show(
+                List(items, id: \.card.id) { CardRow(item: $0) }, services, height: 1376,
+                textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+
+            let drawn = try frames.map { try words(in: image, $0) }
+
+            #expect(drawn.contains { $0.contains("Mitchell") && $0.contains("1 prayer") }, "\(drawn)")
+            #expect(drawn.contains { $0.contains("Protected") && !$0.contains("prayer") }, "\(drawn)")
+        }
+    }
+
+    @Test func `An answered prayer's row keeps its names whole and draws its date at the largest size`() async throws {
+        try await withLibrary { services, library in
+            let store = PrayerStore(database: services.database)
+            let id = try store.create(PrayerDraft(prayerCardId: library.card, title: "Graduation"), now: .now)
+            let day = try #require(Calendar.current.date(from: DateComponents(year: 2025, month: 6, day: 15)))
+            try store.markAnswered(id: id, on: day, now: .now)
+            let item = try #require(try store.prayers(cardId: library.card).first { $0.record.id == id })
+            let window = try await show(
+                List { PrayerListRow(prayer: item.record, cardTitle: item.cardTitle, isImported: false) }, services,
+                height: 1376, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+            let frame = try #require(rows(in: window).first?.first)
+
+            let drawn = try words(in: snapshot(window), frame)
+
+            for word in ["Graduation", "Mitchell", "2025"] {
+                #expect(drawn.contains(word), "\(drawn)")
+            }
+        }
+    }
+
     // 370 pt is the cards column of a 13-inch iPad in portrait.
     @Test func `A card's name wraps at the largest size`() async throws {
         try await withLibrary { services, library in

@@ -5,37 +5,68 @@ struct CardRow: View {
     let item: CardListItem
     var isHidden = false
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private var count: Int { item.activePrayerCount ?? 0 }
 
     var body: some View {
-        HStack {
-            if item.isMasked {
-                Image(systemName: "lock.fill")
-                    .secondaryRowStyle()
-                    .accessibilityHidden(true)
-                Text("Protected")
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading) {
+                    HStack { name }
+                    if isHidden || item.card.isFavorite || count > 0 {
+                        HStack {
+                            symbols
+                            if count > 0 {
+                                Text(TagRow.countText(count))
+                                    .monospacedDigit()
+                                    .secondaryRowStyle()
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(verbatim: item.card.title)
-            }
-            if isHidden {
-                Image(systemName: "eye.slash")
-                    .secondaryRowStyle()
-                    .accessibilityHidden(true)
-            }
-            if item.card.isFavorite {
-                Image(systemName: "star.fill").foregroundStyle(.yellow)
-            }
-            Spacer()
-            if count > 0 {
-                Text(count, format: .number)
-                    .monospacedDigit()
-                    .secondaryRowStyle()
+                HStack {
+                    name
+                    symbols
+                    Spacer()
+                    if count > 0 {
+                        Text(count, format: .number)
+                            .monospacedDigit()
+                            .secondaryRowStyle()
+                    }
+                }
             }
         }
         .foregroundStyle(Color.primary)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+    }
+
+    @ViewBuilder
+    private var name: some View {
+        if item.isMasked {
+            Image(systemName: "lock.fill")
+                .secondaryRowStyle()
+                .accessibilityHidden(true)
+            Text("Protected")
+        } else {
+            Text(verbatim: item.card.title)
+        }
+    }
+
+    @ViewBuilder
+    private var symbols: some View {
+        if isHidden {
+            Image(systemName: "eye.slash")
+                .secondaryRowStyle()
+                .accessibilityHidden(true)
+        }
+        if item.card.isFavorite {
+            Image(systemName: "star.fill").foregroundStyle(.yellow)
+        }
     }
 
     private var accessibilityText: String {
