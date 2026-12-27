@@ -47,6 +47,7 @@ private struct Harness {
     let directory: URL
     let services: AppServices
     let flow: RestoreFlow
+    let announcements = RecordedAnnouncements()
 
     var live: URL { directory.appendingPathComponent("live.db") }
     var leftover: URL { directory.appendingPathComponent("prayer_app_backup.tmp") }
@@ -63,8 +64,10 @@ private struct Harness {
         try FileManager.default.copyItem(at: repoRoot.appendingPathComponent("contracts/db/fresh-install.db"), to: live)
         services = AppServices(databasePath: live.path, openStep: openStep)
         await services.open()
+        let announcements = announcements
         flow = RestoreFlow(
-            services: services, importDirectory: directory.appendingPathComponent("imports"), freeSpace: freeSpace)
+            services: services, importDirectory: directory.appendingPathComponent("imports"), freeSpace: freeSpace,
+            announce: { announcements.record($0) })
     }
 
     func fixtureCopy(_ name: String) throws -> URL {
@@ -106,8 +109,8 @@ private struct Harness {
                 empty.toJSON(), passphrase: passphrase, iterations: 3_000_000))
     }
 
-    func startCheck() async throws -> Task<Void, Never> {
-        let check = Task { await flow.check(passphrase: passphrase) }
+    func startCheck(_ attempt: String = passphrase) async throws -> Task<Void, Never> {
+        let check = Task { await flow.check(passphrase: attempt) }
         while !flow.isChecking, flow.isPromptingPassphrase { await Task.yield() }
         try #require(flow.isChecking)
         return check
@@ -409,6 +412,11 @@ private struct Harness {
         #expect(!harness.flow.isChecking)
         #expect(harness.services.databaseGeneration == generation)
         #expect(try harness.cardOneTitle() == "Original")
+        let refusal = "That passphrase isn't right. Nothing was replaced. Try again."
+        #expect(harness.announcements.messages == [refusal])
+
+        await harness.flow.check(passphrase: "still not the passphrase")
+        #expect(harness.announcements.messages == [refusal, refusal])
 
         await harness.flow.check(passphrase: passphrase)
         await harness.flow.passphraseSheetDismissed()
@@ -416,6 +424,30 @@ private struct Harness {
         #expect(harness.services.databaseGeneration == generation + 1)
         #expect(try harness.hasCard(2))
         #expect(harness.services.restoreCompletion == .everything)
+        #expect(harness.announcements.messages == [refusal, refusal])
+    }
+
+    enum Drop: CaseIterable { case close, swipe, newerRestore }
+
+    @Test(arguments: Drop.allCases)
+    func `A dropped check announces nothing`(drop: Drop) async throws {
+        let harness = try await Harness()
+        await harness.flow.picked(.success(try harness.slowProtectedExport()))
+        let check = try await harness.startCheck("not the right passphrase")
+
+        switch drop {
+        case .close:
+            harness.flow.cancel()
+        case .swipe:
+            harness.flow.isPromptingPassphrase = false
+        case .newerRestore:
+            harness.flow.cancel()
+            await harness.flow.picked(.success(try harness.protectedExport()))
+            try #require(harness.flow.isPromptingPassphrase)
+        }
+        await check.value
+
+        #expect(harness.announcements.messages.isEmpty)
     }
 
     @Test(arguments: [false, true])
@@ -497,6 +529,7 @@ private struct Harness {
 
         #expect(!harness.flow.isPromptingPassphrase)
         #expect(!harness.flow.isWrongPassphrase)
+        #expect(harness.announcements.messages.isEmpty)
         // The alert waits for the sheet to close.
         #expect(harness.flow.failure == nil)
         await harness.flow.passphraseSheetDismissed()

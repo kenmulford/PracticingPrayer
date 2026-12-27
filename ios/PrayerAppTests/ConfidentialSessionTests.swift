@@ -89,10 +89,45 @@ private final class CountingAuthenticator: DeviceOwnerAuthenticating {
     }
 
     @Test func relockClearsUnlock() async {
-        let session = ConfidentialSession(authenticator: CountingAuthenticator(.success))
+        let announcements = RecordedAnnouncements()
+        let session = ConfidentialSession(
+            authenticator: CountingAuthenticator(.success), announce: { announcements.record($0) })
         #expect(await session.authenticate(reason: "Open protected card"))
         session.relock()
         #expect(!session.isUnlocked)
+        #expect(announcements.messages == ["Confidential cards unlocked"])
+    }
+
+    @Test func `Unlocking while already unlocked announces nothing again`() async {
+        let announcements = RecordedAnnouncements()
+        let session = ConfidentialSession(
+            authenticator: CountingAuthenticator(.success), announce: { announcements.record($0) })
+        #expect(await session.authenticate(reason: "Open protected card"))
+        #expect(await session.authenticate(reason: "Open protected card"))
+        #expect(await session.verifyOwner(reason: "Change card protection"))
+        #expect(announcements.messages == ["Confidential cards unlocked"])
+    }
+
+    @Test func `Hide Confidential announces the lock`() async {
+        let announcements = RecordedAnnouncements()
+        let session = ConfidentialSession(
+            authenticator: CountingAuthenticator(.success), announce: { announcements.record($0) })
+        #expect(await session.authenticate(reason: "Show confidential cards"))
+        session.toggle()
+        #expect(!session.isUnlocked)
+        #expect(announcements.messages == ["Confidential cards unlocked", "Confidential cards locked"])
+    }
+
+    // The passcodeNotSet case is a PIN sheet closed without a PIN.
+    @Test(arguments: [DeviceOwnerAuthOutcome.failed, .passcodeNotSet])
+    func `A refused owner check announces nothing`(outcome: DeviceOwnerAuthOutcome) async {
+        let announcements = RecordedAnnouncements()
+        let session = ConfidentialSession(
+            authenticator: CountingAuthenticator(outcome), announce: { announcements.record($0) })
+        session.pinFallback = { false }
+        #expect(await session.authenticate(reason: "Show confidential cards") == false)
+        #expect(await session.verifyOwner(reason: "Change card protection") == false)
+        #expect(announcements.messages.isEmpty)
     }
 
     @Test(arguments: [DeviceOwnerAuthOutcome.success, .failed])

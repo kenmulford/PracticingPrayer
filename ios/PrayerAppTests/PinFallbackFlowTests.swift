@@ -20,14 +20,18 @@ private struct Harness {
     let store = InMemorySecItemStore()
     let clock = FixedClock()
     let presenter = SpyPresenter()
+    let announcements = RecordedAnnouncements()
     let flow: PinFallbackFlow
     let tracker: PinAttemptTracker
 
     init(existingPin: String? = nil) throws {
         let store = store
         let now = clock.now
+        let announcements = announcements
         tracker = PinAttemptTracker(store: PinAttemptStore(store: store), now: { now })
-        flow = PinFallbackFlow(record: PinRecord(store: store), tracker: tracker, presenter: presenter)
+        flow = PinFallbackFlow(
+            record: PinRecord(store: store), tracker: tracker, presenter: presenter,
+            announce: { announcements.record($0) })
         if let existingPin { try PinRecord(store: store).write(PinHasher.hash(existingPin)) }
     }
 
@@ -47,6 +51,7 @@ private struct Harness {
         let task = await h.start()
         #expect(h.flow.sheet == .setPin)
         #expect(h.presenter.presented == 1)
+        #expect(h.announcements.messages.isEmpty)
         h.flow.cancel()
         #expect(await task.value == false)
     }
@@ -55,6 +60,7 @@ private struct Harness {
         let h = try Harness(existingPin: "123456")
         let task = await h.start()
         #expect(h.flow.sheet == .enterPin)
+        #expect(h.announcements.messages.isEmpty)
         h.flow.cancel()
         _ = await task.value
     }
@@ -85,6 +91,7 @@ private struct Harness {
         await h.flow.submit(pin: "000000")
         #expect(h.flow.message == .incorrect(attemptsLeft: 4))
         #expect(h.flow.sheet == .enterPin)
+        #expect(h.announcements.messages == ["Incorrect PIN. 4 attempts left."])
         h.flow.cancel()
         _ = await task.value
     }
@@ -98,6 +105,9 @@ private struct Harness {
         await h.flow.submit(pin: "123456")
         #expect(try h.failures() == 5)
         #expect(h.flow.sheet == .enterPin)
+        #expect(h.announcements.messages.count == 5)
+        #expect(h.announcements.messages.first == "Incorrect PIN. 4 attempts left.")
+        #expect(h.announcements.messages.last == "Too many attempts. Try again later.")
         h.flow.cancel()
         _ = await task.value
     }
@@ -132,6 +142,7 @@ private struct Harness {
         await h.flow.submit(pin: "123456")
         #expect(h.flow.message == .verifyFailed)
         #expect(h.flow.sheet == .enterPin)
+        #expect(h.announcements.messages == ["Couldn't verify PIN. Try again."])
         h.store.failure = nil
         #expect(try h.failures() == 0)
         h.flow.cancel()
@@ -144,6 +155,8 @@ private struct Harness {
         let task = await h.start()
         #expect(h.flow.sheet == .enterPin)
         #expect(h.flow.message == .verifyFailed)
+        // Once, because a second high-priority copy is not cut off and would be heard twice.
+        #expect(h.announcements.messages == ["Couldn't verify PIN. Try again."])
         h.flow.cancel()
         _ = await task.value
     }
@@ -155,6 +168,7 @@ private struct Harness {
         await h.flow.save(pin: "123456")
         #expect(h.flow.sheet == .setPin)
         #expect(h.flow.message == .verifyFailed)
+        #expect(h.announcements.messages == ["Couldn't verify PIN. Try again."])
         h.flow.cancel()
         _ = await task.value
     }

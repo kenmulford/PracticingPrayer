@@ -23,6 +23,7 @@ final class RestoreFlow {
     @ObservationIgnored private let services: AppServices
     @ObservationIgnored private let importDirectory: URL
     @ObservationIgnored private let freeSpace: @Sendable (URL) -> Int64?
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private var stagedArchive: URL?
     @ObservationIgnored private var confidentialBlob: Data?
     @ObservationIgnored private var checkedCards: ConfidentialExportPayload?
@@ -30,10 +31,12 @@ final class RestoreFlow {
     private nonisolated static let log = Logger(subsystem: "com.multithreadedllc.prayercards", category: "Backup")
 
     init(services: AppServices, importDirectory: URL = URL.temporaryDirectory,
-         freeSpace: @escaping @Sendable (URL) -> Int64? = { RestoreFlow.availableCapacity(in: $0) }) {
+         freeSpace: @escaping @Sendable (URL) -> Int64? = { RestoreFlow.availableCapacity(in: $0) },
+         announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post) {
         self.services = services
         self.importDirectory = importDirectory
         self.freeSpace = freeSpace
+        self.announce = announce
     }
 
     nonisolated static func availableCapacity(in folder: URL) -> Int64? {
@@ -122,8 +125,7 @@ final class RestoreFlow {
         case .failure(ConfidentialBackupError.authenticationFailed):
             isWrongPassphrase = true
             refusals += 1
-            AccessibilityNotification.Announcement(
-                String(localized: "That passphrase isn't right. Nothing was replaced. Try again.")).post()
+            announce(String(localized: "That passphrase isn't right. Nothing was replaced. Try again."))
         case .failure(let error):
             Self.log.error("Protected part unreadable: \(error.localizedDescription, privacy: .public)")
             phase = .damagedBackup
