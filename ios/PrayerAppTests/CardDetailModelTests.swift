@@ -12,6 +12,7 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 @MainActor
 private func withModel(
     cardId: Int64 = 2, archivedFolderId: Int = 0, sql: String? = nil,
+    announce: @escaping @MainActor (String) -> Void = { _ in },
     _ body: (CardDetailModel, PrayerDatabase) async throws -> Void
 ) async throws {
     let copy = FileManager.default.temporaryDirectory
@@ -33,7 +34,8 @@ private func withModel(
     defer { try? database.close() }
     let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
     preferences.archivedFolderId = archivedFolderId
-    let model = CardDetailModel(cardId: cardId, database: database, preferences: preferences)
+    let model = CardDetailModel(
+        cardId: cardId, database: database, preferences: preferences, announce: announce)
     model.load()
     try await body(model, database)
 }
@@ -292,6 +294,60 @@ private func withModel(
 
             #expect(refused == 0)
             #expect(failed == 0)
+        }
+    }
+
+    @Test func `Each card action announces its result once`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(archivedFolderId: 2, announce: announcements.record) { model, database in
+            let box = try CollectionStore(database: database).create(name: "Detail Announced", now: .now)
+            model.toggleFavorite()
+            model.toggleFavorite()
+            model.move(toBox: box.id, reconcile: {})
+            model.move(toBox: box.id, reconcile: {})
+            model.move(toBox: 0, reconcile: {})
+            model.archive(reconcile: {})
+            model.unarchive(reconcile: {})
+            #expect(model.delete())
+            #expect(announcements.messages == [
+                "Card favorited", "Card unfavorited", "Moved 1 card to Detail Announced",
+                "Moved 1 card to Detail Announced", "Moved 1 card to Loose Cards", "Archived 1 card",
+                "Unarchived 1 card", "Deleted 1 card",
+            ])
+        }
+    }
+
+    @Test func `A refused or failed card action announces nothing`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withReminders { harness in
+            _ = try await harness.protectCard()
+            let model = CardDetailModel(
+                cardId: 2, database: harness.database, preferences: harness.preferences,
+                announce: announcements.record)
+            model.load()
+            model.move(toBox: 0, reconcile: {})
+            #expect(!model.archive(reconcile: {}))
+            #expect(model.errorMessage != nil)
+
+            try harness.mutations.archive(id: 2, now: .now, ownerVerified: true)
+            try harness.failWrites()
+            model.load()
+            model.errorMessage = nil
+            model.toggleFavorite()
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            model.move(toBox: 0, ownerVerified: true, reconcile: {})
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            model.unarchive(ownerVerified: true, reconcile: {})
+            #expect(model.errorMessage != nil)
+
+            let missing = CardDetailModel(
+                cardId: 999_999, database: harness.database, preferences: harness.preferences,
+                announce: announcements.record)
+            #expect(!missing.delete())
+
+            #expect(announcements.messages.isEmpty)
         }
     }
 

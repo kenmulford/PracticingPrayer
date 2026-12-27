@@ -7,6 +7,7 @@ final class CardDetailModel {
     @ObservationIgnored let cardId: Int64
     @ObservationIgnored private let database: PrayerDatabase
     @ObservationIgnored private let preferences: AppPreferences
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private(set) var isSessionUnlocked: Bool
 
     private(set) var card: PrayerCardRecord?
@@ -33,11 +34,15 @@ final class CardDetailModel {
     /// Set once a loaded card is gone from the database, so its page closes: a save from it would fail.
     private(set) var isCardDeleted = false
 
-    init(cardId: Int64, database: PrayerDatabase, preferences: AppPreferences, isSessionUnlocked: Bool = false) {
+    init(
+        cardId: Int64, database: PrayerDatabase, preferences: AppPreferences, isSessionUnlocked: Bool = false,
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
+    ) {
         self.isSessionUnlocked = isSessionUnlocked
         self.cardId = cardId
         self.database = database
         self.preferences = preferences
+        self.announce = announce
     }
 
     func setSessionUnlocked(_ unlocked: Bool) {
@@ -100,7 +105,8 @@ final class CardDetailModel {
 
     func toggleFavorite(now: Date = .now) {
         guard let card else { return }
-        mutate { try mutations.setFavorite(id: cardId, !card.isFavorite, now: now) }
+        let message = card.isFavorite ? String(localized: "Card unfavorited") : String(localized: "Card favorited")
+        mutate(announcing: message) { try mutations.setFavorite(id: cardId, !card.isFavorite, now: now) }
     }
 
     // A change the write would refuse answers false, so its error shows without a prompt.
@@ -117,7 +123,11 @@ final class CardDetailModel {
     }
 
     func move(toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) {
-        mutate {
+        let destination = boxId == 0
+            ? String(localized: "Loose Cards")
+            : (try? CollectionProtection.moveTargets(database, isSessionUnlocked: isSessionUnlocked))?
+                .first { $0.id == boxId }?.name ?? ""
+        mutate(announcing: String(localized: "Moved \(1) cards to \(destination)")) {
             try mutations.move(id: cardId, toBox: boxId, now: now, ownerVerified: ownerVerified)
             reconcile()
         }
@@ -125,21 +135,21 @@ final class CardDetailModel {
 
     @discardableResult
     func archive(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) -> Bool {
-        mutate {
+        mutate(announcing: String(localized: "Archived \(1) cards")) {
             try mutations.archive(id: cardId, now: now, ownerVerified: ownerVerified)
             reconcile()
         }
     }
 
     func unarchive(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) {
-        mutate {
+        mutate(announcing: String(localized: "Unarchived \(1) cards")) {
             try mutations.unarchive(id: cardId, now: now, ownerVerified: ownerVerified)
             reconcile()
         }
     }
 
     func delete() -> Bool {
-        mutate { try mutations.delete(id: cardId) }
+        mutate(announcing: String(localized: "Deleted \(1) cards")) { try mutations.delete(id: cardId) }
     }
 
     func markAnswered(prayerId: Int64, now: Date = .now) {
@@ -155,13 +165,14 @@ final class CardDetailModel {
     }
 
     @discardableResult
-    private func mutate(_ work: () throws -> Void) -> Bool {
+    private func mutate(announcing result: String? = nil, _ work: () throws -> Void) -> Bool {
         guard !isMutating else { return false }
         isMutating = true
         defer { isMutating = false }
         do {
             try work()
             load()
+            if let result { announce(result) }
             return true
         } catch {
             errorMessage = error.localizedDescription

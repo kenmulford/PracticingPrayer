@@ -326,7 +326,13 @@
     "Card Title" : {
 
     },
+    "Card favorited" : {
+
+    },
     "Card saved" : {
+
+    },
+    "Card unfavorited" : {
 
     },
     "Cards" : {
@@ -1336,6 +1342,28 @@
     },
     "Unarchive Card" : {
 
+    },
+    "Unarchived %lld cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unarchived %lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unarchived %lld cards"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Unassign Cards" : {
 
