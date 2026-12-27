@@ -19,6 +19,27 @@ struct PassphraseSheetTests {
             })
     }
 
+    @Test(arguments: ["", "abcdefghijk"])
+    func `A passphrase too short to protect a backup is refused with a message`(passphrase: String) {
+        let message = PassphraseSheet.refusalMessage(passphrase, for: .protectBackup, isChecking: false)
+        #expect(message == "At least 12 characters.")
+    }
+
+    @Test(arguments: [
+        ("", PassphraseSheet.Use.enterPassphrase, false),
+        ("abcdefghijk", .protectBackup, true),
+        ("abcdefghijkl", .protectBackup, false),
+    ])
+    func `An empty entry, a running check and an accepted passphrase are not announced`(
+        passphrase: String, use: PassphraseSheet.Use, isChecking: Bool
+    ) {
+        #expect(PassphraseSheet.refusalMessage(passphrase, for: use, isChecking: isChecking) == nil)
+    }
+
+    @Test func `The passphrase rule gives the length and says it can't be recovered`() {
+        #expect(PassphraseSheet.rule == "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
+    }
+
     private func expectPlainPunctuation(in rootView: some View) async throws {
         let window = try hostedWindow(UIHostingController(rootView: rootView))
         defer {

@@ -144,6 +144,18 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
         }
     }
 
+    @Test func `Add puts the last duplicate back and says its title`() async throws {
+        try await withModel { model, _ in
+            model.form.addTo = .existingCard
+            model.form.selectCard(id: 1, title: "General")
+            let announcements = RecordedAnnouncements()
+            ConfirmImportView.addBack(model.alreadyOnCard[0], in: model, announce: announcements.record)
+            #expect(announcements.messages == ["Added Sample Prayer Entry 1"])
+            #expect(model.alreadyOnCard.isEmpty)
+            #expect(titles(model.form.prayers) == ["New One", "Sample Prayer Entry 1"])
+        }
+    }
+
     @Test func allDuplicatesDisablesSave() async throws {
         let only = SharePayload.request(SharedPrayer(title: "Sample Prayer Entry 1", notes: nil))
         try await withModel(only) { model, _ in
