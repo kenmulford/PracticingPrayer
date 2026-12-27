@@ -9,10 +9,11 @@ struct SetPinSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("PIN", text: $pin)
+                    SecureField("PIN", text: $pin, prompt: Text("PIN").foregroundStyle(.secondaryText))
                         .accessibilityHint(PinFallbackFlow.rule)
                         .accessibilityIdentifier("SetPin_Pin")
-                    SecureField("Confirm PIN", text: $confirm)
+                    SecureField(
+                        "Confirm PIN", text: $confirm, prompt: Text("Confirm PIN").foregroundStyle(.secondaryText))
                         .accessibilityIdentifier("SetPin_Confirm")
                 } footer: {
                     Text(flow.footerText(pin: pin, confirm: confirm))

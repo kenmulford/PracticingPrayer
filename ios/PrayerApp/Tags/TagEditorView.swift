@@ -22,7 +22,7 @@ struct TagEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.name)
+                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText))
                         .disabled(!model.isNameEditable)
                         .accessibilityIdentifier("TagEditor_Name")
                 }
@@ -124,7 +124,10 @@ struct TagEditorView: View {
             Circle()
                 .fill(Color.tag(swatch.hex))
                 .frame(width: 44, height: 44)
-                .overlay { if selected { Circle().strokeBorder(.primary, lineWidth: 3) } }
+                .overlay {
+                    Circle().strokeBorder(
+                        selected ? Color.primary : Color(.secondaryText), lineWidth: selected ? 3 : 1)
+                }
                 .overlay {
                     if selected {
                         // Past this size the glyph leaves the swatch and loses its contrast.

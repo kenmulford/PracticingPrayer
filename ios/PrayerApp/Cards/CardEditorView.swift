@@ -29,7 +29,7 @@ struct CardEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title", text: $model.title)
+                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
                         .focused($titleFocused)
                         .accessibilityIdentifier("CardEditor_Title")
                     Picker("Collection", selection: $model.boxId) {

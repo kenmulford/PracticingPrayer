@@ -22,7 +22,7 @@ struct CollectionEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.name)
+                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText))
                         .accessibilityIdentifier("CollectionEditor_Name")
                 }
                 Section {

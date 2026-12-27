@@ -72,12 +72,12 @@ struct PassphraseSheet: View {
     // Both fields stay in the hierarchy, because a field that is removed drops the focus.
     private var passphraseField: some View {
         ZStack {
-            SecureField("Passphrase", text: $passphrase)
+            SecureField("Passphrase", text: $passphrase, prompt: Text("Passphrase").foregroundStyle(.secondaryText))
                 .focused($focus, equals: .hidden)
                 .opacity(isShown ? 0 : 1)
                 .accessibilityHidden(isShown)
                 .accessibilityIdentifier(fieldIdentifier)
-            TextField("Passphrase", text: $passphrase)
+            TextField("Passphrase", text: $passphrase, prompt: Text("Passphrase").foregroundStyle(.secondaryText))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focus, equals: .shown)

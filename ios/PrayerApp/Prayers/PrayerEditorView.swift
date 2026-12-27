@@ -61,10 +61,13 @@ struct PrayerEditorView: View {
                         }
                     }
                     .accessibilityIdentifier("PrayerEditor_Card")
-                    TextField("Title", text: $model.title)
+                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
                         .focused($titleFocused)
                         .accessibilityIdentifier("PrayerEditor_Title")
-                    TextField("Details", text: $model.details, axis: .vertical)
+                    TextField(
+                        "Details", text: $model.details, prompt: Text("Details").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
                         .lineLimit(3...8)
                         .accessibilityIdentifier("PrayerEditor_Details")
                 }

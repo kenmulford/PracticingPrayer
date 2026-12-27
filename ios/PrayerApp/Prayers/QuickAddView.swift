@@ -99,7 +99,8 @@ struct QuickAddView<Extra: View>: View {
             .pickerStyle(.segmented)
             switch model.addTo {
             case .newCard:
-                TextField("Card Title", text: $model.cardTitle)
+                TextField(
+                    "Card Title", text: $model.cardTitle, prompt: Text("Card Title").foregroundStyle(.secondaryText))
                 Picker("Collection", selection: $model.collectionId) {
                     if let hidden = model.hiddenCollectionId {
                         Text(verbatim: "").tag(hidden).disabled(true)
@@ -132,7 +133,7 @@ struct QuickAddView<Extra: View>: View {
     private func prayerSection(_ entry: Binding<QuickAddModel.PrayerEntry>) -> some View {
         let number = (model.prayers.firstIndex { $0.id == entry.wrappedValue.id } ?? 0) + 1
         return Section {
-            TextField("Title", text: entry.title)
+            TextField("Title", text: entry.title, prompt: Text("Title").foregroundStyle(.secondaryText))
                 .swipeActions(edge: .trailing) {
                     if model.prayers.count > 1 {
                         Button("Delete", role: .destructive) {
@@ -140,7 +141,9 @@ struct QuickAddView<Extra: View>: View {
                         }
                     }
                 }
-            TextField("Details", text: entry.details, axis: .vertical)
+            TextField(
+                "Details", text: entry.details, prompt: Text("Details").foregroundStyle(.secondaryText),
+                axis: .vertical)
         } header: {
             Text("Prayer \(number)")
                 .foregroundStyle(.secondaryText)
