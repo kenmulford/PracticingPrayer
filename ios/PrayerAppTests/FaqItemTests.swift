@@ -30,6 +30,10 @@ private let catalogURL = URL(fileURLWithPath: #filePath)
          "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap the checkmark, \"Save\"."),
         ("How do I organize prayers with tags?",
          "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap the checkmark, \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want. On a prayer's page, tap a tag to open that tag's prayers. To edit or delete your tags, use the \"Tags\" tab."),
+        ("How does Prayer Time work?",
+         "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. The position, as in Card 2 of 6, counts cards. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time can rotate to landscape while \"Allow Landscape\" is on in \"App Settings\" on the \"Settings\" tab."),
+        ("What is Auto Advance in Prayer Time?",
+         "Auto Advance moves to the next card face on a timer. In Prayer Time, tap the timer button, \"Auto Advance\", and turn on \"Auto Advance\". Set \"Interval\" to \"30 Seconds\", \"1 Minute\" or \"2 Minutes\". Tap \"Pause\" to stop the timer and \"Resume\" to start it again."),
     ])
     func `Answer reads word for word`(question: String, answer: String) throws {
         let item = try #require(FaqItem.all.first { String(localized: $0.question) == question })
@@ -39,6 +43,17 @@ private let catalogURL = URL(fileURLWithPath: #filePath)
     @Test(arguments: ["Add Prayer", "expanded card", "beside a card", "tap \"Save\"", "tap \"Start\""])
     func `No answer names a removed control`(phrase: String) {
         for item in FaqItem.all {
+            let question = String(localized: item.question)
+            let answer = String(localized: item.answer)
+            #expect(answer.range(of: phrase, options: .caseInsensitive) == nil, "\(question) says \"\(phrase)\"")
+        }
+    }
+
+    @Test(arguments: ["Prayers show one at a time", "Mark Answered"])
+    func `No Prayer Time answer describes one prayer at a time`(phrase: String) {
+        let items = FaqItem.all.filter { String(localized: $0.question).contains("Prayer Time") }
+        #expect(!items.isEmpty)
+        for item in items {
             let question = String(localized: item.question)
             let answer = String(localized: item.answer)
             #expect(answer.range(of: phrase, options: .caseInsensitive) == nil, "\(question) says \"\(phrase)\"")
