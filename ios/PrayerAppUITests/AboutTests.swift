@@ -13,12 +13,7 @@ final class AboutTests: XCTestCase {
     }
 
     private func launchWithFixture(arguments: [String] = []) throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AboutTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AboutTests-diagnostics-\(UUID().uuidString)")

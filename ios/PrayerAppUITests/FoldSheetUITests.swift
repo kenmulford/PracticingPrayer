@@ -1,4 +1,3 @@
-import SQLite3
 import XCTest
 
 /// Runs where there is a hinge, on `Dev Duo`: open sheets keep their state through unfolding and folding.
@@ -32,22 +31,8 @@ final class FoldSheetUITests: XCTestCase {
     // MARK: - Fixture
 
     private func prepareDatabase(_ extra: [String] = []) throws -> URL {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("FoldSheetUITests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase(fixtureStatements + extra)
         fixtureCopy = copy
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(copy.path, &handle), SQLITE_OK)
-        defer { sqlite3_close(handle) }
-        for statement in fixtureStatements + extra {
-            var message: UnsafeMutablePointer<CChar>?
-            let result = sqlite3_exec(handle, statement, nil, nil, &message)
-            XCTAssertEqual(result, SQLITE_OK, "\(statement): \(message.map { String(cString: $0) } ?? "")")
-            sqlite3_free(message)
-        }
         return copy
     }
 

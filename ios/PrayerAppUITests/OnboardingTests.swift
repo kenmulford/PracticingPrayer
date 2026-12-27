@@ -27,12 +27,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     private func launchWithFixture(step: String, complete: Bool) throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("OnboardingTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         return launch(databasePath: copy.path, step: step, complete: complete)
     }

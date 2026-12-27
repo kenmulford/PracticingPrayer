@@ -9,12 +9,7 @@ final class TagPickerTests: XCTestCase {
     }
 
     private func launchPicker() throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TagPickerTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         let app = XCUIApplication()
         app.launchArguments = ["-tagPickerHarness"]

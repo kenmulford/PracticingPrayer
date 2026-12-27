@@ -12,10 +12,7 @@ final class RestoreTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     private func openBackup(importing archive: URL? = nil) throws -> XCUIApplication {
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RestoreTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(
-            at: repoRoot.appendingPathComponent("contracts/db/long-upgraded.db"), to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path

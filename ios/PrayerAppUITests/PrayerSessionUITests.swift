@@ -1,4 +1,3 @@
-import SQLite3
 import XCTest
 
 final class PrayerSessionUITests: XCTestCase {
@@ -10,34 +9,22 @@ final class PrayerSessionUITests: XCTestCase {
     }
 
     private func launch(arguments: [String] = []) throws -> XCUIApplication {
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("contracts/db/long-upgraded.db")
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PrayerSessionUITests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(at: source, to: copy)
+        let copy = try copyFixtureDatabase()
         fixtureCopy = copy
         // The session takes three prayers, so a second one on the first card leaves it two cards.
-        run(
+        let secondPrayer =
             "INSERT INTO PrayerRequest (PrayerCardId, Title, Details, CanNotify, PrayerFrequency, IsAnswered, AnsweredAt, "
-                + "CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported) "
-                + "SELECT PrayerCardId, 'Fixture Prayer 1b', Details, CanNotify, PrayerFrequency, 0, AnsweredAt, CreatedAt, "
-                + "UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported "
-                + "FROM PrayerRequest WHERE Id = 5",
-            at: copy.path)
+            + "CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported) "
+            + "SELECT PrayerCardId, 'Fixture Prayer 1b', Details, CanNotify, PrayerFrequency, 0, AnsweredAt, CreatedAt, "
+            + "UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported "
+            + "FROM PrayerRequest WHERE Id = 5"
+        runSQL([secondPrayer], at: copy.path)
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
         app.launchArguments = ["-prayerSession", "-ResetTips"] + arguments
         app.launch()
         XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 20), "Session did not open")
         return app
-    }
-
-    private func run(_ statement: String, at path: String) {
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
-        defer { sqlite3_close(handle) }
-        XCTAssertEqual(sqlite3_exec(handle, statement, nil, nil, nil), SQLITE_OK, statement)
     }
 
     func testNextAndPreviousUpdateTitle() throws {
@@ -108,7 +95,7 @@ final class PrayerSessionUITests: XCTestCase {
         let database = try XCTUnwrap(fixtureCopy).path
         let failWrites = "CREATE TRIGGER FailPrayed BEFORE INSERT ON PrayerInteraction "
             + "BEGIN SELECT RAISE(ABORT, 'write failed'); END"
-        run(failWrites, at: database)
+        runSQL([failWrites], at: database)
         let title = app.staticTexts["PrayerSession_Title"]
         let alert = app.alerts["Couldn't Record Prayer"]
         app.buttons["Next"].tap()
@@ -117,13 +104,13 @@ final class PrayerSessionUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "A second failure shows the alert again")
         XCTAssertEqual(title.label, "Card 1 of 2")
 
-        run("DROP TRIGGER FailPrayed", at: database)
+        runSQL(["DROP TRIGGER FailPrayed"], at: database)
         alert.buttons["Try Again"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertEqual(title.label, "Card 2 of 2")
         XCTAssertTrue(app.buttons["Resume"].exists, "A failure leaves auto-advance paused")
 
-        run(failWrites, at: database)
+        runSQL([failWrites], at: database)
         app.buttons["Next"].tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Continue Without Recording"].tap()

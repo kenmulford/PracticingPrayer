@@ -13,10 +13,7 @@ final class PendingImportTests: XCTestCase {
     func testPendingImportPresentsConfirmImportAndConsumesFile() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let dbCopy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PendingImportTests-\(UUID().uuidString).db")
-        try FileManager.default.copyItem(
-            at: root.appendingPathComponent("contracts/db/long-upgraded.db"), to: dbCopy)
+        let dbCopy = try copyFixtureDatabase()
         fixtureCopy = dbCopy
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("PendingImportTests-\(UUID().uuidString)")
