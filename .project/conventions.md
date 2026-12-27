@@ -59,3 +59,19 @@ How the native app schedules reminders again after a change.
 ## Card changes that lower protection
 How the native app asks for the owner check before a card loses protection.
 > A view that saves, moves, archives or unarchives an existing card asks whether the change lowers protection and runs the write through `ConfidentialSession.changeCard(lowering:)` (`ios/PrayerApp/Confidential/ConfidentialSession.swift`), passing its answer on as `ownerVerified`, as `ios/PrayerApp/Cards/CardDetailView.swift` does.
+
+## Announcements as focus moves
+How the native app posts a message VoiceOver speaks while focus is moving.
+> A message VoiceOver speaks as focus moves is posted through `HighPriorityAnnouncement.post` (`ios/PrayerApp/HighPriorityAnnouncement.swift`), because it cuts off a message at the default priority. A model or flow takes it as an `announce` parameter that defaults to it, so a test can record the message, as `ios/PrayerApp/Tags/TagsModel.swift` does.
+
+## Toolbar overflow actions
+Where the native app puts the actions that do not fit a page's toolbar.
+> On iOS 27 a page's overflow actions go in `ToolbarOverflowMenu`, and a More menu of the app's own is built only for earlier systems, because it can land inside the system's More menu (`ios/PrayerApp/Cards/CardDetailView.swift`).
+
+## Field placeholders
+How the native app draws the placeholder of a text field.
+> A visible text field passes its placeholder as a `prompt` styled with `.secondaryText`, because the system placeholder color is too faint (`ios/PrayerApp/Tags/TagEditorView.swift`).
+
+## Destructive buttons on a page
+How the native app draws a destructive button in a form or list.
+> A destructive button in a form or list page keeps the destructive role and draws its `Text` label in `.errorRed`, because the system red is too faint in light (`ios/PrayerApp/Backup/PassphraseSheet.swift`).

@@ -339,4 +339,18 @@ private func daysAgo(_ days: Int) throws -> Date {
             #expect(try store.prayers(cardId: 2).first { $0.record.id == id } == nil)
         }
     }
+
+    @Test func `Deleting a prayer from the editor announces it`() async throws {
+        try await withEditor { database in
+            let id = try PrayerStore(database: database)
+                .create(PrayerDraft(prayerCardId: 2, title: "announcedDelete"), now: .now)
+            let announced = RecordedAnnouncements()
+            let model = PrayerEditorModel(prayerId: id, cardId: nil, cardTitle: nil,
+                database: database, preferences: testPreferences, reminders: RecordingReconciler(),
+                announce: announced.record)
+            model.load()
+            #expect(await model.delete())
+            #expect(announced.messages == ["Prayer deleted"])
+        }
+    }
 }

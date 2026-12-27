@@ -33,6 +33,7 @@ final class PrayerEditorModel {
     @ObservationIgnored private let preferences: AppPreferences
     @ObservationIgnored private let reminders: any ReminderReconciling
     @ObservationIgnored private let authorization: ReminderAuthorization
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private let calendar = Calendar.current
     @ObservationIgnored private var snapshot: Snapshot
     @ObservationIgnored private var originalAnswered = false
@@ -62,8 +63,10 @@ final class PrayerEditorModel {
     init(
         prayerId: Int64?, cardId: Int64?, cardTitle: String?, database: PrayerDatabase,
         preferences: AppPreferences, reminders: any ReminderReconciling,
-        authorization: ReminderAuthorization = .system, today: Date = .now, isSessionUnlocked: Bool = false
+        authorization: ReminderAuthorization = .system, today: Date = .now, isSessionUnlocked: Bool = false,
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
     ) {
+        self.announce = announce
         self.isSessionUnlocked = isSessionUnlocked
         self.database = database
         self.prayerId = prayerId
@@ -260,7 +263,7 @@ final class PrayerEditorModel {
         return await performAsync {
             try PrayerStore(database: database).delete(id: prayerId)
             try await reminders.reconcile(now: now)
-            announce("Prayer deleted")
+            announce(String(localized: "Prayer deleted"))
         }
     }
 
@@ -288,15 +291,15 @@ final class PrayerEditorModel {
 
     private func announceSaved(reminderChanged: Bool) {
         if !reminderChanged {
-            announce("Prayer saved")
+            post("Prayer saved")
         } else if remindMe {
-            announce("Prayer saved. Reminder on.")
+            post("Prayer saved. Reminder on.")
         } else {
-            announce("Prayer saved. Reminder off.")
+            post("Prayer saved. Reminder off.")
         }
     }
 
-    private func announce(_ message: String.LocalizationValue) {
+    private func post(_ message: String.LocalizationValue) {
         AccessibilityNotification.Announcement(String(localized: message)).post()
     }
 

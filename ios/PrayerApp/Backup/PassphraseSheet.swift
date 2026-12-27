@@ -99,6 +99,7 @@ struct PassphraseSheet: View {
         .onSubmit(confirm)
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) {
             turnOffSmartPunctuation($0.object)
+            keepTypedPassphrase($0.object)
         }
     }
 
@@ -110,6 +111,16 @@ struct PassphraseSheet: View {
         field.smartDashesType = .no
         // The keyboard has already read the traits by the time editing begins.
         field.reloadInputViews()
+    }
+
+    // UIKit clears a secure field on the first key typed after editing begins again, which Return and Show or
+    // Hide passphrase both bring about. Text typed since editing began stays, so the passphrase is typed again.
+    private func keepTypedPassphrase(_ object: Any?) {
+        guard let field = object as? UITextField, field.isSecureTextEntry, !passphrase.isEmpty,
+            field.text == passphrase
+        else { return }
+        field.text = ""
+        field.insertText(passphrase)
     }
 
     private var showButton: some View {

@@ -123,10 +123,8 @@ final class CardDetailModel {
     }
 
     func move(toBox boxId: Int64, now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) {
-        let destination = boxId == 0
-            ? String(localized: "Loose Cards")
-            : (try? CollectionProtection.moveTargets(database, isSessionUnlocked: isSessionUnlocked))?
-                .first { $0.id == boxId }?.name ?? ""
+        let destination = CollectionProtection.moveTargetName(
+            database, toBox: boxId, isSessionUnlocked: isSessionUnlocked)
         mutate(announcing: String(localized: "Moved \(1) cards to \(destination)")) {
             try mutations.move(id: cardId, toBox: boxId, now: now, ownerVerified: ownerVerified)
             reconcile()

@@ -8,7 +8,10 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
     .appendingPathComponent("contracts/db/long-upgraded.db")
 
 @MainActor
-private func withModel(_ body: (TagsModel, TagStore) async throws -> Void) async throws {
+private func withModel(
+    announce: @escaping @MainActor (String) -> Void = { _ in },
+    _ body: (TagsModel, TagStore) async throws -> Void
+) async throws {
     let copy = FileManager.default.temporaryDirectory
         .appendingPathComponent("TagsModelTests-\(UUID().uuidString).db")
     try FileManager.default.copyItem(at: fixtureURL, to: copy)
@@ -21,7 +24,7 @@ private func withModel(_ body: (TagsModel, TagStore) async throws -> Void) async
     defer { try? database.close() }
     let store = TagStore(database: database)
     try store.seedSystemTags(now: .now)
-    let model = TagsModel(database: database)
+    let model = TagsModel(database: database, announce: announce)
     try await body(model, store)
 }
 
@@ -56,14 +59,25 @@ private func withModel(_ body: (TagsModel, TagStore) async throws -> Void) async
         }
     }
 
+    @Test func `Deleting a tag from the list announces it`() async throws {
+        let announced = RecordedAnnouncements()
+        try await withModel(announce: announced.record) { model, store in
+            model.pendingDelete = try store.createTag(name: "Announced TagsModelTests", color: "#112233", now: .now)
+            #expect(model.confirmDelete())
+            #expect(announced.messages == ["Tag deleted"])
+        }
+    }
+
     @Test func confirmDeleteSystemTagKeepsRowAndSetsError() async throws {
-        try await withModel { model, _ in
+        let announced = RecordedAnnouncements()
+        try await withModel(announce: announced.record) { model, _ in
             model.reload()
             let system = try #require(try summaries(model).first { $0.tag.isSystem == true }).tag
             model.pendingDelete = system
             #expect(!model.confirmDelete())
             #expect(model.errorMessage != nil)
             #expect(model.summary(id: system.id) != nil)
+            #expect(announced.messages.isEmpty)
         }
     }
 

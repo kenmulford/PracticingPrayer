@@ -285,13 +285,9 @@ struct CollectionCardsView: View {
         AccessibilityNotification.Announcement(String(localized: "Selection cancelled")).post()
     }
 
-    private var moveTargets: [ListedCollection] {
-        CardRowActionsHost<EmptyView>.moveTargets(services.database, isSessionUnlocked: isSessionUnlocked)
-    }
-
     private func moveSelected(toBox boxId: Int64) {
-        let name = boxId == 0
-            ? String(localized: "Loose Cards") : moveTargets.first { $0.id == boxId }?.name ?? ""
+        let name = CollectionProtection.moveTargetName(
+            services.database, toBox: boxId, isSessionUnlocked: isSessionUnlocked)
         // Read before the check, so a passed one changes the cards that were selected when it was asked.
         let ids = selectedIds
         services.confidential.changeCard(lowering: bulk.moveRequiresOwnerVerification(ids, toBox: boxId)) { verified in
