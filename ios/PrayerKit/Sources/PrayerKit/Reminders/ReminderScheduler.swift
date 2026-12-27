@@ -29,6 +29,7 @@ public struct SystemReminderCenter: ReminderCenter {
 /// Rebuilds the pending local notifications from the database; safe to run on every launch.
 public struct ReminderScheduler {
     public static let protectedBody = "Time to pray"
+    static let pendingLimit = 64
 
     private let database: PrayerDatabase
     private let preferences: AppPreferences
@@ -104,7 +105,20 @@ public struct ReminderScheduler {
                 log("Scheduling prayer \(record.id) failed: \(error)")
             }
         }
-        return requests
+        return soonest(requests, now: now)
+    }
+
+    // iOS keeps only 64 pending per app, so the ones that fire soonest stay and a later rebuild adds the others.
+    private func soonest(_ requests: [ReminderRequest], now: Date) -> [ReminderRequest] {
+        guard requests.count > Self.pendingLimit else { return requests }
+        return requests.enumerated()
+            .map { entry in
+                (fire: ReminderTrigger.nextFire(entry.element, after: now, calendar: calendar) ?? .distantFuture,
+                 offset: entry.offset, request: entry.element)
+            }
+            .sorted { ($0.fire, $0.offset) < ($1.fire, $1.offset) }
+            .prefix(Self.pendingLimit)
+            .map(\.request)
     }
 
     public static func logError(_ message: String) {
@@ -112,14 +126,24 @@ public struct ReminderScheduler {
     }
 
     private func recomputeRecentlyNotified(_ records: [PrayerRequestRecord], now: Date) throws {
-        let ids = try ReminderTrigger.recentlyNotifiedIds(
-            records, defaultHour: preferences.defaultNotifyHour, defaultMinute: preferences.defaultNotifyMinute,
-            now: now, calendar: calendar)
         try database.dbQueue.write { db in
             guard let tagId = try Int64.fetchOne(
                 db, sql: "SELECT Id FROM PrayerTag WHERE LOWER(Name) = LOWER(?)",
                 arguments: [TagStore.recentlyNotifiedName])
             else { return }
+            var lastPrayedTicks: [Int64: Int64] = [:]
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT PrayerId, MAX(InteractionAt) AS LastPrayedAt FROM PrayerInteraction
+                    WHERE InteractionType = 'Prayed' GROUP BY PrayerId
+                    """)
+            for row in rows {
+                if let id: Int64 = row["PrayerId"], let at: Int64 = row["LastPrayedAt"] { lastPrayedTicks[id] = at }
+            }
+            let ids = try ReminderTrigger.recentlyNotifiedIds(
+                records, defaultHour: preferences.defaultNotifyHour, defaultMinute: preferences.defaultNotifyMinute,
+                now: now, calendar: calendar, lastPrayedTicks: lastPrayedTicks)
             try db.execute(sql: "DELETE FROM PrayerCardTag WHERE PrayerTagId = ?", arguments: [tagId])
             for id in ids {
                 try db.execute(

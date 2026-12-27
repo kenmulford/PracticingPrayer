@@ -400,6 +400,59 @@ private func scheduler(
         }
     }
 
+    @Test func `A prayer prayed since its reminder fired is not tagged again`() async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                try insertNotifying(database, count: 2)
+                let ids = try await database.dbQueue.read { try Int64.fetchAll($0, sql: "SELECT Id FROM PrayerRequest ORDER BY Id") }
+                let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
+                let recorder = PrayerInteractionRecorder(database: database)
+                try recorder.recordPrayed(prayerIds: [ids[0]], now: date(2025, 3, 1, 10))
+                try recorder.recordPrayed(prayerIds: [ids[1]], now: date(2025, 3, 1, 8))
+                let s = scheduler(database, preferences, FakeReminderCenter())
+
+                try await s.reconcile(now: date(2025, 3, 1, 12))
+                #expect(try tagRows(database, tag: tag) == [ids[1]])
+
+                try await s.reconcile(now: date(2025, 3, 2, 12))
+                #expect(try tagRows(database, tag: tag) == ids)
+            }
+        }
+    }
+
+    @Test func `Only the 64 reminders that fire soonest are left pending`() async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                try insertNotifying(database, count: 45)
+                let ids = try await database.dbQueue.read { try Int64.fetchAll($0, sql: "SELECT Id FROM PrayerRequest ORDER BY Id") }
+                let monthly = ids.prefix(5)
+                try await database.dbQueue.write {
+                    try $0.execute(sql: monthlyOnDay(31) + " WHERE Id <= ?", arguments: [monthly.last])
+                }
+                let center = FakeReminderCenter()
+                let s = scheduler(database, preferences, center)
+                let now = date(2026, 10, 28, 12)
+
+                try await s.reconcile(now: now)
+
+                let pending = Set(center.pending.map(\.identifier))
+                let soonest = Set(
+                    ids.dropFirst(5).map { "\($0)" }
+                        + monthly.flatMap { id in ["", "_11", "_2", "_4"].map { "monthly_\(id)\($0)" } })
+                #expect(pending.count == 64)
+                #expect(pending.isSuperset(of: soonest))
+                // The four places left go to June 30, which comes before September 30.
+                #expect(pending.subtracting(soonest).allSatisfy { $0.hasSuffix("_6") })
+                #expect(try await s.pendingIdentifiers(now: now) == pending)
+            }
+        }
+    }
+
+    @Test func `A day a month lacks is not the next fire of a repeating reminder`() throws {
+        let main = try #require(try request(record(frequency: .monthly, dayOfMonth: 31), now: date(2027, 2, 1)))
+        #expect(ReminderTrigger.nextFire(main, after: date(2027, 2, 1), calendar: calendar) == date(2027, 3, 31, 9))
+    }
+
     @Test func oneFailureDoesNotStopOthers() async throws {
         try await withCopy("fresh-install.db") { database in
             try await withPreferences { preferences in

@@ -166,15 +166,27 @@ public enum ReminderTrigger {
         return nil
     }
 
-    /// Ids of notifying, unanswered prayers whose scheduled fire fell within the last 24 hours.
+    /// Matching is strict, because a repeating trigger skips a month that lacks its day and never rolls into the next.
+    static func nextFire(_ request: ReminderRequest, after now: Date, calendar: Calendar) -> Date? {
+        request.repeats
+            ? calendar.nextDate(after: now, matching: request.dateComponents, matchingPolicy: .strict)
+            : calendar.date(from: request.dateComponents)
+    }
+
+    /// Ids of notifying, unanswered prayers whose scheduled fire fell within the last 24 hours and that have not been
+    /// prayed since that fire.
     static func recentlyNotifiedIds(
-        _ records: [PrayerRequestRecord], defaultHour: Int, defaultMinute: Int, now: Date, calendar: Calendar
+        _ records: [PrayerRequestRecord], defaultHour: Int, defaultMinute: Int, now: Date, calendar: Calendar,
+        lastPrayedTicks: [Int64: Int64] = [:]
     ) throws -> [Int64] {
         var result: [Int64] = []
         for record in records where record.canNotify && !record.isAnswered {
             let hour = record.notifyHour ?? defaultHour
             let minute = record.notifyMinute ?? defaultMinute
             let createdAt = try Date(ticks: record.createdAtTicks)
+            func isStillDue(_ fire: Date) -> Bool {
+                now.timeIntervalSince(fire) <= recentWindow && lastPrayedTicks[record.id].map { $0 < fire.ticks } ?? true
+            }
 
             if let ticks = record.notifyDateTicks,
                 record.prayerFrequency == .oneTime || record.prayerFrequency == .yearly
@@ -190,7 +202,7 @@ public enum ReminderTrigger {
                         fire = yearlyFireOn(year: year - 1, notifyDate: notifyDate, hour: hour, minute: minute, calendar: calendar)
                     }
                 }
-                if fire >= createdAt && fire <= now && now.timeIntervalSince(fire) <= recentWindow {
+                if fire >= createdAt && fire <= now && isStillDue(fire) {
                     result.append(record.id)
                 }
                 continue
@@ -201,7 +213,7 @@ public enum ReminderTrigger {
             if let recent = mostRecentFireTime(
                 firstFire: firstFire, frequency: record.prayerFrequency, now: now,
                 hour: hour, minute: minute, calendar: calendar),
-                now.timeIntervalSince(recent) <= recentWindow
+                isStillDue(recent)
             {
                 result.append(record.id)
             }
