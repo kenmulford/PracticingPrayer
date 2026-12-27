@@ -1,6 +1,7 @@
 ---
 name: prayer-app-navigation
-description: Use when adding pages, routes, query params, modals, tabs, or Shell navigation to PrayerApp. Covers AppShell tab structure, route constants, push/modal navigation, IEditGuard, IPageSheetModal, PageSync/ISyncableViewModel, WeakReferenceMessenger live refresh, and deep-link handling. Keywords: PushModalAsync, IPageSheetModal, PageSync, ISyncableViewModel, DeepLinkService, PopToRoot, IEditGuard, Routes, Shell, GoToAsync.
+description: >
+  MAUI app only (PrayerApp/, not ios/). Use when adding pages, routes, query params, modals, tabs, or Shell navigation to PrayerApp. Covers AppShell tab structure, route constants, push/modal navigation, IEditGuard, IPageSheetModal, PageSync/ISyncableViewModel, WeakReferenceMessenger live refresh, and deep-link handling. Keywords: PushModalAsync, IPageSheetModal, PageSync, ISyncableViewModel, DeepLinkService, PopToRoot, IEditGuard, Routes, Shell, GoToAsync.
 ---
 
 # PrayerApp Navigation

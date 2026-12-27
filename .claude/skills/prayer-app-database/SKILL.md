@@ -1,7 +1,7 @@
 ---
 name: prayer-app-database
 description: >
-  Use when working with PrayerApp's database layer: schema migrations, IDBService interface,
+  MAUI app only (PrayerApp/, not ios/). Use when working with PrayerApp's database layer: schema migrations, IDBService interface,
   seeding, startup recovery, junction table queries, SQL aggregates, WAL checkpoint, PERF-1
   instrumentation, and PRAGMA column-existence guards. Key files: DBService.cs, IDBService.cs,
   MauiProgram.cs. Keywords: migration, UpdateSchema, BUG-58, BUG-21, CardBox, WAL, PRAGMA,
