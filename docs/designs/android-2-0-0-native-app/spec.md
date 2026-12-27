@@ -20,6 +20,7 @@ Where this spec is silent, the iOS screen named under "Pattern to mirror" decide
 - Pray through the cards: `phone-prayer-time-light`, `phone-prayer-time-answered-auto-light`, `phone-prayer-time-continued-light`, `phone-prayer-time-finished-light`
 - Fold Prayer Time: `foldable-prayer-time-light`, `foldable-prayer-time-book-light`, `foldable-prayer-time-tabletop-light`
 - Protect a backup: `phone-settings-light`, `phone-protect-backup-light`
+- Fold and unfold Settings: `phone-settings-light`, `foldable-settings-app-settings-light`
 - First run: `phone-welcome-light` to `phone-home-light`
 
 ## Per-screen layout
@@ -352,7 +353,7 @@ Tags beside a tag’s prayers.
 
 Prayer Time, flat.
 
-840 by 900 dp. Prayer Time flat. The card is centered, at most 720 dp wide, and fills the height between the top row and the buttons.
+840 by 900 dp. Prayer Time flat. The card fills the width less 24 dp on each side and the height between the top row and the buttons. Previous and Next stay centered, 688 dp wide together.
 
 ### foldable-prayer-time-book-light
 
@@ -365,6 +366,12 @@ Prayer Time, half-folded like a book.
 Prayer Time, half-folded on a table.
 
 840 by 900 dp. Half-folded with the fold level. The top row and the card on the upper half. Previous and Next, 96 dp high, on the lower half over a paler panel.
+
+### foldable-settings-app-settings-light
+
+Settings beside App Settings.
+
+840 by 900 dp. Navigation rail. The Settings list on the left of the fold with App Settings marked as chosen, and the App Settings page on the right: Allow Notifications (a switch), Default Reminder Time, “It’s Been a While After 30 Days” with minus and plus, and Allow Landscape (a switch), each group under its heading with its note below.
 
 ### foldable-collection-card-dark
 
@@ -418,7 +425,7 @@ Tags beside a tag’s prayers.
 
 Prayer Time.
 
-1280 by 800 dp. Prayer Time flat. The card is centered, at most 960 dp wide, and fills the height between the top row and the buttons.
+1280 by 800 dp. Prayer Time flat. The card fills the width less 24 dp on each side and the height between the top row and the buttons. Previous and Next stay centered, 928 dp wide together.
 
 ### tablet-quick-add-light
 
@@ -443,10 +450,10 @@ Prayer Time.
 Every list screen has these states. The iOS screen supplies the words.
 
 - **Loading:** the bars and an indeterminate progress indicator in the content area. No skeleton rows.
-- **Empty:** the iOS empty text, centered, with the screen's add button still showing.
-- **Empty search or filter:** the iOS "no results" text.
+- **Empty:** the iOS empty text, centered, with the screen's add button still showing. Prayers with no active prayer says "No Active Prayers" with an Add Prayer button (tonal) under it.
+- **Empty search or filter:** the iOS "no results" text. In two panes it shows in the pane that holds the list it describes, never in a pane that is hidden.
 - **Error:** the iOS message with Retry.
-- **Locked:** protected cards read "Protected" with a lock, and the lock icon in the top bar is open or closed to match.
+- **Locked:** protected cards read "Protected" with a lock, and the lock icon in the top bar is open or closed to match. In the card picker of Quick Add, Confirm Import and the prayer editor, a Locked card's row is enabled, reads "Protected" with a lock, and asks to unlock when tapped. Unlocked, the picker lists protected cards by name.
 
 Others:
 
@@ -454,7 +461,8 @@ Others:
 - **Disabled:** Start in Choose Cards until a card is checked. Save in an editor whenever the iOS editor's checkmark is disabled. Previous on the first face of Prayer Time.
 - **Selected in a two-pane list:** the open row or card has the indicator fill and, when the system's contrast setting is raised, an outline as well.
 - **Snackbar:** shows each result iOS announces, such as "Archived 2 cards" and "Moved 2 cards to Family". It sits above the navigation bar and moves the floating button up. It has no Undo, because iOS has none.
-- **Dialogs:** Delete confirmations name what is deleted and use the error color for the confirming button.
+- **Dialogs:** Delete confirmations name what is deleted and use the error color for the confirming button. Saving a One Time reminder that is not in the future shows "Reminder", "Pick a future date and time for this reminder.", OK, and the editor stays open.
+- **Keyboard up:** the page color fills the window behind the keyboard and behind a dialog, and the field being typed in stays in view.
 
 ## Affordances
 
@@ -503,6 +511,7 @@ A prayer:
 Tags:
 
 - A row: opens the tag's prayers. Long press: Edit Tag, Delete Tag. The system tag has no menu.
+- In the tag editor, a tap chooses a swatch. A long press on a custom swatch opens a menu with Delete Color, and a built-in swatch has none.
 
 Prayer Time:
 
@@ -511,6 +520,11 @@ Prayer Time:
 - The auto advance button: a menu with Auto Advance (a switch), 30 Seconds, 1 Minute, 2 Minutes.
 - Pause and Resume: only while auto advance is on.
 - Close, and system back: leave Prayer Time without asking.
+
+Settings:
+
+- A row: opens its page. In two panes the page shows beside the list and the row is marked as chosen.
+- Send Diagnostic Info, on About when the log has entries: the share sheet with the log file.
 
 Editors and dialogs:
 
@@ -573,12 +587,12 @@ Every text pair above measures at least 4.5 to 1.
 | `phone-welcome-*` | `ios/PrayerApp/Onboarding/` |
 | `phone-prayer-time-*`, `phone-scope-sheet-light`, `phone-choose-cards-*` | `ios/PrayerApp/PrayerTime/` |
 | `phone-quick-add-*` | `ios/PrayerApp/Home/` (Quick Add) |
-| `phone-settings-light` | `ios/PrayerApp/Settings/` |
+| `phone-settings-light`, `foldable-settings-app-settings-light` | `ios/PrayerApp/Settings/` |
 | `phone-protect-backup-light` | `ios/PrayerApp/Backup/` |
 | `foldable-*` | The iPhone Duo screens in `docs/designs/` |
 | `tablet-*` | The iPad screens in `docs/designs/` |
 
-Screens with no file here (the lists Home opens, the card and collection editors, the tag editor, picker and filter, the color dialog, App Settings, Help, About, Backup & Restore, Confirm Import, Set PIN and Enter PIN, By Tags and By Collection) are built from the same parts: a small top app bar or a full-screen dialog, plain rows, the fields in `phone-new-prayer-light`, and the iOS screen's content and order.
+Screens with no file here (the lists Home opens, the card and collection editors, the tag editor, picker and filter, the color dialog, App Settings on a phone, Help, About, Backup & Restore, Confirm Import, Set PIN and Enter PIN, By Tags and By Collection) are built from the same parts: a small top app bar or a full-screen dialog, plain rows, the fields in `phone-new-prayer-light`, and the iOS screen's content and order.
 
 ## Gap resolutions
 
@@ -592,10 +606,10 @@ Choices made where the iOS design has no Android answer.
 6. **Swipe actions** are kept on prayer rows, with the same actions in the long-press menu and as TalkBack actions. Tag rows use the long-press menu alone, as 1.7.2 does.
 7. **At 200% text** the three connected buttons become one menu button, counts move under names with their unit, and the navigation bar's labels stop at 16 dp.
 8. **Width decides layout:** under 600 dp a bar and one pane, from 600 dp a rail, from 840 dp two panes. A foldable opened flat is usually 600 to 840 dp wide, and shows two panes because its fold separates them.
-9. **Two panes:** Collections with a collection, a collection with a card, Prayers with a prayer, Tags with a tag's prayers. Home and Settings stay one pane with the content at most 600 dp wide.
+9. **Two panes:** Collections with a collection, a collection with a card, Prayers with a prayer, Tags with a tag's prayers. Home stays one pane with the content at most 600 dp wide. Settings is one pane with the same limit, tablets included, except where a fold separates the window: there the list is on one side of the fold and the chosen page on the other, with App Settings chosen on opening, and half-folded on a table the list is above the fold and the page below.
 10. **Prayer Time half-folded like a book** shows the next card dimmed on the other half. **Half-folded on a table** puts the card above the fold and large Previous and Next below it. Both follow the iPhone Duo design.
-11. **Prayer Time flat on a wide window** centers the card at up to 720 dp (foldable) or 960 dp (tablet). On a flat foldable the card crosses the fold, which is the one exception, as on the Duo.
-12. **The card in Prayer Time fills the height** between the top row and the buttons on every device.
+11. **Prayer Time flat on a wide window** has no largest card: the card takes the width less its margins. On a flat foldable the card crosses the fold, which is the one exception, as on the Duo. Half-folded, the card fills its own half.
+12. **The card in Prayer Time fills the space** between the top row and the buttons on every device, with no fixed shape.
 13. **The navigation bar is hidden** in Prayer Time, Welcome and full-screen dialogs.
 14. **Auto advance has no countdown** on screen, as on iOS.
 15. **The praying hands** is Material's `folded_hands` symbol. The drawing in the screen files is a stand-in.
