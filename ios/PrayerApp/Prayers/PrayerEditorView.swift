@@ -23,7 +23,6 @@ struct PrayerEditorView: View {
     @State private var showingDelete = false
 
     private let database: PrayerDatabase
-    private let isSessionUnlocked: Bool
     private let onFinish: (PrayerEditorModel.Outcome) -> Void
 
     init(
@@ -39,7 +38,6 @@ struct PrayerEditorView: View {
         model.load()
         self.model = model
         self.database = database
-        self.isSessionUnlocked = isSessionUnlocked
         self.onFinish = onFinish
     }
 
@@ -48,9 +46,7 @@ struct PrayerEditorView: View {
             Form {
                 Section {
                     NavigationLink {
-                        CardPickerView(
-                            database: database, selectedCardId: model.cardId, isSessionUnlocked: isSessionUnlocked
-                        ) { id, title in
+                        CardPickerView(database: database, selectedCardId: model.cardId) { id, title in
                             model.selectCard(id: id, title: title)
                         }
                     } label: {

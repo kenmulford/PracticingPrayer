@@ -969,8 +969,7 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
         try await withServices { services, _ in
             try await unlock(services)
             let picker = NavigationStack {
-                CardPickerView(
-                    database: services.database, selectedCardId: nil, isSessionUnlocked: true, onSelect: { _, _ in })
+                CardPickerView(database: services.database, selectedCardId: nil, onSelect: { _, _ in })
             }
             let hosted = try Hosted(picker, services: services, isCompact: true)
             defer { hosted.close() }

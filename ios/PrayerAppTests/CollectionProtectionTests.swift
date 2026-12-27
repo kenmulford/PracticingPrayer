@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import PrayerKit
 import SwiftUI
 import Testing
@@ -213,24 +214,28 @@ private func selection(
 
     @Test func `The card picker leaves out a Hidden collection and marks a Locked one`() throws {
         try withCollections { database, seeded in
-            let sections = try CardPickerView.sections(
-                database, filter: CardListFilter(), isCollectionListUnlocked: false, isSessionUnlocked: false)
+            let sections = try CardPickerView.sections(database, filter: CardListFilter(), isSessionUnlocked: false)
             let seededSections = sections.filter { seeded.all.contains($0.section.boxId) }
             #expect(seededSections.map(\.section.boxId) == [seeded.locked, seeded.open])
             #expect(seededSections.map(\.isLocked) == [true, false])
             #expect(seededSections.first?.section.cards.allSatisfy(\.isMasked) == true)
+
+            let found = try CardPickerView.sections(
+                database, filter: CardListFilter(searchText: "In Seed"), isSessionUnlocked: false)
+            #expect(found.flatMap(\.section.cards).map(\.card.title) == ["In Seed Open"])
         }
     }
 
-    // Quick Add's picker masks cards whatever the session, while its collection list follows the session.
-    @Test func `The card picker keeps masked cards while unlocked`() throws {
+    @Test func `The card picker shows real names while unlocked`() throws {
         try withCollections { database, seeded in
-            let sections = try CardPickerView.sections(
-                database, filter: CardListFilter(), isCollectionListUnlocked: true, isSessionUnlocked: false)
-            let asToday = try database.cardList(isSessionUnlocked: false).sections.filter { !$0.cards.isEmpty }
-            #expect(sections.map(\.section) == asToday)
-            #expect(sections.allSatisfy { !$0.isLocked })
-            #expect(sections.first { $0.section.boxId == seeded.hidden }?.section.cards.allSatisfy(\.isMasked) == true)
+            let sections = try CardPickerView.sections(database, filter: CardListFilter(), isSessionUnlocked: true)
+            let seededSections = sections.filter { seeded.all.contains($0.section.boxId) }
+            #expect(seededSections.map(\.section.boxId) == [seeded.hidden, seeded.locked, seeded.open])
+            #expect(seededSections.allSatisfy { !$0.isLocked })
+            #expect(
+                seededSections.flatMap(\.section.cards).map(\.card.title)
+                    == ["In Seed Hidden", "In Seed Locked", "In Seed Open"])
+            #expect(sections.flatMap(\.section.cards).allSatisfy { !$0.isMasked })
         }
     }
 
@@ -252,6 +257,94 @@ private func selection(
             let row = try #require(root.user.first { $0.boxId == seeded.locked })
             #expect(CollectionProtection.rootState(of: row.box, isSessionUnlocked: false) == .locked)
             #expect(!(root.user + root.system).contains { $0.boxId == seeded.hidden })
+        }
+    }
+}
+
+@MainActor
+private final class FixedAuthenticator: DeviceOwnerAuthenticating {
+    let outcome: DeviceOwnerAuthOutcome
+
+    init(_ outcome: DeviceOwnerAuthOutcome) {
+        self.outcome = outcome
+    }
+
+    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome { outcome }
+}
+
+/// Card 1 of the fixture, made Locked and listed as a locked picker lists it.
+@MainActor
+private func withMaskedCard(_ body: (PrayerDatabase, CardListItem) async throws -> Void) async throws {
+    let copy = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CardPickerPickTests-\(UUID().uuidString).db")
+    try FileManager.default.copyItem(at: fixtureURL, to: copy)
+    defer {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: copy.path + suffix)
+        }
+    }
+    let database = try PrayerDatabase(path: copy.path)
+    defer { try? database.close() }
+    try await database.dbQueue.write {
+        try $0.execute(sql: "UPDATE PrayerCard SET Title = 'Private', ProtectionMode = 1 WHERE Id = 1")
+    }
+    let item = try #require(
+        try database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards).first { $0.card.id == 1 })
+    try #require(item.isMasked)
+    try await body(database, item)
+}
+
+@MainActor
+@Suite struct CardPickerPickTests {
+    private func session(_ outcome: DeviceOwnerAuthOutcome) -> ConfidentialSession {
+        ConfidentialSession(authenticator: FixedAuthenticator(outcome), announce: { _ in })
+    }
+
+    @Test func `A successful authentication picks the card by its real name`() async throws {
+        try await withMaskedCard { database, item in
+            let session = session(.success)
+            let title = try await CardPickerView.unlockedTitle(of: item, in: database, session: session)
+            #expect(title == "Private")
+            #expect(session.isUnlocked)
+        }
+    }
+
+    @Test func `A cancelled authentication picks nothing`() async throws {
+        try await withMaskedCard { database, item in
+            let session = session(.failed)
+            let title = try await CardPickerView.unlockedTitle(of: item, in: database, session: session)
+            #expect(title == nil)
+            #expect(!session.isUnlocked)
+        }
+    }
+
+    @Test func `A card gone after authentication is not picked`() async throws {
+        try await withMaskedCard { database, item in
+            try await database.dbQueue.write { try $0.execute(sql: "DELETE FROM PrayerCard WHERE Id = 1") }
+            let title = try await CardPickerView.unlockedTitle(of: item, in: database, session: session(.success))
+            #expect(title == nil)
+        }
+    }
+
+    @Test func `A session that locked again picks nothing`() async throws {
+        try await withMaskedCard { database, item in
+            var session: ConfidentialSession?
+            // The unlock announcement is the one step between the unlock and the card read.
+            session = ConfidentialSession(
+                authenticator: FixedAuthenticator(.success), announce: { _ in session?.relock() })
+            let title = try await CardPickerView.unlockedTitle(
+                of: item, in: database, session: try #require(session))
+            #expect(title == nil)
+            #expect(session?.isUnlocked == false)
+        }
+    }
+
+    @Test func `A failed card read is thrown`() async throws {
+        try await withMaskedCard { database, item in
+            try await database.dbQueue.write { try $0.execute(sql: "ALTER TABLE PrayerCard RENAME TO Unreadable") }
+            await #expect(throws: (any Error).self) {
+                try await CardPickerView.unlockedTitle(of: item, in: database, session: session(.success))
+            }
         }
     }
 }

@@ -73,6 +73,29 @@ final class ConfidentialUnlockTests: XCTestCase {
         XCTAssertTrue(app.cardRow("ConfidentialUnlockReveal").waitForExistence(timeout: 10), "title not revealed")
     }
 
+    func testQuickAddPicksALockedCardByNameWhileUnlocked() throws {
+        let title = "QuickAddPickLocked"
+        let app = try launch(authStub: "success", statements: [
+            "UPDATE PrayerCard SET Title = '\(title)', ProtectionMode = 1 WHERE Id = 2",
+        ])
+        showConfidential(app)
+        XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
+        app.openTab("Home")
+        let quickAdd = app.buttons["Quick Add"].firstMatch
+        XCTAssertTrue(quickAdd.waitForExistence(timeout: 10))
+        quickAdd.tap()
+        let cardRow = app.buttons["QuickAdd_CardRow"]
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 10))
+        cardRow.tap()
+
+        let row = app.buttons[title].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the picker masks a protected card while unlocked")
+        row.tap()
+
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 10))
+        XCTAssertTrue(cardRow.label.contains(title), "Card row reads \(cardRow.label)")
+    }
+
     func testStubCancelKeepsCardProtected() throws {
         let app = try launch(authStub: "cancel")
         createLockedCard(app, title: "ConfidentialUnlockCancel")

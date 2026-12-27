@@ -129,6 +129,21 @@ final class QuickAddModel {
         onTargetChange?()
     }
 
+    /// Drops a pick that a locked session may not name. A card that can't be read counts as one.
+    func clearProtectedPick() {
+        guard !targetsSystemCard, let cardId = pickedCardId else { return }
+        do {
+            let card = try database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards)
+                .first { $0.card.id == cardId }
+            if card?.isMasked == false { return }
+        } catch {
+            cardErrorMessage = error.localizedDescription
+        }
+        pickedCardId = nil
+        pickedCardTitle = nil
+        onTargetChange?()
+    }
+
     func save(now: Date = .now) async -> Bool {
         guard canSave else { return false }
         isSaving = true

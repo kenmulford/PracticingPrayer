@@ -202,6 +202,35 @@ private func titles(_ entries: [QuickAddModel.PrayerEntry]) -> [String] { entrie
         }
     }
 
+    @Test func `A lock clears a protected pick and puts every prayer back with its edits`() async throws {
+        try await withModel { model, database in
+            try await database.dbQueue.write {
+                try $0.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1")
+            }
+            model.form.prayers[1].title = "Edited Prayer"
+            model.form.addTo = .existingCard
+            model.form.selectCard(id: 1, title: "General")
+            try #require(titles(model.alreadyOnCard) == ["Sample Prayer Entry 1"])
+
+            model.form.clearProtectedPick()
+            #expect(model.form.selectedCardId == nil)
+            #expect(model.form.selectedCardTitle == nil)
+            #expect(titles(model.form.prayers) == ["Sample Prayer Entry 1", "Edited Prayer"])
+            #expect(model.alreadyOnCard.isEmpty)
+            #expect(!model.form.canSave)
+        }
+    }
+
+    @Test func `A lock keeps an unprotected pick and its duplicates`() async throws {
+        try await withModel { model, _ in
+            model.form.addTo = .existingCard
+            model.form.selectCard(id: 1, title: "General")
+            model.form.clearProtectedPick()
+            #expect(model.form.selectedCardId == 1)
+            #expect(titles(model.alreadyOnCard) == ["Sample Prayer Entry 1"])
+        }
+    }
+
     @Test func failedSaveKeepsEntries() async throws {
         try await withModel { model, _ in
             model.form.addTo = .existingCard

@@ -75,6 +75,7 @@ struct QuickAddView<Extra: View>: View {
         .task(id: services.confidential.isUnlocked) {
             model.loadCollections(isSessionUnlocked: services.confidential.isUnlocked)
             model.loadSystemCard(isSessionUnlocked: services.confidential.isUnlocked)
+            if !services.confidential.isUnlocked { model.clearProtectedPick() }
         }
     }
 
