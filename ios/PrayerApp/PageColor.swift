@@ -37,9 +37,14 @@ extension View {
             .listRowBackground(PaperRowBackground(isSelected: isSelected))
     }
 
+    /// A row's main text, where the list fills a chosen row with the accent and not with paper.
+    func primaryRowStyle() -> some View {
+        modifier(RowTextStyle(color: .primary))
+    }
+
     /// Secondary text in a row, on card paper or straight on the page color.
     func secondaryRowStyle() -> some View {
-        modifier(SecondaryRowStyle())
+        modifier(RowTextStyle(color: .secondaryText))
     }
 }
 
@@ -98,12 +103,13 @@ private final class ChosenRowBorderView: UIView {
     }
 }
 
-private struct SecondaryRowStyle: ViewModifier {
+private struct RowTextStyle: ViewModifier {
+    let color: Color
     @Environment(\.backgroundProminence) private var prominence
 
     func body(content: Content) -> some View {
-        // A selected row is filled with the accent, where the system's secondary style is too faint to read.
-        content.foregroundStyle(prominence == .increased ? Color.onAccent : Color.secondaryText)
+        // A selected row is filled with the accent, where the system's own text colors are too faint to read.
+        content.foregroundStyle(prominence == .increased ? Color.onAccent : color)
     }
 }
 

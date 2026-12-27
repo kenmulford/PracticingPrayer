@@ -26,23 +26,16 @@ private struct Library {
 
 @MainActor
 private func withLibrary(_ body: (AppServices, Library) async throws -> Void) async throws {
-    let path = FileManager.default.temporaryDirectory
-        .appendingPathComponent("ScreenDrawingTests-\(UUID().uuidString).db").path
-    defer {
-        for suffix in ["", "-journal", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
-    }
-    let preferences = AppPreferences(defaults: UserDefaults(suiteName: "ScreenDrawingTests-\(UUID().uuidString)")!)
-    preferences.collectionsBannerDismissed = true
-    preferences.onboardingComplete = true
-    var library = Library()
-    do {
-        let database = try PrayerDatabase.openOrCreate(path: path)
-        defer { try? database.close() }
-        try SchemaUpkeep.runAtLaunch(on: database)
+    try await withTemporaryServices(preparing: {
+        $0.collectionsBannerDismissed = true
+        $0.onboardingComplete = true
+    }) { services in
+        let database = services.database
+        var library = Library()
         library.box = try makeCollection("Church", .unprotected, in: database)
         // A light color, so no dot reads as dark text.
         library.tag = try TagStore(database: database).createTag(name: "Family", color: "#FF8800", now: .now).id
-        let cards = CardMutations(database: database, preferences: preferences)
+        let cards = CardMutations(database: database, preferences: services.preferences)
         for (title, mode) in [
             ("Sarah Mitchell", CardProtectionMode.unprotected), ("Al", .unprotected), ("Secret", .lockedVisible),
         ] {
@@ -52,44 +45,8 @@ private func withLibrary(_ body: (AppServices, Library) async throws -> Void) as
             _ = try PrayerStore(database: database)
                 .create(PrayerDraft(prayerCardId: card.id, title: "Peace", tagIds: [library.tag]), now: .now)
         }
+        try await body(services, library)
     }
-    let services = AppServices(preferences: preferences, databasePath: path)
-    await services.open()
-    try #require(services.phase == .open)
-    try await body(services, library)
-}
-
-@MainActor
-private func pause() async throws {
-    try await Task.sleep(for: .milliseconds(900))
-}
-
-/// `view` in a window of that size, light unless told otherwise.
-@MainActor
-private func show(
-    _ view: some View, _ services: AppServices, width: CGFloat = 440, height: CGFloat = 956,
-    sizeClass: UIUserInterfaceSizeClass = .compact, safeArea: UIEdgeInsets = .zero,
-    textSize: UIContentSizeCategory? = nil, contrast: UIAccessibilityContrast? = nil,
-    style: UIUserInterfaceStyle = .light
-) async throws -> UIWindow {
-    let controller = UIHostingController(
-        rootView: view.environment(services).environment(services.onboarding))
-    controller.additionalSafeAreaInsets = safeArea
-    controller.overrideUserInterfaceStyle = style
-    if let textSize { controller.traitOverrides.preferredContentSizeCategory = textSize }
-    if let contrast { controller.traitOverrides.accessibilityContrast = contrast }
-    let window = try hostedWindow(
-        controller, frame: CGRect(x: 0, y: 0, width: width, height: height), sizeClass: sizeClass)
-    window.overrideUserInterfaceStyle = style
-    try await pause()
-    window.layoutIfNeeded()
-    return window
-}
-
-@MainActor
-private func close(_ window: UIWindow) {
-    window.rootViewController?.dismiss(animated: false)
-    window.isHidden = true
 }
 
 @MainActor
@@ -131,19 +88,10 @@ private func isDark(_ color: String) -> Bool {
 /// Every color drawn in `rect`, as `hex` reads one.
 private func colors(in image: UIImage, _ rect: CGRect) throws -> Set<String> {
     let scaled = rect.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
-    let cropped = try #require(image.cgImage?.cropping(to: scaled))
-    var rgba = [UInt8](repeating: 0, count: cropped.width * cropped.height * 4)
-    try rgba.withUnsafeMutableBytes { buffer in
-        let context = try #require(
-            CGContext(
-                data: buffer.baseAddress, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
-                bytesPerRow: cropped.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
-    }
+    let data = try rgba(of: try #require(image.cgImage?.cropping(to: scaled)))
     let packed = Set(
-        stride(from: 0, to: rgba.count, by: 4).map {
-            UInt32(rgba[$0]) << 16 | UInt32(rgba[$0 + 1]) << 8 | UInt32(rgba[$0 + 2])
+        stride(from: 0, to: data.count, by: 4).map {
+            UInt32(data[$0]) << 16 | UInt32(data[$0 + 1]) << 8 | UInt32(data[$0 + 2])
         })
     return Set(packed.map { String(format: "%06X", $0) })
 }
@@ -167,20 +115,6 @@ private func contrastRatio(_ first: String, _ second: String) -> Double {
     }
     let (a, b) = (luminance(first), luminance(second))
     return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-}
-
-/// The app's row colors as a light or a dark window draws them.
-private struct RowColors {
-    let star: String
-    let accent: String
-    let secondary: String
-
-    init(_ style: UIUserInterfaceStyle) {
-        let isDark = style == .dark
-        star = isDark ? "E3B94A" : "9A6F00"
-        accent = isDark ? "9DB58A" : "5A6E4B"
-        secondary = isDark ? "C4BCA8" : "5F5A4C"
-    }
 }
 
 /// The `ErrorRed` color set as a light or a dark window draws it.
@@ -408,6 +342,13 @@ private nonisolated let iPadSizes = [
     CGSize(width: 820, height: 1180), CGSize(width: 1180, height: 820), CGSize(width: 1032, height: 1376),
     CGSize(width: 1376, height: 1032),
 ]
+
+/// Light and dark, each on a row that is chosen and one that is not. One list, because a test takes only two.
+private nonisolated let rowLooks = [UIUserInterfaceStyle.light, .dark].flatMap { style in
+    [(style, false), (style, true)]
+}
+
+private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge]
 
 @MainActor
 @Suite(.serialized) struct ScreenDrawingTests {
@@ -957,55 +898,51 @@ private nonisolated let iPadSizes = [
         }
     }
 
-    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [false, true])
-    func `A favorite card's row draws the app's star`(style: UIUserInterfaceStyle, isChosen: Bool) async throws {
+    @Test(arguments: rowLooks, defaultAndLargestText)
+    func `A favorite card's row draws the app's star`(
+        look: (style: UIUserInterfaceStyle, isChosen: Bool), textSize: UIContentSizeCategory
+    ) async throws {
         try await withLibrary { services, library in
             let mutations = CardMutations(database: services.database, preferences: services.preferences)
             let cards = { try services.database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards) }
             let locked = try #require(try cards().first { $0.isMasked })
             for id in [library.card, locked.card.id] { try mutations.setFavorite(id: id, true, now: .now) }
             let items = try cards()
-            let expected = RowColors(style)
+            let expected = RowColors(look.style)
+            let window = try await show(
+                List(items, id: \.card.id) { CardRow(item: $0).paperRow(isSelected: look.isChosen) }, services,
+                height: 1376, textSize: textSize, style: look.style)
+            defer { close(window) }
+            let drawn = try rowColors(in: window)
 
-            for textSize in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
-                let window = try await show(
-                    List(items, id: \.card.id) { CardRow(item: $0).paperRow(isSelected: isChosen) }, services,
-                    height: 1376, textSize: textSize, style: style)
-                defer { close(window) }
-                let drawn = try rowColors(in: window)
-
-                #expect(drawn.count == items.count)
-                #expect(drawn.filter { $0.contains(expected.star) }.count == 2, "\(textSize.rawValue)")
-                #expect(drawn.allSatisfy { $0.contains(expected.secondary) }, "\(textSize.rawValue)")
-            }
+            #expect(drawn.count == items.count)
+            #expect(drawn.filter { $0.contains(expected.star) }.count == 2)
+            #expect(drawn.allSatisfy { $0.contains(expected.secondary) })
         }
     }
 
-    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [false, true])
+    @Test(arguments: rowLooks, defaultAndLargestText)
     func `An answered prayer's checkmark is the accent color`(
-        style: UIUserInterfaceStyle, isChosen: Bool
+        look: (style: UIUserInterfaceStyle, isChosen: Bool), textSize: UIContentSizeCategory
     ) async throws {
         try await withLibrary { services, library in
             let store = PrayerStore(database: services.database)
             let id = try store.create(PrayerDraft(prayerCardId: library.card, title: "Graduation"), now: .now)
             try store.markAnswered(id: id, now: .now)
             let item = try #require(try store.prayers(cardId: library.card).first { $0.record.id == id })
-            let expected = RowColors(style)
+            let expected = RowColors(look.style)
+            let window = try await show(
+                List {
+                    PrayerListRow(prayer: item.record, cardTitle: item.cardTitle, isImported: false)
+                        .paperRow(isSelected: look.isChosen)
+                    PrayerRow(prayer: item.record).paperRow(isSelected: look.isChosen)
+                }, services, height: 1376, textSize: textSize, style: look.style)
+            defer { close(window) }
+            let drawn = try rowColors(in: window)
 
-            for textSize in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
-                let window = try await show(
-                    List {
-                        PrayerListRow(prayer: item.record, cardTitle: item.cardTitle, isImported: false)
-                            .paperRow(isSelected: isChosen)
-                        PrayerRow(prayer: item.record).paperRow(isSelected: isChosen)
-                    }, services, height: 1376, textSize: textSize, style: style)
-                defer { close(window) }
-                let drawn = try rowColors(in: window)
-
-                #expect(drawn.count == 2)
-                #expect(drawn.allSatisfy { $0.contains(expected.accent) }, "\(textSize.rawValue)")
-                #expect(drawn.allSatisfy { $0.contains(expected.secondary) }, "\(textSize.rawValue)")
-            }
+            #expect(drawn.count == 2)
+            #expect(drawn.allSatisfy { $0.contains(expected.accent) })
+            #expect(drawn.allSatisfy { $0.contains(expected.secondary) })
         }
     }
 
@@ -1117,7 +1054,9 @@ private nonisolated let iPadSizes = [
     }
 
     @Test(arguments: [UIUserInterfaceStyle.light, .dark])
-    func `Choose Cards draws a card's count readably, selected or not`(style: UIUserInterfaceStyle) async throws {
+    func `Choose Cards draws a card's name and count readably, selected or not`(
+        style: UIUserInterfaceStyle
+    ) async throws {
         try await withLibrary { services, _ in
             let window = try await show(
                 ChooseCardsSheet(launcher: PrayerTimeLauncher(database: services.database), onStart: { _ in }),
@@ -1126,9 +1065,12 @@ private nonisolated let iPadSizes = [
             let frame = try #require(rows(in: window).first?.first)
             // The middle band only, because a group's rounded corner shows the page color.
             let count = CGRect(x: frame.maxX - 40, y: frame.midY - 10, width: 30, height: 20)
+            // Past the selection circle, whose own colors would pass for the name's.
+            let name = CGRect(x: frame.minX + 52, y: frame.midY - 10, width: 120, height: 20)
             let fill = CGPoint(x: frame.maxX - 6, y: frame.midY)
             let plain = snapshot(window)
             #expect(try colors(in: plain, count).contains(RowColors(style).secondary))
+            #expect(try colors(in: plain, name).contains(style == .dark ? "FFFFFF" : "000000"))
             let unselected = try hex(of: plain, at: fill)
 
             let list = try #require(views(UICollectionView.self, in: window).first)
@@ -1140,8 +1082,10 @@ private nonisolated let iPadSizes = [
             let image = snapshot(window)
             let selected = try hex(of: image, at: fill)
             try #require(selected != unselected, "the row is drawn selected")
-            let best = try colors(in: image, count).map { contrastRatio($0, selected) }.max() ?? 0
-            #expect(best >= 4.5, "\(best) on \(selected)")
+            for (text, area) in [("name", name), ("count", count)] {
+                let best = try colors(in: image, area).map { contrastRatio($0, selected) }.max() ?? 0
+                #expect(best >= 4.5, "the \(text) is \(best) on \(selected)")
+            }
         }
     }
 

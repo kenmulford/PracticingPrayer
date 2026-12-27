@@ -8,7 +8,7 @@ private enum Appearance: CaseIterable {
     case light, dark
 
     var style: UIUserInterfaceStyle { self == .light ? .light : .dark }
-    var secondaryText: String { self == .light ? "5F5A4C" : "C4BCA8" }
+    var secondaryText: String { RowColors(style).secondary }
     var primaryText: String { self == .light ? "000000" : "FFFFFF" }
 }
 
@@ -68,25 +68,14 @@ private struct Bitmap {
     let scale: CGFloat
     private let width: Int
     private let height: Int
-    private let rgba: [UInt8]
+    private let pixels: [UInt8]
 
     init(_ image: UIImage) throws {
         let source = try #require(image.cgImage)
-        let width = source.width
-        let height = source.height
-        var data = [UInt8](repeating: 0, count: width * height * 4)
-        try data.withUnsafeMutableBytes { buffer in
-            let context = try #require(
-                CGContext(
-                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
         self.scale = image.scale
-        self.width = width
-        self.height = height
-        self.rgba = data
+        self.width = source.width
+        self.height = source.height
+        self.pixels = try rgba(of: source)
     }
 
     func matches(_ color: String, x: Int, y: Int) -> Bool {
@@ -116,7 +105,7 @@ private struct Bitmap {
         let (red, green, blue) = (value >> 16, value >> 8 & 0xFF, value & 0xFF)
         var found: [CGPoint] = []
         // A plain loop over the buffer, because a debug build takes minutes to scan an image any other way.
-        rgba.withUnsafeBufferPointer { pixels in
+        pixels.withUnsafeBufferPointer { pixels in
             var y = Int(area.minY)
             while y < Int(area.maxY) {
                 var x = Int(area.minX)
@@ -138,48 +127,14 @@ private struct Bitmap {
 }
 
 @MainActor
-private func withData(_ body: (PrayerDatabase, AppServices) async throws -> Void) async throws {
-    let path = FileManager.default.temporaryDirectory
-        .appendingPathComponent("FieldPromptTests-\(UUID().uuidString).db").path
-    defer {
-        for suffix in ["", "-journal", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
-    }
-    let database = try PrayerDatabase.openOrCreate(path: path)
-    defer { try? database.close() }
-    try SchemaUpkeep.runAtLaunch(on: database)
-    let services = AppServices(
-        preferences: AppPreferences(defaults: UserDefaults(suiteName: "FieldPromptTests-\(UUID().uuidString)")!),
-        databasePath: path, reminderCenter: StubReminderCenter())
-    try await body(database, services)
-}
-
-@MainActor
-private func show(_ view: some View, _ appearance: Appearance) async throws -> UIWindow {
-    let controller = UIHostingController(rootView: view)
-    controller.overrideUserInterfaceStyle = appearance.style
-    let window = try hostedWindow(
-        controller, frame: CGRect(x: 0, y: 0, width: 440, height: 956), sizeClass: .compact)
-    window.overrideUserInterfaceStyle = appearance.style
-    try await Task.sleep(for: .milliseconds(900))
-    window.layoutIfNeeded()
-    return window
-}
-
-@MainActor
-private func close(_ window: UIWindow) {
-    window.rootViewController?.dismiss(animated: false)
-    window.isHidden = true
-}
-
-@MainActor
 @Suite(.serialized) struct FieldPromptTests {
     @Test(arguments: EmptyForm.allCases, Appearance.allCases)
     fileprivate func `An empty field draws its placeholder in the secondary text color`(
         form: EmptyForm, appearance: Appearance
     ) async throws {
-        try await withData { database, services in
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
             let window = try await show(
-                Editor(form: form, database: database, services: services).environment(services), appearance)
+                Editor(form: form, database: services.database, services: services), services, style: appearance.style)
             defer { close(window) }
             // A field with a vertical axis is a text view.
             let fields: [UIView] = views(UITextField.self, in: window) + views(UITextView.self, in: window)
@@ -199,7 +154,8 @@ private func close(_ window: UIWindow) {
     fileprivate func `Both passphrase fields draw their placeholder in the secondary text color`(
         use: PassphraseSheet.Use, appearance: Appearance
     ) async throws {
-        let window = try await show(PassphraseSheet(use: use, onConfirm: { _ in }, onClose: {}), appearance)
+        let window = try await show(
+            PassphraseSheet(use: use, onConfirm: { _ in }, onClose: {}), style: appearance.style)
         defer { close(window) }
         let fields = views(UITextField.self, in: window)
         try #require(fields.count == 2)
@@ -217,9 +173,11 @@ private func close(_ window: UIWindow) {
     fileprivate func `Each unselected swatch has a ring and the selected one keeps its edge`(
         appearance: Appearance
     ) async throws {
-        try await withData { database, _ in
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let database = services.database
             let custom = try UserColorStore(database: database).saveColor(hex: "#123456", now: .now).hexValue
-            let window = try await show(TagEditorView(database: database, tag: nil), appearance)
+            let window = try await show(
+                TagEditorView(database: database, tag: nil), services, style: appearance.style)
             defer { close(window) }
             let image = try Bitmap(snapshot(window))
             // The system's color well holds a wheel of every hue.
