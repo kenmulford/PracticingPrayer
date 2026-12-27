@@ -122,6 +122,71 @@ final class PrayerSessionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You've prayed through all your cards"].waitForExistence(timeout: 5))
     }
 
+    /// Runs where there is a hinge, on `Dev Duo`.
+    @MainActor
+    func testFoldingKeepsTheCardTheMarkAndAutoAdvance() throws {
+        let hinge = XCUIDevice.shared.hinge
+        try XCTSkipIf(hinge == nil, "Needs a device with a hinge")
+        XCUIDevice.shared.orientation = .portrait
+        hinge?.angle = 0
+        defer {
+            XCUIDevice.shared.orientation = .portrait
+            XCUIDevice.shared.hinge?.angle = 0
+        }
+        // Two minutes, so no countdown ends between the moves.
+        let app = try launch(arguments: ["-prayerSessionAuto", "-AutoModeIntervalSeconds", "120"])
+        let title = app.staticTexts["PrayerSession_Title"]
+        let next = app.buttons["Next"]
+        for _ in 0..<2 where title.label != "Card 2 of 2" { next.tap() }
+        XCTAssertEqual(title.label, "Card 2 of 2")
+        let circle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark Answered, '")).firstMatch
+        XCTAssertTrue(circle.waitForExistence(timeout: 5))
+        let marked = app.buttons[circle.label.replacingOccurrences(of: "Mark Answered, ", with: "Answered, ")]
+        circle.tap()
+
+        let pauseResume = app.buttons["PrayerSession_PauseResume"]
+        let card = app.otherElements["PrayerSession_Card"]
+        func expectKept(_ state: String, _ button: String = "Pause") {
+            XCTAssertTrue(marked.waitForExistence(timeout: 10), "\(state): the mark")
+            XCTAssertEqual(title.label, "Card 2 of 2", state)
+            XCTAssertEqual(pauseResume.label, button, state)
+        }
+        // Flat and half folded share one window size, and so can't be told apart by it.
+        func settle(_ change: () -> Void) {
+            change()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        expectKept("closed, held tall")
+        settle { XCUIDevice.shared.orientation = .landscapeLeft }
+        expectKept("closed, held wide")
+        settle { XCUIDevice.shared.orientation = .portrait }
+
+        app.setHinge(.pi)
+        expectKept("open, held wide")
+        settle { XCUIDevice.shared.hinge?.angle = 2.0 }
+        expectKept("half folded, held wide")
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertLessThanOrEqual(card.frame.maxX, middle - 20, "the card crosses the fold")
+        XCTAssertLessThanOrEqual(title.frame.maxX, middle - 20, "the count crosses the fold")
+
+        settle { XCUIDevice.shared.orientation = .landscapeLeft }
+        expectKept("half folded, held tall")
+        let across = app.windows.firstMatch.frame.midY
+        let previous = app.buttons["Previous"]
+        XCTAssertLessThanOrEqual(card.frame.maxY, across - 20, "the card crosses the fold")
+        XCTAssertGreaterThanOrEqual(previous.frame.minY, across + 20, "Previous is not below the fold")
+        XCTAssertGreaterThanOrEqual(next.frame.minY, across + 20, "Next is not below the fold")
+        XCTAssertGreaterThan(pauseResume.frame.minX, previous.frame.maxX)
+        XCTAssertLessThan(pauseResume.frame.maxX, next.frame.minX)
+
+        settle { XCUIDevice.shared.hinge?.angle = .pi }
+        expectKept("open, held tall")
+        pauseResume.tap()
+        settle { XCUIDevice.shared.orientation = .portrait }
+        app.setHinge(0)
+        expectKept("closed again, paused", "Resume")
+    }
+
     func testCloseDismisses() throws {
         let app = try launch()
         app.buttons["Close"].tap()

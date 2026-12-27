@@ -65,6 +65,8 @@ final class PrayerSession: Identifiable {
     @ObservationIgnored private var showsLastFace = false
 
     var face: Face? { faces.indices.contains(faceIndex) ? faces[faceIndex] : nil }
+    /// The face Next brings up. There is none on the last face.
+    var nextFace: Face? { faces.indices.contains(faceIndex + 1) ? faces[faceIndex + 1] : nil }
     var isComplete: Bool { faceIndex >= faces.count }
     var isFirst: Bool { faceIndex == 0 }
     var cardCount: Int { cards.count }

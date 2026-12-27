@@ -12,12 +12,16 @@ nonisolated struct IndexCardStackSize: Equatable, Sendable {
 
     static func pick(
         space: CGSize, horizontal: UserInterfaceSizeClass?, vertical: UserInterfaceSizeClass?,
-        isAccessibilitySize: Bool
+        isAccessibilitySize: Bool, layout: PrayerTimeLayout = .flat
     ) -> IndexCardStackSize {
-        let isLarge = horizontal == .regular && vertical == .regular
-        var side: CGFloat = 16
+        // A Duo draws the iPhone's text whatever its size class.
+        let isLarge = layout == .flat && horizontal == .regular && vertical == .regular
+        // Half folded wide, the space is already inside the margins of its half.
+        var side: CGFloat = layout == .halfFoldedWide ? 0 : 16
         let largest: CGSize
-        if isLarge {
+        if let named = layout.largestCard {
+            largest = named
+        } else if isLarge {
             largest = CGSize(width: space.height > space.width ? 940 : 1100, height: 664)
         } else if vertical == .compact {
             largest = CGSize(width: 560, height: 336)
@@ -76,6 +80,8 @@ struct IndexCardStack: View {
     /// How far left a card goes to leave the screen, past any safe area inset.
     let exit: CGFloat
     let isSwiping: Bool
+    /// Off where the faces still to come lie beside the card.
+    var showsEdges = true
 
     static func edgeCount(faceIndex: Int, faceCount: Int) -> Int {
         max(0, min(IndexCardEdge.all.count, faceCount - 1 - faceIndex))
@@ -94,7 +100,9 @@ struct IndexCardStack: View {
         }
         .frame(width: size.card.width, height: size.card.height)
         .background {
-            IndexCardEdges(count: Self.edgeCount(faceIndex: session.faceIndex, faceCount: session.faces.count))
+            if showsEdges {
+                IndexCardEdges(count: Self.edgeCount(faceIndex: session.faceIndex, faceCount: session.faces.count))
+            }
         }
     }
 
@@ -103,6 +111,27 @@ struct IndexCardStack: View {
     private var shownFaces: [(offset: Int, element: PrayerSession.Face)] {
         let neighbors = reduceMotion ? 0 : 1
         return session.faces.enumerated().filter { abs($0.offset - session.faceIndex) <= neighbors }
+    }
+}
+
+/// The face Next brings up, to read and not to act on, over an edge for each face after it.
+struct IndexCardPreview: View {
+    let session: PrayerSession
+    let face: PrayerSession.Face
+    let size: IndexCardStackSize
+    let line: CGFloat
+
+    var body: some View {
+        IndexCardFace(
+            session: session, face: face, size: size, line: line, isSwiping: false, isPreview: true)
+            .foregroundStyle(.secondaryText)
+            .id(face.id)
+            .background {
+                IndexCardEdges(
+                    count: IndexCardStack.edgeCount(
+                        faceIndex: session.faceIndex + 1, faceCount: session.faces.count))
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -132,6 +161,7 @@ private struct IndexCardFace: View {
     let size: IndexCardStackSize
     let line: CGFloat
     let isSwiping: Bool
+    var isPreview = false
     @State private var nameHeight: CGFloat = 0
 
     // A name that stayed put here would leave the prayers no room.
@@ -148,7 +178,8 @@ private struct IndexCardFace: View {
                     VStack(alignment: .leading, spacing: line) {
                         ForEach(face.items, id: \.record.id) { item in
                             IndexCardPrayer(
-                                session: session, item: item, size: size, line: line, isSwiping: isSwiping)
+                                session: session, item: item, size: size, line: line, isSwiping: isSwiping,
+                                isPreview: isPreview)
                         }
                     }
                     .indexCardColumn()
@@ -234,27 +265,30 @@ private struct IndexCardPrayer: View {
     let size: IndexCardStackSize
     let line: CGFloat
     let isSwiping: Bool
+    var isPreview = false
 
     var body: some View {
         let isAnswered = session.isAnswered(item)
         // The circle takes one line of the layout, and its touch area reaches below it.
         let touch = max(size.circleSide, line)
         HStack(alignment: .top, spacing: 4) {
-            Button {
-                session.toggleAnswered(item)
-            } label: {
-                Image(systemName: isAnswered ? "checkmark.circle.fill" : "circle")
-                    .font(.title2.scaled(by: size.textScale))
-                    .frame(height: line)
-                    .frame(minWidth: size.circleSide)
-                    .frame(height: touch, alignment: .top)
-                    .contentShape(Rectangle())
+            if !isPreview {
+                Button {
+                    session.toggleAnswered(item)
+                } label: {
+                    Image(systemName: isAnswered ? "checkmark.circle.fill" : "circle")
+                        .font(.title2.scaled(by: size.textScale))
+                        .frame(height: line)
+                        .frame(minWidth: size.circleSide)
+                        .frame(height: touch, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                // A swipe that starts on the circle must not also mark the prayer.
+                .disabled(isSwiping)
+                .padding(.bottom, line - touch)
+                .accessibilityLabel(PrayerSession.circleLabel(item.record.title, isAnswered: isAnswered))
             }
-            .buttonStyle(.borderless)
-            // A swipe that starts on the circle must not also mark the prayer.
-            .disabled(isSwiping)
-            .padding(.bottom, line - touch)
-            .accessibilityLabel(PrayerSession.circleLabel(item.record.title, isAnswered: isAnswered))
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.record.title)
                     .font(.title2.weight(.semibold).scaled(by: size.textScale))
@@ -267,6 +301,8 @@ private struct IndexCardPrayer: View {
             .lineHeight(.exact(points: line))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Without its circle the text starts under the card's name.
+        .padding(.leading, isPreview ? 14 : 0)
     }
 }
 

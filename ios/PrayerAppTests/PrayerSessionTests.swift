@@ -545,6 +545,18 @@ private struct SessionCover: View {
         }
     }
 
+    @Test func `The face Next brings up is read with no write, and the last face has none`() async throws {
+        try await withSession(cards: [["upA"], ["upB"]]) { session, database, ids in
+            #expect(session.nextFace?.items.map(\.record.title) == ["upB"])
+            try #expect(recorded(ids, in: database) == [0, 0])
+
+            session.next()
+            #expect(session.nextFace == nil)
+            session.next()
+            #expect(session.nextFace == nil)
+        }
+    }
+
     @Test func `A circle's label names its prayer and state`() {
         #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: false) == "Mark Answered, Peace for Eli")
         #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: true) == "Answered, Peace for Eli")

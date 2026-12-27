@@ -16,8 +16,12 @@ struct PrayerSessionView: View {
     @State private var isPaused = false
     @State private var secondsRemaining = 0
     @State private var interval = 30
-    /// The area between the bars.
-    @State private var space = CGSize.zero
+    /// The window's size and fold, which pick the layout.
+    @State private var geometry: FoldGeometry?
+    /// The fold in the card area's coordinates, which an open Duo held wide lays its two sides beside.
+    @State private var areaFold: FoldLayout.Fold?
+    @State private var slot = PrayerCardSlot()
+    @State private var hasVerticalBar = false
     @State private var measurements = PrayerSession.FaceMeasurements()
     @GestureState private var isSwiping = false
 
@@ -25,78 +29,137 @@ struct PrayerSessionView: View {
         self.session = session
     }
 
+    private var layout: PrayerTimeLayout {
+        // The Duo came with iOS 27.1, so an earlier system has the flat layout alone.
+        guard #available(iOS 27.1, *), let geometry else { return .flat }
+        return .pick(size: geometry.size, fold: geometry.fold)
+    }
+
     var body: some View {
+        // A container of its own, so the countdown, the alerts and the rotation allowance stay while a fold
+        // swaps the layout under it.
+        ZStack {
+            if geometry != nil {
+                if layout == .halfFoldedTall { halfFoldedTall } else { oneNavigationStack }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            Color.clear
+                .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
+                .ignoresSafeArea()
+        }
+        .background(.prayerTimeBackground)
+        .onAppear {
+            interval = PrayerSession.autoInterval(stored: services.preferences.autoModeIntervalSeconds)
+            AppDelegate.setPrayerSessionActive(true)
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains(PrayerSession.debugAutoArgument) {
+                startAuto()
+            }
+            #endif
+        }
+        .onDisappear { AppDelegate.setPrayerSessionActive(false) }
+        .alert("Couldn't Mark Answered", isPresented: errorBinding) {
+            Button("OK") {}
+        } message: {
+            Text(session.errorMessage ?? "")
+        }
+        .alert("Couldn't Record Prayer", isPresented: Bindable(session).showsRecordingFailure) {
+            // A turn later, after the alert has cleared its binding, or that would clear this try's failure.
+            Button("Try Again") { Task { animated { session.next() } } }
+            Button("Continue Without Recording") { animated { session.continueWithoutRecording() } }
+        } message: {
+            Text(session.recordingFailure ?? "")
+        }
+        .onChange(of: session.showsRecordingFailure) { _, failed in
+            isPaused = PrayerSession.isPaused(isPaused, isAuto: isAuto, recordingFailed: failed)
+        }
+        .task(id: isAuto && !isPaused && !session.isComplete) {
+            guard isAuto && !isPaused && !session.isComplete else { return }
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                secondsRemaining -= 1
+                if secondsRemaining <= 0 { animated { session.next() } }
+            }
+        }
+        .onChange(of: currentMeasurements) { _, measured in
+            session.regroup(measured)
+        }
+        .onChange(of: session.moves) {
+            if isAuto { secondsRemaining = interval }
+        }
+        .sensoryFeedback(.success, trigger: session.answeredIds) { old, new in new.count > old.count }
+        .onChange(of: session.isComplete) { _, complete in
+            if complete { isAuto = false; isPaused = false }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && isAuto { isPaused = true }
+        }
+    }
+
+    /// Every layout but half folded tall, with the bars or the rail where the system puts them.
+    private var oneNavigationStack: some View {
         NavigationStack {
             cardArea
                 .navigationBarTitleDisplayMode(.inline)
-                .onAppear {
-                    interval = PrayerSession.autoInterval(stored: services.preferences.autoModeIntervalSeconds)
-                    AppDelegate.setPrayerSessionActive(true)
-                    #if DEBUG
-                    if ProcessInfo.processInfo.arguments.contains(PrayerSession.debugAutoArgument) {
-                        startAuto()
-                    }
-                    #endif
-                }
-                .onDisappear { AppDelegate.setPrayerSessionActive(false) }
-                .alert("Couldn't Mark Answered", isPresented: errorBinding) {
-                    Button("OK") {}
-                } message: {
-                    Text(session.errorMessage ?? "")
-                }
-                .alert("Couldn't Record Prayer", isPresented: Bindable(session).showsRecordingFailure) {
-                    // A turn later, after the alert has cleared its binding, or that would clear this try's failure.
-                    Button("Try Again") { Task { animated { session.next() } } }
-                    Button("Continue Without Recording") { animated { session.continueWithoutRecording() } }
-                } message: {
-                    Text(session.recordingFailure ?? "")
-                }
-                .onChange(of: session.showsRecordingFailure) { _, failed in
-                    isPaused = PrayerSession.isPaused(isPaused, isAuto: isAuto, recordingFailed: failed)
-                }
-                .task(id: isAuto && !isPaused && !session.isComplete) {
-                    guard isAuto && !isPaused && !session.isComplete else { return }
-                    while true {
-                        try? await Task.sleep(for: .seconds(1))
-                        if Task.isCancelled { return }
-                        secondsRemaining -= 1
-                        if secondsRemaining <= 0 { animated { session.next() } }
-                    }
-                }
-                .onChange(of: currentMeasurements) { _, measured in
-                    session.regroup(measured)
-                }
-                .onChange(of: session.moves) {
-                    if isAuto { secondsRemaining = interval }
-                }
-                .sensoryFeedback(.success, trigger: session.answeredIds) { old, new in new.count > old.count }
-                .onChange(of: session.isComplete) { _, complete in
-                    if complete { isAuto = false; isPaused = false }
-                }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .background && isAuto { isPaused = true }
-                }
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(role: .close) {
-                            services.prayerSession = nil
-                        }
-                        .accessibilityLabel("Close")
-                        .accessibilityIdentifier("PrayerSession_Close")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        autoMenu
-                    }
-                    if let count = session.countText {
-                        ToolbarItem(placement: .principal) {
-                            Text(count)
-                                .monospacedDigit()
-                                .accessibilityIdentifier("PrayerSession_Title")
-                        }
-                    }
+                    topBar
                     bottomBar
                 }
+                .onVerticalBarChange { hasVerticalBar = $0 }
         }
+    }
+
+    /// The top bar and the card above the fold, and the controls as large buttons below it.
+    private var halfFoldedTall: some View {
+        HalfFoldedArrangement(background: .prayerTimeBackground) {
+            NavigationStack {
+                cardArea
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { topBar }
+            }
+        } lower: {
+            ZStack {
+                if session.isComplete {
+                    PrayerSessionDoneButton(isSwiping: isSwiping) { services.prayerSession = nil }
+                } else {
+                    PrayerTimeLargeControls(
+                        controls: session.barControls(isAuto: isAuto), isFirst: session.isFirst, isPaused: isPaused,
+                        previous: { animated { session.previous() } },
+                        pauseResume: { isPaused ? resumeAuto() : pauseAuto() },
+                        next: { animated { session.next() } })
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var topBar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(role: .close) {
+                services.prayerSession = nil
+            }
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("PrayerSession_Close")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            autoMenu
+        }
+        // Half folded wide, a centered count would sit on the fold, so the leading half draws it.
+        if let count = session.countText, layout != .halfFoldedWide {
+            ToolbarItem(placement: .principal) {
+                countLabel(count)
+            }
+        }
+    }
+
+    private func countLabel(_ count: String) -> some View {
+        Text(count)
+            .monospacedDigit()
+            .accessibilityIdentifier("PrayerSession_Title")
     }
 
     private var errorBinding: Binding<Bool> {
@@ -158,30 +221,22 @@ struct PrayerSessionView: View {
     }
 
     private var cardArea: some View {
-        ZStack {
-            // Fills the area between the bars, which the card is sized to.
-            Color.clear
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                    space.width = size.width
-                    // The completion screen has no bottom bar, so its height is not a card's.
-                    if !session.isComplete { space.height = size.height }
+        content
+            .onGeometryChange(for: FoldLayout.Fold?.self) { FoldGeometry($0).fold } action: { areaFold = $0 }
+            .background {
+                if let cardSize {
+                    IndexCardRuler(
+                        session: session, size: cardSize, line: line(for: cardSize), measurements: $measurements)
                 }
-            content
-        }
-        .background {
-            if let cardSize {
-                IndexCardRuler(
-                    session: session, size: cardSize, line: line(for: cardSize), measurements: $measurements)
             }
-        }
-        .background(.prayerTimeBackground)
+            .background(.prayerTimeBackground)
     }
 
     private var cardSize: IndexCardStackSize? {
-        guard space.width > 0, space.height > 0 else { return nil }
+        guard slot.size.width > 0, slot.size.height > 0 else { return nil }
         return .pick(
-            space: space, horizontal: horizontalSizeClass, vertical: verticalSizeClass,
-            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+            space: slot.size, horizontal: horizontalSizeClass, vertical: verticalSizeClass,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, layout: layout)
     }
 
     private func line(for size: IndexCardStackSize) -> CGFloat {
@@ -190,7 +245,8 @@ struct PrayerSessionView: View {
 
     private var currentMeasurements: PrayerSession.FaceMeasurements {
         var current = measurements
-        if let cardSize {
+        // A size from the layout before would split the cards once more on the way to the new one.
+        if let cardSize, slot.layout == layout {
             // The card's bottom border is no room for a prayer, and one ruled line stays blank between prayers.
             current.faceSize = CGSize(width: cardSize.card.width, height: cardSize.card.height - 1)
             current.spacing = line(for: cardSize)
@@ -200,16 +256,21 @@ struct PrayerSessionView: View {
     }
 
     private var content: some View {
-        ZStack {
+        // Nil leaves the completion screen the whole width.
+        let leadingSide = layout.endsOnLeadingSide ? areaFold?.leadingColumnWidth : nil
+        return ZStack {
             if session.isComplete {
                 completion
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.trailing, leadingSide == nil ? 0 : FoldLayout.Fold.columnMargin)
+                    .frame(width: leadingSide)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAction(named: "Previous") { animated { session.previous() } }
             }
-            if let cardSize {
-                IndexCardStack(
-                    session: session, size: cardSize, line: line(for: cardSize), exit: space.width * 1.5,
-                    isSwiping: isSwiping)
+            if layout == .halfFoldedWide {
+                halves
+            } else {
+                cardPlace
             }
         }
         .contentShape(Rectangle())
@@ -237,8 +298,92 @@ struct PrayerSessionView: View {
             }
     }
 
+    /// The card stack, centered in the space it is sized to.
+    private var cardPlace: some View {
+        ZStack {
+            if let cardSize {
+                IndexCardStack(
+                    session: session, size: cardSize, line: line(for: cardSize), exit: slot.size.width * 1.5,
+                    isSwiping: isSwiping, showsEdges: layout != .halfFoldedWide)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            Color.clear
+                .onGeometryChange(for: PrayerCardSlot.self) { [layout] proxy in
+                    PrayerCardSlot(layout: layout, size: proxy.size)
+                } action: { measured in
+                    slot = slot.taking(measured, isComplete: session.isComplete)
+                }
+                // A new layout reports its size even when it matches the size before.
+                .id(layout)
+                // It lies over the completion screen, which scrolls.
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Half folded wide: the card on the leading half, and on the trailing half the face Next brings up.
+    private var halves: some View {
+        VStack(spacing: 8) {
+            row {
+                if let count = session.countText {
+                    countLabel(count)
+                        .font(.headline)
+                }
+            } trailing: {
+                if session.nextFace != nil {
+                    Text("Next")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityHidden(true)
+                }
+            }
+            row {
+                cardPlace
+            } trailing: {
+                nextCard
+            }
+        }
+    }
+
+    private func row(
+        @ViewBuilder leading: () -> some View, @ViewBuilder trailing: () -> some View
+    ) -> some View {
+        // Each side keeps 20 pt from the middle of the fold.
+        HStack(spacing: 0) {
+            ZStack { leading() }
+                .frame(maxWidth: .infinity)
+                .padding(.leading, 16)
+                .padding(.trailing, 16 + FoldLayout.Fold.columnMargin)
+                .frame(width: areaFold?.leadingColumnWidth)
+            ZStack { trailing() }
+                .frame(maxWidth: .infinity)
+                .padding(.leading, 16 + FoldLayout.Fold.columnMargin)
+                .padding(.trailing, 16)
+        }
+    }
+
+    private var nextCard: some View {
+        GeometryReader { side in
+            ZStack {
+                if let face = session.nextFace, let cardSize {
+                    // The rail can leave this half narrower than the other.
+                    let size = IndexCardStackSize(
+                        card: CGSize(
+                            width: min(cardSize.card.width, side.size.width), height: cardSize.card.height),
+                        isLarge: false)
+                    IndexCardPreview(session: session, face: face, size: size, line: line(for: size))
+                }
+            }
+            .frame(width: side.size.width, height: side.size.height)
+        }
+    }
+
     private var completion: some View {
-        PrayerSessionCompletion(isSwiping: isSwiping) { services.prayerSession = nil }
+        // Half folded tall, Done sits below the fold.
+        PrayerSessionCompletion(isSwiping: isSwiping, showsDone: layout != .halfFoldedTall) {
+            services.prayerSession = nil
+        }
     }
 
     @ToolbarContentBuilder
@@ -259,12 +404,17 @@ struct PrayerSessionView: View {
         Button {
             animated { session.previous() }
         } label: {
-            // A toolbar cuts a `Label` down to its symbol whatever its style, so the bar's words are plain views.
-            HStack {
-                Image(systemName: "chevron.left")
-                Text("Previous")
+            // A side rail takes symbols and leaves a text item in a horizontal bar.
+            if hasVerticalBar {
+                Label("Previous", systemImage: "chevron.left")
+            } else {
+                // A toolbar cuts a `Label` down to its symbol whatever its style, so the bar's words are plain views.
+                HStack {
+                    Image(systemName: "chevron.left")
+                    Text("Previous")
+                }
+                .barLabel()
             }
-            .barLabel()
         }
         .disabled(session.isFirst)
         .accessibilityLabel("Previous")
@@ -274,11 +424,15 @@ struct PrayerSessionView: View {
         Button {
             isPaused ? resumeAuto() : pauseAuto()
         } label: {
-            HStack {
-                Image(systemName: isPaused ? "play.fill" : "pause.fill")
-                Text(isPaused ? "Resume" : "Pause")
+            if hasVerticalBar {
+                Label(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill")
+            } else {
+                HStack {
+                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                    Text(isPaused ? "Resume" : "Pause")
+                }
+                .barLabel()
             }
-            .barLabel()
         }
         .accessibilityLabel(isPaused ? "Resume" : "Pause")
         .accessibilityIdentifier("PrayerSession_PauseResume")
@@ -288,12 +442,18 @@ struct PrayerSessionView: View {
         Button {
             animated { session.next() }
         } label: {
-            HStack {
-                Text("Next")
+            if hasVerticalBar {
+                // The color reaches a toolbar's plain image and not the symbol of its `Label`.
                 Image(systemName: "chevron.right")
+                    .prominentLabel()
+            } else {
+                HStack {
+                    Text("Next")
+                    Image(systemName: "chevron.right")
+                }
+                .barLabel()
+                .prominentLabel()
             }
-            .barLabel()
-            .prominentLabel()
         }
         .buttonStyle(.glassProminent)
         .accessibilityLabel("Next")
@@ -327,10 +487,31 @@ private extension View {
         dynamicTypeSize(...DynamicTypeSize.xLarge)
             .accessibilityShowsLargeContentViewer()
     }
+
+    /// Reports whether the system puts the toolbar in a side rail.
+    @ViewBuilder
+    func onVerticalBarChange(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(VerticalBarReader(action: action))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct VerticalBarReader: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    let action: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: edge != nil, initial: true) { action($1) }
+    }
 }
 
 private struct PrayerSessionCompletion: View {
     let isSwiping: Bool
+    let showsDone: Bool
     let done: () -> Void
 
     var body: some View {
@@ -350,19 +531,30 @@ private struct PrayerSessionCompletion: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaBar(edge: .bottom) {
-            Button(action: done) {
-                Text("Done")
-                    .bold()
-                    .frame(maxWidth: .infinity)
-                    .prominentLabel()
+            if showsDone {
+                PrayerSessionDoneButton(isSwiping: isSwiping, done: done)
+                    .padding(.bottom, 8)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            // A swipe that starts on Done must not also end the session.
-            .disabled(isSwiping)
-            .frame(maxWidth: 600)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
         }
+    }
+}
+
+private struct PrayerSessionDoneButton: View {
+    let isSwiping: Bool
+    let done: () -> Void
+
+    var body: some View {
+        Button(action: done) {
+            Text("Done")
+                .bold()
+                .frame(maxWidth: .infinity)
+                .prominentLabel()
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        // A swipe that starts on Done must not also end the session.
+        .disabled(isSwiping)
+        .frame(maxWidth: 600)
+        .padding(.horizontal, 16)
     }
 }
