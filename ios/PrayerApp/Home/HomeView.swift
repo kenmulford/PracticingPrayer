@@ -82,6 +82,7 @@ struct HomeView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var model = HomeModel()
     @State private var showingQuickAdd = false
     @State private var showingPrayerTime = false
@@ -127,7 +128,9 @@ struct HomeView: View {
                 case .tagPrayers(let id):
                     TagPrayersView(
                         tagId: id, path: $path, tagRoute: HomeRoute.tagPrayers(id:),
-                        prayerRoute: HomeRoute.prayer(id:), onChange: {})
+                        prayerRoute: HomeRoute.prayer(id:), onChange: {},
+                        hasLargeTitle: showsLargeTagTitles(
+                            horizontalSizeClass: horizontalSizeClass, fold: layout.fold))
                 }
             }
             .toolbar {

@@ -8,8 +8,20 @@ struct FoldLayoutTests {
     // An open Duo held wide and held tall, each with its fold across the middle.
     private static let openWide = CGSize(width: 951, height: 669)
     private static let openTall = CGSize(width: 669, height: 951)
-    private static let topToBottom = CGRect(x: 455, y: 0, width: 40, height: 669)
-    private static let leftToRight = CGRect(x: 0, y: 455, width: 669, height: 40)
+    private nonisolated static let topToBottom = CGRect(x: 455, y: 0, width: 40, height: 669)
+    private nonisolated static let leftToRight = CGRect(x: 0, y: 455, width: 669, height: 40)
+
+    @Test(arguments: [UserInterfaceSizeClass.compact, .regular, nil])
+    func `Only a regular width with no fold takes large tag titles`(sizeClass: UserInterfaceSizeClass?) {
+        #expect(showsLargeTagTitles(horizontalSizeClass: sizeClass, fold: nil) == (sizeClass == .regular))
+    }
+
+    @Test(arguments: [topToBottom, leftToRight], [false, true])
+    func `A Duo keeps its tag titles, flat or half folded`(frame: CGRect, isHalfFolded: Bool) {
+        let fold = FoldLayout.Fold(frame: frame, isHalfFolded: isHalfFolded)
+
+        #expect(!showsLargeTagTitles(horizontalSizeClass: .regular, fold: fold))
+    }
 
     @Test func `Nothing is read before the first geometry`() {
         #expect(FoldLayout() == FoldLayout(arrangement: .oneColumn, fold: nil))

@@ -1,6 +1,56 @@
 import PrayerKit
 import SwiftUI
 
+/// Tags and a tag's page take large titles only on iPad, which is a regular width with no fold.
+nonisolated func showsLargeTagTitles(horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?) -> Bool {
+    horizontalSizeClass == .regular && fold == nil
+}
+
+/// UIKit can build a split view column's bar, or a pushed page's, with no room for the large title asked for, and
+/// SwiftUI has no way to ask again. Sizing the bar to fit gives the title that room.
+struct LargeTitleRoom: UIViewControllerRepresentable {
+    let isLarge: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.isLarge = isLarge
+    }
+
+    final class Controller: UIViewController {
+        var isLarge = false {
+            didSet { if isLarge != oldValue { apply() } }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            apply()
+        }
+
+        // After the layout pass under way, which would size the bar again.
+        private func apply() {
+            Task { [weak self] in self?.sizeBar() }
+        }
+
+        private func sizeBar() {
+            guard isLarge, let navigation = navigationController, let page = navigation.topViewController?.view
+            else { return }
+            // A scrolled list has put the title away, and sizing the bar then would bring it back over the list.
+            let isScrolled = scrollViews(in: page).contains { $0.contentOffset.y + $0.adjustedContentInset.top > 1 }
+            if !isScrolled { navigation.navigationBar.sizeToFit() }
+        }
+
+        private func scrollViews(in view: UIView) -> [UIScrollView] {
+            ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
+        }
+    }
+}
+
 /// What a tag's page is narrowed to.
 struct TagPrayersFilter: Hashable {
     var segment: PrayerSegment = .active
@@ -19,6 +69,8 @@ struct TagPrayersView<Route: Hashable>: View {
     var keptFilter: Binding<TagPrayersFilter>?
     /// True beside or below the tags list, where the prayers are 600 pt wide at most.
     var isBesideTags = false
+    /// Read by the screen above any split view column, because a column's own width class is compact.
+    var hasLargeTitle = false
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
 
@@ -42,7 +94,8 @@ struct TagPrayersView<Route: Hashable>: View {
             .accessibilityIdentifier("TagPrayers_Root")
             .pageColor()
             .navigationTitle(tag?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(hasLargeTitle ? .large : .inline)
+            .background(LargeTitleRoom(isLarge: hasLargeTitle).ignoresSafeArea())
             .searchable(text: filter.searchText, prompt: Text("Search Prayers"))
             .safeAreaBar(edge: .top) {
                 Picker("Prayers", selection: filter.segment) {

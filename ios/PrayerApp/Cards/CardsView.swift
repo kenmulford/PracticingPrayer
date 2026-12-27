@@ -11,7 +11,7 @@ nonisolated struct CardsColumns: Equatable, Sendable {
     /// The system tiles three columns at 1032 pt only when the card column states a minimum this narrow.
     var detailMinimumWidth: CGFloat?
 
-    static func pick(width: CGFloat, isTabSidebarOpen: Bool) -> CardsColumns {
+    static func pick(width: CGFloat, isTabSidebarOpen: Bool, textSize: DynamicTypeSize) -> CardsColumns {
         var columns = CardsColumns()
         // 1372 pt holds both columns beside a 600 pt card with 16 pt on each side. 1032 pt is the portrait width of a
         // 13-inch iPad.
@@ -21,6 +21,8 @@ nonisolated struct CardsColumns: Equatable, Sendable {
             (columns.collectionsWidth, columns.cardsWidth) = (300, 370)
         }
         if width >= 1032 { columns.detailMinimumWidth = 320 }
+        // At these sizes the large title "Collections" is up to 311 pt wide, and is cut off in the narrower column.
+        if textSize.isAccessibilitySize { columns.collectionsWidth = 360 }
         // The tab sidebar is a column of its own, and Cards shows three at most.
         columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
         return columns
@@ -130,7 +132,9 @@ struct CardsView: View {
 
     private var isTabSidebarOpen: Bool { tabBarPlacement == .sidebar }
 
-    private var columns: CardsColumns { .pick(width: width, isTabSidebarOpen: isTabSidebarOpen) }
+    private var columns: CardsColumns {
+        .pick(width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: dynamicTypeSize)
+    }
 
     private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
 
@@ -313,6 +317,7 @@ struct CardsView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.cards.title))
             .navigationBarTitleDisplayMode(.large)
+            .background(LargeTitleRoom(isLarge: split?.hasTwoColumns == false).ignoresSafeArea())
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search Cards"))
             .pageSubtitle(filterSubtitle)
             .toolbar {
@@ -675,7 +680,9 @@ struct CardsView: View {
                 onChange: {
                     reloadTags()
                     reload()
-                })
+                },
+                // Three columns are built only for a regular width with no fold.
+                hasLargeTitle: split?.hasTwoColumns == false)
         }
     }
 

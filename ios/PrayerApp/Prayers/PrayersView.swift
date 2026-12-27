@@ -335,7 +335,9 @@ struct PrayersView: View {
                     onChange: {
                         reloadTags()
                         reload()
-                    }, keptFilter: filters(of: route, occurrence).tag)
+                    }, keptFilter: filters(of: route, occurrence).tag,
+                    hasLargeTitle: showsLargeTagTitles(
+                        horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold))
             }
         }
     }

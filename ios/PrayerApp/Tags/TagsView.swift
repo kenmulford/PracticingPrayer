@@ -15,6 +15,7 @@ nonisolated struct TagsColumns: Equatable, Sendable {
 struct TagsView: View {
     @Binding var path: [TagsRoute]
     @Environment(AppServices.self) private var services
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var model: TagsModel?
     @State private var editingTagID: Int64?
@@ -26,6 +27,10 @@ struct TagsView: View {
     @State private var revision = 0
 
     private var chosenTagId: Int64? { TagsModel.chosenTagId(in: path) }
+
+    private var hasLargeTitles: Bool {
+        showsLargeTagTitles(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
+    }
 
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the layouts are swapped.
@@ -160,7 +165,8 @@ struct TagsView: View {
     ) -> some View {
         TagPrayersView(
             tagId: id, path: tagPagePath, tagRoute: tagRoute, prayerRoute: TagsRoute.prayer(id:),
-            onChange: reload, revision: revision, keptFilter: keptFilter, isBesideTags: isBesideTags)
+            onChange: reload, revision: revision, keptFilter: keptFilter, isBesideTags: isBesideTags,
+            hasLargeTitle: hasLargeTitles)
     }
 
     private func closePage(_ route: TagsRoute) {
@@ -174,6 +180,7 @@ struct TagsView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.tags.title))
             .navigationBarTitleDisplayMode(.large)
+            .background(LargeTitleRoom(isLarge: hasLargeTitles).ignoresSafeArea())
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }
             // On the column, which a pop back to it in one column shows again.
             .onAppear { reload() }

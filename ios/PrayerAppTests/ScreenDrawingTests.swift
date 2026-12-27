@@ -140,7 +140,13 @@ private struct Screen: View {
     let tag: Int64
     @State private var cards: [CardsRoute] = []
     @State private var prayers: [PrayersRoute] = []
-    @State private var tags: [TagsRoute] = []
+    @State private var tags: [TagsRoute]
+
+    init(screen: RowScreen, tag: Int64, path: [TagsRoute] = []) {
+        self.screen = screen
+        self.tag = tag
+        _tags = State(initialValue: path)
+    }
 
     var body: some View {
         switch screen {
@@ -175,8 +181,274 @@ private struct CollectionPage: View {
     }
 }
 
+private enum TagPageOrigin: CaseIterable { case home, cards, prayers, overAnotherTag }
+
+/// A screen with a tag's page already pushed on it.
+private struct PushedTagPage: View {
+    let origin: TagPageOrigin
+    @State private var home: [HomeRoute]
+    @State private var cards: [CardsRoute]
+    @State private var prayers: [PrayersRoute]
+    @State private var tags: [TagsRoute]
+
+    init(origin: TagPageOrigin, tag: Int64, under: Int64) {
+        self.origin = origin
+        _home = State(initialValue: [.tagPrayers(id: tag)])
+        _cards = State(initialValue: [.tagPrayers(id: tag)])
+        _prayers = State(initialValue: [.tagPrayers(id: tag)])
+        _tags = State(initialValue: [.tagPrayers(id: under), .openedTag(id: tag)])
+    }
+
+    var body: some View {
+        switch origin {
+        case .home:
+            NavigationStack(path: $home) { HomeView(path: $home) }
+                .detailEditorSheets()
+        case .cards: CardsView(path: $cards)
+        case .prayers: PrayersView(path: $prayers)
+        case .overAnotherTag: TagsView(path: $tags)
+        }
+    }
+}
+
+/// Where a title is drawn large, in window coordinates. A collapsed bar keeps the label and draws nothing there, so
+/// the pixels are read too, unless an open tab sidebar lies over them.
+@MainActor
+private func largeTitle(
+    _ text: String, reading: String? = nil, isCovered: Bool = false, in window: UIWindow,
+    sourceLocation: SourceLocation = #_sourceLocation
+) throws -> CGRect {
+    let label = try #require(
+        views(UILabel.self, in: window).first { $0.text == text && $0.font.pointSize > 30 },
+        "no large \(text)", sourceLocation: sourceLocation)
+    let frame = label.convert(label.bounds, to: window)
+    // The system may hold the title in the list under the bar, so the bar is the one of the innermost stack.
+    let bar = try #require(
+        controllers(UINavigationController.self, in: window).last { label.isDescendant(of: $0.view) },
+        sourceLocation: sourceLocation
+    ).navigationBar
+    // The bar's buttons are in its first 44 pt, and a large title has its own line under them.
+    #expect(frame.minY >= bar.convert(bar.bounds, to: window).minY + 44, "\(text) \(frame)", sourceLocation: sourceLocation)
+    if !isCovered {
+        let drawn = try words(in: snapshot(window), frame.insetBy(dx: -4, dy: -4))
+        #expect(drawn.contains(reading ?? text), "\(text) reads \(drawn) in \(frame)", sourceLocation: sourceLocation)
+    }
+    return frame
+}
+
+/// The stack whose page on screen has that title.
+@MainActor
+private func stack(titled title: String, in window: UIWindow) throws -> UINavigationController {
+    try #require(
+        controllers(UINavigationController.self, in: window)
+            .first { $0.viewIfLoaded?.window != nil && $0.topViewController?.navigationItem.title == title })
+}
+
+/// Taps a row of the list on the page of that title.
+@MainActor
+private func choose(row: Int, onPage title: String, in window: UIWindow) async throws {
+    let page = try #require(try stack(titled: title, in: window).topViewController)
+    let list = try #require(views(UICollectionView.self, in: page.view).first)
+    list.delegate?.collectionView?(list, didSelectItemAt: IndexPath(item: row, section: 0))
+    try await pause()
+}
+
+/// The tag every library has beside its own.
+private func otherTag(of library: Library, _ services: AppServices) throws -> Int64 {
+    try #require(
+        try TagStore(database: services.database).tags(isSessionUnlocked: false).first { $0.tag.id != library.tag }
+    ).tag.id
+}
+
+/// The test iPad and a 13-inch one, each both ways up.
+private nonisolated let iPadSizes = [
+    CGSize(width: 820, height: 1180), CGSize(width: 1180, height: 820), CGSize(width: 1032, height: 1376),
+    CGSize(width: 1376, height: 1032),
+]
+
 @MainActor
 @Suite(.serialized) struct ScreenDrawingTests {
+    @Test(arguments: iPadSizes, [false, true])
+    func `Tags and the chosen tag's page draw large titles on iPad`(size: CGSize, isSidebarOpen: Bool) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                AppShell(), services, width: size.width, height: size.height, sizeClass: .regular)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = !isSidebarOpen
+            try await pause()
+            try await showTab(3, in: window)
+            try await openLeadingColumn(in: window)
+            // Held tall, an open sidebar lies over the tags column.
+            let isCovered = isSidebarOpen && size.width < size.height
+            _ = try largeTitle("Tags", isCovered: isCovered, in: window)
+
+            // Family follows Recently Notified.
+            try await choose(row: 1, onPage: "Tags", in: window)
+
+            let title = try largeTitle("Tags", isCovered: isCovered, in: window)
+            let isBeside = try splitView(in: window).displayMode == .oneBesideSecondary
+            try await uncoverPage(in: window)
+            // With the column away, the page starts under an open tab sidebar.
+            let page = try largeTitle("Family", isCovered: isCovered && !isBeside, in: window)
+            if isBeside { #expect(page.minX > title.maxX) }
+        }
+    }
+
+    @Test(
+        arguments: [CGSize(width: 820, height: 1180), CGSize(width: 1180, height: 820)], TagPageOrigin.allCases)
+    fileprivate func `A pushed tag page draws its title large on iPad`(size: CGSize, origin: TagPageOrigin) async throws {
+        try await withLibrary { services, library in
+            let window = try await show(
+                PushedTagPage(origin: origin, tag: library.tag, under: try otherTag(of: library, services)), services,
+                width: size.width, height: size.height, sizeClass: .regular)
+            defer { close(window) }
+            try await pause()
+
+            _ = try largeTitle("Family", in: window)
+        }
+    }
+
+    @Test(arguments: TagPageOrigin.allCases)
+    fileprivate func `A pushed tag page keeps an inline title on a compact width`(origin: TagPageOrigin) async throws {
+        try await withLibrary { services, library in
+            let window = try await show(
+                PushedTagPage(origin: origin, tag: library.tag, under: try otherTag(of: library, services)), services)
+            defer { close(window) }
+            try await pause()
+
+            let titles = views(UILabel.self, in: window).filter { $0.text == "Family" }.map(\.font.pointSize)
+            #expect(!titles.isEmpty && titles.allSatisfy { $0 < 30 }, "\(titles)")
+        }
+    }
+
+    @Test(arguments: [CGSize(width: 820, height: 1180), CGSize(width: 1376, height: 1032)])
+    func `A long tag name stays a large title inside its column`(size: CGSize) async throws {
+        try await withLibrary { services, _ in
+            let name = "Neighbours and friends from the old street before the move"
+            let tag = try TagStore(database: services.database).createTag(name: name, color: "#FF8800", now: .now).id
+            let window = try await show(
+                Screen(screen: .tags, tag: tag, path: [.tagPrayers(id: tag)]), services, width: size.width,
+                height: size.height, sizeClass: .regular)
+            defer { close(window) }
+            try await uncoverPage(in: window)
+
+            let title = try largeTitle(name, reading: "Neighbours", in: window)
+
+            let page = try stack(titled: name, in: window)
+            let column = page.view.convert(page.view.bounds, to: window)
+            let bar = page.navigationBar.convert(page.navigationBar.bounds, to: window)
+            let segments = try #require(views(UISegmentedControl.self, in: window).first)
+            if try splitView(in: window).displayMode == .oneBesideSecondary {
+                let tags = try stack(titled: "Tags", in: window)
+                #expect(title.minX >= tags.view.convert(tags.view.bounds, to: window).maxX, "\(title)")
+            }
+            #expect(title.maxX <= column.maxX, "\(title) \(column)")
+            // The bar's buttons are in its first 44 pt.
+            #expect(title.minY >= bar.minY + 44, "\(title) \(bar)")
+            #expect(title.maxY <= segments.convert(segments.bounds, to: window).minY, "\(title)")
+        }
+    }
+
+    @Test func `Turning the window keeps the large titles`() async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(AppShell(), services, width: 820, height: 1180, sizeClass: .regular)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = true
+            try await showTab(3, in: window)
+            try await openLeadingColumn(in: window)
+            try await choose(row: 1, onPage: "Tags", in: window)
+
+            for size in [CGSize(width: 1180, height: 820), CGSize(width: 820, height: 1180)] {
+                window.frame.size = size
+                try await pause()
+                try await openLeadingColumn(in: window)
+
+                _ = try largeTitle("Tags", in: window)
+                try await uncoverPage(in: window)
+                _ = try largeTitle("Family", in: window)
+            }
+        }
+    }
+
+    @Test func `A scrolled tag page keeps its place when it comes back and when the window turns`() async throws {
+        try await withLibrary { services, library in
+            for number in 1...30 {
+                _ = try PrayerStore(database: services.database)
+                    .create(
+                        PrayerDraft(prayerCardId: library.card, title: "Line \(number)", tagIds: [library.tag]),
+                        now: .now)
+            }
+            let window = try await show(AppShell(), services, width: 1180, height: 820, sizeClass: .regular)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = true
+            try await showTab(3, in: window)
+            try await choose(row: 1, onPage: "Tags", in: window)
+            let page = try #require(try stack(titled: "Family", in: window).topViewController)
+            let list = try #require(views(UICollectionView.self, in: page.view).first)
+            list.scrollToItem(at: IndexPath(item: 15, section: 0), at: .top, animated: false)
+            try await pause()
+            func topItem() -> Int? {
+                let edge = list.contentOffset.y + list.adjustedContentInset.top + 1
+                return list.indexPathsForVisibleItems
+                    .filter { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > edge }
+                    .min()?.item
+            }
+            let scrolled = try #require(topItem())
+            try #require(scrolled > 5)
+
+            try await showTab(0, in: window)
+            try await showTab(3, in: window)
+            #expect(topItem() == scrolled)
+
+            window.frame.size = CGSize(width: 1376, height: 1032)
+            try await pause()
+            #expect(topItem() == scrolled)
+            // A bar with room for the large title is over 100 pt tall, and would lie over the scrolled list.
+            #expect(try stack(titled: "Family", in: window).navigationBar.frame.height < 100)
+        }
+    }
+
+    @Test(arguments: [CGSize(width: 1180, height: 820), CGSize(width: 1376, height: 1032)])
+    func `Cards draws its Collections title large held wide`(size: CGSize) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                AppShell(), services, width: size.width, height: size.height, sizeClass: .regular)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = true
+            try await showTab(1, in: window)
+
+            _ = try largeTitle("Collections", in: window)
+        }
+    }
+
+    // At 820 pt the collections column is closed until it is asked for.
+    @Test(arguments: [CGSize(width: 820, height: 1180), CGSize(width: 1032, height: 1376)])
+    func `Cards draws its Collections title whole at the largest size`(size: CGSize) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                AppShell(), services, width: size.width, height: size.height, sizeClass: .regular,
+                textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = true
+            try await showTab(1, in: window)
+            if size.width < 1032 {
+                try #require(controllers(UISplitViewController.self, in: window).first).show(.primary)
+                try await pause()
+            }
+
+            let title = try largeTitle("Collections", in: window)
+
+            let column = try stack(titled: "Collections", in: window)
+            let field = try #require(views(UISearchBar.self, in: window).first { $0.window != nil })
+            #expect(title.maxX <= column.view.convert(column.view.bounds, to: window).maxX, "\(title)")
+            #expect(title.maxY <= field.convert(field.bounds, to: window).minY, "\(title)")
+            if size.width >= 1032 {
+                let split = try #require(controllers(UISplitViewController.self, in: window).first)
+                #expect(split.displayMode == .twoBesideSecondary)
+            }
+        }
+    }
+
     @Test(arguments: [false, true])
     func `A collection's cards are drawn as index cards`(isSelecting: Bool) async throws {
         try await withLibrary { services, library in
@@ -392,6 +664,28 @@ private struct CollectionPage: View {
         let bar = try tabs(in: window)
         bar.selectedTab = bar.tabs[index]
         try await pause()
+    }
+
+    private func splitView(in window: UIWindow) throws -> UISplitViewController {
+        try #require(controllers(UISplitViewController.self, in: window).first { $0.viewIfLoaded?.window != nil })
+    }
+
+    // A split view hosted 820 pt wide sometimes starts with its leading column closed, and can then show it over the
+    // page, which hides the page's title.
+    private func openLeadingColumn(in window: UIWindow) async throws {
+        let split = try splitView(in: window)
+        if split.displayMode == .secondaryOnly {
+            split.show(.primary)
+            try await pause()
+        }
+    }
+
+    private func uncoverPage(in window: UIWindow) async throws {
+        let split = try splitView(in: window)
+        if split.displayMode == .oneOverSecondary {
+            split.hide(.primary)
+            try await pause()
+        }
     }
 
     // Read from the source, because a tab view hosted in a test window shows its sidebar whatever the default.
