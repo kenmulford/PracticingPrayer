@@ -1003,6 +1003,25 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test func `A card's preview with too little room keeps its name and leaves out the last prayers`() async throws {
+        try await withLibrary { services, _ in
+            let prayers = [
+                "Peace", "Healing", "Wisdom", "Courage", "Patience", "Strength", "Comfort", "Guidance",
+            ]
+            let window = try await show(
+                CardRowPreview(title: "Sarah and David Mitchell", prayerTitles: prayers), services, width: 390,
+                height: 500, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+
+            let drawn = try words(in: snapshot(window), window.bounds)
+
+            for word in ["Sarah", "Mitchell", "Peace"] {
+                #expect(drawn.contains(word), "\(drawn)")
+            }
+            #expect(!drawn.contains("Guidance"), "\(drawn)")
+        }
+    }
+
     @Test func `A prayer's page draws its values in the app's secondary text`() async throws {
         try await withLibrary { services, library in
             let store = PrayerStore(database: services.database)

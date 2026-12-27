@@ -93,12 +93,6 @@ final class PrayerDetailModel {
             bySettingHour: record.notifyHour ?? 9, minute: record.notifyMinute ?? 0, second: 0, of: .now) ?? .now
         let time = clock.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
         let stored = record.notifyDateTicks.flatMap { try? Date(ticks: $0) }
-        func monthDay(_ date: Date) -> String {
-            date.formatted(
-                Date.VerbatimFormatStyle(
-                    format: "\(day: .defaultDigits) \(month: .abbreviated)", locale: locale,
-                    timeZone: calendar.timeZone, calendar: calendar))
-        }
         switch record.prayerFrequency {
         case .daily:
             return String(localized: "Daily at \(time)")
@@ -106,25 +100,27 @@ final class PrayerDetailModel {
             var localized = calendar
             localized.locale = locale
             let symbols = localized.weekdaySymbols
-            let index = record.notifyDayOfWeek ?? 0
-            let name = symbols.indices.contains(index) ? symbols[index] : ""
-            return String(localized: "Weekly on \(name) at \(time)")
+            guard let index = record.notifyDayOfWeek, symbols.indices.contains(index) else {
+                return String(localized: "Weekly at \(time)")
+            }
+            return String(localized: "Weekly on \(symbols[index]) at \(time)")
         case .monthly:
+            guard let dayOfMonth = record.notifyDayOfMonth, (1...31).contains(dayOfMonth) else {
+                return String(localized: "Monthly at \(time)")
+            }
             let ordinal = NumberFormatter()
             ordinal.numberStyle = .ordinal
             ordinal.locale = locale
-            let day = ordinal.string(from: NSNumber(value: record.notifyDayOfMonth ?? 1)) ?? ""
+            let day = ordinal.string(from: NSNumber(value: dayOfMonth)) ?? ""
             return String(localized: "Monthly on the \(day) at \(time)")
         case .yearly:
-            let date = stored.map(monthDay) ?? ""
+            let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            let date = stored.map { $0.formatted(style.month(.abbreviated).day()) } ?? ""
             return String(localized: "Yearly on \(date) at \(time)")
         case .oneTime:
-            let date = stored.map {
-                $0.formatted(
-                    Date.VerbatimFormatStyle(
-                        format: "\(day: .defaultDigits) \(month: .abbreviated) \(year: .defaultDigits)",
-                        locale: locale, timeZone: calendar.timeZone, calendar: calendar))
-            } ?? ""
+            let style = Date.FormatStyle(
+                date: .abbreviated, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            let date = stored.map { $0.formatted(style) } ?? ""
             return String(localized: "Once on \(date) at \(time)")
         }
     }

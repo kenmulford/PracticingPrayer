@@ -16,6 +16,15 @@ import Testing
         #expect(result.size == CGSize(width: 188, height: 88))
     }
 
+    @Test func `Lines of pills taller than 44 pt are 8 pt apart`() {
+        let result = TagFlowLayout.arrange(
+            sizes: [CGSize(width: 150, height: 80), CGSize(width: 150, height: 80)], width: 200, spacing: 8,
+            lineSpacing: 0, isOnePerLine: false)
+
+        #expect(result.origins == [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 88)])
+        #expect(result.size == CGSize(width: 150, height: 168))
+    }
+
     @Test func `A tag that ends at the row's edge stays on its line`() {
         let result = TagFlowLayout.arrange(
             sizes: sizes, width: 188, spacing: 8, lineSpacing: 0, isOnePerLine: false)

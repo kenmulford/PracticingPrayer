@@ -110,7 +110,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
             }
             if !model.tags.isEmpty {
                 Section {
-                    // The 44 pt button frames already keep the lines apart.
+                    // The 44 pt button frames keep short pills apart, and the layout adds space under a taller line.
                     TagFlowLayout(lineSpacing: 0, isOnePerLine: dynamicTypeSize.isAccessibilitySize) {
                         ForEach(model.tags, id: \.id) { tag in
                             // Not a `NavigationLink`: several in one `List` row act as the whole row.
@@ -277,7 +277,8 @@ struct TagFlowLayout: Layout {
         for size in sizes {
             if x > 0, isOnePerLine || x + size.width > width {
                 x = 0
-                y += rowHeight + lineSpacing
+                // A line past a button's 44 pt minimum height has no frame space of its own below it.
+                y += rowHeight + (rowHeight > 44 ? max(lineSpacing, 8) : lineSpacing)
                 rowHeight = 0
             }
             origins.append(CGPoint(x: x, y: y))
