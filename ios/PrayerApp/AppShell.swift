@@ -14,6 +14,12 @@ struct AppShell: View {
     @State private var notifiedPrayers: [PrayerListItem] = []
     @State private var coverWindow = PrivacyCoverWindow()
     @State private var isCovered = false
+    @State private var windowProbe = UIView()
+    private let tapHandler: NotificationTapHandler
+
+    init(tapHandler: NotificationTapHandler = .shared) {
+        self.tapHandler = tapHandler
+    }
 
     var body: some View {
         Group {
@@ -109,23 +115,31 @@ struct AppShell: View {
             #endif
         }
         .onChange(of: services.confidential.relockCount) { closeProtectedContent() }
-        // Only when something was unlocked, so leaving the app from a Settings page does not close it otherwise.
+        // Only Collections lists Hidden names, and only while unlocked, so no other Settings page is closed.
         .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
-            if !isUnlocked { settingsPath = [] }
+            if !isUnlocked, settingsPath.last == .collections { settingsPath = [] }
         }
         .onChange(
-            of: services.phase == .open && !services.isShowingRestoreResult && NotificationTapHandler.shared.hasPendingTap,
+            of: services.phase == .open && !services.isShowingRestoreResult && tapHandler.hasPendingTap,
             initial: true
         ) { _, ready in
             guard ready else { return }
-            let tap = NotificationTapHandler.shared
-            tap.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
             // Not `.task(id:)` on the pending flag: taking the tap clears it, which would cancel the task.
             Task {
-                notifiedPrayers = await tap.prayersToOffer(services)
+                // The alert may not show over a sheet, and Pray Now would replace a running session. SwiftUI does
+                // not report the sheets other screens present, so this looks until there is none.
+                while services.prayerSession != nil || isSheetUp {
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                // The wait can outlast the open database, and reopening it starts a second wait.
+                guard services.phase == .open, !services.isShowingRestoreResult, tapHandler.hasPendingTap
+                else { return }
+                tapHandler.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
+                notifiedPrayers = await tapHandler.prayersToOffer(services)
                 showsPrayerTimeAlert = !notifiedPrayers.isEmpty
             }
         }
+        .background(WindowProbe(view: windowProbe))
         .alert("Prayer Time", isPresented: $showsPrayerTimeAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Pray Now") {
@@ -160,6 +174,13 @@ struct AppShell: View {
                 services.inboundShare.enqueue(pending.payload, cardTitle: pending.cardTitle)
             }
         }
+    }
+
+    // This window, and any above it such as the PIN sheet's.
+    private var isSheetUp: Bool {
+        guard let window = windowProbe.window else { return false }
+        let above = window.windowScene?.windows.filter { !$0.isHidden && $0.windowLevel > window.windowLevel } ?? []
+        return ([window] + above).contains { $0.rootViewController?.presentedViewController != nil }
     }
 
     // The tabs are never rebuilt, so unprotected pages keep their place. The paths are cut from here, because a
@@ -203,7 +224,7 @@ struct AppShell: View {
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
         services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
-            && !NotificationTapHandler.shared.holdsImports
+            && !tapHandler.holdsImports
             && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
     }
 
@@ -290,6 +311,15 @@ struct AppShell: View {
             SettingsView(path: $settingsPath)
         }
     }
+}
+
+/// Puts a view in the hierarchy, whose `window` is then the shell's.
+private struct WindowProbe: UIViewRepresentable {
+    let view: UIView
+
+    func makeUIView(context: Context) -> UIView { view }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 private struct ProminentLabel: ViewModifier {

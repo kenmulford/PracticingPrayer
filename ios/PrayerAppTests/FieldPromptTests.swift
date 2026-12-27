@@ -177,6 +177,27 @@ private struct Bitmap {
         }
     }
 
+    // An autocorrection can arrive in the same update as the Return that applied it.
+    @Test func `A Return that also corrects the last word ends editing`() async throws {
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let window = try await show(
+                Editor(form: .collection, database: services.database, services: services), services)
+            defer { close(window) }
+            let field = try #require(views(UITextView.self, in: window).first)
+            try #require(field.becomeFirstResponder())
+            try await pause()
+            field.insertText("teh")
+            try await pause()
+            field.selectedRange = NSRange(location: 0, length: 3)
+
+            field.insertText("the\n")
+            try await pause()
+
+            #expect(field.text == "the")
+            #expect(!field.isFirstResponder)
+        }
+    }
+
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase], Appearance.allCases)
     fileprivate func `Both passphrase fields draw their placeholder in the secondary text color`(
         use: PassphraseSheet.Use, appearance: Appearance

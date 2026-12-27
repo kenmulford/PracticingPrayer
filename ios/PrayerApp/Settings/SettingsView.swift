@@ -40,6 +40,12 @@ struct SettingsView: View {
 
     private var picked: SettingsLayout { .pick(horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold) }
 
+    /// `editing` opens the collection editor at once, for a test that cannot tap the Collections row.
+    init(path: Binding<[SettingsRoute]>, editing: CollectionsView.EditorTarget? = nil) {
+        _path = path
+        _collectionEditor = State(initialValue: editing)
+    }
+
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the layouts are swapped.
         ZStack {
@@ -59,7 +65,7 @@ struct SettingsView: View {
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
-        .background(.pageBackground, ignoresSafeAreaEdges: .all)
+        .pageBackdrop()
         .onChange(of: picked) { arrange($1) }
         .task {
             if backup == nil { backup = BackupExportFlow(database: services.database) }
@@ -71,9 +77,6 @@ struct SettingsView: View {
             CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
         }
         .collectionDeleteFlow(target: $collectionToDelete, onDeleted: reloadCollections)
-        .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
-            if !isUnlocked { collectionEditor = nil }
-        }
         // A page left and opened again starts with its questions closed.
         .onChange(of: path.chosenPage) { expandedQuestions = [] }
     }

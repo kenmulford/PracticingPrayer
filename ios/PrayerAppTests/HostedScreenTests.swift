@@ -193,17 +193,17 @@ private struct Hosted {
 
     var sheet: UIViewController? { window.rootViewController?.presentedViewController }
 
-    /// Types into the sheet's first text field.
+    /// Types into the sheet's first text field. A field with a vertical axis is a text view.
     func type(_ text: String) async throws {
         let view = try #require(sheet?.view)
-        let field = try #require(views(UITextField.self, in: view).first { $0.isEnabled })
+        let field = try #require(views(UITextView.self, in: view).first { $0.isEditable })
         field.becomeFirstResponder()
         field.insertText(text)
         try await settle()
     }
 
     func sheetHolds(_ text: String) -> Bool {
-        sheet.map { views(UITextField.self, in: $0.view).contains { $0.text?.contains(text) == true } } ?? false
+        sheet.map { views(UITextView.self, in: $0.view).contains { $0.text.contains(text) } } ?? false
     }
 
     /// The words drawn in the window.
@@ -856,6 +856,88 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             try await hosted.settle()
             try await hosted.settle()
             try await body(hosted, services, seeded)
+        }
+    }
+
+    // "Quiet" is Hidden.
+    @Test(arguments: [("Open", true), ("Quiet", false)])
+    func `A lock keeps a Settings collection editor only for an unprotected collection`(
+        name: String, isKept: Bool
+    ) async throws {
+        try await withServices { services, _ in
+            try await unlock(services)
+            let editing = CollectionsView.EditorTarget(record: try box(named: name, services))
+            let hosted = try Hosted(
+                SettingsView(path: .constant([.collections]), editing: editing), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try #require(hosted.sheetHolds(name))
+            try await hosted.type("Typed")
+
+            try await lock(services, hosted)
+
+            #expect(hosted.sheetHolds("Typed") == isKept)
+            #expect((hosted.sheet != nil) == isKept)
+        }
+    }
+
+    @Test(arguments: ["App Settings", "Help", "About", "Backup & Restore", "Collections"])
+    func `A lock returns Settings to its opening page only from Collections`(title: String) async throws {
+        try await withShell { hosted, services, _ in
+            try await unlock(services)
+            try await hosted.showTab(4)
+            try #require(try await hosted.tapRow(opening: title) != nil)
+
+            try await lock(services, hosted)
+
+            #expect(hosted.shownTitles.contains(title) == (title != "Collections"))
+            if title == "Collections" { #expect(try !hosted.words().contains("Quiet")) }
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func `A tapped reminder's offer waits for a Prayer Time session or a sheet to close`(isSession: Bool)
+        async throws
+    {
+        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+            _ = try PrayerStore(database: services.database).create(
+                PrayerDraft(
+                    prayerCardId: seeded.card, title: "Due",
+                    reminder: PrayerReminder(canNotify: true, frequency: .daily, hour: 9, minute: 0)),
+                now: .now.addingTimeInterval(-2 * 86_400))
+            // Its own handler, so the test host's shell takes nothing from it.
+            let tap = NotificationTapHandler()
+            let hosted = try Hosted(AppShell(tapHandler: tap), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            if isSession {
+                let items = try PrayerStore(database: services.database)
+                    .prayers(segment: .active, isSessionUnlocked: false)
+                services.prayerSession = PrayerSession(items: items, database: services.database)
+            } else {
+                hosted.window.rootViewController?.present(UIViewController(), animated: false)
+            }
+            try await hosted.settle()
+            let session = services.prayerSession
+
+            tap.hasPendingTap = true
+            try await hosted.settle()
+            try await hosted.settle()
+
+            #expect(tap.hasPendingTap)
+            #expect(!(hosted.sheet is UIAlertController))
+            #expect(services.prayerSession === session)
+
+            if isSession {
+                services.prayerSession = nil
+            } else {
+                hosted.window.rootViewController?.dismiss(animated: false)
+            }
+            for _ in 0..<3 { try await hosted.settle() }
+
+            #expect(!tap.hasPendingTap)
+            #expect((hosted.sheet as? UIAlertController)?.title == "Prayer Time")
         }
     }
 

@@ -164,6 +164,7 @@ final class PrayerSessionUITests: XCTestCase {
         // The card ends at the fold's gap. The fold's middle is on a pixel, which the window's middle can be half
         // of one short of.
         XCTAssertLessThanOrEqual(card.frame.maxX, middle - 20 + 1 / 3, "the card crosses the fold")
+        XCTAssertGreaterThanOrEqual(card.frame.minX, 0, "the card runs off the leading edge")
         XCTAssertLessThanOrEqual(title.frame.maxX, middle - 20, "the count crosses the fold")
 
         settle { XCUIDevice.shared.orientation = .landscapeLeft }

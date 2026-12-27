@@ -659,12 +659,16 @@ struct HomeViewTests {
                 try await pause()
                 window.layoutIfNeeded()
             }
+            // An iPad's floating tab bar is a collection view too.
+            @MainActor func lists() -> Int {
+                views(UICollectionView.self, in: window).filter { !"\(type(of: $0))".contains("TabBar") }.count
+            }
             try await turn(width: 956, height: 440, sizeClass: .regular)
-            try #require(views(UICollectionView.self, in: window).count == 2)
+            try #require(lists() == 2)
 
             try await turn(width: 440, height: 956, sizeClass: .compact)
 
-            #expect(views(UICollectionView.self, in: window).count == 1)
+            #expect(lists() == 1)
             let title = try #require(
                 views(UILabel.self, in: window).first { $0.text == "Home" && $0.font.pointSize > 30 })
             // A collapsed bar keeps the label and draws nothing there, so the pixels are read.

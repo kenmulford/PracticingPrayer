@@ -22,12 +22,20 @@ private struct NameFieldEditing: ViewModifier {
                     .prefix { $0 == $1 }.count
                 let inserted = new.dropFirst(prefix).dropLast(suffix)
                 guard inserted.contains(where: \.isNewline) else { return }
+                // A Return can arrive with the autocorrection it applied, so its break is only the last character.
+                let isReturn = inserted.firstIndex(where: \.isNewline) == inserted.indices.last
+                let kept: String
                 if inserted.count == 1 {
-                    // A typed Return, which may have replaced a selection that has to come back.
-                    text = old
-                    isFocused = false
+                    // A Return alone may have replaced a selection that has to come back.
+                    kept = old
                 } else {
-                    text = String(new.prefix(prefix)) + Self.joined(inserted) + String(new.suffix(suffix))
+                    let typed = isReturn ? String(inserted.dropLast()) : Self.joined(inserted)
+                    kept = String(new.prefix(prefix)) + typed + String(new.suffix(suffix))
+                }
+                // A field with a vertical axis can ignore a value written while it is still reporting its own change.
+                Task {
+                    text = kept
+                    if isReturn { isFocused = false }
                 }
             }
     }
