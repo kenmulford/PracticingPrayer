@@ -66,6 +66,7 @@ struct TagsView: View {
             if model == nil { model = TagsModel(database: services.database, isSessionUnlocked: { services.confidential.isUnlocked }) }
             reload()
         }
+        .onChange(of: services.confidential.isUnlocked) { reload() }
         .onChange(of: chosenTagId) { filter = TagPrayersFilter() }
         .onChange(of: path) { pageFilters = pageFilters.pruned(to: path) }
         .foldSheet(isPresented: $isCreatingTag, onDismiss: reload) {

@@ -44,7 +44,7 @@ struct ChooseTagsSheet: View {
                         .accessibilityIdentifier("PrayerTimeScope_Start")
                 }
             }
-            .task { await load() }
+            .task(id: isSessionUnlocked) { await load() }
         }
     }
 
@@ -52,6 +52,7 @@ struct ChooseTagsSheet: View {
         let launcher = launcher
         let isSessionUnlocked = isSessionUnlocked
         await loader.load { try launcher.tagOptions(isSessionUnlocked: isSessionUnlocked) }
+        if case .loaded(let options) = loader.state { selected.formIntersection(options.map(\.id)) }
     }
 }
 

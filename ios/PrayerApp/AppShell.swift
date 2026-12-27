@@ -14,7 +14,6 @@ struct AppShell: View {
     @State private var notifiedPrayers: [PrayerListItem] = []
     @State private var coverWindow = PrivacyCoverWindow()
     @State private var isCovered = false
-    @State private var relockGeneration = 0
 
     var body: some View {
         Group {
@@ -109,9 +108,7 @@ struct AppShell: View {
             }
             #endif
         }
-        .onChange(of: services.confidential.isUnlocked) { _, unlocked in
-            if !unlocked { closeProtectedContent() }
-        }
+        .onChange(of: services.confidential.relockCount) { closeProtectedContent() }
         .onChange(
             of: services.phase == .open && !services.isShowingRestoreResult && NotificationTapHandler.shared.hasPendingTap,
             initial: true
@@ -161,18 +158,17 @@ struct AppShell: View {
         }
     }
 
-    // Rebuilding the tab tree closes every editor, sheet and detail screen that may show protected content;
-    // the paths reset with it so no pushed screen outlives the lock.
+    // The tabs are never rebuilt, so unprotected pages keep their place. The paths are cut from here, because a
+    // covered page or one on another tab may run nothing of its own. Editors, sheets and dialogs close themselves.
     private func closeProtectedContent() {
+        let content = ProtectedContent(services)
         if let session = services.prayerSession, session.holdsProtectedPrayers(database: services.database) {
             services.prayerSession = nil
         }
-        homePath = []
-        cardsPath = []
-        prayersPath = []
-        tagsPath = []
-        settingsPath = []
-        relockGeneration += 1
+        homePath.close(where: content.hides)
+        cardsPath.close(where: content.hides)
+        prayersPath.close(where: content.hides)
+        tagsPath.close(where: content.hides)
     }
 
     // The App Group pickup joins the same FIFO as links and files, so one sheet presents every import.
@@ -263,7 +259,7 @@ struct AppShell: View {
         .tabViewStyle(.sidebarAdaptable)
         // An open sidebar takes the collections column's place on Cards, so a 13-inch iPad starts without it.
         .defaultAdaptableTabBarPlacement(.tabBar)
-        .id(TabsIdentity(database: services.databaseGeneration, relock: relockGeneration))
+        .id(services.databaseGeneration)
         .onChange(of: services.databaseGeneration) {
             homePath = []
             cardsPath = []
@@ -290,11 +286,6 @@ struct AppShell: View {
             NavigationStack(path: $settingsPath) { SettingsView() }
         }
     }
-}
-
-private struct TabsIdentity: Hashable {
-    let database: Int
-    let relock: Int
 }
 
 private struct ProminentLabel: ViewModifier {

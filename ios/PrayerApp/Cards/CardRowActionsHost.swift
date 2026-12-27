@@ -40,6 +40,9 @@ struct CardRowActionsHost<Content: View>: View {
                 }
             )
             .prayerTimeStart($prayScope)
+            .onChange(of: services.confidential.relockCount) {
+                if let id = cardToDelete?.card.id, ProtectedContent(services).hidesCard(id) { cardToDelete = nil }
+            }
             .alert("Couldn't Update Card", isPresented: rowErrorBinding) {
                 Button("OK") {}
             } message: {
@@ -65,7 +68,9 @@ struct CardRowActionsHost<Content: View>: View {
                 .editCard(cardId: item.card.id, card: item.card), from: .list,
                 actions: DetailPageActions(reload: onChange, close: { onRemoved(item.card.id) }))
         case .moveTo:
-            let move = CardMove(currentBoxId: item.card.boxId ?? 0) { moveCard(item.card.id, toBox: $0) }
+            let move = CardMove(currentBoxId: item.card.boxId ?? 0, cardId: item.card.id) {
+                moveCard(item.card.id, toBox: $0)
+            }
             editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
         case .delete:
             cardToDelete = item

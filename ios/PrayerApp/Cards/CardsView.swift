@@ -238,6 +238,9 @@ struct CardsView: View {
             reload()
             reloadTags()
         }
+        .onChange(of: services.confidential.relockCount) {
+            if let selection, ProtectedContent(services).hides(selection) { self.selection = nil }
+        }
         .onChange(of: pages) { pageFilters = pageFilters.pruned(to: pages) }
     }
 
@@ -771,21 +774,25 @@ struct CardsView: View {
     // More than one column fills the second column without a tap. One column only drops a selection that is gone.
     private func selectCollection(shownBefore: [CardSection]) {
         let wasSelected = collectionSelection != nil
+        // A result can be in another collection than the chosen one, so a lock that moves the choice leaves it
+        // open. A protected result is closed for its own sake.
+        let keepsResult = isOpenedFromResults && selection != nil && !isSessionUnlocked
         if horizontalSizeClass == .regular {
             let chosen = CollectionProtection.selection(
                 among: hasNoCards ? [] : collectionRows, shownBefore: shownBefore, current: collectionSelection,
                 isSessionUnlocked: isSessionUnlocked)
             if chosen != collectionSelection { place.appSelectedCollection() }
-            if collectionSelection == nil, chosen != nil { keepsOpenPages = true }
+            if chosen != collectionSelection, collectionSelection == nil || keepsResult { keepsOpenPages = true }
             collectionSelection = chosen
         } else if let id = collectionSelection,
             CollectionProtection.selection(
                 among: collectionRows, shownBefore: [], current: id, isSessionUnlocked: isSessionUnlocked) != id
         {
+            if keepsResult { keepsOpenPages = true }
             collectionSelection = nil
         }
         // Compact width would otherwise stay on the empty cards column.
-        if wasSelected, collectionSelection == nil { compactColumn = .sidebar }
+        if wasSelected, collectionSelection == nil, !keepsResult { compactColumn = .sidebar }
     }
 
     private func reloadTags() {

@@ -23,8 +23,10 @@ struct CollectionDeleteFlow: ViewModifier {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
-                target = Self.pending(target, isSessionUnlocked: isUnlocked)
+            // The stored record, because the one held can predate the collection turning Hidden.
+            .onChange(of: services.confidential.relockCount) {
+                let stored = target.flatMap { ProtectedContent(services).storedCollection($0.id) }
+                target = Self.pending(stored, isSessionUnlocked: false)
             }
     }
 

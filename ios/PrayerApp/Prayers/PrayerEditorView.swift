@@ -16,6 +16,8 @@ struct PrayerEditorView: View {
     @State private var model: PrayerEditorModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    // Optional, because a test can host the editor alone.
+    @Environment(AppServices.self) private var services: AppServices?
     @FocusState private var titleFocused: Bool
     @State private var showingDiscard = false
     @State private var showingDelete = false
@@ -152,6 +154,12 @@ struct PrayerEditorView: View {
         .onAppear { if model.isNew { titleFocused = true } }
         .task { await model.refreshAuthorization() }
         .onChange(of: model.tagIds) { model.loadTags() }
+        .onChange(of: services?.confidential.relockCount) {
+            guard model.isClosedByLock(ProtectedContent(database: database)) else { return }
+            showingDiscard = false
+            showingDelete = false
+            dismiss()
+        }
     }
 
     @ViewBuilder

@@ -31,6 +31,10 @@ final class CollectionEditorModel {
 
     var isNew: Bool { original == nil }
 
+    func isClosedByLock(_ content: ProtectedContent) -> Bool {
+        original.map { content.hidesCollection($0.id) } == true
+    }
+
     var canSave: Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && trimmed.count <= CollectionStore.maxNameLength

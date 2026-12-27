@@ -39,6 +39,11 @@ final class PrayerEditorModel {
     @ObservationIgnored private var originalAnswered = false
     @ObservationIgnored private var createdId: Int64?
 
+    /// True when the lock takes away the prayer being edited or the card picked for it.
+    func isClosedByLock(_ content: ProtectedContent) -> Bool {
+        prayerId.map(content.hidesPrayer) == true || cardId.map(content.hidesCard) == true
+    }
+
     var title: String
     var details: String
     var isAnswered: Bool

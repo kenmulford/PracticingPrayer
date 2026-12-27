@@ -56,6 +56,10 @@ struct CardPickerView: View {
         .task(id: LoadKey(searchText: searchText, isCollectionListUnlocked: services.confidential.isUnlocked)) {
             await load()
         }
+        // The reload takes a moment, which may show no protected name either.
+        .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
+            if !isUnlocked { state = .loading }
+        }
         .announcesResult(resultText, for: trimmedSearchText)
     }
 
@@ -132,8 +136,9 @@ struct CardPickerView: View {
 
     private func load() async {
         let database = database
-        let isSessionUnlocked = isSessionUnlocked
         let isCollectionListUnlocked = services.confidential.isUnlocked
+        // The caller's value dates from when its editor opened, and the app can have locked since.
+        let isSessionUnlocked = isSessionUnlocked && isCollectionListUnlocked
         let filter = CardListFilter(searchText: searchText)
         let result = await Task.detached {
             try? Self.sections(

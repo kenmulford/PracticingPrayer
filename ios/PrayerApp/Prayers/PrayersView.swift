@@ -173,6 +173,11 @@ struct PrayersView: View {
             reload()
             reloadTags()
         }
+        .onChange(of: services.confidential.relockCount) {
+            let content = ProtectedContent(services)
+            if let selection, content.hides(selection) { self.selection = nil }
+            if let id = pendingDelete?.record.id, content.hidesPrayer(id) { pendingDelete = nil }
+        }
         .task(id: query) { reload() }
         .announcesResult(resultText, for: query)
         .onChange(of: selection) {

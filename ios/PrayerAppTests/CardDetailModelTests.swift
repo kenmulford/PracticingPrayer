@@ -126,6 +126,45 @@ private func withModel(
         }
     }
 
+    @Test(arguments: [false, true])
+    func `An open page keeps a card's real name once it is Locked`(movesToCollection: Bool) async throws {
+        try await withModel { model, database in
+            let card = try #require(model.card)
+            if movesToCollection {
+                model.move(toBox: try makeCollection("Detail Locks", .lockedVisible, in: database), reconcile: {})
+            } else {
+                try CardMutations(database: database, preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
+                ).update(
+                    id: card.id, with: CardDraft(title: card.title, boxId: 0, protectionMode: .lockedVisible),
+                    now: .now, ownerVerified: false)
+                model.load()
+            }
+
+            #expect(model.card?.title == card.title)
+            #expect(!model.canShowShare)
+            #expect(model.errorMessage == nil)
+
+            let fresh = CardDetailModel(
+                cardId: card.id, database: database, preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!))
+            fresh.load()
+            #expect(fresh.card?.title == ProtectionPolicy.maskedTitle)
+        }
+    }
+
+    @Test func `An open page that cannot read its card keeps what it shows`() async throws {
+        try await withModel { model, database in
+            let title = try #require(model.card?.title)
+            try database.close()
+
+            model.load()
+
+            #expect(model.card?.title == title)
+            #expect(model.errorMessage != nil)
+        }
+    }
+
     @Test func `A loaded card that is deleted elsewhere is reported deleted`() async throws {
         try await withModel { model, database in
             #expect(!model.isCardDeleted)

@@ -98,6 +98,14 @@ private final class CountingAuthenticator: DeviceOwnerAuthenticating {
         #expect(announcements.messages == ["Confidential cards unlocked"])
     }
 
+    @Test func `Every lock is counted, one of a locked session too`() async {
+        let session = ConfidentialSession(authenticator: CountingAuthenticator(.success), announce: { _ in })
+        session.relock()
+        #expect(await session.authenticate(reason: "Open protected card"))
+        session.relock()
+        #expect(session.relockCount == 2)
+    }
+
     @Test func `Unlocking while already unlocked announces nothing again`() async {
         let announcements = RecordedAnnouncements()
         let session = ConfidentialSession(

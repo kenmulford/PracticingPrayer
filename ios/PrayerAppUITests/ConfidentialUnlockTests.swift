@@ -101,6 +101,30 @@ final class ConfidentialUnlockTests: XCTestCase {
         XCTAssertTrue(row.exists)
     }
 
+    @MainActor
+    func testLeavingTheAppKeepsTheTextTypedInAnUnprotectedEditor() throws {
+        let name = "A testLeavingTheAppKeepsTheText"
+        let app = try launch(authStub: "success", statements: [
+            insertBox(name, protectAll: 1, mode: 1), insertCard("KeptTextLockedCard", box: name),
+        ])
+        showConfidential(app)
+        XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
+        app.chooseFromAddMenu(.newCard)
+        XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
+        let field = app.textFields["CardEditor_Title"]
+        field.tap()
+        field.typeText("KeptText")
+
+        // Home does not leave the app on an iPhone Duo.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+
+        XCTAssertTrue(app.otherElements["PrivacyCover_Root"].waitForNonExistence(timeout: 10), "cover still shown")
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "editor closed")
+        XCTAssertEqual(field.value as? String, "KeptText")
+    }
+
     func testLockedCollectionRowAuthsThenPushes() throws {
         let name = "A testLockedCollectionRowAuthsThenPushes"
         let app = try launch(authStub: "success", statements: [

@@ -79,6 +79,12 @@ struct CollectionEditorView: View {
         } message: {
             Text(alertMessage)
         }
+        .onChange(of: services.confidential.relockCount) {
+            guard model.isClosedByLock(ProtectedContent(services)) else { return }
+            showingDiscard = false
+            showingDelete = false
+            dismiss()
+        }
     }
 
     private func save() async {

@@ -13,6 +13,8 @@ enum DetailPage: Hashable {
 struct CardMove {
     /// Nil checks no row.
     let currentBoxId: Int64?
+    /// The one card moved from a list, whose turning protected closes the sheet. A card's page closes its own.
+    var cardId: Int64? = nil
     let select: (Int64) -> Void
 }
 
@@ -55,7 +57,7 @@ final class DetailEditorPresenter {
     var request: DetailEditorRequest?
     @ObservationIgnored private var openedFrom: DetailPage?
     @ObservationIgnored private var actions: DetailPageActions?
-    @ObservationIgnored private var lockActions: [DetailPage: () -> Void] = [:]
+    @ObservationIgnored private var lockActions: [DetailPage: () -> Bool] = [:]
 
     func open(_ request: DetailEditorRequest, from page: DetailPage? = nil, actions: DetailPageActions) {
         openedFrom = page ?? request.page
@@ -73,12 +75,16 @@ final class DetailEditorPresenter {
     }
 
     /// Held here, above the stack, because a page covered by another is told nothing of a lock.
-    func onLock(_ page: DetailPage, perform action: @escaping () -> Void) {
+    /// The action answers whether the lock closed the page.
+    func onLock(_ page: DetailPage, perform action: @escaping () -> Bool) {
         lockActions[page] = action
     }
 
     func sessionLocked() {
-        for action in lockActions.values { action() }
+        for (page, action) in lockActions where action() {
+            // What a closed page opened goes with it.
+            if page == openedFrom { request = nil }
+        }
     }
 
     func editorDismissed() {
@@ -96,8 +102,13 @@ private struct DetailEditorSheetsModifier: ViewModifier {
         content
             .environment(presenter)
             .foldSheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
-            .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
-                if !isUnlocked { presenter.sessionLocked() }
+            .onChange(of: services.confidential.relockCount) {
+                presenter.sessionLocked()
+                if case .moveCards(let move) = presenter.request, let id = move.cardId,
+                    ProtectedContent(services).hidesCard(id)
+                {
+                    presenter.request = nil
+                }
             }
     }
 

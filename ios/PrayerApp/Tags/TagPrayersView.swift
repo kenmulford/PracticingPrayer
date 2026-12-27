@@ -113,6 +113,11 @@ struct TagPrayersView<Route: Hashable>: View {
                 reload()
                 reloadTag()
             }
+            .onChange(of: services.confidential.relockCount) {
+                if let id = pendingDelete?.record.id, ProtectedContent(services).hidesPrayer(id) {
+                    pendingDelete = nil
+                }
+            }
             .onChange(of: revision) {
                 reloadTag()
                 reload()

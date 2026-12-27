@@ -58,6 +58,11 @@ extension Array where Element: Equatable {
         }
     }
 
+    /// Closes the first matching page and every page over it.
+    mutating func close(where matches: (Element) -> Bool) {
+        if let index = firstIndex(where: matches) { removeSubrange(index...) }
+    }
+
     /// The same for a stack whose first page is held apart in `root`.
     mutating func close(_ page: Element, under root: inout Element?) {
         if last != page, root == page {
