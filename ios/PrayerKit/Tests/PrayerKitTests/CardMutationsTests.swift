@@ -302,7 +302,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         (CardProtectionMode.hidden, CardProtectionMode.lockedVisible), (.hidden, .unprotected),
         (.lockedVisible, .unprotected),
     ])
-    func moveThatLowersProtectionNeedsOwnerVerification(from: CardProtectionMode, to: CardProtectionMode) throws {
+    func `A move that lowers protection needs owner verification`(from: CardProtectionMode, to: CardProtectionMode) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: from)
             try addBox(database, 11, protecting: to)
@@ -319,7 +319,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         }
     }
 
-    @Test func quickAddMoveThatLowersProtectionNeedsOwnerVerification() throws {
+    @Test func `A Quick Add move that lowers protection needs owner verification`() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: .lockedVisible)
             try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 4")
@@ -333,7 +333,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
     }
 
     @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
-    func archiveOutOfAProtectedCollectionNeedsOwnerVerification(mode: CardProtectionMode) throws {
+    func `Archive out of a protected collection needs owner verification`(mode: CardProtectionMode) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: mode)
             try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
@@ -351,7 +351,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
 
     // A stored collection that is gone, or none, sends the card to Loose Cards.
     @Test(arguments: [("10", Int64(10)), ("99", 0), ("NULL", 0)])
-    func unarchiveThatLowersProtectionNeedsOwnerVerification(stash: String, destination: Int64) throws {
+    func `Unarchive that lowers protection needs owner verification`(stash: String, destination: Int64) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10)
             try protectArchived(database, .lockedVisible)
@@ -371,7 +371,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         (CardProtectionMode.unprotected, CardProtectionMode.unprotected), (.unprotected, .lockedVisible),
         (.unprotected, .hidden), (.lockedVisible, .lockedVisible), (.lockedVisible, .hidden), (.hidden, .hidden),
     ])
-    func moveThatKeepsOrRaisesProtectionAsksNothing(from: CardProtectionMode, to: CardProtectionMode) throws {
+    func `A move that keeps or raises protection asks nothing`(from: CardProtectionMode, to: CardProtectionMode) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: from)
             try addBox(database, 11, protecting: to)
@@ -383,7 +383,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
     }
 
     @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
-    func aCardWithItsOwnProtectionAsksNothing(own: CardProtectionMode) throws {
+    func `A card with its own protection asks nothing`(own: CardProtectionMode) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: .hidden)
             try run(database, "UPDATE PrayerCard SET BoxId = 10, ProtectionMode = \(own.rawValue) WHERE Id = 2")
@@ -399,7 +399,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         }
     }
 
-    @Test func moveToTheCardsOwnCollectionAsksNothing() throws {
+    @Test func `A move to the card's own collection asks nothing`() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: .hidden)
             try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
@@ -409,7 +409,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         }
     }
 
-    @Test func archivingAnArchivedCardAndUnarchivingAnActiveOneAskNothing() throws {
+    @Test func `Archiving an archived card and unarchiving an active one ask nothing`() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: .hidden)
             try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2")
@@ -426,7 +426,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
     }
 
     @Test(arguments: ["10", "99", "NULL"])
-    func unarchiveFromAnUnprotectedArchivedCollectionAsksNothing(stash: String) throws {
+    func `Unarchive from an unprotected Archived collection asks nothing`(stash: String) throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: .hidden)
             try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = \(stash) WHERE Id = 2")
@@ -436,7 +436,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         }
     }
 
-    @Test func unarchiveIntoACollectionAsProtectedAsArchivedAsksNothing() throws {
+    @Test func `Unarchive into a collection as protected as Archived asks nothing`() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             try addBox(database, 10, protecting: .lockedVisible)
             try protectArchived(database, .lockedVisible)
@@ -447,7 +447,7 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         }
     }
 
-    @Test func aRefusedChangeThrowsFromTheAnswerAsFromTheWrite() throws {
+    @Test func `A refused change throws from the answer as from the write`() throws {
         try withCopy("long-upgraded.db") { _, mutations in
             let missing = CardMutationError.cardNotFound(999)
             #expect(throws: missing) { try mutations.moveLowersProtection(id: 999, toBox: 0) }

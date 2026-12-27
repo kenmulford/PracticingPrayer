@@ -145,7 +145,7 @@ private func daysAgo(_ days: Int) throws -> Date {
         }
     }
 
-    @Test func retryStoresEveryCurrentValue() async throws {
+    @Test func `A retry stores every current value`() async throws {
         try await withEditor { database in
             let tags = TagStore(database: database)
             let first = try tags.createTag(name: "retryFirst", color: "#336699", now: .now)
@@ -186,7 +186,7 @@ private func daysAgo(_ days: Int) throws -> Date {
         }
     }
 
-    @Test func retryStoresAnsweredTurnedOnAndThenItsNewDate() async throws {
+    @Test func `A retry stores Answered turned on, and then its new date`() async throws {
         try await withEditor { database in
             let reconciler = RecordingReconciler()
             reconciler.error = ReconcileFailure()
@@ -211,7 +211,7 @@ private func daysAgo(_ days: Int) throws -> Date {
     }
 
     @Test(arguments: [false, true])
-    func retryWithAnsweredOffMakesThePrayerActive(isExisting: Bool) async throws {
+    func `A retry with Answered off makes the prayer active`(isExisting: Bool) async throws {
         try await withEditor { database in
             let title = "retryAnsweredOff"
             let existing = isExisting
@@ -233,7 +233,7 @@ private func daysAgo(_ days: Int) throws -> Date {
         }
     }
 
-    @Test func retryStoresClearedDetailsTagsAndReminder() async throws {
+    @Test func `A retry stores cleared details, tags and reminder`() async throws {
         try await withEditor { database in
             let tag = try TagStore(database: database).createTag(name: "retryCleared", color: "#336699", now: .now)
             let reconciler = RecordingReconciler()
@@ -257,7 +257,7 @@ private func daysAgo(_ days: Int) throws -> Date {
         }
     }
 
-    @Test func repeatedFailedSavesLeaveOnePrayer() async throws {
+    @Test func `Repeated failed saves leave one prayer`() async throws {
         try await withEditor { database in
             let before = try allPrayers(database).count
             let reconciler = RecordingReconciler()
@@ -276,7 +276,7 @@ private func daysAgo(_ days: Int) throws -> Date {
         }
     }
 
-    @Test func emptiedTitleAfterFailedSaveLeavesThePrayer() async throws {
+    @Test func `A title emptied after a failed save leaves the prayer unchanged`() async throws {
         try await withEditor { database in
             let reconciler = RecordingReconciler()
             reconciler.error = ReconcileFailure()
@@ -295,7 +295,7 @@ private func daysAgo(_ days: Int) throws -> Date {
     }
 
     @Test(arguments: [false, true])
-    func saveAndAddAnotherAfterFailureUpdatesTheCreatedPrayer(failedOnAddAnother: Bool) async throws {
+    func `Save and Add Another after a failure updates the created prayer`(failedOnAddAnother: Bool) async throws {
         try await withEditor { database in
             let before = try allPrayers(database).count
             let reconciler = RecordingReconciler()
