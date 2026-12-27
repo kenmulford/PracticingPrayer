@@ -111,4 +111,36 @@ private func fixtureTags(_ database: PrayerDatabase) throws -> (urgent: PrayerTa
             #expect(!model.canDelete)
         }
     }
+
+    @Test func `Deleting a tag announces it`() async throws {
+        try await withDatabase { database in
+            let (_, family) = try fixtureTags(database)
+            let announced = RecordedAnnouncements()
+            let model = TagEditorModel(database: database, tag: family, announce: announced.record)
+            #expect(model.delete())
+            #expect(try !TagStore(database: database).tags().contains { $0.tag.id == family.id })
+            #expect(announced.messages == ["Tag deleted"])
+        }
+    }
+
+    @Test func `A delete that throws announces nothing`() async throws {
+        try await withDatabase { database in
+            try TagStore(database: database).seedSystemTags(now: .now)
+            let system = try #require(try TagStore(database: database).tags().map(\.tag).first { $0.isSystem == true })
+            let announced = RecordedAnnouncements()
+            let model = TagEditorModel(database: database, tag: system, announce: announced.record)
+            #expect(!model.delete())
+            #expect(model.alert != nil)
+            #expect(announced.messages.isEmpty)
+        }
+    }
+
+    @Test func `Deleting a new tag announces nothing`() async throws {
+        try await withDatabase { database in
+            let announced = RecordedAnnouncements()
+            let model = TagEditorModel(database: database, tag: nil, announce: announced.record)
+            #expect(!model.delete())
+            #expect(announced.messages.isEmpty)
+        }
+    }
 }

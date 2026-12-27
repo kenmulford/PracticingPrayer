@@ -51,14 +51,17 @@ private func record(protectAll: Bool, mode: CardProtectionMode) -> CardBoxRecord
     @Test func `A protected collection is deleted once the owner check passes`() async throws {
         try await withCollection(.lockedVisible) { database, seeded in
             var checks = 0
+            let announced = RecordedAnnouncements()
             let deleted = try await CollectionDeleteFlow.delete(
-                seeded.box, option: .deleteAll, database: database
+                seeded.box, option: .deleteAll, database: database, announce: announced.record
             ) {
                 checks += 1
+                #expect(announced.messages.isEmpty)
                 return true
             }
             #expect(deleted)
             #expect(checks == 1)
+            #expect(announced.messages == ["Collection deleted"])
             #expect(try !holds(database, collection: seeded.box.id))
             #expect(try database.effectiveProtectionMode(ofCard: seeded.cardId) == nil)
         }
@@ -66,25 +69,46 @@ private func record(protectAll: Bool, mode: CardProtectionMode) -> CardBoxRecord
 
     @Test func `A refused owner check deletes nothing`() async throws {
         try await withCollection(.hidden) { database, seeded in
+            let announced = RecordedAnnouncements()
             let deleted = try await CollectionDeleteFlow.delete(
-                seeded.box, option: .deleteAll, database: database
+                seeded.box, option: .deleteAll, database: database, announce: announced.record
             ) { false }
             #expect(!deleted)
+            #expect(announced.messages.isEmpty)
             #expect(try holds(database, collection: seeded.box.id))
             #expect(try database.effectiveProtectionMode(ofCard: seeded.cardId) != nil)
+        }
+    }
+
+    @Test func `A delete that throws announces nothing`() async throws {
+        try await withCollection(.hidden) { database, seeded in
+            // Reads unprotected, so no owner check runs and the store refuses the delete.
+            var stale = seeded.box
+            stale.protectAllCards = false
+            let announced = RecordedAnnouncements()
+            await #expect(throws: ProtectionError.ownerVerificationRequired) {
+                try await CollectionDeleteFlow.delete(
+                    stale, option: .deleteAll, database: database, announce: announced.record
+                ) { true }
+            }
+            #expect(announced.messages.isEmpty)
+            let kept = try holds(database, collection: seeded.box.id)
+            #expect(kept)
         }
     }
 
     @Test func `An unprotected collection is deleted with no owner check`() async throws {
         try await withCollection(.unprotected) { database, seeded in
             var checks = 0
+            let announced = RecordedAnnouncements()
             let deleted = try await CollectionDeleteFlow.delete(
-                seeded.box, option: .unassignCards, database: database
+                seeded.box, option: .unassignCards, database: database, announce: announced.record
             ) {
                 checks += 1
                 return false
             }
             #expect(deleted)
+            #expect(announced.messages == ["Collection deleted"])
             #expect(checks == 0)
             #expect(try !holds(database, collection: seeded.box.id))
             #expect(try database.effectiveProtectionMode(ofCard: seeded.cardId) != nil)
