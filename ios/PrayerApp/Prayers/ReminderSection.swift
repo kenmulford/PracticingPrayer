@@ -41,7 +41,7 @@ struct ReminderSection: View {
             if model.authorizationDenied {
                 Text("Notifications are turned off in Settings.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }

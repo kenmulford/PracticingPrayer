@@ -45,7 +45,7 @@ struct ConfirmImportView: View {
                 Text(verbatim: entry.title)
                 Text("Already on this card")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .accessibilityElement(children: .combine)
             Spacer()

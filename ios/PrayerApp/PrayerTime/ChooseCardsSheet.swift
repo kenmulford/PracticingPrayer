@@ -53,7 +53,7 @@ struct ChooseCardsSheet: View {
                             Text(item.card.title)
                             Spacer()
                             Text(item.activePrayerCount ?? 0, format: .number)
-                                .foregroundStyle(.secondary)
+                                .secondaryRowStyle()
                                 .monospacedDigit()
                                 .accessibilityLabel(TagRow.countText(item.activePrayerCount ?? 0))
                         }

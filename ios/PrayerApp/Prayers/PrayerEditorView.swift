@@ -53,11 +53,8 @@ struct PrayerEditorView: View {
                         }
                     } label: {
                         LabeledContent("Card") {
-                            if model.cardTitle.isEmpty {
-                                Text("Select Card").foregroundStyle(.secondary)
-                            } else {
-                                Text(verbatim: model.cardTitle)
-                            }
+                            (model.cardTitle.isEmpty ? Text("Select Card") : Text(verbatim: model.cardTitle))
+                                .foregroundStyle(.secondaryText)
                         }
                     }
                     .accessibilityIdentifier("PrayerEditor_Card")
@@ -153,7 +150,7 @@ struct PrayerEditorView: View {
     @ViewBuilder
     private var tagsLabel: some View {
         if model.selectedTags.isEmpty {
-            Text("Tags").foregroundStyle(.secondary)
+            Text("Tags").foregroundStyle(.secondaryText)
         } else {
             TagFlowLayout(isOnePerLine: dynamicTypeSize.isAccessibilitySize) {
                 ForEach(model.selectedTags, id: \.id) { TagChip(tag: $0) }

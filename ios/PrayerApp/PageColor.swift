@@ -102,8 +102,8 @@ private struct SecondaryRowStyle: ViewModifier {
     @Environment(\.backgroundProminence) private var prominence
 
     func body(content: Content) -> some View {
-        // A selected row is filled with the accent, where only the system's own style stays readable.
-        content.foregroundStyle(prominence == .increased ? AnyShapeStyle(.secondary) : AnyShapeStyle(.secondaryText))
+        // A selected row is filled with the accent, where the system's secondary style is too faint to read.
+        content.foregroundStyle(prominence == .increased ? Color.onAccent : Color.secondaryText)
     }
 }
 

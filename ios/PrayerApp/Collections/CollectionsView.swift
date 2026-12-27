@@ -87,7 +87,7 @@ struct CollectionsView: View {
             if user.isEmpty {
                 Section {
                     Text("No Collections Yet")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Button("Add Collection") { editor = EditorTarget(record: nil) }
                 }
             }
@@ -98,7 +98,7 @@ struct CollectionsView: View {
         let name = CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
         let value =
             trailing
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .monospacedDigit()
         return Group {
             if dynamicTypeSize.isAccessibilitySize {

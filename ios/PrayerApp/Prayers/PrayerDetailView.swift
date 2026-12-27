@@ -80,30 +80,30 @@ struct PrayerDetailView<CardLink: Hashable>: View {
             }
             Section {
                 NavigationLink(value: cardRoute(prayer.prayerCardId)) {
-                    LabeledContent("Card", value: model.cardTitle)
+                    LabeledContent("Card") { value(model.cardTitle) }
                 }
                 .accessibilityElement(children: .combine)
                 .scrollRow(Row.card.rawValue)
-                LabeledContent("Started", value: date(prayer.createdAtTicks))
+                LabeledContent("Started") { value(date(prayer.createdAtTicks)) }
                     .accessibilityElement(children: .combine)
                     .scrollRow(Row.started.rawValue)
-                LabeledContent("Reminder", value: PrayerDetailModel.reminderSummary(prayer))
+                LabeledContent("Reminder") { value(PrayerDetailModel.reminderSummary(prayer)) }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("PrayerDetail_Reminder")
                     .scrollRow(Row.reminder.rawValue)
                 if prayer.isAnswered, let answered = prayer.answeredAtTicks {
-                    LabeledContent("Answered", value: date(answered))
+                    LabeledContent("Answered") { value(date(answered)) }
                         .accessibilityElement(children: .combine)
                         .scrollRow(Row.answered.rawValue)
                 }
                 if let summary = model.prayedSummary {
-                    LabeledContent("Prayed", value: summary)
+                    LabeledContent("Prayed") { value(summary) }
                         .monospacedDigit()
                         .accessibilityElement(children: .combine)
                         .scrollRow(Row.prayed.rawValue)
                 }
                 if prayer.isImported == true {
-                    LabeledContent("Source", value: String(localized: "Imported"))
+                    LabeledContent("Source") { value(String(localized: "Imported")) }
                         .accessibilityElement(children: .combine)
                         .scrollRow(Row.source.rawValue)
                 }
@@ -191,6 +191,11 @@ struct PrayerDetailView<CardLink: Hashable>: View {
         } message: {
             Text(model.shareError ?? "")
         }
+    }
+
+    // `LabeledContent` draws a string value in the system's gray, which is too faint on a white row.
+    private func value(_ text: String) -> Text {
+        Text(verbatim: text).foregroundStyle(.secondaryText)
     }
 
     private func perform(_ action: @escaping () async -> Void) {

@@ -2,6 +2,7 @@ import PrayerKit
 import SwiftUI
 import Testing
 import UIKit
+import UserNotifications
 import Vision
 @testable import PrayerApp
 
@@ -63,22 +64,23 @@ private func pause() async throws {
     try await Task.sleep(for: .milliseconds(900))
 }
 
-/// `view` in a light window of that size.
+/// `view` in a window of that size, light unless told otherwise.
 @MainActor
 private func show(
     _ view: some View, _ services: AppServices, width: CGFloat = 440, height: CGFloat = 956,
     sizeClass: UIUserInterfaceSizeClass = .compact, safeArea: UIEdgeInsets = .zero,
-    textSize: UIContentSizeCategory? = nil, contrast: UIAccessibilityContrast? = nil
+    textSize: UIContentSizeCategory? = nil, contrast: UIAccessibilityContrast? = nil,
+    style: UIUserInterfaceStyle = .light
 ) async throws -> UIWindow {
     let controller = UIHostingController(
         rootView: view.environment(services).environment(services.onboarding))
     controller.additionalSafeAreaInsets = safeArea
-    controller.overrideUserInterfaceStyle = .light
+    controller.overrideUserInterfaceStyle = style
     if let textSize { controller.traitOverrides.preferredContentSizeCategory = textSize }
     if let contrast { controller.traitOverrides.accessibilityContrast = contrast }
     let window = try hostedWindow(
         controller, frame: CGRect(x: 0, y: 0, width: width, height: height), sizeClass: sizeClass)
-    window.overrideUserInterfaceStyle = .light
+    window.overrideUserInterfaceStyle = style
     try await pause()
     window.layoutIfNeeded()
     return window
@@ -123,6 +125,61 @@ private func isDark(_ color: String) -> Bool {
     stride(from: 0, to: 6, by: 2).allSatisfy { offset in
         let start = color.index(color.startIndex, offsetBy: offset)
         return (Int(color[start..<color.index(start, offsetBy: 2)], radix: 16) ?? 255) < 0x30
+    }
+}
+
+/// Every color drawn in `rect`, as `hex` reads one.
+private func colors(in image: UIImage, _ rect: CGRect) throws -> Set<String> {
+    let scaled = rect.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+    let cropped = try #require(image.cgImage?.cropping(to: scaled))
+    var rgba = [UInt8](repeating: 0, count: cropped.width * cropped.height * 4)
+    try rgba.withUnsafeMutableBytes { buffer in
+        let context = try #require(
+            CGContext(
+                data: buffer.baseAddress, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
+                bytesPerRow: cropped.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+    }
+    let packed = Set(
+        stride(from: 0, to: rgba.count, by: 4).map {
+            UInt32(rgba[$0]) << 16 | UInt32(rgba[$0 + 1]) << 8 | UInt32(rgba[$0 + 2])
+        })
+    return Set(packed.map { String(format: "%06X", $0) })
+}
+
+/// The colors drawn in each row of the window's first list.
+@MainActor
+private func rowColors(in window: UIWindow) throws -> [Set<String>] {
+    let image = snapshot(window)
+    return try #require(rows(in: window).first).map { try colors(in: image, $0) }
+}
+
+/// The contrast ratio of two colors, by WCAG's relative luminance.
+private func contrastRatio(_ first: String, _ second: String) -> Double {
+    func luminance(_ color: String) -> Double {
+        let value = Int(color, radix: 16) ?? 0
+        let channels = [16, 8, 0].map { shift -> Double in
+            let channel = Double((value >> shift) & 0xFF) / 255
+            return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    }
+    let (a, b) = (luminance(first), luminance(second))
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+}
+
+/// The app's row colors as a light or a dark window draws them.
+private struct RowColors {
+    let star: String
+    let accent: String
+    let secondary: String
+
+    init(_ style: UIUserInterfaceStyle) {
+        let isDark = style == .dark
+        star = isDark ? "E3B94A" : "9A6F00"
+        accent = isDark ? "9DB58A" : "5A6E4B"
+        secondary = isDark ? "C4BCA8" : "5F5A4C"
     }
 }
 
@@ -841,6 +898,257 @@ private nonisolated let iPadSizes = [
             let split = try #require(controllers(UISplitViewController.self, in: window).first)
 
             #expect(split.displayMode == .twoBesideSecondary)
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [false, true])
+    func `A favorite card's row draws the app's star`(style: UIUserInterfaceStyle, isChosen: Bool) async throws {
+        try await withLibrary { services, library in
+            let mutations = CardMutations(database: services.database, preferences: services.preferences)
+            let cards = { try services.database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards) }
+            let locked = try #require(try cards().first { $0.isMasked })
+            for id in [library.card, locked.card.id] { try mutations.setFavorite(id: id, true, now: .now) }
+            let items = try cards()
+            let expected = RowColors(style)
+
+            for textSize in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+                let window = try await show(
+                    List(items, id: \.card.id) { CardRow(item: $0).paperRow(isSelected: isChosen) }, services,
+                    height: 1376, textSize: textSize, style: style)
+                defer { close(window) }
+                let drawn = try rowColors(in: window)
+
+                #expect(drawn.count == items.count)
+                #expect(drawn.filter { $0.contains(expected.star) }.count == 2, "\(textSize.rawValue)")
+                #expect(drawn.allSatisfy { $0.contains(expected.secondary) }, "\(textSize.rawValue)")
+            }
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [false, true])
+    func `An answered prayer's checkmark is the accent color`(
+        style: UIUserInterfaceStyle, isChosen: Bool
+    ) async throws {
+        try await withLibrary { services, library in
+            let store = PrayerStore(database: services.database)
+            let id = try store.create(PrayerDraft(prayerCardId: library.card, title: "Graduation"), now: .now)
+            try store.markAnswered(id: id, now: .now)
+            let item = try #require(try store.prayers(cardId: library.card).first { $0.record.id == id })
+            let expected = RowColors(style)
+
+            for textSize in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+                let window = try await show(
+                    List {
+                        PrayerListRow(prayer: item.record, cardTitle: item.cardTitle, isImported: false)
+                            .paperRow(isSelected: isChosen)
+                        PrayerRow(prayer: item.record).paperRow(isSelected: isChosen)
+                    }, services, height: 1376, textSize: textSize, style: style)
+                defer { close(window) }
+                let drawn = try rowColors(in: window)
+
+                #expect(drawn.count == 2)
+                #expect(drawn.allSatisfy { $0.contains(expected.accent) }, "\(textSize.rawValue)")
+                #expect(drawn.allSatisfy { $0.contains(expected.secondary) }, "\(textSize.rawValue)")
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `Settings collections draw their gray text in the app's secondary text`(isEmpty: Bool) async throws {
+        try await withLibrary { services, library in
+            if isEmpty {
+                try CollectionStore(database: services.database)
+                    .delete(id: library.box, option: .deleteAll, ownerVerified: true)
+            }
+            let window = try await show(NavigationStack { CollectionsView() }, services)
+            defer { close(window) }
+            var drawn = try rowColors(in: window)
+            // The Add Collection button under "No Collections Yet" has no gray text.
+            if isEmpty { drawn.removeLast() }
+
+            #expect(drawn.count >= 2)
+            #expect(drawn.allSatisfy { $0.contains(RowColors(.light).secondary) })
+        }
+    }
+
+    @Test func `A card's preview draws its prayers in the app's secondary text`() async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(CardRowPreview(title: "Mitchell", prayerTitles: ["Peace"]), services)
+            defer { close(window) }
+
+            #expect(try colors(in: snapshot(window), window.bounds).contains(RowColors(.light).secondary))
+        }
+    }
+
+    @Test func `A prayer's page draws its values in the app's secondary text`() async throws {
+        try await withLibrary { services, library in
+            let store = PrayerStore(database: services.database)
+            let id = try store.create(
+                PrayerDraft(prayerCardId: library.card, title: "Graduation", isImported: true), now: .now)
+            try store.markAnswered(id: id, now: .now)
+            try PrayerInteractionRecorder(database: services.database).recordPrayed(prayerIds: [id], now: .now)
+            let window = try await show(
+                NavigationStack {
+                    PrayerDetailView(
+                        prayerId: id, cardRoute: { CardsRoute.card(id: $0) }, openTag: { _ in }, onChange: {},
+                        onClose: {})
+                }
+                .detailEditorSheets(), services, height: 1376)
+            defer { close(window) }
+
+            let drawn = try rowColors(in: window)
+
+            // Card, Started, Reminder, Answered, Prayed and Source.
+            #expect(drawn.filter { $0.contains(RowColors(.light).secondary) }.count == 6)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `The prayer editor draws its chosen and empty values in the app's secondary text`(
+        isNew: Bool
+    ) async throws {
+        try await withLibrary { services, library in
+            let id = try PrayerStore(database: services.database)
+                .create(PrayerDraft(prayerCardId: library.card, title: "Graduation"), now: .now)
+            let window = try await show(
+                PrayerEditorView(
+                    prayerId: isNew ? nil : id, database: services.database, preferences: services.preferences,
+                    reminders: services.reminders), services, height: 1376)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+            let secondary = RowColors(.light).secondary
+
+            #expect(try colors(in: image, try #require(frames.first)).contains(secondary), "the Card row")
+            let tags = try #require(try frames.first { try words(in: image, $0) == "Tags" })
+            #expect(try colors(in: image, tags).contains(secondary), "the Tags row")
+        }
+    }
+
+    @Test func `The prayer editor's denied notifications note is the app's secondary text`() async throws {
+        try await withLibrary { services, _ in
+            let model = PrayerEditorModel(
+                prayerId: nil, cardId: nil, cardTitle: nil, database: services.database,
+                preferences: services.preferences, reminders: services.reminders,
+                authorization: ReminderAuthorization(status: { .denied }, request: { false }))
+            await model.refreshAuthorization()
+            let window = try await show(Form { ReminderSection(model: model) }, services)
+            defer { close(window) }
+
+            let drawn = try rowColors(in: window)
+
+            #expect(drawn.filter { $0.contains(RowColors(.light).secondary) }.count == 1)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `Quick Add draws the Card row's value in the app's secondary text`(isChosen: Bool) async throws {
+        try await withLibrary { services, library in
+            let model = QuickAddModel(database: services.database, preselectsSystemCard: false)
+            model.addTo = .existingCard
+            if isChosen { model.selectCard(id: library.card, title: "Sarah Mitchell") }
+            let window = try await show(
+                QuickAddView(database: services.database, model: model, title: "Quick Add") { EmptyView() },
+                services, height: 1376)
+            defer { close(window) }
+
+            let drawn = try rowColors(in: window)
+
+            // The Card row is under the New Card and Existing Card segments.
+            try #require(drawn.count > 1)
+            #expect(drawn[1].contains(RowColors(.light).secondary))
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `Choose Cards draws a card's count readably, selected or not`(style: UIUserInterfaceStyle) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                ChooseCardsSheet(launcher: PrayerTimeLauncher(database: services.database), onStart: { _ in }),
+                services, style: style)
+            defer { close(window) }
+            let frame = try #require(rows(in: window).first?.first)
+            // The middle band only, because a group's rounded corner shows the page color.
+            let count = CGRect(x: frame.maxX - 40, y: frame.midY - 10, width: 30, height: 20)
+            let fill = CGPoint(x: frame.maxX - 6, y: frame.midY)
+            let plain = snapshot(window)
+            #expect(try colors(in: plain, count).contains(RowColors(style).secondary))
+            let unselected = try hex(of: plain, at: fill)
+
+            let list = try #require(views(UICollectionView.self, in: window).first)
+            let first = IndexPath(item: 0, section: 0)
+            list.selectItem(at: first, animated: false, scrollPosition: [])
+            list.delegate?.collectionView?(list, didSelectItemAt: first)
+            try await pause()
+
+            let image = snapshot(window)
+            let selected = try hex(of: image, at: fill)
+            try #require(selected != unselected, "the row is drawn selected")
+            let best = try colors(in: image, count).map { contrastRatio($0, selected) }.max() ?? 0
+            #expect(best >= 4.5, "\(best) on \(selected)")
+        }
+    }
+
+    @Test func `A Prayer Time option draws its count and lock in the app's secondary text`() async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                List {
+                    ScopeOptionRow(
+                        option: PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false),
+                        isSelected: false, action: {})
+                    ScopeOptionRow(
+                        option: PrayerTimeOption(id: 2, name: "Church", color: nil, activeCount: 3, isLocked: true),
+                        isSelected: false, action: {})
+                }, services)
+            defer { close(window) }
+
+            let drawn = try rowColors(in: window)
+
+            #expect(drawn.count == 2)
+            #expect(drawn.allSatisfy { $0.contains(RowColors(.light).secondary) })
+        }
+    }
+
+    @Test func `Confirm Import draws Already on this card in the app's secondary text`() async throws {
+        try await withLibrary { services, _ in
+            let requests = ["Peace", "Rest"].map { SharedPrayer(title: $0, notes: nil) }
+            let window = try await show(
+                ConfirmImportView(database: services.database, payload: .card(title: "Shared", requests: requests)),
+                services, height: 1376)
+            defer { close(window) }
+            let segments = try #require(views(UISegmentedControl.self, in: window).first)
+            segments.selectedSegmentIndex = 1
+            segments.sendActions(for: .valueChanged)
+            try await pause()
+            try await choose(row: 1, onPage: "Confirm Import", in: window)
+            let picker = try #require(try stack(titled: "Select Card", in: window).topViewController)
+            let list = try #require(views(UICollectionView.self, in: picker.view).first)
+            let listed = snapshot(window)
+            let card = try #require(
+                try list.visibleCells.first {
+                    try words(in: listed, $0.convert($0.bounds, to: window)).contains("Mitchell")
+                })
+            // The row is a button, which a list runs as its primary action.
+            list.delegate?.collectionView?(
+                list, performPrimaryActionForItemAt: try #require(list.indexPath(for: card)))
+            try await pause()
+
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+            let duplicate = try #require(try frames.first { try words(in: image, $0).contains("Already") })
+
+            #expect(try colors(in: image, duplicate).contains(RowColors(.light).secondary))
+        }
+    }
+
+    @Test func `The About page draws its version in the app's secondary text`() async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(NavigationStack { AboutView() }, services)
+            defer { close(window) }
+
+            let header = try #require(try rowColors(in: window).first)
+
+            #expect(header.contains(RowColors(.light).secondary))
         }
     }
 

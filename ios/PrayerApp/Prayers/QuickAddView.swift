@@ -119,6 +119,7 @@ struct QuickAddView<Extra: View>: View {
                 } label: {
                     LabeledContent("Card") {
                         Text(model.selectedCardTitle ?? String(localized: "None"))
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 .accessibilityIdentifier("QuickAdd_CardRow")

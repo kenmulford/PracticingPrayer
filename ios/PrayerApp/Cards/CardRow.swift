@@ -68,7 +68,7 @@ struct CardRow: View {
                 .accessibilityHidden(true)
         }
         if item.card.isFavorite {
-            Image(systemName: "star.fill").foregroundStyle(.yellow)
+            Image(systemName: "star.fill").foregroundStyle(.favoriteStar)
         }
     }
 

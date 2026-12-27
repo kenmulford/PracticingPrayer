@@ -56,7 +56,7 @@ struct PrayerListRow: View {
     @ViewBuilder
     private var answeredMark: some View {
         Image(systemName: "checkmark.circle.fill")
-            .foregroundStyle(.green)
+            .foregroundStyle(Color.accentColor)
         if let answeredDate {
             Text(verbatim: answeredDate)
                 .font(.subheadline)
