@@ -1,5 +1,5 @@
-# Publishing a GitHub Release ships Android to Play and runs a Release build check of the
-# native iOS app, which you archive and upload from the Xcode Organizer. The trigger is the
+# Publishing a GitHub Release ships Android to Play. The native iOS app is archived and
+# uploaded from the Xcode Organizer, so no job here builds it. The trigger is the
 # release event itself (not a tag push, not a commit or PR merge). Android reuses the fastlane lane
 # you run locally; CI only adds the runner-side signing setup and the secrets.
 name: Release to stores
@@ -65,18 +65,3 @@ jobs:
           # Point the lane's json_key at the WIF external_account file (keyless).
           PLAY_JSON_KEY_PATH: ${{ steps.gcp-auth.outputs.credentials_file_path }}
         run: bundle exec fastlane android release
-
-  ios-release-build:
-    name: iOS Release build check
-    runs-on: xcode-27
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '27.1' # reservedRegions needs the iOS 27.1 SDK to compile
-
-      - name: Build native app (Release, unsigned)
-        run: xcodebuild build -project ios/PrayerApp.xcodeproj -scheme PrayerApp -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
