@@ -197,6 +197,13 @@ private struct Hosted {
 
     var lists: [UICollectionView] { views(UICollectionView.self, in: window) }
 
+    /// The list column's width in the window's split view.
+    var listColumnWidth: CGFloat? {
+        window.rootViewController.flatMap { root in
+            controllers(under: root).lazy.compactMap { $0 as? UISplitViewController }.first?.primaryColumnWidth
+        }
+    }
+
     /// Taps rows until a page of that title is on screen, and returns the row that opened it.
     func tapRow(opening title: String) async throws -> (list: UICollectionView, path: IndexPath)? {
         for list in lists where list.window != nil {
@@ -537,6 +544,31 @@ private struct MoveToHost: View {
             hosted.makeRegular()
             try await hosted.settle()
 
+            #expect(hosted.segments(on: "Family")?.selectedSegmentIndex == 2)
+            #expect(hosted.searchText(on: "Family") == "Plain")
+        }
+    }
+
+    @Test func `A tag page on Prayers keeps its search and segment when the text size changes`() async throws {
+        try await withServices { services, seeded in
+            let path = Path<PrayersRoute>()
+            let hosted = try Hosted(PrayersHost(path: path), services: services, isCompact: false)
+            defer { hosted.close() }
+            hosted.makeRegular()
+            try await hosted.settle()
+            path.routes = [.tagPrayers(id: seeded.tag)]
+            try await hosted.settle()
+            let segments = try #require(hosted.segments(on: "Family"))
+            segments.selectedSegmentIndex = 2
+            segments.sendActions(for: .valueChanged)
+            try await hosted.settle()
+            try await hosted.search("Plain", on: "Family")
+
+            hosted.window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+            try await hosted.settle()
+
+            // The split view is built again with the wider list, so what is kept below outlived it.
+            #expect(hosted.listColumnWidth == 420)
             #expect(hosted.segments(on: "Family")?.selectedSegmentIndex == 2)
             #expect(hosted.searchText(on: "Family") == "Plain")
         }
