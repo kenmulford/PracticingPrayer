@@ -139,7 +139,7 @@ private func isRecentlyNotified(_ ids: [Int64], in database: PrayerDatabase) thr
 
 /// The session screen in a window, so the faces come from the heights the screen measures.
 @MainActor
-private func show(_ session: PrayerSession, textSize: UIContentSizeCategory = .large) throws -> UIWindow {
+func showSession(_ session: PrayerSession, textSize: UIContentSizeCategory = .large) throws -> UIWindow {
     let preferences = AppPreferences(defaults: UserDefaults(suiteName: "PrayerSessionTests-\(UUID().uuidString)")!)
     let controller = UIHostingController(
         rootView: PrayerSessionView(session: session).environment(AppServices(preferences: preferences)))
@@ -148,7 +148,7 @@ private func show(_ session: PrayerSession, textSize: UIContentSizeCategory = .l
 }
 
 @MainActor
-private func close(_ window: UIWindow) {
+func closeSession(_ window: UIWindow) {
     window.isHidden = true
     AppDelegate.setPrayerSessionActive(false)
 }
@@ -311,6 +311,17 @@ private struct SessionCover: View {
             #expect(session.faceIndex == 0)
             #expect(session.moves == 1)
             try #expect(recorded(ids, in: database) == [1, 1, 0, 0, 0])
+        }
+    }
+
+    @Test func `A grow and then a shrink come back to the face the last move showed`() async throws {
+        try await withSession(titles: ["swingA", "swingB", "swingC", "swingD", "swingE", "swingF"]) { session, _, _ in
+            session.regroup(measured(session, faceHeight: 380))
+            session.next()
+            session.regroup(measured(session, faceHeight: 720))
+            try #require(session.faces.count == 1)
+            session.regroup(measured(session, faceHeight: 380))
+            #expect(faceTitles(session)[session.faceIndex] == ["swingD", "swingE", "swingF"])
         }
     }
 
@@ -575,8 +586,8 @@ private struct SessionCover: View {
 
     @Test func `The measured height splits a card, and a new size keeps the first prayer on screen`() async throws {
         try await withSession(cards: [titles]) { session, database, ids in
-            let window = try show(session)
-            defer { close(window) }
+            let window = try showSession(session)
+            defer { closeSession(window) }
             try await settle()
             let tall = session.faces.count
             try #require(tall > 1 && tall < titles.count)
@@ -599,8 +610,8 @@ private struct SessionCover: View {
 
     @Test func `The completion screen stays, and going back shows the last face`() async throws {
         try await withSession(cards: [titles]) { session, _, _ in
-            let window = try show(session)
-            defer { close(window) }
+            let window = try showSession(session)
+            defer { closeSession(window) }
             try await settle()
             let faces = session.faces
 
@@ -618,8 +629,8 @@ private struct SessionCover: View {
 
     @Test func `A failed write puts up an alert with Try Again and Continue Without Recording, and no Cancel`() async throws {
         try await withSession(cards: [["alertA"], ["alertB"]]) { session, database, ids in
-            let window = try show(session)
-            defer { close(window) }
+            let window = try showSession(session)
+            defer { closeSession(window) }
             try await settle()
             try failPrayedWrites(for: ids, in: database)
 
@@ -639,7 +650,7 @@ private struct SessionCover: View {
             let preferences = AppPreferences(defaults: UserDefaults(suiteName: "PrayerSessionTests-\(UUID().uuidString)")!)
             let services = AppServices(preferences: preferences)
             let window = try hostedWindow(UIHostingController(rootView: SessionCover().environment(services)))
-            defer { close(window) }
+            defer { closeSession(window) }
             services.prayerSession = session
             try await settle()
             try failPrayedWrites(for: ids, in: database)
@@ -658,8 +669,8 @@ private struct SessionCover: View {
 
     @Test func `The largest text size gives each prayer a face`() async throws {
         try await withSession(cards: [["bigA", "bigB", "bigC"]]) { session, _, _ in
-            let window = try show(session, textSize: .accessibilityExtraExtraExtraLarge)
-            defer { close(window) }
+            let window = try showSession(session, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { closeSession(window) }
             try await settle()
 
             #expect(faceTitles(session) == [["bigA"], ["bigB"], ["bigC"]])

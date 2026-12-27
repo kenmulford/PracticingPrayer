@@ -63,6 +63,9 @@ final class PrayerSession: Identifiable {
     // The completion screen is taller than a face, so faces measured there are measured again after going back.
     @ObservationIgnored private var measuredAtEnd = false
     @ObservationIgnored private var showsLastFace = false
+    // The first prayer of the face the last move showed, or nil before any move. Every regrouping reads this
+    // one: taken from the face on screen, a grow and then a shrink would go back to prayers already recorded.
+    @ObservationIgnored private var movedToId: Int64?
 
     var face: Face? { faces.indices.contains(faceIndex) ? faces[faceIndex] : nil }
     /// The face Next brings up. There is none on the last face.
@@ -165,7 +168,7 @@ final class PrayerSession: Identifiable {
         return ranges
     }
 
-    /// Splits the cards into faces again and shows the face that holds the first prayer that was on screen.
+    /// Splits the cards into faces again and shows the face that holds the first prayer the last move showed.
     /// Nothing is recorded and it is no move. Without every height it changes nothing.
     func regroup(_ measurements: FaceMeasurements) {
         if isComplete { measuredAtEnd = true }
@@ -193,14 +196,13 @@ final class PrayerSession: Identifiable {
         }
         guard regrouped != faces else { return }
         let wasComplete = isComplete
-        let firstOnScreen = face?.id
         faces = regrouped
         if wasComplete {
             faceIndex = faces.count
         } else if showsLastFace {
             faceIndex = faces.count - 1
         } else {
-            faceIndex = faces.firstIndex { $0.items.contains { $0.record.id == firstOnScreen } } ?? 0
+            faceIndex = faces.firstIndex { $0.items.contains { $0.record.id == movedToId } } ?? 0
         }
     }
 
@@ -260,6 +262,7 @@ final class PrayerSession: Identifiable {
 
     private func move(by step: Int) {
         faceIndex += step
+        movedToId = face?.id
         moves += 1
         measuredAtEnd = false
         showsLastFace = false

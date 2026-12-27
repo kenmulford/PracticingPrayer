@@ -298,16 +298,8 @@ struct IndexCardTests {
         _ session: PrayerSession, style: UIUserInterfaceStyle, textSize: UIContentSizeCategory = .large,
         check: (UIWindow, [UIScrollView]) throws -> Void
     ) async throws {
-        let preferences = AppPreferences(defaults: UserDefaults(suiteName: "IndexCardTests-\(UUID().uuidString)")!)
-        let controller = UIHostingController(
-            rootView: PrayerSessionView(session: session).environment(AppServices(preferences: preferences)))
-        controller.traitOverrides.preferredContentSizeCategory = textSize
-        let window = try hostedWindow(
-            controller, frame: CGRect(x: 0, y: 0, width: 440, height: 956), sizeClass: .compact)
-        defer {
-            window.isHidden = true
-            AppDelegate.setPrayerSessionActive(false)
-        }
+        let window = try showSession(session, textSize: textSize)
+        defer { closeSession(window) }
         window.overrideUserInterfaceStyle = style
         try await Task.sleep(for: .milliseconds(900))
         window.layoutIfNeeded()
