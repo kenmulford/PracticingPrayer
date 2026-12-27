@@ -11,7 +11,9 @@ nonisolated struct CardsColumns: Equatable, Sendable {
     /// The system tiles three columns at 1032 pt only when the card column states a minimum this narrow.
     var detailMinimumWidth: CGFloat?
 
-    static func pick(width: CGFloat, isTabSidebarOpen: Bool, textSize: DynamicTypeSize) -> CardsColumns {
+    static func pick(
+        width: CGFloat, isTabSidebarOpen: Bool, textSize: DynamicTypeSize, hasNoCards: Bool = false
+    ) -> CardsColumns {
         var columns = CardsColumns()
         // 1372 pt holds both columns beside a 600 pt card with 16 pt on each side. 1032 pt is the portrait width of a
         // 13-inch iPad.
@@ -23,8 +25,13 @@ nonisolated struct CardsColumns: Equatable, Sendable {
         if width >= 1032 { columns.detailMinimumWidth = 320 }
         // At these sizes the large title "Collections" is up to 311 pt wide, and is cut off in the narrower column.
         if textSize.isAccessibilitySize { columns.collectionsWidth = 360 }
+        // The system's own card column cuts off the large title "Loose Cards" at the two largest sizes. From 1032 pt
+        // three columns are on screen, which leaves this one no room to grow.
+        if width < 1032, textSize >= .accessibility4 { columns.cardsWidth = 400 }
         // The tab sidebar is a column of its own, and Cards shows three at most.
-        columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
+        // Below 1032 pt the system's own choice hides the cards column too. With no cards, the collections column
+        // holds Add Card.
+        columns.visibility = !isTabSidebarOpen && (width >= 1032 || hasNoCards) ? .all : .doubleColumn
         return columns
     }
 }
@@ -49,7 +56,7 @@ nonisolated struct CardsSplit: Equatable, Sendable {
         guard horizontalSizeClass == .regular else { return CardsSplit() }
         guard let fold else { return CardsSplit(hasTwoColumns: false) }
         guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
-        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: FoldLayout.Fold.columnMargin)
+        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin)
     }
 }
 
@@ -151,10 +158,19 @@ struct CardsView: View {
     private var isTabSidebarOpen: Bool { tabBarPlacement == .sidebar }
 
     private var columns: CardsColumns {
-        .pick(width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: dynamicTypeSize)
+        .pick(width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: dynamicTypeSize, hasNoCards: hasNoCards)
     }
 
     private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
+
+    // For three columns. The system writes .all here when the person brings the column up, and the column's own
+    // onAppear runs while it is closed too.
+    private var isCollectionsColumnShown: Bool { columnVisibility == .all }
+
+    private var isEmptiedByTagFilter: Bool {
+        guard case .success(let list)? = load else { return false }
+        return list.totalMatchCount == 0 && !isSearching && !selectedTagIds.isEmpty
+    }
 
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the columns are swapped.
@@ -181,11 +197,13 @@ struct CardsView: View {
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
-        .background(.pageBackground, ignoresSafeAreaEdges: .all)
+        .pageBackdrop()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Set only on these changes, so a column the person hides stays hidden.
         .onChange(of: width) { showColumns() }
         .onChange(of: isTabSidebarOpen, initial: true) { showColumns() }
+        // The first card, or the last one going, changes a narrow view's columns.
+        .onChange(of: hasNoCards) { if width < 1032 { showColumns() } }
         .onChange(of: horizontalSizeClass) {
             // Three columns wait for the geometry, which on unfolding knows of the fold.
             if horizontalSizeClass == .compact {
@@ -237,6 +255,9 @@ struct CardsView: View {
         .onChange(of: isSessionUnlocked) {
             reload()
             reloadTags()
+        }
+        .onChange(of: services.confidential.relockCount) {
+            if let selection, ProtectedContent(services).hides(selection) { self.selection = nil }
         }
         .onChange(of: pages) { pageFilters = pageFilters.pruned(to: pages) }
     }
@@ -290,7 +311,7 @@ struct CardsView: View {
     private func twoColumns(_ split: CardsSplit) -> some View {
         NavigationSplitView(columnVisibility: .constant(.doubleColumn), preferredCompactColumn: $compactColumn) {
             sidebarColumn
-                .safeAreaPadding(.trailing, split.foldMargin)
+                .foldMargin(.trailing, split.foldMargin)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(
                     min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
@@ -302,7 +323,7 @@ struct CardsView: View {
                         destination(route)
                     }
             }
-            .safeAreaPadding(.leading, split.foldMargin)
+            .foldMargin(.leading, split.foldMargin)
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -317,6 +338,14 @@ struct CardsView: View {
                     ideal: columns.collectionsWidth ?? UISplitViewController.automaticDimension)
         } content: {
             contentColumn
+                // The Add Card tip lives in the Collections column, so this one shows it while that one is hidden.
+                .safeAreaBar(edge: .top) {
+                    if !isCollectionsColumnShown {
+                        addCardTipView
+                            .padding(.horizontal)
+                            .padding(.bottom, 8)
+                    }
+                }
                 .toolbar(removing: removedToggle)
                 .navigationSplitViewColumnWidth(ideal: columns.cardsWidth ?? UISplitViewController.automaticDimension)
         } detail: {
@@ -467,14 +496,7 @@ struct CardsView: View {
                 if isSearching {
                     PageSearchEmptyState(text: searchText)
                 } else if !selectedTagIds.isEmpty {
-                    ContentUnavailableView {
-                        Label(emptyTitle, systemImage: "line.3.horizontal.decrease.circle")
-                    } description: {
-                        Text("No cards have a prayer with the selected tags.")
-                            .foregroundStyle(.secondaryText)
-                    } actions: {
-                        PageActionButton(title: "Clear Filter") { selectedTagIds = [] }
-                    }
+                    TagFilterEmptyState(title: emptyTitle) { selectedTagIds = [] }
                 } else {
                     VStack {
                         addCardTipView.padding(.horizontal)
@@ -589,7 +611,9 @@ struct CardsView: View {
                     boxId: id, selection: cardSelection, isSelecting: $isSelecting,
                     selectedIds: $selectedIds, revision: listRevision, onTap: { place.personTapped() },
                     addCard: { addCard(toBox: id) }, onChange: reload, onRemoved: deselect,
-                    onEdit: editCollection, onDelete: deleteCollection)
+                    onEdit: editCollection, onDelete: deleteCollection,
+                    // Three columns are built only for a regular width with no fold.
+                    hasLargeTitle: split?.hasTwoColumns == false)
             } else {
                 ContentUnavailableView("Select a Collection", systemImage: "folder")
             }
@@ -678,8 +702,14 @@ struct CardsView: View {
         if let selection {
             destination(selection)
         } else {
-            ContentUnavailableView("Select a Prayer Card", systemImage: "rectangle.stack")
-                .pageColor()
+            Group {
+                if isEmptiedByTagFilter, !isCollectionsColumnShown {
+                    TagFilterEmptyState(title: emptyTitle) { selectedTagIds = [] }
+                } else {
+                    ContentUnavailableView("Select a Prayer Card", systemImage: "rectangle.stack")
+                }
+            }
+            .pageColor()
         }
     }
 
@@ -771,21 +801,25 @@ struct CardsView: View {
     // More than one column fills the second column without a tap. One column only drops a selection that is gone.
     private func selectCollection(shownBefore: [CardSection]) {
         let wasSelected = collectionSelection != nil
+        // A result can be in another collection than the chosen one, so a lock that moves the choice leaves it
+        // open. A protected result is closed for its own sake.
+        let keepsResult = isOpenedFromResults && selection != nil && !isSessionUnlocked
         if horizontalSizeClass == .regular {
             let chosen = CollectionProtection.selection(
                 among: hasNoCards ? [] : collectionRows, shownBefore: shownBefore, current: collectionSelection,
                 isSessionUnlocked: isSessionUnlocked)
             if chosen != collectionSelection { place.appSelectedCollection() }
-            if collectionSelection == nil, chosen != nil { keepsOpenPages = true }
+            if chosen != collectionSelection, collectionSelection == nil || keepsResult { keepsOpenPages = true }
             collectionSelection = chosen
         } else if let id = collectionSelection,
             CollectionProtection.selection(
                 among: collectionRows, shownBefore: [], current: id, isSessionUnlocked: isSessionUnlocked) != id
         {
+            if keepsResult { keepsOpenPages = true }
             collectionSelection = nil
         }
         // Compact width would otherwise stay on the empty cards column.
-        if wasSelected, collectionSelection == nil { compactColumn = .sidebar }
+        if wasSelected, collectionSelection == nil, !keepsResult { compactColumn = .sidebar }
     }
 
     private func reloadTags() {
@@ -811,6 +845,22 @@ struct CardsView: View {
                 dismissBanner()
                 return
             }
+        }
+    }
+}
+
+private struct TagFilterEmptyState: View {
+    let title: String
+    let clearFilter: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text("No cards have a prayer with the selected tags.")
+                .foregroundStyle(.secondaryText)
+        } actions: {
+            PageActionButton(title: "Clear Filter", action: clearFilter)
         }
     }
 }

@@ -14,7 +14,12 @@ struct AppShell: View {
     @State private var notifiedPrayers: [PrayerListItem] = []
     @State private var coverWindow = PrivacyCoverWindow()
     @State private var isCovered = false
-    @State private var relockGeneration = 0
+    @State private var windowProbe = UIView()
+    private let tapHandler: NotificationTapHandler
+
+    init(tapHandler: NotificationTapHandler = .shared) {
+        self.tapHandler = tapHandler
+    }
 
     var body: some View {
         Group {
@@ -109,22 +114,32 @@ struct AppShell: View {
             }
             #endif
         }
-        .onChange(of: services.confidential.isUnlocked) { _, unlocked in
-            if !unlocked { closeProtectedContent() }
+        .onChange(of: services.confidential.relockCount) { closeProtectedContent() }
+        // Only Collections lists Hidden names, and only while unlocked, so no other Settings page is closed.
+        .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
+            if !isUnlocked, settingsPath.last == .collections { settingsPath = [] }
         }
         .onChange(
-            of: services.phase == .open && !services.isShowingRestoreResult && NotificationTapHandler.shared.hasPendingTap,
+            of: services.phase == .open && !services.isShowingRestoreResult && tapHandler.hasPendingTap,
             initial: true
         ) { _, ready in
             guard ready else { return }
-            let tap = NotificationTapHandler.shared
-            tap.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
             // Not `.task(id:)` on the pending flag: taking the tap clears it, which would cancel the task.
             Task {
-                notifiedPrayers = await tap.prayersToOffer(services)
+                // The alert may not show over a sheet, and Pray Now would replace a running session. SwiftUI does
+                // not report the sheets other screens present, so this looks until there is none.
+                while services.prayerSession != nil || isSheetUp {
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                // The wait can outlast the open database, and reopening it starts a second wait.
+                guard services.phase == .open, !services.isShowingRestoreResult, tapHandler.hasPendingTap
+                else { return }
+                tapHandler.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
+                notifiedPrayers = await tapHandler.prayersToOffer(services)
                 showsPrayerTimeAlert = !notifiedPrayers.isEmpty
             }
         }
+        .background(WindowProbe(view: windowProbe))
         .alert("Prayer Time", isPresented: $showsPrayerTimeAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Pray Now") {
@@ -161,18 +176,24 @@ struct AppShell: View {
         }
     }
 
-    // Rebuilding the tab tree closes every editor, sheet and detail screen that may show protected content;
-    // the paths reset with it so no pushed screen outlives the lock.
+    // This window, and any above it such as the PIN sheet's.
+    private var isSheetUp: Bool {
+        guard let window = windowProbe.window else { return false }
+        let above = window.windowScene?.windows.filter { !$0.isHidden && $0.windowLevel > window.windowLevel } ?? []
+        return ([window] + above).contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
+    // The tabs are never rebuilt, so unprotected pages keep their place. The paths are cut from here, because a
+    // covered page or one on another tab may run nothing of its own. Editors, sheets and dialogs close themselves.
     private func closeProtectedContent() {
+        let content = ProtectedContent(services)
         if let session = services.prayerSession, session.holdsProtectedPrayers(database: services.database) {
             services.prayerSession = nil
         }
-        homePath = []
-        cardsPath = []
-        prayersPath = []
-        tagsPath = []
-        settingsPath = []
-        relockGeneration += 1
+        homePath.close(where: content.hides)
+        cardsPath.close(where: content.hides)
+        prayersPath.close(where: content.hides)
+        tagsPath.close(where: content.hides)
     }
 
     // The App Group pickup joins the same FIFO as links and files, so one sheet presents every import.
@@ -203,7 +224,7 @@ struct AppShell: View {
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
         services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
-            && !NotificationTapHandler.shared.holdsImports
+            && !tapHandler.holdsImports
             && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
     }
 
@@ -263,7 +284,7 @@ struct AppShell: View {
         .tabViewStyle(.sidebarAdaptable)
         // An open sidebar takes the collections column's place on Cards, so a 13-inch iPad starts without it.
         .defaultAdaptableTabBarPlacement(.tabBar)
-        .id(TabsIdentity(database: services.databaseGeneration, relock: relockGeneration))
+        .id(services.databaseGeneration)
         .onChange(of: services.databaseGeneration) {
             homePath = []
             cardsPath = []
@@ -287,14 +308,18 @@ struct AppShell: View {
         case .tags:
             TagsView(path: $tagsPath)
         case .settings:
-            NavigationStack(path: $settingsPath) { SettingsView() }
+            SettingsView(path: $settingsPath)
         }
     }
 }
 
-private struct TabsIdentity: Hashable {
-    let database: Int
-    let relock: Int
+/// Puts a view in the hierarchy, whose `window` is then the shell's.
+private struct WindowProbe: UIViewRepresentable {
+    let view: UIView
+
+    func makeUIView(context: Context) -> UIView { view }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 private struct ProminentLabel: ViewModifier {
@@ -308,5 +333,19 @@ private struct ProminentLabel: ViewModifier {
 extension View {
     func prominentLabel() -> some View {
         modifier(ProminentLabel())
+    }
+}
+
+/// A confirm button's symbol, which the caller names for VoiceOver. A plain image, because a bar does not pass the
+/// color to a `Label`'s symbol, and unstyled while disabled, where the system's own color is the signal.
+struct ConfirmSymbol: View {
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        if isEnabled {
+            Image(systemName: "checkmark").prominentLabel()
+        } else {
+            Image(systemName: "checkmark")
+        }
     }
 }

@@ -78,9 +78,7 @@ final class SingleWindowTests: XCTestCase {
         app.activate()
 
         XCTAssertTrue(app.otherElements["PrivacyCover_Root"].waitForNonExistence(timeout: 10), "cover still shown")
-        // The relock rebuilds the tabs, so the collection is opened again from the Cards root.
-        showCollectionsColumn(app)
-        app.openCollection(collection)
+        // The relock leaves the unprotected collection open.
         let masked = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Protected, locked")).firstMatch
         XCTAssertTrue(masked.waitForExistence(timeout: 10), "card not locked again")

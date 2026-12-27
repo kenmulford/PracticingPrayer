@@ -13,6 +13,7 @@ struct RestoreSection: View {
             }
             .disabled(isUnavailable)
             .accessibilityIdentifier("backup.restore")
+            .scrollRow(2)
         } header: {
             Text("Restore")
                 .foregroundStyle(.secondaryText)

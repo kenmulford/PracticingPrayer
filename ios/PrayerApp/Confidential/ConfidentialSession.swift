@@ -4,6 +4,8 @@ import Observation
 @Observable
 final class ConfidentialSession {
     private(set) var isUnlocked = false
+    /// Counts every lock, one of an already locked session too, which changes nothing else.
+    private(set) var relockCount = 0
     /// Handles `.passcodeNotSet`; the PIN flow installs it.
     @ObservationIgnored var pinFallback: (() async -> Bool)?
 
@@ -68,6 +70,7 @@ final class ConfidentialSession {
 
     func relock() {
         isUnlocked = false
+        relockCount += 1
     }
 
     private func unlock() {

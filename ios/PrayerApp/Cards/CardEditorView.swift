@@ -9,7 +9,6 @@ struct CardEditorView: View {
     @State private var showingDiscard = false
     @State private var showingDelete = false
 
-    private let cardTitle: String
     private let onFinish: (CardEditorModel.Outcome) -> Void
 
     init(
@@ -21,7 +20,6 @@ struct CardEditorView: View {
             isSessionUnlocked: isSessionUnlocked)
         model.load()
         self.model = model
-        self.cardTitle = card?.title ?? ""
         self.onFinish = onFinish
     }
 
@@ -29,14 +27,19 @@ struct CardEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
+                    TextField(
+                        "Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
+                        .nameField($model.title)
+                        .accessibilityLabel("Title")
                         .focused($titleFocused)
                         .accessibilityIdentifier("CardEditor_Title")
-                    Picker("Collection", selection: $model.boxId) {
+                    CollectionPicker(selection: $model.boxId) {
                         if let stored = model.storedSystemBox {
                             Text(verbatim: stored.name).tag(stored.id).disabled(true)
                         }
-                        if let hidden = model.hiddenBoxId {
+                        ForEach(model.hiddenBoxIds, id: \.self) { hidden in
                             Text(verbatim: "").tag(hidden).disabled(true)
                         }
                         Text("Loose Cards").tag(Int64(0))
@@ -44,8 +47,15 @@ struct CardEditorView: View {
                             CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
                                 .tag(collection.id)
                         }
+                    } value: {
+                        if let stored = model.storedSystemBox, stored.id == model.boxId {
+                            Text(verbatim: stored.name)
+                        } else if let chosen = model.collections.first(where: { $0.id == model.boxId }) {
+                            CollectionNameLabel(name: chosen.name, isLocked: chosen.isLocked)
+                        } else if model.boxId == 0 {
+                            Text("Loose Cards")
+                        }
                     }
-                    .pickerStyle(.menu)
                     .pickerValueColor()
                     .accessibilityIdentifier("CardEditor_Collection")
                 }
@@ -82,6 +92,7 @@ struct CardEditorView: View {
                             Text("Delete Card").foregroundStyle(.errorRed)
                         }
                     }
+                    .disabled(model.isUnreadable)
                 }
             }
             .pageColor()
@@ -95,7 +106,10 @@ struct CardEditorView: View {
                     .accessibilityIdentifier("CardEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm, action: save)
+                    Button(role: .confirm, action: save) {
+                        ConfirmSymbol()
+                    }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("CardEditor_Confirm")
                 }
@@ -107,7 +121,7 @@ struct CardEditorView: View {
             Button("Keep Editing", role: .cancel) {}
         }
         .confirmationDialog(
-            Text("Delete “\(cardTitle)”?"), isPresented: $showingDelete, titleVisibility: .visible
+            Text("Delete “\(model.storedTitle)”?"), isPresented: $showingDelete, titleVisibility: .visible
         ) {
             Button("Delete Card", role: .destructive) {
                 if model.delete() {
@@ -129,11 +143,24 @@ struct CardEditorView: View {
             Text(model.alert ?? "")
         }
         .onAppear { if model.isNew { titleFocused = true } }
+        .onChange(of: services.confidential.relockCount) {
+            guard model.sessionLocked() else { return }
+            showingDiscard = false
+            showingDelete = false
+            dismiss()
+        }
     }
 
     private var protectionFooter: LocalizedStringKey {
-        switch model.protectionMode {
-        case .unprotected: "Anyone using this iPhone can see this card."
+        Self.protectionFooter(for: model.protectionMode, idiom: UIDevice.current.userInterfaceIdiom)
+    }
+
+    /// The idiom names the device in the person's hand. It decides no layout.
+    static func protectionFooter(for mode: CardProtectionMode, idiom: UIUserInterfaceIdiom) -> LocalizedStringKey {
+        switch mode {
+        case .unprotected:
+            idiom == .pad
+                ? "Anyone using this iPad can see this card." : "Anyone using this iPhone can see this card."
         case .lockedVisible: "The card shows as “Protected” until you unlock with Face ID or your passcode."
         case .hidden: "The card is hidden from every list until you choose Show Confidential."
         }

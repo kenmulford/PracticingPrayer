@@ -10,6 +10,8 @@ Brief: docs/designs/prayer-time-as-a-stack-of-3x5-cards/brief.md
 
 ## Per-screen layout
 
+In every layout the card fills the space between the bars, because a fixed size left too much empty space around it: the card's width is the space's width less the side margin on each side, and its height is the space's height less the room its edges reach below it, kept above it too, with no largest width or height. The side margin is 22 pt at standard text sizes in the flat layout when the card is neither the large one nor in compact height, none in the half folded wide card's half, whose row already pads it, and 16 pt everywhere else. Source: `docs/plans/2.0.0-ios-build-handoff.md`, changed by the maintainer 2026-12-27.
+
 ### iphone-portrait-layout-a
 
 Not chosen (Ken, 2026-12-25). Do not build this layout. Kept as the comparison frame: one prayer per card face.
@@ -56,19 +58,19 @@ End of the stack.
 
 Layout B on iPhone in landscape, with Allow Landscape on.
 
-956 by 440 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One centered card, 560 by 336 pt, between the buttons. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. A prayer that does not fit goes to another face.
+956 by 440 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. A prayer that does not fit goes to another face.
 
 ### ipad-portrait
 
 Layout B on iPad in portrait.
 
-1032 by 1376 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One centered card, 940 by 664 pt, with text and controls about 1.45 times the phone size. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+1032 by 1376 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars, with text and controls about 1.45 times the phone size. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### ipad-landscape
 
 Layout B on iPad in landscape.
 
-1376 by 1032 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One centered card, 1100 by 664 pt, with the same larger text. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+1376 by 1032 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars, with the same larger text. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-closed-portrait
 
@@ -80,31 +82,31 @@ Layout B on a closed Duo in portrait.
 
 Layout B on a closed Duo turned during a session, with Allow Landscape on.
 
-678 by 466 pt. The system rail on the leading edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One 5 by 3 card, about 566 by 372 pt. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. The third prayer is on face 2.
+678 by 466 pt. The system rail on the leading edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One card fills the rest. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-open-wide
 
 Layout B on an open Duo, wide.
 
-951 by 669 pt. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One 5 by 3 card, 760 by 456 pt. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+951 by 669 pt. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One card fills the rest, centered across the fold. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-open-tall
 
 Layout B on an open Duo, tall.
 
-669 by 951 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One centered 5 by 3 card, about 600 by 400 pt. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+669 by 951 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-half-folded-wide
 
 Half folded, fold down the middle: current card on one half, next card on the other.
 
-951 by 669 pt, fold at x 475 with a clear gutter. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. The count sits over the leading half. Leading half: Sarah Mitchell, the current card. Trailing half, left of the rail: Small Group, "1 of 2", the next card, dimmed, with no circle controls.
+951 by 669 pt, fold at x 475 with a clear gutter. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. The count sits over the leading half. Each card fills its half, both at the same height. Leading half: Sarah Mitchell, the current card. Trailing half, left of the rail: Small Group, "1 of 2", the next card, dimmed, with no circle controls.
 
 ### duo-half-folded-tall
 
 Half folded, fold across the middle: card above, controls below.
 
-669 by 951 pt, fold at y 475 with a clear gutter. Upper half: top bar and a card 600 by 352 pt. Lower half: Previous and Next as two large buttons, about 290 by 120 pt. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. The third prayer is on face 2.
+669 by 951 pt, fold at y 475 with a clear gutter. Upper half: top bar and a card that fills the rest of the half. Lower half: Previous and Next as two large buttons, about 290 by 120 pt. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ## Required states
 

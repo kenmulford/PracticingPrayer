@@ -56,7 +56,7 @@ One shared card view draws every card on Home, in Cards and in Prayer Time, so a
 | Header | Card name, then a 2 pt red rule |
 | Lines | A 1 pt blue rule between lines, none under the last |
 | Spacing | 16 pt from the screen edge, 14 pt between cards. Text 18 pt inside the card, 10 pt at accessibility sizes. Lines have 11 pt above and below, 8 pt in a collection |
-| Width | On Home and in Cards, 600 pt at most, because longer lines are harder to read. The Prayer Time card takes its sizes from its own spec |
+| Width | On Home and in Cards, 600 pt at most, because longer lines are harder to read. The Prayer Time card fills the space between the bars with the normal margins in every layout |
 | Selected card | Tinted paper, same border and rules. With Differentiate Without Color or Increase Contrast on, the border is 2 pt in the accent, on a chosen row of the plain screens too, because the tint alone is 1.27:1 in light and 1.38:1 in dark (`showsChosenBorder` in `ios/PrayerApp/PageColor.swift`) |
 | Behavior | Rows of a plain `List` with the paper and rules in `listRowBackground`, so swipe actions, selection and VoiceOver stay the system's |
 | VoiceOver | Rules, borders and stack sheets are hidden |
@@ -92,10 +92,10 @@ Grid, breakpoints, spacing rhythm, density.
 | Screen size | Layout |
 |---|---|
 | Compact width | One column |
-| iPad | Home gets a second column. Cards keeps the split view, selects the first unlocked collection on opening and shows three columns at most, tab sidebar included. Tags shows the tags beside the chosen tag's prayers |
-| Duo open, held wide | Two columns that meet at the fold: Home and its second group, collections and cards, cards and the opened card, prayers and the prayer, tags and the tag's prayers |
-| Duo open, held tall | Home shows its first group above the fold and its second below. Cards shows collections and cards side by side |
-| Duo half folded, held tall | The list scrolls above the fold and the open item sits below it |
+| iPad | Home gets a second column. Cards keeps the split view, selects the first unlocked collection on opening and shows three columns at most, tab sidebar included. Tags shows the tags beside the chosen tag's prayers. Settings stays one column |
+| Duo open, held wide | Two columns that meet at the fold: Home and its second group, collections and cards, cards and the opened card, prayers and the prayer, tags and the tag's prayers, Settings and the chosen page |
+| Duo open, held tall | Home shows its first group above the fold and its second below. Cards shows collections and cards side by side. Settings is one column |
+| Duo half folded, held tall | The list scrolls above the fold and the open item sits below it, the Settings list and the chosen page included |
 
 - **Nothing crosses the fold:** no card, row, button or sheet, because Apple says to "keep each view entirely on one side of the division" (`ReservedRegion`). Held wide, this holds flat and half folded with a 40 pt gutter, so nothing moves on folding. The one exception is the Prayer Time card on a flat Duo, which its approved spec centers across the fold and moves to one side when the Duo half folds. Held tall, lists scroll through the middle while the Duo is flat and split when it half folds.
 - **Read the fold** with `reservedRegions(kind: .division, options: .includeInactive)` (iOS 27.1), which returns it on a flat Duo too. Otherwise read the view's size, never the device or orientation.

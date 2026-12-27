@@ -39,12 +39,13 @@ struct ChooseTagsSheet: View {
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start", systemImage: "checkmark", role: .confirm) { onStart(.tags(selected)) }
+                    Button(role: .confirm) { onStart(.tags(selected)) } label: { ConfirmSymbol() }
+                        .accessibilityLabel("Start")
                         .disabled(selected.isEmpty || !loader.isLoaded)
                         .accessibilityIdentifier("PrayerTimeScope_Start")
                 }
             }
-            .task { await load() }
+            .task(id: isSessionUnlocked) { await load() }
         }
     }
 
@@ -52,6 +53,7 @@ struct ChooseTagsSheet: View {
         let launcher = launcher
         let isSessionUnlocked = isSessionUnlocked
         await loader.load { try launcher.tagOptions(isSessionUnlocked: isSessionUnlocked) }
+        if case .loaded(let options) = loader.state { selected.formIntersection(options.map(\.id)) }
     }
 }
 
@@ -72,6 +74,7 @@ struct ScopeOptionRow: View {
                         .accessibilityHidden(true)
                 }
                 Text(option.name)
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 if !option.isLocked {
                     Text(option.activeCount, format: .number)
@@ -85,7 +88,6 @@ struct ScopeOptionRow: View {
                 }
             }
         }
-        .foregroundStyle(.primary)
         .accessibilityElement(children: .combine)
         .accessibilityValue(option.isLocked ? Text("Locked") : Text(verbatim: ""))
         .accessibilityAddTraits(isSelected ? .isSelected : [])

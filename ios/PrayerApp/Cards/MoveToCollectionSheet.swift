@@ -35,13 +35,13 @@ struct MoveToCollectionSheet: View {
         } label: {
             HStack {
                 name()
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 if id == currentBoxId {
                     Image(systemName: "checkmark").accessibilityHidden(true)
                 }
             }
         }
-        .foregroundStyle(.primary)
         .accessibilityAddTraits(id == currentBoxId ? .isSelected : [])
     }
 }

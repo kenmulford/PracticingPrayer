@@ -132,7 +132,8 @@ final class CollectionsTests: XCTestCase {
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH 'LongPressBox'"))
             .firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20), "collection row missing")
+        app.showCollections(for: row)
+        XCTAssertTrue(row.exists, "collection row missing")
         let framesBefore = app.collectionViewFrames()
         row.press(forDuration: 1.0)
         let menu = try XCTUnwrap(app.openedMenuCollectionView(excluding: framesBefore), "Row menu did not open")
@@ -141,6 +142,12 @@ final class CollectionsTests: XCTestCase {
         let unassign = app.buttons["Unassign Cards"]
         XCTAssertTrue(unassign.waitForExistence(timeout: 10))
         unassign.tap()
+        // A hidden Collections column passes the absence check by itself, so the column is brought up first.
+        let archived = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH 'Archived'"))
+            .firstMatch
+        app.showCollections(for: archived)
+        XCTAssertTrue(archived.exists, "Archived row missing")
         XCTAssertTrue(row.waitForNonExistence(timeout: 10))
     }
 }

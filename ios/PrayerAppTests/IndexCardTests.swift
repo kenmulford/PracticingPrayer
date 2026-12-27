@@ -336,7 +336,7 @@ struct IndexCardTests {
             try await withSessionScreen(session, style: .light) { _, scrolls in
                 #expect(session.faces.count > 1)
                 try #require(!scrolls.isEmpty)
-                #expect(scrolls.allSatisfy { abs($0.bounds.width - 396) < 0.5 && $0.bounds.height < 610 })
+                #expect(scrolls.allSatisfy { abs($0.bounds.width - 396) < 0.5 })
                 #expect(scrolls.allSatisfy { $0.contentSize.height <= $0.bounds.height + 0.5 })
             }
         }
@@ -352,16 +352,16 @@ struct IndexCardTests {
     @Test(arguments: [
         // iPhone in portrait, at the default and accessibility sizes
         (CGSize(width: 440, height: 750), UserInterfaceSizeClass.compact, UserInterfaceSizeClass.regular, false,
-         CGSize(width: 396, height: 610), CGFloat(1)),
-        (CGSize(width: 440, height: 750), .compact, .regular, true, CGSize(width: 408, height: 680), 1),
+         CGSize(width: 396, height: 712), CGFloat(1)),
+        (CGSize(width: 440, height: 750), .compact, .regular, true, CGSize(width: 408, height: 712), 1),
         // iPhone in landscape, of both widths
-        (CGSize(width: 832, height: 400), .regular, .compact, false, CGSize(width: 560, height: 336), 1),
-        (CGSize(width: 750, height: 400), .compact, .compact, true, CGSize(width: 560, height: 336), 1),
+        (CGSize(width: 832, height: 400), .regular, .compact, false, CGSize(width: 800, height: 352), 1),
+        (CGSize(width: 750, height: 400), .compact, .compact, true, CGSize(width: 718, height: 354), 1),
         // iPad in portrait and landscape
-        (CGSize(width: 1032, height: 1200), .regular, .regular, false, CGSize(width: 940, height: 664), 1.45),
-        (CGSize(width: 1376, height: 880), .regular, .regular, true, CGSize(width: 1100, height: 664), 1.45),
+        (CGSize(width: 1032, height: 1200), .regular, .regular, false, CGSize(width: 1000, height: 1146), 1.45),
+        (CGSize(width: 1376, height: 880), .regular, .regular, true, CGSize(width: 1344, height: 818), 1.45),
     ])
-    func `Each window shape takes its card size and text scale`(
+    func `Each window shape fills its space, with its text scale`(
         space: CGSize, horizontal: UserInterfaceSizeClass, vertical: UserInterfaceSizeClass,
         isAccessibilitySize: Bool, card: CGSize, textScale: CGFloat
     ) {
@@ -379,7 +379,7 @@ struct IndexCardTests {
         (CGSize(width: 500, height: 300), .compact, .compact, CGSize(width: 468, height: 260), 1),
         (CGSize(width: 700, height: 600), .regular, .regular, CGSize(width: 668, height: 554), 1.45),
     ])
-    func `A window smaller than the card gets a card that fits with its edges, and the same text`(
+    func `A small window gets a card that fits with its edges, and the same text`(
         space: CGSize, horizontal: UserInterfaceSizeClass, vertical: UserInterfaceSizeClass,
         card: CGSize, textScale: CGFloat
     ) {

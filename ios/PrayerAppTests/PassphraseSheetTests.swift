@@ -40,6 +40,36 @@ struct PassphraseSheetTests {
         #expect(PassphraseSheet.rule == "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
     }
 
+    // The keyboard is another window, so what this one draws under it shows around the keyboard and behind a sheet.
+    // SwiftUI takes no keyboard safe area from a posted notification, so a field is focused for a real one, which is
+    // at least the shortcut bar of a hardware keyboard.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `The page color reaches behind the keyboard`(style: UIUserInterfaceStyle) async throws {
+        var contentBottom: CGFloat = 0
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let height = scene.screen.bounds.height
+        // As tall as the screen, so the keyboard overlaps it.
+        let window = try await show(
+            VStack {
+                TextField("Name", text: .constant(""))
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { contentBottom = $0 }
+            }
+            .pageColor(),
+            width: 440, height: height, style: style)
+        defer { close(window) }
+        let page = try hex(of: snapshot(window), at: CGPoint(x: 5, y: 300))
+
+        let field = try #require(views(UITextField.self, in: window).first)
+        try #require(field.becomeFirstResponder())
+        defer { field.resignFirstResponder() }
+        try await pause()
+
+        // Without the keyboard's safe area the check below would pass whatever draws the page color.
+        try #require(contentBottom < height - window.safeAreaInsets.bottom - 10, "\(contentBottom)")
+        #expect(try hex(of: snapshot(window), at: CGPoint(x: 5, y: contentBottom + 5)) == page)
+    }
+
     // Return ends editing and starts it again, and Show or Hide passphrase moves it between the two fields.
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase])
     func `The next key after editing begins again keeps the typed passphrase`(use: PassphraseSheet.Use) async throws {

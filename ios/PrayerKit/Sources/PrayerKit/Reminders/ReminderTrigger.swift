@@ -31,7 +31,9 @@ public enum ReminderTrigger {
         return createdAt < sameDay ? sameDay : addDays(1, to: sameDay, calendar: calendar)
     }
 
-    static func oneTimeFire(notifyDate: Date?, createdAt: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
+    public static func oneTimeFire(
+        notifyDate: Date?, createdAt: Date, hour: Int, minute: Int, calendar: Calendar
+    ) -> Date {
         if let notifyDate {
             return atTime(notifyDate, hour: hour, minute: minute, calendar: calendar)
         }

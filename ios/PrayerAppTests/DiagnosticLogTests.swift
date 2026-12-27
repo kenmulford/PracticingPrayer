@@ -53,24 +53,104 @@ struct DiagnosticLogTests {
         #expect(entries[99].contains("[Entry105] "))
     }
 
-    @Test func missingFileHasNoEntries() throws {
+    @Test func missingFileIsNotSent() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = DiagnosticLog(directory: directory)
+        let log = DiagnosticLog(directory: directory, olderDirectory: directory.appendingPathComponent("Library"))
 
-        #expect(!log.hasEntries)
+        #expect(log.logsToSend == [])
         log.trim()
         #expect(!FileManager.default.fileExists(atPath: log.logURL.path))
     }
 
-    @Test func unreadableLogHasNoEntries() throws {
+    @Test func folderAtALogsPathIsNotSentAndDropsAWrite() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
         try FileManager.default.createDirectory(at: log.logURL, withIntermediateDirectories: false)
 
-        #expect(!log.hasEntries)
+        log.log(category: "Test", lines: ["line"])
         log.trim()
-        #expect(!log.hasEntries)
+
+        #expect(log.logsToSend == [])
+    }
+
+    @Test func fileThatCannotBeReadIsNotSent() throws {
+        let directory = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = DiagnosticLog(directory: directory)
+        try Data("entry\n".utf8).write(to: log.logURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: log.logURL.path)
+
+        #expect(log.logsToSend == [])
+    }
+
+    @Test func entryOfLinesStartsWithTheCategoryAndEndsWithDelimiter() throws {
+        let directory = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = DiagnosticLog(directory: directory)
+
+        log.log(category: "Test", lines: ["first", "second"])
+
+        let text = try String(contentsOf: log.logURL, encoding: .utf8)
+        #expect(
+            text.range(
+                of: #"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[Test\]\nfirst\nsecond\n---\n$"#,
+                options: .regularExpression) != nil, "\(text)")
+    }
+
+    @Test func logInApplicationSupportIsSent() throws {
+        let directory = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = DiagnosticLog(directory: directory, olderDirectory: directory.appendingPathComponent("Library"))
+
+        log.log(category: "Test", message: "hello")
+
+        #expect(log.logsToSend == [log.logURL])
+    }
+
+    @Test func logInLibraryIsSentAndNeverChanged() throws {
+        let directory = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: library) }
+        let older = library.appendingPathComponent(DiagnosticLog.fileName)
+        // More than the limit, so a trim of this file would show.
+        let written = Data(String(repeating: "entry\n---\n", count: 105).utf8)
+        try written.write(to: older)
+        let log = DiagnosticLog(directory: directory, olderDirectory: library)
+
+        #expect(log.logsToSend == [older])
+        log.trim()
+        #expect(try Data(contentsOf: older) == written)
+
+        log.log(category: "Test", lines: ["line"])
+        log.trim()
+
+        #expect(log.logsToSend == [log.logURL, older])
+        #expect(try Data(contentsOf: older) == written)
+    }
+
+    @Test func emptyLogsAreNotSent() throws {
+        let directory = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try freshDirectory()
+        defer { try? FileManager.default.removeItem(at: library) }
+        let log = DiagnosticLog(directory: directory, olderDirectory: library)
+        try Data().write(to: log.logURL)
+        try Data().write(to: library.appendingPathComponent(DiagnosticLog.fileName))
+
+        #expect(log.logsToSend == [])
+
+        // The same log is asked again each time About is shown.
+        log.log(category: "Test", message: "hello")
+        #expect(log.logsToSend == [log.logURL])
+    }
+
+    @Test func theAppWritesInApplicationSupportAndReadsLibrary() {
+        let log = DiagnosticLog.shared
+
+        #expect(log.logURL == URL.applicationSupportDirectory.appendingPathComponent("diagnostics.log"))
+        #expect(log.olderURL == URL.libraryDirectory.appendingPathComponent("diagnostics.log"))
     }
 }

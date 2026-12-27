@@ -63,6 +63,25 @@ final class SettingsTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testChosenPageStaysThroughFolding() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.hinge?.angle = .pi
+        let app = try launchWithFixture()
+        openSettings(app)
+        let help = control(app, "settings.row.help")
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        help.tap()
+        XCTAssertTrue(app.navigationBars["Help"].waitForExistence(timeout: 5))
+        app.setHinge(0)
+        XCTAssertTrue(app.navigationBars["Help"].waitForExistence(timeout: 10), "folding left the chosen page")
+        app.setHinge(.pi)
+        XCTAssertTrue(app.navigationBars["Help"].waitForExistence(timeout: 10), "unfolding left the chosen page")
+        XCTAssertTrue(help.waitForExistence(timeout: 10), "the list is not beside the page")
+        XCTAssertTrue(help.isSelected, "the chosen row is not marked")
+    }
+
     func testFreshInstallShowsDefaults() throws {
         let app = try launchWithFixture(usesSuite: true)
         openAppSettings(app)

@@ -39,12 +39,18 @@ final class PrayerEditorModel {
     @ObservationIgnored private var originalAnswered = false
     @ObservationIgnored private var createdId: Int64?
 
+    /// True when the lock takes away the prayer being edited or the card picked for it.
+    func isClosedByLock(_ content: ProtectedContent) -> Bool {
+        prayerId.map(content.hidesPrayer) == true || cardId.map(content.hidesCard) == true
+    }
+
     var title: String
     var details: String
     var isAnswered: Bool
     var answeredOn: Date
     var tagIds: Set<Int64>
     var alert: String?
+    var showsPastReminderAlert = false
     var remindMe = false
     var frequency: PrayerFrequency = .oneTime
     var reminderTime: Date
@@ -231,8 +237,24 @@ final class PrayerEditorModel {
         cardTitle = title
     }
 
+    /// An old past reminder left as it was opened does not stop other edits from saving.
+    private func rejectsPastReminder(now: Date) -> Bool {
+        let opened = snapshot.reminder
+        guard remindMe, frequency == .oneTime,
+            !opened.remindMe || opened.frequency != frequency || opened.time != reminderTime
+                || opened.date != reminderDate
+        else { return false }
+        let draft = reminderDraft
+        let fire = ReminderTrigger.oneTimeFire(
+            notifyDate: calendar.startOfDay(for: reminderDate), createdAt: now, hour: draft.hour,
+            minute: draft.minute, calendar: calendar)
+        guard fire <= now else { return false }
+        showsPastReminderAlert = true
+        return true
+    }
+
     func save(now: Date = .now) async -> Bool {
-        guard canSave else { return false }
+        guard canSave, !rejectsPastReminder(now: now) else { return false }
         let reminderChanged = reminderState != snapshot.reminder
         return await performAsync {
             try await write(now: now)
@@ -241,7 +263,7 @@ final class PrayerEditorModel {
     }
 
     func saveAndAddAnother(now: Date = .now) async -> Bool {
-        guard isNew, canSave else { return false }
+        guard isNew, canSave, !rejectsPastReminder(now: now) else { return false }
         let reminderChanged = reminderState != snapshot.reminder
         return await performAsync {
             try await write(now: now)

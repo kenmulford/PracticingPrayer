@@ -268,6 +268,63 @@ private func prayerTitles(onSystemCardIn database: PrayerDatabase) async throws 
         }
     }
 
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func `A lock clears a protected pick and an unlock does not bring it back`(mode: CardProtectionMode) async throws {
+        try await withModelAndDatabase { model, database in
+            try await execute("UPDATE PrayerCard SET ProtectionMode = \(mode.rawValue) WHERE Id = 1", in: database)
+            model.loadSystemCard(isSessionUnlocked: true)
+            model.prayers[0].title = "Healing"
+            model.selectCard(id: 1, title: "General")
+
+            model.loadSystemCard(isSessionUnlocked: false)
+            model.clearProtectedPick()
+            #expect(model.selectedCardId == 4)
+            #expect(model.selectedCardTitle == "Quick Add")
+            #expect(model.prayers[0].title == "Healing")
+            #expect(model.cardErrorMessage == nil)
+
+            model.loadSystemCard(isSessionUnlocked: true)
+            #expect(model.selectedCardId == 4)
+        }
+    }
+
+    @Test func `A lock keeps an unprotected pick`() async throws {
+        try await withModel { model in
+            model.loadSystemCard()
+            model.selectCard(id: 1, title: "General")
+            model.clearProtectedPick()
+            #expect(model.selectedCardId == 1)
+            #expect(model.selectedCardTitle == "General")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A lock keeps a protected Quick Add card`(isPickedByHand: Bool) async throws {
+        try await withModelAndDatabase { model, database in
+            try await execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 4", in: database)
+            model.loadSystemCard(isSessionUnlocked: true)
+            if isPickedByHand { model.selectCard(id: 4, title: "Quick Add") }
+
+            model.loadSystemCard(isSessionUnlocked: false)
+            model.clearProtectedPick()
+            #expect(model.selectedCardId == 4)
+            #expect(model.selectedCardTitle == ProtectionPolicy.maskedTitle)
+            model.prayers[0].title = "Healing"
+            #expect(model.canSave)
+        }
+    }
+
+    @Test func `A picked card that can't be read at the lock is cleared`() async throws {
+        try await withModelAndDatabase { model, database in
+            model.selectCard(id: 1, title: "General")
+            try await execute("ALTER TABLE PrayerCard RENAME TO Unreadable", in: database)
+            model.clearProtectedPick()
+            #expect(model.selectedCardId == nil)
+            #expect(model.selectedCardTitle != "General")
+            #expect(model.cardErrorMessage != nil)
+        }
+    }
+
     @Test func `A failed read or save keeps the Quick Add preselection`() async throws {
         try await withModelAndDatabase { model, database in
             try await execute("UPDATE PrayerCard SET Title = 'Private' WHERE Id = 4", in: database)

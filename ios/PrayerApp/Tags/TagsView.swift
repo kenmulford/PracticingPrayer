@@ -8,7 +8,7 @@ nonisolated struct TagsColumns: Equatable, Sendable {
 
     static func pick(fold: FoldLayout.Fold?) -> TagsColumns {
         guard let fold, fold.runsTopToBottom else { return TagsColumns() }
-        return TagsColumns(leadingWidth: fold.leadingColumnWidth, foldMargin: FoldLayout.Fold.columnMargin)
+        return TagsColumns(leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin)
     }
 }
 
@@ -36,6 +36,11 @@ struct TagsView: View {
         showsLargeTagTitles(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
     }
 
+    // A Duo held wide keeps the tags list's large title, where a tag's page stays inline.
+    private var listHasLargeTitle: Bool {
+        hasLargeTitles || FoldLayout.isBesideFold(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
+    }
+
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the layouts are swapped.
         ZStack {
@@ -55,12 +60,13 @@ struct TagsView: View {
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
-        .background(.pageBackground, ignoresSafeAreaEdges: .all)
+        .pageBackdrop()
         .detailEditorSheets()
         .task {
             if model == nil { model = TagsModel(database: services.database, isSessionUnlocked: { services.confidential.isUnlocked }) }
             reload()
         }
+        .onChange(of: services.confidential.isUnlocked) { reload() }
         .onChange(of: chosenTagId) { filter = TagPrayersFilter() }
         .onChange(of: path) { pageFilters = pageFilters.pruned(to: path) }
         .foldSheet(isPresented: $isCreatingTag, onDismiss: reload) {
@@ -96,12 +102,12 @@ struct TagsView: View {
         let columns = TagsColumns.pick(fold: layout.fold)
         return NavigationSplitView(columnVisibility: .constant(.doubleColumn)) {
             tagsColumn(selection: chosenSelection)
-                .safeAreaPadding(.trailing, columns.foldMargin)
+                .foldMargin(.trailing, columns.foldMargin)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(columns.leadingWidth)
         } detail: {
             overTagStack
-                .safeAreaPadding(.leading, columns.foldMargin)
+                .foldMargin(.leading, columns.foldMargin)
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -190,7 +196,9 @@ struct TagsView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.tags.title))
             .navigationBarTitleDisplayMode(.large)
-            .background(LargeTitleRoom(isLarge: hasLargeTitles).ignoresSafeArea())
+            .background(
+                LargeTitleRoom(isLarge: listHasLargeTitle, isHalfFolded: layout.fold?.isHalfFolded == true)
+                    .ignoresSafeArea())
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }
             // On the column, which a pop back to it in one column shows again.
             .onAppear { reload() }

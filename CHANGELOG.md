@@ -2,6 +2,21 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Review Fixes
+
+- #580 Keep a Locked card's real name and close only protected pages on leaving the app
+- #581 Fix the reminder banner crash, show reminders in the open app and stop past ones
+- #582 Fill the screen with the Prayer Time card and order sessions by card name
+- #583 Fix Cards on an iPad held upright
+- #584 Keep the list columns still on a Duo and invite a first prayer
+- #585 Fix custom colors in the tag editor
+- #586 Show Send Diagnostic Info when there is something to send
+- #587 Fill the page color behind the keyboard and bring back Home's large title
+- #588 Fix the card preview, the tag pills and the reminder date
+- #589 Fix symbols, title fields and pickers in the editors
+- #590 Lay Settings out beside a Duo's fold and place its sheets and pages
+- #591 Pick a protected card in Quick Add and Confirm Import
+
 ## 2.0.0 Accessibility
 
 - #557 Add a high-priority announcement helper and use it for passphrase, PIN and lock messages

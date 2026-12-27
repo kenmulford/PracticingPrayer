@@ -46,13 +46,14 @@ struct PrayerTimeLayoutTests {
     // The space is what each state leaves between its bars, and an open Duo has a regular width and height.
     @Test(arguments: [
         (PrayerTimeLayout.closedTall, CGSize(width: 394, height: 600), CGSize(width: 362, height: 562)),
-        (.closedWide, CGSize(width: 606, height: 420), CGSize(width: 566, height: 372)),
-        (.openWide, CGSize(width: 879, height: 600), CGSize(width: 760, height: 456)),
-        (.openTall, CGSize(width: 669, height: 800), CGSize(width: 600, height: 400)),
-        (.halfFoldedWide, CGSize(width: 439, height: 620), CGSize(width: 400, height: 570)),
-        (.halfFoldedTall, CGSize(width: 669, height: 400), CGSize(width: 600, height: 352)),
+        (.closedWide, CGSize(width: 606, height: 420), CGSize(width: 574, height: 376)),
+        (.openWide, CGSize(width: 879, height: 600), CGSize(width: 847, height: 550)),
+        (.openTall, CGSize(width: 669, height: 800), CGSize(width: 637, height: 756)),
+        // The half's row already pads the card.
+        (.halfFoldedWide, CGSize(width: 439, height: 620), CGSize(width: 439, height: 580)),
+        (.halfFoldedTall, CGSize(width: 669, height: 400), CGSize(width: 637, height: 356)),
     ])
-    func `Each Duo state takes its card size, with the iPhone's text`(
+    func `Each Duo state fills its space, with the iPhone's text`(
         layout: PrayerTimeLayout, space: CGSize, card: CGSize
     ) {
         for sizeClass in [UserInterfaceSizeClass.compact, .regular] {

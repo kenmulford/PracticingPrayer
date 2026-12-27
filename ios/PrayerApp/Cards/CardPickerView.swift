@@ -15,25 +15,21 @@ struct CardPickerView: View {
 
     private struct LoadKey: Equatable {
         let searchText: String
-        let isCollectionListUnlocked: Bool
+        let isSessionUnlocked: Bool
     }
 
     let database: PrayerDatabase
     let selectedCardId: Int64?
-    let isSessionUnlocked: Bool
     let onSelect: (Int64, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppServices.self) private var services
     @State private var searchText = ""
     @State private var state = LoadState.loading
 
-    init(
-        database: PrayerDatabase, selectedCardId: Int64?, isSessionUnlocked: Bool = false,
-        onSelect: @escaping (Int64, String) -> Void
-    ) {
+    init(database: PrayerDatabase, selectedCardId: Int64?, onSelect: @escaping (Int64, String) -> Void) {
         self.database = database
-        self.isSessionUnlocked = isSessionUnlocked
         self.selectedCardId = selectedCardId
         self.onSelect = onSelect
     }
@@ -53,8 +49,12 @@ struct CardPickerView: View {
         .navigationTitle("Select Card")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search Cards")
-        .task(id: LoadKey(searchText: searchText, isCollectionListUnlocked: services.confidential.isUnlocked)) {
+        .task(id: LoadKey(searchText: searchText, isSessionUnlocked: services.confidential.isUnlocked)) {
             await load()
+        }
+        // The reload takes a moment, which may show no protected name either.
+        .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
+            if !isUnlocked { state = .loading }
         }
         .announcesResult(resultText, for: trimmedSearchText)
     }
@@ -101,44 +101,96 @@ struct CardPickerView: View {
 
     private func row(_ item: CardListItem) -> some View {
         Button {
-            onSelect(item.card.id, item.card.title)
-            dismiss()
+            if item.isMasked {
+                Task { await pickMasked(item) }
+            } else {
+                pick(item.card.id, item.card.title)
+            }
         } label: {
-            HStack {
-                Text(item.card.title)
-                Spacer()
-                if item.card.id == selectedCardId {
-                    Image(systemName: "checkmark")
-                        .accessibilityHidden(true)
+            if item.isMasked, dynamicTypeSize.isAccessibilitySize {
+                // The checkmark goes under, so it takes no width from the word.
+                VStack(alignment: .leading) {
+                    HStack { name(item) }
+                    checkmark(item)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack {
+                    name(item)
+                    Spacer()
+                    checkmark(item)
                 }
             }
         }
-        .foregroundStyle(.primary)
-        .disabled(item.isMasked)
+        .accessibilityLabel(item.isMasked ? String(localized: "Protected, locked") : item.card.title)
+        .accessibilityInputLabels([item.isMasked ? String(localized: "Protected") : item.card.title])
         .accessibilityAddTraits(item.card.id == selectedCardId ? .isSelected : [])
     }
 
-    /// Two session states, because a picker opened with masked cards still lists collections as the live session does.
+    @ViewBuilder
+    private func name(_ item: CardListItem) -> some View {
+        if item.isMasked {
+            Image(systemName: "lock.fill")
+                .secondaryRowStyle()
+                .accessibilityHidden(true)
+            Text("Protected")
+                .foregroundStyle(Color.primary)
+        } else {
+            Text(item.card.title)
+                .foregroundStyle(Color.primary)
+        }
+    }
+
+    @ViewBuilder
+    private func checkmark(_ item: CardListItem) -> some View {
+        if item.card.id == selectedCardId {
+            Image(systemName: "checkmark")
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func pick(_ id: Int64, _ title: String) {
+        onSelect(id, title)
+        dismiss()
+    }
+
+    private func pickMasked(_ item: CardListItem) async {
+        do {
+            let title = try await Self.unlockedTitle(of: item, in: database, session: services.confidential)
+            if let title { pick(item.card.id, title) }
+        } catch {
+            state = .failed
+        }
+    }
+
+    /// What a tap on a masked row picks: the card's real title once the owner authenticates, or nil for no pick.
+    static func unlockedTitle(
+        of item: CardListItem, in database: PrayerDatabase, session: ConfidentialSession
+    ) async throws -> String? {
+        guard await session.authenticate(reason: "Open protected card") else { return nil }
+        let title = try database.cardList(isSessionUnlocked: true).sections.flatMap(\.cards)
+            .first { $0.card.id == item.card.id }?.card.title
+        // The app can have locked again while the authentication was finishing.
+        return session.isUnlocked ? title : nil
+    }
+
     nonisolated static func sections(
-        _ database: PrayerDatabase, filter: CardListFilter, isCollectionListUnlocked: Bool, isSessionUnlocked: Bool
+        _ database: PrayerDatabase, filter: CardListFilter, isSessionUnlocked: Bool
     ) throws -> [PickerSection] {
         try database.cardList(filter: filter, isSessionUnlocked: isSessionUnlocked).sections.compactMap { section in
             guard !section.cards.isEmpty else { return nil }
             guard let box = section.box else { return PickerSection(section: section, isLocked: false) }
-            return CollectionProtection.listed([box], isSessionUnlocked: isCollectionListUnlocked).first
+            return CollectionProtection.listed([box], isSessionUnlocked: isSessionUnlocked).first
                 .map { PickerSection(section: section, isLocked: $0.isLocked) }
         }
     }
 
     private func load() async {
         let database = database
-        let isSessionUnlocked = isSessionUnlocked
-        let isCollectionListUnlocked = services.confidential.isUnlocked
+        let isSessionUnlocked = services.confidential.isUnlocked
         let filter = CardListFilter(searchText: searchText)
         let result = await Task.detached {
-            try? Self.sections(
-                database, filter: filter, isCollectionListUnlocked: isCollectionListUnlocked,
-                isSessionUnlocked: isSessionUnlocked)
+            try? Self.sections(database, filter: filter, isSessionUnlocked: isSessionUnlocked)
         }.value
         guard !Task.isCancelled else { return }
         state = result.map { .loaded($0) } ?? .failed

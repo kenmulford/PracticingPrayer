@@ -29,9 +29,11 @@ struct AppSettingsView: View {
             Section {
                 Toggle("Allow Notifications", isOn: $allowNotifications)
                     .accessibilityIdentifier("appSettings.allowNotifications")
+                    .scrollRow(1)
                 if allowNotifications {
                     DatePicker("Default Reminder Time", selection: $reminderTime, displayedComponents: .hourAndMinute)
                         .accessibilityIdentifier("appSettings.reminderTime")
+                        .scrollRow(2)
                 }
             } header: {
                 Text("Notifications")
@@ -45,6 +47,7 @@ struct AppSettingsView: View {
                 Stepper(value: $overdueDays, in: 1...365) {
                     Text("It’s Been a While After \(overdueDays) Days").monospacedDigit()
                 }
+                .scrollRow(3)
             } header: {
                 Text("It’s Been a While")
                     .foregroundStyle(.secondaryText)
@@ -57,6 +60,7 @@ struct AppSettingsView: View {
             Section {
                 Toggle("Allow Landscape", isOn: $allowLandscape)
                     .accessibilityIdentifier("appSettings.allowLandscape")
+                    .scrollRow(4)
             } header: {
                 Text("Prayer Time")
                     .foregroundStyle(.secondaryText)
@@ -73,6 +77,7 @@ struct AppSettingsView: View {
             }
             #endif
         }
+        .keepsScroll("appSettings", rows: allowNotifications ? [1, 2, 3, 4] : [1, 3, 4])
         .frame(maxWidth: 700)
         .pageColor()
         .navigationTitle("App Settings")

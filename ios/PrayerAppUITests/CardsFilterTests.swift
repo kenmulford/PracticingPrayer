@@ -167,10 +167,12 @@ final class CardsFilterTests: XCTestCase {
                 insertTag("Unused \(test)", "#00FF00"),
             ]),
             arguments: seeded("7"))
+        // An iPad narrower than 1032 pt keeps the Collections column closed, so these two are read from the page.
         XCTAssertTrue(app.staticTexts["No Matching Cards"].waitForExistence(timeout: 20))
-        XCTAssertTrue(filterButton(app).exists)
         app.buttons["Clear Filter"].firstMatch.tap()
-        XCTAssertTrue(collectionRow(app, "Loose Cards").waitForExistence(timeout: 10))
+        app.showCollections(for: collectionRow(app, "Loose Cards"))
+        XCTAssertTrue(collectionRow(app, "Loose Cards").exists)
+        XCTAssertTrue(filterButton(app).exists)
     }
 
     func testOnlySystemTagKeepsFilterEnabled() throws {

@@ -11,9 +11,10 @@ final class CardEditorModel {
     @ObservationIgnored private let preferences: AppPreferences
     @ObservationIgnored private var original: PrayerCardRecord?
     @ObservationIgnored private var originalBoxId: Int64
-    @ObservationIgnored private let originalMode: CardProtectionMode
+    @ObservationIgnored private var originalMode: CardProtectionMode
     @ObservationIgnored private var boxesById: [Int64: CardBoxRecord] = [:]
-    @ObservationIgnored private let isSessionUnlocked: Bool
+    @ObservationIgnored private var isSessionUnlocked: Bool
+    @ObservationIgnored private var hasReadStoredCard = false
 
     var title: String
     var boxId: Int64
@@ -24,10 +25,15 @@ final class CardEditorModel {
     private(set) var storedSystemBox: CardBoxRecord?
     private(set) var prayerCount = 0
 
-    /// The stored or starting collection when it is Hidden while locked, so the picker can keep it without its name.
-    var hiddenBoxId: Int64? {
-        let state = CollectionProtection.rootState(of: boxesById[originalBoxId], isSessionUnlocked: isSessionUnlocked)
-        return state == .hidden ? originalBoxId : nil
+    /// The stored name, which a record handed in by a locked screen masks. Empty when it can't be read.
+    private(set) var storedTitle = ""
+    private(set) var isUnreadable = false
+
+    /// The stored and chosen collections that are Hidden while locked, so the picker keeps them without names.
+    var hiddenBoxIds: [Int64] {
+        (originalBoxId == boxId ? [boxId] : [originalBoxId, boxId]).filter {
+            CollectionProtection.rootState(of: boxesById[$0], isSessionUnlocked: isSessionUnlocked) == .hidden
+        }
     }
 
     init(
@@ -52,10 +58,11 @@ final class CardEditorModel {
 
     var isArchived: Bool { archivedFolderId != 0 && boxId == archivedFolderId }
 
-    var canSave: Bool { !trimmedTitle.isEmpty }
+    var canSave: Bool { !isUnreadable && !trimmedTitle.isEmpty }
 
     var isDirty: Bool {
-        title != (original?.title ?? "") || boxId != originalBoxId || protectionMode != originalMode
+        !isUnreadable
+            && (title != (original?.title ?? "") || boxId != originalBoxId || protectionMode != originalMode)
     }
 
     /// Saving that lowers the effective protection needs a fresh device-owner check.
@@ -74,6 +81,7 @@ final class CardEditorModel {
     private var mutations: CardMutations { CardMutations(database: database, preferences: preferences) }
 
     func load() {
+        readStoredCard()
         do {
             let all = try CollectionStore(database: database).collections()
             boxesById = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -94,6 +102,36 @@ final class CardEditorModel {
         } catch {
             alert = error.localizedDescription
         }
+    }
+
+    // The caller's record can be masked, and saving it would replace the real name. Read once, so that a later
+    // load keeps what the person typed.
+    private func readStoredCard() {
+        guard let id = original?.id, !hasReadStoredCard else { return }
+        hasReadStoredCard = true
+        do {
+            guard let stored = try storedRecord(id: id) else { throw CardMutationError.cardNotFound(id) }
+            original = stored
+            originalBoxId = stored.boxId ?? 0
+            originalMode = stored.protectionMode ?? .unprotected
+            storedTitle = stored.title
+            title = stored.title
+            boxId = originalBoxId
+            protectionMode = originalMode
+        } catch {
+            isUnreadable = true
+            title = ""
+            alert = error.localizedDescription
+        }
+    }
+
+    /// True when the lock takes this card away, so its editor closes. Otherwise the collections are listed as a
+    /// locked session names them.
+    func sessionLocked() -> Bool {
+        if let original, ProtectedContent(database: database).hidesCard(original.id) { return true }
+        isSessionUnlocked = false
+        load()
+        return false
     }
 
     func save(now: Date = .now, ownerVerified: Bool = false, reconcile: () -> Void) -> Bool {
@@ -161,10 +199,13 @@ final class CardEditorModel {
         return perform { try mutations.delete(id: original.id) }
     }
 
-    private func refreshStoredBox(id: Int64) throws {
+    private func storedRecord(id: Int64) throws -> PrayerCardRecord? {
         let list = try database.cardList(isSessionUnlocked: true)
-        guard let record = list.sections.lazy.compactMap({ $0.cards.first { $0.card.id == id }?.card }).first
-        else { return }
+        return list.sections.lazy.compactMap({ $0.cards.first { $0.card.id == id }?.card }).first
+    }
+
+    private func refreshStoredBox(id: Int64) throws {
+        guard let record = try storedRecord(id: id) else { return }
         original = record
         originalBoxId = record.boxId ?? 0
         boxId = originalBoxId

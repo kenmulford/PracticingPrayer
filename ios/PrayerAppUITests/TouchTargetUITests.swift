@@ -182,7 +182,8 @@ final class TouchTargetUITests: XCTestCase {
         expectCloseTarget(app, "QuickAdd_Cancel", open: open)
 
         open()
-        let title = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Title'")).firstMatch
+        let title = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Title' OR label == 'Title'"))
+            .firstMatch
         tap(title)
         title.typeText("Typed")
         expectConfirmTarget(app, "QuickAdd_Confirm")

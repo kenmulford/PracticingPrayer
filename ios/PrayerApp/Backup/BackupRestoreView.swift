@@ -1,10 +1,9 @@
-import PrayerKit
 import SwiftUI
 
 struct BackupRestoreView: View {
-    @Environment(AppServices.self) private var services
-    @State private var flow: BackupExportFlow?
-    @State private var restore: RestoreFlow?
+    // Held by the Settings root, which also presents what they ask for, so a fold drops nothing.
+    let flow: BackupExportFlow?
+    let restore: RestoreFlow?
 
     var body: some View {
         Form {
@@ -19,6 +18,7 @@ struct BackupRestoreView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("backup.backUpNow")
+                .scrollRow(1)
             } header: {
                 Text("Backup")
                     .foregroundStyle(.secondaryText)
@@ -29,42 +29,47 @@ struct BackupRestoreView: View {
             }
             RestoreSection(flow: restore)
         }
+        .keepsScroll("backup", rows: [1, 2])
+        .frame(maxWidth: 700)
         .pageColor()
-        .restorePresentation(restore)
         .navigationTitle(Text("Backup & Restore"))
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if flow == nil { flow = BackupExportFlow(database: services.database) }
-            if restore == nil { restore = RestoreFlow(services: services) }
-        }
-        .confirmationDialog("This backup includes confidential cards", isPresented: choosingBinding, titleVisibility: .visible) {
-            Button("Protect with a Passphrase") { flow?.chooseProtect() }
-                .accessibilityIdentifier("backup.protectChoice")
-            Button("Continue Unencrypted") {
-                guard let flow else { return }
-                Task { await flow.continueUnencrypted() }
+    }
+}
+
+private struct BackupPresentation: ViewModifier {
+    let flow: BackupExportFlow?
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("This backup includes confidential cards", isPresented: choosingBinding, titleVisibility: .visible) {
+                Button("Protect with a Passphrase") { flow?.chooseProtect() }
+                    .accessibilityIdentifier("backup.protectChoice")
+                Button("Continue Unencrypted") {
+                    guard let flow else { return }
+                    Task { await flow.continueUnencrypted() }
+                }
+                .accessibilityIdentifier("backup.unencryptedChoice")
+                Button("Cancel", role: .cancel) { flow?.cancel() }
             }
-            .accessibilityIdentifier("backup.unencryptedChoice")
-            Button("Cancel", role: .cancel) { flow?.cancel() }
-        }
-        .passphraseSheet(
-            isPresented: Binding($flow)?.isPromptingPassphrase ?? .constant(false),
-            onDismiss: { Task { await flow?.passphraseSheetDismissed() } }
-        ) {
-            PassphraseSheet(
-                use: .protectBackup,
-                onConfirm: { flow?.confirmPassphrase($0) },
-                onClose: { flow?.cancel() })
-        }
-        .foldSheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
-            if case .sharing(let url)? = flow?.phase {
-                ActivityView(url: url)
-                    .onAppear { flow?.shareSheetAppeared() }
+            .passphraseSheet(
+                isPresented: flow.map { Bindable($0).isPromptingPassphrase } ?? .constant(false),
+                onDismiss: { Task { await flow?.passphraseSheetDismissed() } }
+            ) {
+                PassphraseSheet(
+                    use: .protectBackup,
+                    onConfirm: { flow?.confirmPassphrase($0) },
+                    onClose: { flow?.cancel() })
             }
-        }
-        .alert("Backup failed", isPresented: failureBinding) {
-            Button("OK") {}
-        }
+            .foldSheet(isPresented: sharingBinding, onDismiss: { flow?.finishSharing() }) {
+                if case .sharing(let url)? = flow?.phase {
+                    ActivityView(url: url)
+                        .onAppear { flow?.shareSheetAppeared() }
+                }
+            }
+            .alert("Backup failed", isPresented: failureBinding) {
+                Button("OK") {}
+            }
     }
 
     private var choosingBinding: Binding<Bool> {
@@ -81,5 +86,11 @@ struct BackupRestoreView: View {
 
     private var failureBinding: Binding<Bool> {
         Binding(get: { flow?.showsFailure ?? false }, set: { flow?.showsFailure = $0 })
+    }
+}
+
+extension View {
+    func backupPresentation(_ flow: BackupExportFlow?) -> some View {
+        modifier(BackupPresentation(flow: flow))
     }
 }

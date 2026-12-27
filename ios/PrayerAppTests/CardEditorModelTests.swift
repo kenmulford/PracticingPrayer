@@ -107,7 +107,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             model.load()
             #expect(model.collections.first { $0.id == locked }?.isLocked == true)
             #expect(!model.collections.contains { $0.id == hidden })
-            #expect(model.hiddenBoxId == nil)
+            #expect(model.hiddenBoxIds.isEmpty)
         }
     }
 
@@ -121,7 +121,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let model = CardEditorModel(card: made, database: database, preferences: preferences)
             model.load()
             #expect(model.boxId == hidden)
-            #expect(model.hiddenBoxId == hidden)
+            #expect(model.hiddenBoxIds == [hidden])
             #expect(!model.collections.contains { $0.id == hidden })
             #expect(!model.isDirty)
 
@@ -134,7 +134,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let unlocked = CardEditorModel(
                 card: after, database: database, preferences: preferences, isSessionUnlocked: true)
             unlocked.load()
-            #expect(unlocked.hiddenBoxId == nil)
+            #expect(unlocked.hiddenBoxIds.isEmpty)
             #expect(unlocked.collections.contains { $0.id == hidden })
         }
     }
@@ -147,12 +147,156 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
             let model = CardEditorModel(card: nil, initialBoxId: hidden, database: database, preferences: preferences)
             model.load()
             #expect(model.boxId == hidden)
-            #expect(model.hiddenBoxId == hidden)
+            #expect(model.hiddenBoxIds == [hidden])
             #expect(!model.isDirty)
 
             model.title = "New in hidden"
             #expect(model.save(reconcile: {}))
             #expect(try allCards(database).first { $0.title == "New in hidden" }?.boxId == hidden)
+        }
+    }
+
+    @Test func `The delete dialog names the stored name of a masked record`() async throws {
+        try await withEditor(cardId: nil) { _, database in
+            var masked = try #require(try cardRecord(2, database))
+            let name = masked.title
+            masked.title = ProtectionPolicy.maskedTitle
+            let model = CardEditorModel(
+                card: masked, database: database,
+                preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!))
+            model.load()
+            #expect(model.storedTitle == name)
+
+            // A later load, as a lock runs, keeps what was typed.
+            model.title = "Typed"
+            model.load()
+            #expect(model.title == "Typed")
+        }
+    }
+
+    @Test func `A lock closes the editor of a protected card only`() async throws {
+        try await withEditor { model, database in
+            model.title = "Typed"
+            #expect(!model.sessionLocked())
+            #expect(model.title == "Typed")
+
+            try CardMutations(
+                database: database,
+                preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            ).update(
+                id: 2, with: CardDraft(title: "Now locked", boxId: 0, protectionMode: .lockedVisible), now: .now,
+                ownerVerified: false)
+            #expect(model.sessionLocked())
+        }
+    }
+
+    @Test func `A kept editor keeps a picked Hidden collection without its name`() async throws {
+        try await withEditor(cardId: nil) { _, database in
+            let hidden = try makeCollection("Editor Picked", .hidden, in: database)
+            let locked = try makeCollection("Editor Stays", .lockedVisible, in: database)
+            let model = CardEditorModel(
+                card: nil, database: database,
+                preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!),
+                isSessionUnlocked: true)
+            model.load()
+            model.title = "Typed"
+            model.boxId = hidden
+
+            #expect(!model.sessionLocked())
+
+            #expect(model.title == "Typed")
+            #expect(model.boxId == hidden)
+            #expect(model.hiddenBoxIds == [hidden])
+            #expect(!model.collections.contains { $0.id == hidden })
+            #expect(model.collections.first { $0.id == locked }?.isLocked == true)
+        }
+    }
+
+    @Test func `The Off footer names the device`() {
+        #expect(
+            CardEditorView.protectionFooter(for: .unprotected, idiom: .pad)
+                == "Anyone using this iPad can see this card.")
+        #expect(
+            CardEditorView.protectionFooter(for: .unprotected, idiom: .phone)
+                == "Anyone using this iPhone can see this card.")
+    }
+
+    // The second route changes the protection setting and the first the collection, so each save edits another field.
+    @Test(arguments: [false, true])
+    func `An editor given a masked record starts with the stored name and keeps it`(
+        isInLockedCollection: Bool
+    ) async throws {
+        try await withEditor(cardId: nil) { _, database in
+            let preferences = AppPreferences(
+                defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            preferences.archivedFolderId = 2
+            let locked = try makeCollection("Editor Masked", .lockedVisible, in: database)
+            let made = try CardMutations(database: database, preferences: preferences).create(
+                CardDraft(
+                    title: "Real name", boxId: isInLockedCollection ? locked : 0,
+                    protectionMode: isInLockedCollection ? .unprotected : .lockedVisible),
+                now: .now)
+            let masked = try #require(
+                try database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards)
+                    .first { $0.card.id == made.id })
+            try #require(masked.isMasked)
+
+            let model = CardEditorModel(card: masked.card, database: database, preferences: preferences)
+            model.load()
+
+            #expect(model.title == "Real name")
+            #expect(!model.isDirty)
+            if isInLockedCollection {
+                model.protectionMode = .lockedVisible
+            } else {
+                model.boxId = locked
+            }
+            #expect(model.save(reconcile: {}))
+            #expect(try cardRecord(made.id, database)?.title == "Real name")
+        }
+    }
+
+    @Test func `A card can be named Protected`() async throws {
+        try await withEditor { model, database in
+            model.title = ProtectionPolicy.maskedTitle
+            model.protectionMode = .lockedVisible
+            #expect(model.save(reconcile: {}))
+            #expect(try cardRecord(2, database)?.title == ProtectionPolicy.maskedTitle)
+
+            let again = CardEditorModel(
+                card: try cardRecord(2, database), database: database,
+                preferences: AppPreferences(
+                    defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!))
+            again.load()
+            #expect(again.title == ProtectionPolicy.maskedTitle)
+            #expect(again.canSave)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `An editor that cannot read its card shows its alert and cannot save`(isGone: Bool) async throws {
+        try await withEditor(cardId: nil) { _, database in
+            let preferences = AppPreferences(
+                defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
+            var masked = try #require(try cardRecord(2, database))
+            masked.title = ProtectionPolicy.maskedTitle
+            let model = CardEditorModel(card: masked, database: database, preferences: preferences)
+            if isGone {
+                try CardMutations(database: database, preferences: preferences).delete(id: 2)
+            } else {
+                try database.close()
+            }
+
+            model.load()
+
+            #expect(model.alert != nil)
+            #expect(model.title == "")
+            #expect(!model.isDirty)
+            model.title = "Typed"
+            #expect(!model.canSave)
         }
     }
 

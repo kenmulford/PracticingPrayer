@@ -39,11 +39,22 @@ final class TagEditorModel {
         self.name = tag?.name ?? ""
         reloadSwatches()
         if let color = tag?.color {
-            self.selectedHex = swatches.first { $0.hex.caseInsensitiveCompare(color) == .orderedSame }?.hex
+            // A color outside the choices stays selected as stored, so a save writes no color.
+            self.selectedHex =
+                swatches.first { $0.hex.caseInsensitiveCompare(color) == .orderedSame }?.hex
+                ?? (Self.hsv(forHex: color) == nil ? nil : color)
         } else if tag == nil {
             self.selectedHex = UserColorStore.defaultPaletteHexValues[0]
         }
         self.originalHex = selectedHex
+    }
+
+    /// An existing tag's color while it is none of the choices, which only the custom color well can show.
+    var offChoiceHex: String? {
+        guard !isNew, let selectedHex,
+            !swatches.contains(where: { $0.hex.caseInsensitiveCompare(selectedHex) == .orderedSame })
+        else { return nil }
+        return selectedHex
     }
 
     var isNew: Bool { original == nil }

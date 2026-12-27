@@ -6,7 +6,13 @@ extension View {
     func pageColor() -> some View {
         scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.pageBackground, ignoresSafeAreaEdges: .all)
+            .pageBackdrop()
+    }
+
+    // A background view that ignores the safe area reaches behind the keyboard, which a shape style's
+    // `ignoresSafeAreaEdges` leaves undrawn.
+    func pageBackdrop(_ color: Color = .pageBackground) -> some View {
+        background { color.ignoresSafeArea() }
     }
 
     // The system draws a navigation subtitle in a gray that is too faint on the page color and ignores a

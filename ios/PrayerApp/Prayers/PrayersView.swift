@@ -41,7 +41,7 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
             if horizontalSizeClass == .regular { split.arrangement = .stack }
         case .twoColumns:
             if fold.runsTopToBottom, horizontalSizeClass == .regular {
-                (split.leadingWidth, split.foldMargin) = (fold.leadingColumnWidth, FoldLayout.Fold.columnMargin)
+                (split.leadingWidth, split.foldMargin) = (fold.leadingColumnWidth, fold.splitColumnMargin)
             }
         }
         return split
@@ -128,6 +128,10 @@ struct PrayersView: View {
         }
     }
 
+    private var isBesideFold: Bool {
+        FoldLayout.isBesideFold(horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold)
+    }
+
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the layout is swapped.
         ZStack {
@@ -149,7 +153,7 @@ struct PrayersView: View {
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
-        .background(.pageBackground, ignoresSafeAreaEdges: .all)
+        .pageBackdrop()
         .onChange(of: picked) { _, picked in
             if let picked { arrange(picked) }
         }
@@ -168,6 +172,11 @@ struct PrayersView: View {
         .onChange(of: isSessionUnlocked) {
             reload()
             reloadTags()
+        }
+        .onChange(of: services.confidential.relockCount) {
+            let content = ProtectedContent(services)
+            if let selection, content.hides(selection) { self.selection = nil }
+            if let id = pendingDelete?.record.id, content.hidesPrayer(id) { pendingDelete = nil }
         }
         .task(id: query) { reload() }
         .announcesResult(resultText, for: query)
@@ -204,14 +213,14 @@ struct PrayersView: View {
             preferredCompactColumn: $compactColumn
         ) {
             listColumn
-                .safeAreaPadding(.trailing, split.foldMargin)
+                .foldMargin(.trailing, split.foldMargin)
                 .toolbar(removing: split.leadingWidth == nil ? nil : .sidebarToggle)
                 .navigationSplitViewColumnWidth(
                     min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
                     max: split.leadingWidth)
         } detail: {
             detailStack
-                .safeAreaPadding(.leading, split.foldMargin)
+                .foldMargin(.leading, split.foldMargin)
         }
     }
 
@@ -263,6 +272,9 @@ struct PrayersView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.prayers.title))
             .navigationBarTitleDisplayMode(.large)
+            .background(
+                LargeTitleRoom(isLarge: isBesideFold, isHalfFolded: geometry?.fold?.isHalfFolded == true)
+                    .ignoresSafeArea())
             // Left to the system, the field is missing from the screen on some openings of the tab.
             .searchable(
                 text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
@@ -305,8 +317,11 @@ struct PrayersView: View {
     private var detailRoot: some View {
         if let selection {
             destination(selection)
-        } else {
+        } else if case .success(let items)? = load, !items.isEmpty {
             ContentUnavailableView("Select a Prayer", systemImage: "list.bullet")
+                .pageColor()
+        } else {
+            Color.clear
                 .pageColor()
         }
     }
@@ -383,13 +398,17 @@ struct PrayersView: View {
                 }
             } else {
                 switch segment {
-                case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")
+                case .active:
+                    ContentUnavailableView {
+                        Label("No Active Prayers", systemImage: "list.bullet")
+                    } actions: {
+                        PageActionButton(title: "Add Prayer") { editingPrayer = .new }
+                    }
                 case .answered: ContentUnavailableView("No Answered Prayers", systemImage: "list.bullet")
                 case .all: ContentUnavailableView("No Prayers", systemImage: "list.bullet")
                 }
             }
         case .success(let items):
-            let isBesideFold = (split?.foldMargin ?? 0) > 0
             List(selection: listedSelection) {
                 ForEach(items, id: \.record.id) { item in
                     NavigationLink(value: PrayersRoute.prayer(id: item.record.id)) {

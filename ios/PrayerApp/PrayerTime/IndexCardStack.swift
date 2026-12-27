@@ -16,22 +16,16 @@ nonisolated struct IndexCardStackSize: Equatable, Sendable {
     ) -> IndexCardStackSize {
         // A Duo draws the iPhone's text whatever its size class.
         let isLarge = layout == .flat && horizontal == .regular && vertical == .regular
-        // Half folded wide, the space is already inside the margins of its half.
-        var side: CGFloat = layout == .halfFoldedWide ? 0 : 16
-        let largest: CGSize
-        if let named = layout.largestCard {
-            largest = named
-        } else if isLarge {
-            largest = CGSize(width: space.height > space.width ? 940 : 1100, height: 664)
-        } else if vertical == .compact {
-            largest = CGSize(width: 560, height: 336)
-        } else {
-            side = isAccessibilitySize ? 16 : 22
-            largest = CGSize(width: CGFloat.infinity, height: isAccessibilitySize ? 680 : 610)
+        var side: CGFloat = 16
+        if layout == .halfFoldedWide {
+            // The space is already inside the margins of its half.
+            side = 0
+        } else if layout == .flat && !isLarge && vertical != .compact && !isAccessibilitySize {
+            side = 22
         }
-        let width = min(largest.width, max(0, space.width - 2 * side))
+        let width = max(0, space.width - 2 * side)
         // The card is centered, so the room its edges need under it is kept above it too.
-        let height = min(largest.height, max(0, space.height - 2 * IndexCardEdge.reach(cardWidth: width)))
+        let height = max(0, space.height - 2 * IndexCardEdge.reach(cardWidth: width))
         return IndexCardStackSize(card: CGSize(width: width, height: height), isLarge: isLarge)
     }
 }

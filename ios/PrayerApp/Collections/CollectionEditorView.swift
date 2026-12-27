@@ -22,7 +22,12 @@ struct CollectionEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText))
+                    TextField(
+                        "Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
+                        .nameField($model.name)
+                        .accessibilityLabel("Name")
                         .accessibilityIdentifier("CollectionEditor_Name")
                 }
                 Section {
@@ -57,10 +62,13 @@ struct CollectionEditorView: View {
                     .accessibilityIdentifier("CollectionEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         failureTitle = "Couldn't Save"
                         Task { await save() }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("CollectionEditor_Confirm")
                 }
@@ -78,6 +86,12 @@ struct CollectionEditorView: View {
             Button("OK") {}
         } message: {
             Text(alertMessage)
+        }
+        .onChange(of: services.confidential.relockCount) {
+            guard model.isClosedByLock(ProtectedContent(services)) else { return }
+            showingDiscard = false
+            showingDelete = false
+            dismiss()
         }
     }
 

@@ -8,8 +8,8 @@ struct AboutView: View {
     private static let privacyURL = URL(string: "https://practicingprayerapp.com/privacy")!
     private static let websiteURL = URL(string: "https://practicingprayerapp.com")!
 
-    private let log = DiagnosticLog(directory: AboutView.defaultDirectory)
-    @State private var hasEntries = false
+    private let log: DiagnosticLog
+    @State private var logs: [URL] = []
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -19,36 +19,34 @@ struct AboutView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     }
 
-    init() {}
-
-    static var defaultDirectory: URL {
-        #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["PRAYER_DIAGNOSTICS_DIR"] {
-            return URL(fileURLWithPath: override, isDirectory: true)
-        }
-        #endif
-        return URL.applicationSupportDirectory
+    init(log: DiagnosticLog = .shared) {
+        self.log = log
     }
 
     var body: some View {
         List {
             Section {
                 header
+                    .scrollRow(1)
             }
             Section {
                 linkRow("Privacy Policy", url: Self.privacyURL, identifier: "about.privacy")
+                    .scrollRow(2)
                 linkRow("Website", url: Self.websiteURL, identifier: "about.website")
+                    .scrollRow(3)
             }
-            if hasEntries {
+            if !logs.isEmpty {
                 Section {
-                    ShareLink(item: log.logURL, preview: SharePreview(Text("Diagnostic Log"))) {
+                    ShareLink(items: logs, preview: { _ in SharePreview(Text("Diagnostic Log")) }) {
                         Text("Send Diagnostic Info")
                     }
                     .accessibilityIdentifier("about.sendDiagnostics")
+                    .scrollRow(4)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .keepsScroll("about", rows: logs.isEmpty ? [1, 2, 3] : [1, 2, 3, 4])
         .frame(maxWidth: 700)
         .pageColor()
         .navigationTitle(Text("About"))
@@ -60,10 +58,10 @@ struct AboutView: View {
             #else
             let seed = false
             #endif
-            hasEntries = await Task.detached {
+            logs = await Task.detached {
                 if seed { log.log(category: "UITest", message: "seed") }
                 log.trim()
-                return log.hasEntries
+                return log.logsToSend
             }.value
         }
     }
@@ -74,6 +72,7 @@ struct AboutView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 64 * 22 / 96, style: .continuous))
                 .accessibilityHidden(true)
             Text("Practicing Prayer")
                 .font(.title2.bold())

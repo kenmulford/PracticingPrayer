@@ -49,6 +49,12 @@ private func withLibrary(_ body: (AppServices, Library) async throws -> Void) as
     }
 }
 
+/// The Settings page of collections, with nothing open over it.
+@MainActor
+private var settingsCollections: CollectionsView {
+    CollectionsView(editor: .constant(nil), deleteTarget: .constant(nil), revision: .constant(0))
+}
+
 @MainActor
 private func controllers<T: UIViewController>(_ type: T.Type, in window: UIWindow) -> [T] {
     func under(_ controller: UIViewController) -> [UIViewController] {
@@ -174,7 +180,7 @@ private enum DestructiveButtonScreen: CaseIterable {
 }
 
 /// The lines of text drawn in `rect`.
-private func words(in image: UIImage, _ rect: CGRect) throws -> String {
+func words(in image: UIImage, _ rect: CGRect) throws -> String {
     let scaled = rect.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
     let cropped = try #require(image.cgImage?.cropping(to: scaled))
     let request = VNRecognizeTextRequest()
@@ -527,6 +533,36 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    // 820 pt is the test iPad held upright, where the cards column is the middle one and the Collections column is
+    // closed. The only card is loose, so Loose Cards is the collection the app chooses.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `Cards draws its chosen collection's title whole at the largest size`(style: UIUserInterfaceStyle) async throws {
+        try await withTemporaryServices(preparing: {
+            $0.collectionsBannerDismissed = true
+            $0.onboardingComplete = true
+        }) { services in
+            _ = try CardMutations(database: services.database, preferences: services.preferences)
+                .create(CardDraft(title: "Al"), now: .now)
+            let window = try await show(
+                AppShell(), services, width: 820, height: 1180, sizeClass: .regular,
+                textSize: .accessibilityExtraExtraExtraLarge, style: style)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = true
+            try await showTab(1, in: window)
+            // A hosted split view this narrow can start with the cards column closed too.
+            let split = try splitView(in: window)
+            if split.displayMode == .secondaryOnly {
+                split.show(.supplementary)
+                try await pause()
+            }
+
+            let title = try largeTitle("Loose Cards", in: window)
+
+            let column = try stack(titled: "Loose Cards", in: window)
+            #expect(title.maxX <= column.view.convert(column.view.bounds, to: window).maxX, "\(title)")
+        }
+    }
+
     @Test(arguments: [false, true])
     func `A collection's cards are drawn as index cards`(isSelecting: Bool) async throws {
         try await withLibrary { services, library in
@@ -812,11 +848,32 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test(arguments: [false, true])
+    func `A Settings page stops at 700 pt on a wider window`(isBackup: Bool) async throws {
+        try await withLibrary { services, _ in
+            let window =
+                if isBackup {
+                    try await show(
+                        NavigationStack { BackupRestoreView(flow: nil, restore: nil) }, services, width: 1032,
+                        height: 1376, sizeClass: .regular)
+                } else {
+                    try await show(
+                        NavigationStack { settingsCollections }, services, width: 1032, height: 1376,
+                        sizeClass: .regular)
+                }
+            defer { close(window) }
+
+            let frames = try #require(rows(in: window).first)
+
+            #expect(frames.allSatisfy { $0.width <= 700 && abs($0.midX - 516) < 1 }, "\(frames)")
+        }
+    }
+
     // 320 pt is the narrowest iPhone window.
     @Test func `A Settings collection's row keeps its name whole at the largest size`() async throws {
         try await withLibrary { services, _ in
             let window = try await show(
-                NavigationStack { CollectionsView() }, services, width: 320, height: 1376,
+                NavigationStack { settingsCollections }, services, width: 320, height: 1376,
                 textSize: .accessibilityExtraExtraExtraLarge)
             defer { close(window) }
             let frames = try #require(rows(in: window).first)
@@ -953,7 +1010,7 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
                 try CollectionStore(database: services.database)
                     .delete(id: library.box, option: .deleteAll, ownerVerified: true)
             }
-            let window = try await show(NavigationStack { CollectionsView() }, services)
+            let window = try await show(NavigationStack { settingsCollections }, services)
             defer { close(window) }
             var drawn = try rowColors(in: window)
             // The Add Collection button under "No Collections Yet" has no gray text.
@@ -970,6 +1027,25 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
             defer { close(window) }
 
             #expect(try colors(in: snapshot(window), window.bounds).contains(RowColors(.light).secondary))
+        }
+    }
+
+    @Test func `A card's preview with too little room keeps its name and leaves out the last prayers`() async throws {
+        try await withLibrary { services, _ in
+            let prayers = [
+                "Peace", "Healing", "Wisdom", "Courage", "Patience", "Strength", "Comfort", "Guidance",
+            ]
+            let window = try await show(
+                CardRowPreview(title: "Sarah and David Mitchell", prayerTitles: prayers), services, width: 390,
+                height: 500, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+
+            let drawn = try words(in: snapshot(window), window.bounds)
+
+            for word in ["Sarah", "Mitchell", "Peace"] {
+                #expect(drawn.contains(word), "\(drawn)")
+            }
+            #expect(!drawn.contains("Guidance"), "\(drawn)")
         }
     }
 
@@ -1152,6 +1228,49 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test func `The About icon has rounded corners`() async throws {
+        let window = try await show(NavigationStack { AboutView() })
+        defer { close(window) }
+        let header = try #require(rows(in: window).first?.first)
+        let image = snapshot(window)
+        let fill = try hex(of: image, at: CGPoint(x: header.minX + 6, y: header.midY))
+
+        // The icon is 64 pt, centered, and the first thing drawn down the middle of the header.
+        let top = try #require(
+            try stride(from: header.minY + 0.5, to: header.midY, by: 0.5).first {
+                try hex(of: image, at: CGPoint(x: header.midX, y: $0)) != fill
+            })
+        let icon = CGRect(x: header.midX - 32, y: top, width: 64, height: 64)
+        #expect(try hex(of: image, at: CGPoint(x: icon.minX + 1, y: icon.midY)) != fill, "\(icon)")
+        for corner in [
+            CGPoint(x: icon.minX + 1.5, y: icon.minY + 1.5), CGPoint(x: icon.maxX - 2, y: icon.minY + 1.5),
+            CGPoint(x: icon.minX + 1.5, y: icon.maxY - 2), CGPoint(x: icon.maxX - 2, y: icon.maxY - 2),
+        ] {
+            #expect(try hex(of: image, at: corner) == fill, "\(corner)")
+        }
+    }
+
+    // The log 1.7.2 left is the only one, so the row shows only if the page looks where that release wrote.
+    @Test(arguments: [false, true])
+    func `About offers Send Diagnostic Info when the older log holds something`(hasLog: Bool) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ScreenDrawingTests-diagnostics-\(UUID().uuidString)")
+        let older = directory.appendingPathComponent("Library")
+        try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        if hasLog {
+            try Data("entry\n".utf8).write(to: older.appendingPathComponent(DiagnosticLog.fileName))
+        }
+        let window = try await show(
+            NavigationStack { AboutView(log: DiagnosticLog(directory: directory, olderDirectory: older)) })
+        defer { close(window) }
+        let image = snapshot(window)
+
+        let drawn = try rows(in: window).joined().map { try words(in: image, $0) }
+
+        #expect(drawn.contains { $0.contains("Send Diagnostic Info") } == hasLog, "\(drawn)")
+    }
+
     @Test(arguments: DestructiveButtonScreen.allCases, [UIUserInterfaceStyle.light, .dark])
     fileprivate func `A delete or restore button draws its title in the error red`(
         screen: DestructiveButtonScreen, style: UIUserInterfaceStyle
@@ -1209,6 +1328,139 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
             let row = try #require(try frames.first { try words(in: image, $0).contains("create the tag") })
 
             #expect(try colors(in: image, row).contains(errorRed(style)))
+        }
+    }
+
+    /// The colors drawn where a sheet's trailing bar button has its symbol or title.
+    private func trailingButtonColors(in window: UIWindow) throws -> Set<String> {
+        let bar = try #require(controllers(UINavigationController.self, in: window).first).navigationBar
+        let frame = bar.convert(bar.bounds, to: window)
+        let symbol = CGRect(x: frame.maxX - 50, y: frame.minY + 10, width: 24, height: 24)
+        return try colors(in: snapshot(window), symbol)
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [false, true])
+    func `A confirm button's checkmark is black on the dark accent only while enabled`(
+        style: UIUserInterfaceStyle, isEnabled: Bool
+    ) async throws {
+        try await withLibrary { services, library in
+            let tags = try TagStore(database: services.database).tags(isSessionUnlocked: false).map(\.tag)
+            // A new tag has no name, so its Save is disabled.
+            let tag = isEnabled ? try #require(tags.first { $0.id == library.tag }) : nil
+            let window = try await show(
+                TagEditorView(database: services.database, tag: tag), services, style: style)
+            defer { close(window) }
+
+            let drawn = try trailingButtonColors(in: window)
+
+            if !isEnabled {
+                #expect(!drawn.contains(RowColors(style).accent), "\(drawn.sorted())")
+                if style == .dark { #expect(!drawn.contains("000000"), "\(drawn.sorted())") }
+            } else if style == .dark {
+                #expect(drawn.contains(where: isDark), "\(drawn.sorted())")
+            } else {
+                #expect(drawn.contains("FFFFFF"), "\(drawn.sorted())")
+            }
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `Select mode's Done is black on the dark accent`(style: UIUserInterfaceStyle) async throws {
+        try await withLibrary { services, library in
+            let window = try await show(
+                CollectionPage(box: library.box, isSelecting: true), services, style: style)
+            defer { close(window) }
+
+            let drawn = try trailingButtonColors(in: window)
+
+            if style == .dark {
+                #expect(drawn.contains(where: isDark), "\(drawn.sorted())")
+            } else {
+                #expect(drawn.contains("FFFFFF"), "\(drawn.sorted())")
+            }
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `The Settings Collections tile's folder is black in dark and white in light`(
+        style: UIUserInterfaceStyle
+    ) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(SettingsView(path: .constant([])), services, style: style)
+            defer { close(window) }
+            // Collections is under App Settings.
+            let row = try #require(rows(in: window).first)[1]
+            let image = snapshot(window)
+            let accent = RowColors(style).accent
+            var tile = CGRect.null
+            for y in stride(from: row.minY + 0.5, to: row.maxY, by: 1) {
+                for x in stride(from: row.minX + 0.5, to: row.minX + 80, by: 1)
+                where try hex(of: image, at: CGPoint(x: x, y: y)) == accent {
+                    tile = tile.union(CGRect(x: x, y: y, width: 0.5, height: 0.5))
+                }
+            }
+            try #require(tile.width > 20 && tile.height > 20, "\(tile)")
+
+            // Inside the tile's rounded corners, where only the folder differs from the accent.
+            let drawn = try colors(in: image, tile.insetBy(dx: 5, dy: 5).integral)
+
+            #expect(drawn.contains(style == .dark ? "000000" : "FFFFFF"), "\(drawn.sorted())")
+        }
+    }
+
+    // A closed Duo's window.
+    @Test(arguments: [false, true])
+    func `A collection picker reads its long name in full at the largest size`(isQuickAdd: Bool) async throws {
+        try await withLibrary { services, _ in
+            let database = services.database
+            let box = try makeCollection("Neighbours from the old street", .unprotected, in: database)
+            let card = try CardMutations(database: database, preferences: services.preferences)
+                .create(CardDraft(title: "Al", boxId: box), now: .now)
+            let view: AnyView
+            if isQuickAdd {
+                let model = QuickAddModel(database: database, preselectsSystemCard: false)
+                model.collectionId = box
+                view = AnyView(QuickAddView(database: database, model: model, title: "Quick Add") { EmptyView() })
+            } else {
+                view = AnyView(
+                    CardEditorView(card: card, database: database, preferences: services.preferences, onFinish: { _ in }))
+            }
+            let window = try await show(
+                view, services, width: 466, height: 1376, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+
+            let drawn = try frames.map { try words(in: image, $0) }
+
+            // "Neighbours" is hyphenated over two lines, and "street" is the last one.
+            #expect(
+                drawn.contains { row in ["Collection", "street"].allSatisfy(row.contains) }, "\(drawn)")
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `A chosen row's checkmark is the accent color`(style: UIUserInterfaceStyle) async throws {
+        try await withLibrary { services, library in
+            let collections = CollectionProtection.listed(
+                try CollectionStore(database: services.database).collections(), isSessionUnlocked: false)
+            let option = PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false)
+            for view in [
+                AnyView(
+                    NavigationStack {
+                        CardPickerView(
+                            database: services.database, selectedCardId: library.card, onSelect: { _, _ in })
+                    }),
+                AnyView(MoveToCollectionSheet(collections: collections, currentBoxId: library.box, select: { _ in })),
+                AnyView(List { ScopeOptionRow(option: option, isSelected: true, action: {}) }),
+            ] {
+                let window = try await show(view, services, style: style)
+                defer { close(window) }
+
+                let drawn = try rowColors(in: window)
+
+                #expect(drawn.filter { $0.contains(RowColors(style).accent) }.count == 1)
+            }
         }
     }
 

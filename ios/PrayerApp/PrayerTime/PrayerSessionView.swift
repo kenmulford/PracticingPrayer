@@ -313,7 +313,8 @@ struct PrayerSessionView: View {
                     isSwiping: isSwiping, showsEdges: layout != .halfFoldedWide, focus: $focus)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // With no minimum the frame is never smaller than the card, and the slot would report the old card's size.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .background {
             Color.clear
                 .onGeometryChange(for: PrayerCardSlot.self) { [layout] proxy in

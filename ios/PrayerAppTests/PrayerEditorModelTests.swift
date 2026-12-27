@@ -243,6 +243,7 @@ private func daysAgo(_ days: Int) throws -> Date {
             model.details = "notes"
             model.tagIds = [tag.id]
             model.remindMe = true
+            model.reminderDate = try daysAgo(-1)
             #expect(!(await model.save()))
 
             model.details = ""

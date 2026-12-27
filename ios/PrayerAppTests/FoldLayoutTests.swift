@@ -129,6 +129,24 @@ struct FoldLayoutTests {
         #expect(rebuilt == rebuilds)
     }
 
+    // A half folded column's margin is negative, and a negative safe area padding is ignored.
+    @Test(arguments: [(4.0, 24.0), (0.0, 20.0), (-16.0, 4.0)])
+    func `A fold margin adds to or takes from the inset around a column`(margin: CGFloat, held: CGFloat) async throws {
+        var trailing: CGFloat?
+        let controller = UIHostingController(
+            rootView: Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { trailing = $0 }
+                .foldMargin(.trailing, margin))
+        controller.additionalSafeAreaInsets.right = 20
+        let window = try hostedWindow(controller)
+        defer { window.isHidden = true }
+
+        for _ in 0..<100 where trailing != window.bounds.maxX - held {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(trailing == window.bounds.maxX - held)
+    }
+
     @Test func `The reported layout follows the view's width and size class`() async throws {
         let input = ReaderInput()
         var reported: [FoldLayout] = []

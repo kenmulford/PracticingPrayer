@@ -39,14 +39,18 @@ struct ChooseCollectionSheet: View {
                         .accessibilityIdentifier("PrayerTimeScope_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         if let selected { onStart(.collection(selected)) }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Start")
                     .disabled(selected == nil || !loader.isLoaded)
                     .accessibilityIdentifier("PrayerTimeScope_Start")
                 }
             }
-            .task { await load() }
+            // Keyed, because a lock under the open sheet takes Hidden choices away.
+            .task(id: isSessionUnlocked) { await load() }
         }
     }
 
@@ -54,5 +58,8 @@ struct ChooseCollectionSheet: View {
         let launcher = launcher
         let isSessionUnlocked = isSessionUnlocked
         await loader.load { try launcher.collectionOptions(isSessionUnlocked: isSessionUnlocked) }
+        if case .loaded(let options) = loader.state, !options.contains(where: { $0.id == selected }) {
+            selected = nil
+        }
     }
 }

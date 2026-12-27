@@ -20,6 +20,11 @@ struct HomeListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { model?.load() }
             .onChange(of: services.confidential.isUnlocked) { model?.load() }
+            .onChange(of: services.confidential.relockCount) {
+                if let id = model?.pendingDelete?.record.id, ProtectedContent(services).hidesPrayer(id) {
+                    model?.pendingDelete = nil
+                }
+            }
             .task {
                 if model == nil {
                     model = HomeListModel(

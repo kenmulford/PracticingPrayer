@@ -20,20 +20,6 @@ nonisolated enum PrayerTimeLayout: Equatable, Sendable {
         return size.width > size.height ? .closedWide : .closedTall
     }
 
-    /// The largest card a Duo draws, which the space it has can make smaller. Nil leaves an iPhone and an iPad to
-    /// their size classes.
-    var largestCard: CGSize? {
-        switch self {
-        case .flat: nil
-        case .closedTall: CGSize(width: CGFloat.infinity, height: .infinity)
-        case .closedWide: CGSize(width: 566, height: 372)
-        case .openWide: CGSize(width: 760, height: 456)
-        case .openTall: CGSize(width: 600, height: 400)
-        case .halfFoldedWide: CGSize(width: 400, height: 570)
-        case .halfFoldedTall: CGSize(width: 600, height: 352)
-        }
-    }
-
     /// Held wide, no button may cross the fold and folding moves nothing.
     var endsOnLeadingSide: Bool { self == .openWide || self == .halfFoldedWide }
 }

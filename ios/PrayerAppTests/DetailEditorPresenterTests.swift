@@ -83,6 +83,18 @@ struct DetailEditorPresenterTests {
         #expect(log.entries == ["reload rebuilt"])
     }
 
+    @Test(arguments: [false, true])
+    func `A lock takes the sheet of a page it closes only`(closes: Bool) {
+        let presenter = DetailEditorPresenter()
+        presenter.open(
+            .moveCards(CardMove(currentBoxId: nil, select: { _ in })), from: .card(5), actions: Log().actions("card"))
+        presenter.onLock(.card(5)) { closes }
+
+        presenter.sessionLocked()
+
+        #expect((presenter.request == nil) == closes)
+    }
+
     @Test func `Each editor asks for its own sheet`() {
         let requests: [DetailEditorRequest] = [
             .editPrayer(5), .addPrayer(cardId: 5, card: nil), .editCard(cardId: 5, card: nil),

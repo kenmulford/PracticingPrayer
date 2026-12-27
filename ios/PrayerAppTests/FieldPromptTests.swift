@@ -150,6 +150,54 @@ private struct Bitmap {
         }
     }
 
+    // The name fields are the first in their form, ahead of any Details field, which keeps its line breaks.
+    @Test(arguments: [(EmptyForm.card, 1), (.collection, 1), (.tag, 1), (.prayer, 1), (.quickAdd, 2)])
+    fileprivate func `A name takes no line break, and Return ends editing`(form: EmptyForm, names: Int) async throws {
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let window = try await show(Editor(form: form, database: services.database, services: services), services)
+            defer { close(window) }
+            let fields = views(UITextView.self, in: window)
+                .sorted { $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY }
+                .prefix(names)
+            try #require(fields.count == names)
+
+            for field in fields {
+                try #require(field.becomeFirstResponder())
+                try await pause()
+                field.insertText("Ann\r\n\nBo")
+                try await pause()
+                #expect(field.text == "Ann Bo")
+                #expect(field.isFirstResponder)
+
+                field.insertText("\n")
+                try await pause()
+                #expect(field.text == "Ann Bo")
+                #expect(!field.isFirstResponder)
+            }
+        }
+    }
+
+    // An autocorrection can arrive in the same update as the Return that applied it.
+    @Test func `A Return that also corrects the last word ends editing`() async throws {
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let window = try await show(
+                Editor(form: .collection, database: services.database, services: services), services)
+            defer { close(window) }
+            let field = try #require(views(UITextView.self, in: window).first)
+            try #require(field.becomeFirstResponder())
+            try await pause()
+            field.insertText("teh")
+            try await pause()
+            field.selectedRange = NSRange(location: 0, length: 3)
+
+            field.insertText("the\n")
+            try await pause()
+
+            #expect(field.text == "the")
+            #expect(!field.isFirstResponder)
+        }
+    }
+
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase], Appearance.allCases)
     fileprivate func `Both passphrase fields draw their placeholder in the secondary text color`(
         use: PassphraseSheet.Use, appearance: Appearance
@@ -199,6 +247,36 @@ private struct Bitmap {
                 let isEdge = image.matches(index == 0 ? appearance.primaryText : appearance.secondaryText, x: x, y: y)
                 #expect(isEdge, "\(swatch) has its \(index == 0 ? "3 pt edge" : "ring")")
             }
+        }
+    }
+
+    @Test(arguments: [("#0000FF", true), ("#2e5a9a", false)], Appearance.allCases)
+    fileprivate func `The color well is marked only for a color outside the choices, and saves no swatch`(
+        tag: (color: String, isMarked: Bool), appearance: Appearance
+    ) async throws {
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let database = services.database
+            let tags = TagStore(database: database)
+            let created = try tags.createTag(name: "Blue", color: tag.color, now: .now)
+            let colors = try UserColorStore(database: database).colors().map(\.hexValue)
+            let window = try await show(
+                TagEditorView(database: database, tag: created), services, style: appearance.style)
+            defer { close(window) }
+            // Longer than the editor's pause before it saves a picked color.
+            try await Task.sleep(for: .seconds(1))
+            #expect(try UserColorStore(database: database).colors().map(\.hexValue) == colors)
+            #expect(try tags.tags().first { $0.tag.id == created.id }?.tag.color == tag.color)
+
+            let well = try #require(views(UIColorWell.self, in: window).first)
+            let frame = well.convert(well.bounds, to: window)
+            let image = try Bitmap(snapshot(window))
+            // 21.5 pt above the center is the outer point of a 44 pt circle, where the ring lies.
+            let isRinged = image.matches(
+                appearance.primaryText, x: Int(frame.midX * image.scale), y: Int((frame.midY - 21.5) * image.scale))
+            #expect(isRinged == tag.isMarked)
+            // Inside the well's color disc, where only the white checkmark for this blue can draw white.
+            let isChecked = image.draws("FFFFFF", in: frame.insetBy(dx: 9, dy: 9))
+            #expect(isChecked == tag.isMarked)
         }
     }
 }

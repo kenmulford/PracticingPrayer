@@ -208,6 +208,9 @@
     "Answered on This Day" : {
 
     },
+    "Anyone using this iPad can see this card." : {
+
+    },
     "Anyone using this iPhone can see this card." : {
 
     },
@@ -779,6 +782,9 @@
     "Monthly" : {
 
     },
+    "Monthly at %@" : {
+
+    },
     "Monthly on the %@ at %@" : {
 
     },
@@ -968,6 +974,9 @@
 
     },
     "Paused" : {
+
+    },
+    "Pick a future date and time for this reminder." : {
 
     },
     "Pink" : {
@@ -1393,6 +1402,9 @@
 
     },
     "Weekly" : {
+
+    },
+    "Weekly at %@" : {
 
     },
     "Weekly on %@ at %@" : {

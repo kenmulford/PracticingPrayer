@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import PrayerKit
 import Testing
+import UserNotifications
 @testable import PrayerApp
 
 private let fixtureURL = URL(fileURLWithPath: #filePath)
@@ -53,6 +54,10 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
 
 @MainActor
 @Suite struct NotificationTapHandlerTests {
+    @Test func `A reminder in the open app shows a banner, is listed and plays its sound`() {
+        #expect(NotificationTapHandler.foregroundOptions == [.banner, .list, .sound])
+    }
+
     @Test func `A tap that launches the app offers a prayer due in the last 24 hours`() async throws {
         try await withDatabase { database in
             try SchemaUpkeep.runAtLaunch(on: database)

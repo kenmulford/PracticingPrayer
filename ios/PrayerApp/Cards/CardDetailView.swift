@@ -37,7 +37,9 @@ struct CardDetailView<PrayerLink: Hashable>: View {
             // card whose collection turned Hidden in the meantime would not load into it at all.
             if let model, model.cardId == cardId {
                 // A page that was covered when the app locked closes as one on screen does.
-                if model.isSessionUnlocked, !services.confidential.isUnlocked, model.isProtected {
+                if model.isSessionUnlocked, !services.confidential.isUnlocked,
+                    ProtectedContent(services).hidesCard(cardId)
+                {
                     onClose()
                     return
                 }
@@ -236,16 +238,27 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             if isOver { model.load() }
         }
         .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
-            if !isUnlocked && model.isProtected {
-                onClose()
-            } else {
+            // A page the lock is about to close reads nothing more, so no stored name reaches it on the way out.
+            if isUnlocked || !ProtectedContent(services).hidesCard(model.cardId) {
                 model.setSessionUnlocked(isUnlocked)
+            }
+        }
+        .onChange(of: services.confidential.relockCount) {
+            let content = ProtectedContent(services)
+            if content.hidesCard(model.cardId) {
+                onClose()
+            } else if let id = prayerToDelete?.id, content.hidesPrayer(id) {
+                prayerToDelete = nil
             }
         }
         .onAppear { editors.pageAppeared(.card(model.cardId), actions: editorActions) }
         // By card and not on appearing, because another card can take over a page that stays on screen.
         .onChange(of: model.cardId, initial: true) {
-            editors.onLock(.card(model.cardId)) { if model.isProtected { onClose() } }
+            editors.onLock(.card(model.cardId)) { [services] in
+                let isHidden = ProtectedContent(services).hidesCard(model.cardId)
+                if isHidden { onClose() }
+                return isHidden
+            }
         }
         .confirmationDialog(
             Text("Delete “\(model.card?.title ?? "")”?"), isPresented: $confirmDelete, titleVisibility: .visible

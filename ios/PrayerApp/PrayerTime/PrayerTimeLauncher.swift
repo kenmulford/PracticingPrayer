@@ -43,12 +43,12 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         case .cards(let ids):
             let list = try database.cardList(filter: CardListFilter(searchText: ""), isSessionUnlocked: isSessionUnlocked)
             let cards = list.sections.flatMap(\.cards).filter { ids.contains($0.card.id) && !$0.isMasked }
-            return try activePrayers(of: cards, store: store)
+            return try activePrayers(of: cards, store: store, isSessionUnlocked: isSessionUnlocked)
         case .prayers(let ids):
             return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked).items(withIds: ids)
         case .collection(let id):
             let cards = try eligibleCards(search: "", isSessionUnlocked: isSessionUnlocked).filter { $0.boxId == id }.flatMap(\.cards)
-            return try activePrayers(of: cards, store: store)
+            return try activePrayers(of: cards, store: store, isSessionUnlocked: isSessionUnlocked)
         }
     }
 
@@ -121,8 +121,13 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         }
     }
 
-    private func activePrayers(of cards: [CardListItem], store: PrayerStore) throws -> [PrayerListItem] {
-        try cards.flatMap { try store.prayers(cardId: $0.card.id).filter { !$0.record.isAnswered } }
+    /// In the store's order, by card title and then prayer title, not the card list's.
+    private func activePrayers(
+        of cards: [CardListItem], store: PrayerStore, isSessionUnlocked: Bool
+    ) throws -> [PrayerListItem] {
+        let ids = Set(cards.map(\.card.id))
+        return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked)
+            .filter { ids.contains($0.record.prayerCardId) }
     }
 }
 

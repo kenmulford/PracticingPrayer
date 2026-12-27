@@ -120,8 +120,9 @@ private func withModel(
         }
     }
 
-    @Test func reminderSummaryWordings() {
-        let locale = Locale(identifier: "en_US")
+    @Test(arguments: [("en_US", "Mar 5", "Mar 5, 2027"), ("en_GB", "5 Mar", "5 Mar 2027")])
+    func reminderSummaryWordings(identifier: String, monthDay: String, fullDate: String) {
+        let locale = Locale(identifier: identifier)
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = locale
         let march5 = calendar.date(from: DateComponents(year: 2027, month: 3, day: 5)) ?? .now
@@ -144,8 +145,14 @@ private func withModel(
         #expect(summary(.weekly, dayOfWeek: 0) == "Weekly on Sunday at \(expectedTime)")
         #expect(summary(.daily) == "Daily at \(expectedTime)")
         #expect(summary(.monthly, dayOfMonth: 3) == "Monthly on the 3rd at \(expectedTime)")
-        #expect(summary(.yearly, dateTicks: march5.ticks) == "Yearly on 5 Mar at \(expectedTime)")
-        #expect(summary(.oneTime, dateTicks: march5.ticks) == "Once on 5 Mar 2027 at \(expectedTime)")
+        #expect(summary(.yearly, dateTicks: march5.ticks) == "Yearly on \(monthDay) at \(expectedTime)")
+        #expect(summary(.oneTime, dateTicks: march5.ticks) == "Once on \(fullDate) at \(expectedTime)")
+        for weekday in [nil, -1, 7] {
+            #expect(summary(.weekly, dayOfWeek: weekday) == "Weekly at \(expectedTime)")
+        }
+        for day in [nil, -1, 0, 32] {
+            #expect(summary(.monthly, dayOfMonth: day) == "Monthly at \(expectedTime)")
+        }
     }
 
     @Test func deleteRemovesPrayer() async throws {

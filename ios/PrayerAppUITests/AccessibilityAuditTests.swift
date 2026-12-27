@@ -408,6 +408,7 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(
             app,
             leavingOut: [
+                LeftOut(type: .dynamicType, element: "Collection", reason: "the label of a system menu picker, in the body style"),
                 LeftOut(type: .dynamicType, element: "Prayer 2", reason: "the header grows from 40.5 pt to 47.5 pt"),
                 LeftOut(
                     type: .contrast, element: "Contrast failed", detail: "SwiftUI.AccessibilityNode",

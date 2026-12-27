@@ -16,12 +16,13 @@ struct PrayerEditorView: View {
     @State private var model: PrayerEditorModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    // Optional, because a test can host the editor alone.
+    @Environment(AppServices.self) private var services: AppServices?
     @FocusState private var titleFocused: Bool
     @State private var showingDiscard = false
     @State private var showingDelete = false
 
     private let database: PrayerDatabase
-    private let isSessionUnlocked: Bool
     private let onFinish: (PrayerEditorModel.Outcome) -> Void
 
     init(
@@ -37,7 +38,6 @@ struct PrayerEditorView: View {
         model.load()
         self.model = model
         self.database = database
-        self.isSessionUnlocked = isSessionUnlocked
         self.onFinish = onFinish
     }
 
@@ -46,9 +46,7 @@ struct PrayerEditorView: View {
             Form {
                 Section {
                     NavigationLink {
-                        CardPickerView(
-                            database: database, selectedCardId: model.cardId, isSessionUnlocked: isSessionUnlocked
-                        ) { id, title in
+                        CardPickerView(database: database, selectedCardId: model.cardId) { id, title in
                             model.selectCard(id: id, title: title)
                         }
                     } label: {
@@ -58,7 +56,12 @@ struct PrayerEditorView: View {
                         }
                     }
                     .accessibilityIdentifier("PrayerEditor_Card")
-                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
+                    TextField(
+                        "Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
+                        .nameField($model.title)
+                        .accessibilityLabel("Title")
                         .focused($titleFocused)
                         .accessibilityIdentifier("PrayerEditor_Title")
                     TextField(
@@ -66,6 +69,7 @@ struct PrayerEditorView: View {
                         axis: .vertical
                     )
                         .lineLimit(3...8)
+                        .accessibilityLabel("Details")
                         .accessibilityIdentifier("PrayerEditor_Details")
                 }
                 ReminderSection(model: model)
@@ -123,9 +127,12 @@ struct PrayerEditorView: View {
                     .accessibilityIdentifier("PrayerEditor_Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                    Button(role: .confirm) {
                         Task { if await model.save() { finish(.saved) } }
+                    } label: {
+                        ConfirmSymbol()
                     }
+                    .accessibilityLabel("Save")
                     .disabled(!model.canSave)
                     .accessibilityIdentifier("PrayerEditor_Confirm")
                 }
@@ -144,9 +151,20 @@ struct PrayerEditorView: View {
         } message: {
             Text(model.alert ?? "")
         }
+        .alert("Reminder", isPresented: $model.showsPastReminderAlert) {
+            Button("OK") {}
+        } message: {
+            Text("Pick a future date and time for this reminder.")
+        }
         .onAppear { if model.isNew { titleFocused = true } }
         .task { await model.refreshAuthorization() }
         .onChange(of: model.tagIds) { model.loadTags() }
+        .onChange(of: services?.confidential.relockCount) {
+            guard model.isClosedByLock(ProtectedContent(database: database)) else { return }
+            showingDiscard = false
+            showingDelete = false
+            dismiss()
+        }
     }
 
     @ViewBuilder
