@@ -9,12 +9,14 @@ description: >-
   `run-as` / signature-mismatch problems — even if the user just says "get the
   app running on the emulator", "rebuild and install", "run the UI tests", or
   "grab some screenshots". It encodes the canonical `dotnet build` targets plus
-  the field-proven gotchas (Git Bash adb path mangling, no-op incremental
-  builds, Release-breaks-seeding, never-uninstall-FastDev) that otherwise cost
+  the field-proven gotchas (no-op incremental builds,
+  Release-breaks-seeding, never-uninstall-FastDev) that otherwise cost
   an hour of wheel-spinning each time.
 ---
 
 # MAUI on Android Emulator — build, deploy, run, test, screenshot
+
+> Commands are for the Mac. Set `ANDROID_HOME`, `JAVA_HOME` and `PATH` first, from the environment section of [`prayer-app-e2e-run`](../prayer-app-e2e-run/SKILL.md), and use that skill to run the suite.
 
 A reusable runbook for getting a .NET MAUI app onto an Android emulator and
 keeping it there reliably. It is **project-agnostic** — substitute the
@@ -27,7 +29,7 @@ the last section.
 | `<TFM>` | Android target framework | `net10.0-android` |
 | `<APP_ID>` | application id / package | `com.multithreadedllc.prayercards` |
 | `<MAIN_ACTIVITY>` | launch activity | `crc6425c6d21f3599989c.MainActivity` |
-| `<AVD_NAME>` | emulator AVD | `pixel_9_-_api_36_0` (override via `ANDROID_AVD`; the Mac's AVD is `pp_api36`) |
+| `<AVD_NAME>` | emulator AVD | `pp_api36` |
 | `<UITESTS>` | UI test project dir | `PrayerApp.UITests/` |
 
 ## When to use
@@ -45,7 +47,7 @@ in one step. **Prefer them over hand-rolled `adb install`** — they keep the
 on-device signature consistent and handle Fast Deployment for you, which is
 exactly what hand-rolled installs get wrong.
 
-```powershell
+```bash
 # Build + deploy + LAUNCH on the running emulator (the everyday "run it" command)
 dotnet build <CSPROJ> -t:Run -f <TFM>
 
@@ -56,7 +58,7 @@ dotnet build <CSPROJ> -t:Install -f <TFM>
 Reach for a **standalone APK + `adb install`** only when you genuinely need the
 APK as an artifact (CI, sharing, multi-device screenshot runs):
 
-```powershell
+```bash
 dotnet build <CSPROJ> -f <TFM> -c Debug -p:EmbedAssembliesIntoApk=true
 # APK: <CSPROJ_DIR>/bin/Debug/<TFM>/<APP_ID>-Signed.apk
 adb install -r <path-to>/<APP_ID>-Signed.apk
@@ -76,15 +78,14 @@ adb install -r <path-to>/<APP_ID>-Signed.apk
 - **Android SDK** with `platform-tools` (for `adb`) **on PATH**; a created **AVD**
 - **JDK 17+** (required by Appium's UiAutomator2 driver)
 - **For UI tests:** Node 18+, `npm i -g appium`, `appium driver install uiautomator2`
-- `adb` must be on PATH; the **emulator binary usually is not** — launch via the full path:
-  `& "$env:ANDROID_HOME\emulator\emulator.exe" -list-avds` then `... -avd <AVD_NAME>`
+- `adb` and `emulator` must be on PATH: `emulator -list-avds` then `... -avd <AVD_NAME>`
 
 ## Workflow A — run / iterate the app
 
-```powershell
+```bash
 # 1. Emulator up? (start it if `adb devices` shows nothing)
 adb devices
-& "$env:ANDROID_HOME\emulator\emulator.exe" -avd <AVD_NAME>   # if needed; wait for boot
+emulator -avd <AVD_NAME>   # if needed; wait for boot
 
 # 2. Build + deploy + launch
 dotnet build <CSPROJ> -t:Run -f <TFM>
@@ -100,12 +101,12 @@ The test project attaches to an **already-installed** app (`noReset: true`),
 so deploy is a *separate* step from the test run. If the harness seeds the DB
 via `run-as`, the install **must be Debug**.
 
-```powershell
+```bash
 # 1. Emulator running + Appium server running (separate terminal: `appium`)
 # 2. Deploy a debuggable build
 dotnet build <CSPROJ> -t:Install -f <TFM> -c Debug
 # 3. Run the suite (filter to keep runs short)
-dotnet test <UITESTS> --filter "Section=9-Settings"
+UITEST_PLATFORM=android dotnet test <UITESTS> --filter "Section=9-Settings"
 ```
 
 For a **full** suite (often >5 min): don't run it inline and watch — hand the
@@ -114,25 +115,20 @@ Inline long runs flood the transcript and you can't react mid-run.
 
 ## Workflow C — capture screenshots (prove a feature renders)
 
-**Use the bundled script — do not hand-roll this.**
-`scripts/capture-android-screenshots.ps1` runs the whole pipeline in one
-command: heal adb *only if the device is offline* → reuse (or boot) the
-emulator + Appium → build & install Debug → run a named screenshot-capture
-test → collect the PNGs it produced into an output folder.
+Deploy once, then run one capture test against the running emulator and Appium
+server:
 
-```powershell
-./.claude/skills/maui-android-emulator/scripts/capture-android-screenshots.ps1 `
-  -Filter "FullyQualifiedName~<YourCaptureTest>" `
-  -OutDir "screenshots/<feature>"
+```bash
+dotnet build PrayerApp/PrayerApp.csproj -t:Install -f net10.0-android -c Debug
+UITEST_PLATFORM=android dotnet test PrayerApp.UITests/ --filter "FullyQualifiedName~<YourCaptureTest>"
 ```
 
-It expects a **capture test** in the suite: a `[Fact]` that resets UI state,
+The filter names a **capture test** in the suite: a `[Fact]` that resets UI state,
 navigates to each target screen with the project's UI-test helpers, and calls
 the project's screenshot helper (e.g. a `CaptureDiagnostics(reason)` that writes
 a PNG to a temp dir and returns the path). This repo has no capture test at
 present, so write one for the feature. A *warm* build+install is ~15–30s; the capture
-is one Appium session. This is the proven path — validated end-to-end (16s
-build, three states captured) after a full day of hand-rolling failed.
+is one Appium session.
 
 For the store-screenshot matrix (seed data, dark mode, device sizes, cropping)
 see **`references/screenshots.md`**. Two load-bearing rules there: **capture with
@@ -194,20 +190,15 @@ before improvising.
 > `obj/`, so the *next* build hangs for minutes at `aapt2`. Running two builds
 > at once makes the device go `offline` at the install step (`XAFD7000`). Hard-
 > resetting a *healthy* adb knocks the emulator transport offline. **The
-> discipline:** start **one** build (use the bundled script), and **let it
+> discipline:** start **one** build, and **let it
 > finish** — runners auto-background build-length commands, so wait for the
 > completion signal; do **not** poll-then-kill. If a build looks stuck, check
 > CPU before killing: a real build burns CPU continuously; ~0.5 CPU-sec over
 > several minutes is genuinely hung (almost always corrupted `obj/` — clear it
 > and rebuild once), but a quiet stretch during packaging is normal.
 
-1. **Use PowerShell for `adb`, not Git Bash.** MSYS rewrites device-side POSIX
-   paths — `adb push x /data/local/tmp/y` or `adb shell run-as <id> cp …
-   files/…` gets its `/data/...` argument mangled into a Windows path like
-   `C:/Program Files/Git/...`, so the push/copy silently hits the wrong place
-   or errors. Run `adb` from PowerShell, or disable translation per-command
-   (`MSYS_NO_PATHCONV=1 adb shell …`, or double the leading slash:
-   `//data/local/tmp/…`). This is the #1 cause of "the deploy/seed is wedged."
+1. **Set `UITEST_PLATFORM=android` for Android tests.** On macOS the suite
+   targets iOS by default, so without it the Android run drives the simulator.
 
 2. **Don't drive emulator/build/deploy/test from a *background* agent.**
    Background subagents auto-deny any tool call that would otherwise prompt for
@@ -275,14 +266,13 @@ before improvising.
     dead emulator. Fix: `adb reconnect offline`, then re-check `adb devices`
     shows `device` and `adb shell getprop sys.boot_completed` returns `1`. Do
     **not** hard-reset a *healthy* adb to "fix" this — killing a working adb is
-    what causes the offline. The bundled script resets adb only when the device
-    is not already online.
+    what causes the offline.
 
-14. **Orphaned `adb.exe` clients wedge installs.** Each `adb` invocation spawns
-    a client that should exit immediately; path-mangled retries or killed ops
+14. **Orphaned `adb` clients wedge installs.** Each `adb` invocation spawns
+    a client that should exit immediately; killed ops
     leave them hung, and they pile up (seen: 100+). A jammed daemon then hangs
-    every install/deploy. Healthy is ~1–2 `adb.exe`. Recover with
-    `Get-Process adb | Stop-Process -Force; adb start-server`.
+    every install/deploy. Healthy is ~1–2 `adb`. Recover with
+    `pkill -x adb; adb start-server`.
 
 15. **Cold vs warm build time.** A build after clearing `obj/` is a *full*
     rebuild — ~5–7 min for MAUI Android, and that's normal, not a hang. Once
@@ -293,19 +283,18 @@ before improvising.
 
 | Symptom | Cause → Fix |
 |---|---|
-| `adb: command not found` | platform-tools not on PATH → add `$ANDROID_HOME\platform-tools` |
-| `emulator: command not found` | emulator not on PATH → use `& "$env:ANDROID_HOME\emulator\emulator.exe"` |
+| `adb: command not found` | platform-tools not on PATH → add `$ANDROID_HOME/platform-tools` |
+| `emulator: command not found` | emulator not on PATH → add `$ANDROID_HOME/emulator` |
 | Build "succeeds" in ~1s, app unchanged | incremental no-op → verify APK mtime; clear `bin/`+`obj/` and rebuild |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | config/signature mismatch → `dotnet build -t:Install`, or uninstall (embedded APKs only) |
 | App `SIGABRT`s right after an `adb install` | FastDev APK installed standalone, or uninstalled+reinstalled a FastDev app → rebuild with `-p:EmbedAssembliesIntoApk=true`, or `-t:Install` |
 | `run-as … cp … failed` during seeding | Release build → rebuild `-c Debug` |
-| `adb push`/`run-as` path looks Windows-y / wrong | Git Bash path mangling → run from PowerShell or `MSYS_NO_PATHCONV=1` |
 | `Couldn't find app` (Appium) | app not installed → `dotnet build -t:Install` first |
 | Pushed seed/file but app can't read it | ownership flipped to root → `adb shell chown` to app UID:GID |
 | Whole deploy/seed "hangs" with no output | likely a background agent auto-denying a prompt → run interactively |
 | `XAFD7000 … device offline` at install | adb transport degraded (concurrent build / adb churn) → `adb reconnect offline`; verify `adb devices`=`device` + `getprop sys.boot_completed`=`1`; don't reset a healthy adb |
 | Build hangs at `aapt2` (alive, ~0 CPU) for minutes | corrupted `obj/` from a killed build → clear `obj/<Config>/<TFM>`+`bin/...` and rebuild once |
-| 100+ `adb.exe` processes; installs hang | orphaned hung adb clients → `Get-Process adb \| Stop-Process -Force; adb start-server` |
+| 100+ `adb` processes; installs hang | orphaned hung adb clients → `pkill -x adb; adb start-server` |
 | Build runs ~5–7 min | normal **cold** rebuild after clearing `obj/`; warm is ~15–30s — not a hang |
 
 ## This repo's concrete values
@@ -313,13 +302,10 @@ before improvising.
 - App project: `PrayerApp/PrayerApp.csproj` · TFM `net10.0-android` · package
   `com.multithreadedllc.prayercards` · activity
   `crc6425c6d21f3599989c.MainActivity`
-- AVD default `pixel_9_-_api_36_0` (override `ANDROID_AVD`; the Mac uses
-  `pp_api36`); Appium at
+- AVD `pp_api36`; Appium at
   `http://127.0.0.1:4723` (override `APPIUM_SERVER_URL`)
 - UI tests in `PrayerApp.UITests/` seed the DB via `run-as` (so **build
   Debug**); they attach to the installed app (`noReset: true`). Sections and
   helpers are documented in the project's `prayer-app-ui-testing` skill and
   `docs/RUNNING_UITESTS.md`.
-- `run-uitests.ps1` (Windows) builds `-c Debug -t:Install` by default, which the
-  `run-as` seed needs; `-Configuration Release` breaks seeding.
 - Android screenshot runbook with seed data: `docs/plans/UX-22-android-screenshots.md`.

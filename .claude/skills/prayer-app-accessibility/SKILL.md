@@ -1,7 +1,7 @@
 ---
 name: prayer-app-accessibility
 description: >
-  Use when adding or modifying accessibility support in PrayerApp — screen reader announcements,
+  MAUI app only (PrayerApp/, not ios/). Use when adding or modifying accessibility support in PrayerApp — screen reader announcements,
   SemanticProperties, AutomationProperties visibility control, IAccessibilityService, heading
   levels, AutomationId naming, suppress-on-load guards, or dynamic Description bindings.
   Covers TalkBack (Android) and VoiceOver (iOS).

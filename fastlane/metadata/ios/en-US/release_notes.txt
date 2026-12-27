@@ -1,1 +1,11 @@
-iPad now rotates to landscape. iPhone stays in portrait, and Prayer Time still opens in landscape on both. On iPad, PIN and passphrase prompts stay above the keyboard.
+Practicing Prayer has been rebuilt for iPhone and iPad. Your cards, prayers, tags, reminders, settings and PIN stay as they are when you update.
+
+- Prayer Time shows your prayers as a stack of index cards, one card at a time.
+- Home shows how many prayers are unanswered and which ones have waited a while.
+- Cards open by collection, and each card shows its prayers and when you last prayed.
+- iPad and iPhone Duo show your list beside the open page.
+- Backups are checked before a restore, and your current data is kept if a restore fails.
+- Locked and hidden cards and collections stay private until you unlock them.
+- Better support for VoiceOver, Voice Control, larger text and higher contrast.
+
+This version needs iOS 26 or iPadOS 26.

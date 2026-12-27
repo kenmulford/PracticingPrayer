@@ -2,11 +2,11 @@
   "integrationBranch": "dev",
   "protectedBranch": "master",
   "parallel": true,
-  "sourceGlobs": ["PrayerApp/**", "PrayerApp.Tests/**", "PrayerApp.UITests/**"],
-  "uiSurfaceGlobs": ["PrayerApp/**/*.xaml"],
-  "unitTestCmd": "dotnet test PrayerApp.Tests/PrayerApp.Tests.csproj",
+  "integrationGranularity": "milestone",
+  "sourceGlobs": ["PrayerApp/**", "PrayerApp.Tests/**", "PrayerApp.UITests/**", "ios/**"],
+  "uiSurfaceGlobs": ["PrayerApp/**/*.xaml", "ios/PrayerApp/**/*.swift"],
+  "unitTestCmd": "bash scripts/unit-tests.sh",
   "e2eTestCmd": "pwsh ./run-uitests.ps1",
-  "implementerAgent": "milestone-driver:implementer",
   "domainSkills": [
     "maui-skills:*",
     "maui-current-apis",
@@ -34,6 +34,6 @@
     "accessibility-sufficient-contrast-specialist",
     "xctrace"
   ],
-  "nonNegotiables": ["MAUI .NET 10 + Community Toolkit"],
+  "nonNegotiables": ["The Android app is MAUI .NET 10 + Community Toolkit. The iOS app is native Swift under ios/.", "The iOS app is Swift 6 with complete concurrency checking, minimum iOS 26.0.", "PrayerKit never imports SwiftUI."],
   "e2eEnv": { "endpoint": "127.0.0.1:4723", "device": "Android emulator (AVD)" }
 }

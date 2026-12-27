@@ -1,6 +1,6 @@
 ---
 name: prayer-app-unit-testing
-description: Use when writing, fixing, or extending xUnit tests in PrayerApp.Tests — adding Compile Include entries, wiring IMessenger/WeakReferenceMessenger fixtures, setting up SetDBService for Active Record models, constructing ViewModels or Services under test, running dotnet test (xUnit 2 on VSTest), or following TDD-first workflow for new behavior.
+description: MAUI app only (PrayerApp/, not ios/). Use when writing, fixing, or extending xUnit tests in PrayerApp.Tests — adding Compile Include entries, wiring IMessenger/WeakReferenceMessenger fixtures, setting up SetDBService for Active Record models, constructing ViewModels or Services under test, running dotnet test (xUnit 2 on VSTest), or following TDD-first workflow for new behavior.
 ---
 
 # PrayerApp Unit Testing

@@ -1,6 +1,7 @@
 ---
 name: prayer-app-services
-description: Use when creating or modifying PrayerApp services, resolving cross-service dependencies, understanding cache patterns, IMessenger message-bus publishing, or auditing DI registration. Covers service constructors, public API return types, in-flight task coalescing, publishMessage cascade pattern, and three undocumented platform services (IShareService, IOrientationService, IColorPickerService). Keywords: IMessenger, WeakReferenceMessenger, PrayerChangedMessage, BulkChangedMessage, in-flight coalescing, publishMessage, IShareService, IOrientationService, IColorPickerService.
+description: >
+  MAUI app only (PrayerApp/, not ios/). Use when creating or modifying PrayerApp services, resolving cross-service dependencies, understanding cache patterns, IMessenger message-bus publishing, or auditing DI registration. Covers service constructors, public API return types, in-flight task coalescing, publishMessage cascade pattern, and three undocumented platform services (IShareService, IOrientationService, IColorPickerService). Keywords: IMessenger, WeakReferenceMessenger, PrayerChangedMessage, BulkChangedMessage, in-flight coalescing, publishMessage, IShareService, IOrientationService, IColorPickerService.
 ---
 
 # PrayerApp Service Layer

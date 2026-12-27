@@ -2,6 +2,28 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## v2.0.0 - Native iPhone and iPad app
+
+**Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over 1.7.2 and keeps the person's data. Android stays on the .NET MAUI app.
+
+| Area | What |
+|---|---|
+| Home and Cards | Cards open by collection and are drawn as index cards. iPad and an open iPhone Duo show the list beside the open page |
+| Prayer Time | A session moves through a stack of index cards, by scope, tag or collection |
+| Prayers and Tags | Each tag has a ringed dot in its color and opens to its prayers |
+| Privacy | Locked and Hidden cards and collections ask for Face ID or the PIN on every screen |
+| Backup and restore | A backup is checked on a separate copy before the current data is replaced, and a failed restore puts the current data back |
+| Share and import | Links, `.prayercard` files, the share extension, Shortcuts and the clipboard open the same Confirm Import page |
+| Reminders | Monthly reminders for day 29, 30 or 31 fire on the last day of shorter months |
+| Accessibility | VoiceOver announcements, Voice Control names, layouts for the largest text sizes, and shapes beside color |
+
+### Consumer notes (upgrading from 1.7.2)
+
+- The minimum is iOS 26.0 and iPadOS 26.0.
+- Android is unchanged.
+- **No schema changes** to the app database.
+- The update keeps the data, PIN, settings and finished onboarding.
+
 ## v1.7.2 - Android Play Console fixes and iPad rotation
 
 **Theme:** Android builds now shrink and optimize their code with R8. On Android 15 and later, Material Components no longer reach the deprecated bar-color APIs Play Console flags. Pages keep content clear of the system bars, keyboard, and display cutouts. Tablets request rotation and phones stay portrait.
