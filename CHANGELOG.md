@@ -4,7 +4,7 @@ Release notes for Practicing Prayer, newest first.
 
 ## v2.0.0 - Native iPhone and iPad app
 
-**Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over 1.7.0, the last iOS version on the App Store, and keeps the person's data. Android stays on the .NET MAUI app.
+**Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over 1.7.2 and keeps the person's data. Android stays on the .NET MAUI app.
 
 | Area | What |
 |---|---|
@@ -17,11 +17,10 @@ Release notes for Practicing Prayer, newest first.
 | Reminders | Monthly reminders for day 29, 30 or 31 fire on the last day of shorter months |
 | Accessibility | VoiceOver announcements, Voice Control names, layouts for the largest text sizes, and shapes beside color |
 
-### Consumer notes (upgrading from 1.7.0 on iOS)
+### Consumer notes (upgrading from 1.7.2)
 
 - The minimum is iOS 26.0 and iPadOS 26.0.
 - Android is unchanged.
-- iPad now rotates on every page. 1.7.0 stayed in portrait outside Prayer Time.
 - **No schema changes** to the app database.
 - The update keeps the data, PIN, settings and finished onboarding.
 
