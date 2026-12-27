@@ -201,4 +201,34 @@ private struct Bitmap {
             }
         }
     }
+
+    @Test(arguments: [("#0000FF", true), ("#2e5a9a", false)], Appearance.allCases)
+    fileprivate func `The color well is marked only for a color outside the choices, and saves no swatch`(
+        tag: (color: String, isMarked: Bool), appearance: Appearance
+    ) async throws {
+        try await withTemporaryServices(reminderCenter: StubReminderCenter()) { services in
+            let database = services.database
+            let tags = TagStore(database: database)
+            let created = try tags.createTag(name: "Blue", color: tag.color, now: .now)
+            let colors = try UserColorStore(database: database).colors().map(\.hexValue)
+            let window = try await show(
+                TagEditorView(database: database, tag: created), services, style: appearance.style)
+            defer { close(window) }
+            // Longer than the editor's pause before it saves a picked color.
+            try await Task.sleep(for: .seconds(1))
+            #expect(try UserColorStore(database: database).colors().map(\.hexValue) == colors)
+            #expect(try tags.tags().first { $0.tag.id == created.id }?.tag.color == tag.color)
+
+            let well = try #require(views(UIColorWell.self, in: window).first)
+            let frame = well.convert(well.bounds, to: window)
+            let image = try Bitmap(snapshot(window))
+            // 21.5 pt above the center is the outer point of a 44 pt circle, where the ring lies.
+            let isRinged = image.matches(
+                appearance.primaryText, x: Int(frame.midX * image.scale), y: Int((frame.midY - 21.5) * image.scale))
+            #expect(isRinged == tag.isMarked)
+            // Inside the well's color disc, where only the white checkmark for this blue can draw white.
+            let isChecked = image.draws("FFFFFF", in: frame.insetBy(dx: 9, dy: 9))
+            #expect(isChecked == tag.isMarked)
+        }
+    }
 }

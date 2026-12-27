@@ -49,16 +49,70 @@ private func fixtureTags(_ database: PrayerDatabase) throws -> (urgent: PrayerTa
         }
     }
 
-    @Test func offPaletteTagKeepsColor() async throws {
+    @Test(arguments: ["#0000FF", "#0000ff"])
+    func offPaletteTagKeepsColor(color: String) async throws {
+        try await withDatabase { database in
+            let id = try fixtureTags(database).urgent.id
+            try TagStore(database: database).recolorTag(id: id, to: color, now: .now)
+            let urgent = try fixtureTags(database).urgent
+            let model = TagEditorModel(database: database, tag: urgent)
+            #expect(model.selectedHex == color)
+            #expect(model.offChoiceHex == color)
+            #expect(!model.isDirty)
+            #expect(model.swatches.count == 8)
+            model.name = "Urgent Now"
+            #expect(model.save())
+            let saved = try TagStore(database: database).tags().first { $0.tag.id == id }?.tag
+            #expect(saved?.name == "Urgent Now")
+            #expect(saved?.color == color)
+        }
+    }
+
+    @Test func `A failed save keeps the color outside the choices`() async throws {
         try await withDatabase { database in
             let (urgent, _) = try fixtureTags(database)
             let model = TagEditorModel(database: database, tag: urgent)
-            #expect(model.selectedHex == nil)
-            model.name = "Urgent Now"
-            #expect(model.save())
-            let saved = try TagStore(database: database).tags().first { $0.tag.id == urgent.id }?.tag
-            #expect(saved?.name == "Urgent Now")
-            #expect(saved?.color == "#FF0000")
+            model.name = "Family"
+            #expect(!model.save())
+            #expect(model.alert == .duplicateName("Family"))
+            #expect(model.offChoiceHex == "#FF0000")
+        }
+    }
+
+    @Test func `Choosing a swatch or a custom color leaves the color outside the choices`() async throws {
+        try await withDatabase { database in
+            let (urgent, _) = try fixtureTags(database)
+            let swatched = TagEditorModel(database: database, tag: urgent)
+            swatched.selectedHex = UserColorStore.defaultPaletteHexValues[0]
+            #expect(swatched.offChoiceHex == nil)
+            #expect(swatched.isDirty)
+            let custom = TagEditorModel(database: database, tag: urgent)
+            custom.addCustomColor(hex: "#123456")
+            #expect(custom.selectedHex == "#123456")
+            #expect(custom.offChoiceHex == nil)
+            #expect(custom.isDirty)
+        }
+    }
+
+    @Test(arguments: [
+        ("#2E5A9A", "#2E5A9A"), ("#2e5a9a", "#2E5A9A"), (nil, nil), ("", nil), ("blue", nil), ("#12345", nil),
+    ] as [(String?, String?)])
+    func `A choice, no color and an unreadable color are not outside the choices`(
+        color: String?, selected: String?
+    ) async throws {
+        try await withDatabase { database in
+            let tag = PrayerTagRecord(
+                id: 9999, name: "Edge", color: color, isSystem: false, createdAtTicks: 1, updatedAtTicks: 1)
+            let model = TagEditorModel(database: database, tag: tag)
+            #expect(model.selectedHex == selected)
+            #expect(model.offChoiceHex == nil)
+            #expect(!model.isDirty)
+        }
+    }
+
+    @Test func `A new tag has no color outside the choices`() async throws {
+        try await withDatabase { database in
+            #expect(TagEditorModel(database: database, tag: nil).offChoiceHex == nil)
         }
     }
 

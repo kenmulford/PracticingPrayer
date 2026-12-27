@@ -20,10 +20,14 @@ final class TagEditorTests: XCTestCase {
         "INSERT INTO PrayerTag (Name, Color, CreatedAt, UpdatedAt, IsSystem) VALUES ('\(name)', '\(color)', 1, 1, 0)"
     }
 
-    private func launch(database: URL) -> XCUIApplication {
+    private func insertColor(_ hex: String) -> String {
+        "INSERT INTO UserColor (HexValue, IsDefault, CreatedAt) VALUES ('\(hex)', 0, 1)"
+    }
+
+    private func launch(database: URL, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = database.path
-        app.launchArguments = ["-ResetTips", "-CollectionsBannerDismissed", "YES"]
+        app.launchArguments = ["-ResetTips", "-CollectionsBannerDismissed", "YES"] + arguments
         app.launch()
         let tab = app.tabBars.buttons["Tags"].exists ? app.tabBars.buttons["Tags"] : app.buttons["Tags"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "Tags tab missing")
@@ -89,6 +93,76 @@ final class TagEditorTests: XCTestCase {
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         discard.tap()
         XCTAssertTrue(app.textFields["TagEditor_Name"].waitForNonExistence(timeout: 5))
+    }
+
+    func testLongPressDeletesOneCustomColor() throws {
+        try deleteOneCustomColorByLongPress()
+    }
+
+    func testLongPressDeletesOneCustomColorAtTheLargestTextSize() throws {
+        try deleteOneCustomColorByLongPress(arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+    }
+
+    private func deleteOneCustomColorByLongPress(arguments: [String] = []) throws {
+        let database = try prepareDatabase(["#123456", "#00AA00", "#AA00AA"].map(insertColor))
+        let app = launch(database: database, arguments: arguments)
+        _ = openNewTag(app)
+        let red = app.buttons["TagEditor_Swatch_B84040"].firstMatch
+        let pressed = app.buttons["TagEditor_Swatch_00AA00"].firstMatch
+        XCTAssertTrue(red.waitForExistence(timeout: 5))
+
+        let framesBeforeBuiltIn = app.collectionViewFrames()
+        red.press(forDuration: 1.0)
+        XCTAssertNil(app.openedMenuCollectionView(excluding: framesBeforeBuiltIn, timeout: 2))
+        XCTAssertFalse(app.buttons["Delete Color"].exists)
+
+        // One column at the largest sizes puts the custom swatches below the fold.
+        for _ in 0..<5 where !pressed.isHittable { app.swipeUp() }
+        XCTAssertGreaterThanOrEqual(pressed.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(pressed.frame.height, 44)
+        let framesBefore = app.collectionViewFrames()
+        pressed.press(forDuration: 1.0)
+        let menu = try XCTUnwrap(app.openedMenuCollectionView(excluding: framesBefore), "Swatch menu did not open")
+        XCTAssertFalse(pressed.isSelected)
+        menu.cells.firstMatch.tap()
+        let confirm = app.popovers.buttons["Delete Color"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+
+        XCTAssertTrue(pressed.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["TagEditor_Swatch_123456"].exists)
+        XCTAssertTrue(app.buttons["TagEditor_Swatch_AA00AA"].exists)
+    }
+
+    func testColorOutsideTheChoicesSelectsTheCustomWell() throws {
+        let app = launch(database: try prepareDatabase([insertTag("Tag EditorTestsBlue", "#0000FF")]))
+        let target = row(app, "Tag EditorTestsBlue")
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        target.swipeLeft()
+        app.buttons["Edit"].firstMatch.tap()
+        let well = app.descendants(matching: .any).matching(identifier: "TagEditor_Custom").firstMatch
+        XCTAssertTrue(well.waitForExistence(timeout: 5))
+        XCTAssertEqual(well.label, "Custom")
+        XCTAssertTrue(well.isSelected)
+        let swatches = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'TagEditor_Swatch_'"))
+        let selected = swatches.matching(NSPredicate(format: "selected == true"))
+        XCTAssertEqual(selected.count, 0)
+
+        // Longer than the editor's 600 ms pause before it saves a picked color.
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(swatches.count, 8)
+        app.buttons["TagEditor_Cancel"].firstMatch.tap()
+        XCTAssertTrue(well.waitForNonExistence(timeout: 5), "An unchanged sheet closes at once")
+
+        target.swipeLeft()
+        app.buttons["Edit"].firstMatch.tap()
+        let red = app.buttons["TagEditor_Swatch_B84040"].firstMatch
+        XCTAssertTrue(red.waitForExistence(timeout: 5))
+        red.tap()
+        XCTAssertTrue(red.isSelected)
+        XCTAssertFalse(well.isSelected)
     }
 
     func testSwipeEditRenames() throws {

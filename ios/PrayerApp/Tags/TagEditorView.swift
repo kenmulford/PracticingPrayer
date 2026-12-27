@@ -7,14 +7,17 @@ struct TagEditorView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingDiscard = false
     @State private var showingDelete = false
-    @State private var pickedColor = Color.accentColor
+    @State private var pickedColor: Color
     @State private var pickedHex: String?
     @State private var failureTitle: LocalizedStringKey = "Couldn't Save"
 
     private let name: String
 
     init(database: PrayerDatabase, tag: PrayerTagRecord?) {
-        self.model = TagEditorModel(database: database, tag: tag)
+        let model = TagEditorModel(database: database, tag: tag)
+        self.model = model
+        // Set here and not through pickedHex, so showing the tag's color saves no swatch.
+        self.pickedColor = model.offChoiceHex.flatMap { Color(hex: $0) } ?? .accentColor
         self.name = tag?.name ?? ""
     }
 
@@ -34,6 +37,13 @@ struct TagEditorView: View {
                         ColorPicker("Custom", selection: $pickedColor, supportsOpacity: false)
                             .labelsHidden()
                             .frame(width: 44, height: 44)
+                            .overlay {
+                                if let hex = model.offChoiceHex { wellMark(hex) }
+                            }
+                            // The system's well reads as "Color" and drops added traits unless it is one element.
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("Custom")
+                            .accessibilityAddTraits(model.offChoiceHex == nil ? .isButton : [.isButton, .isSelected])
                             .accessibilityIdentifier("TagEditor_Custom")
                     }
                 } header: {
@@ -122,36 +132,65 @@ struct TagEditorView: View {
 
     private func swatchButton(_ swatch: TagEditorModel.Swatch) -> some View {
         let selected = swatch.hex.caseInsensitiveCompare(model.selectedHex ?? "") == .orderedSame
-        return Button { model.selectedHex = swatch.hex } label: {
-            Circle()
-                .fill(Color.tag(swatch.hex))
-                .frame(width: 44, height: 44)
-                .overlay {
-                    Circle().strokeBorder(
-                        selected ? Color.primary : Color(.secondaryText), lineWidth: selected ? 3 : 1)
-                }
-                .overlay {
-                    if selected {
-                        // Past this size the glyph leaves the swatch and loses its contrast.
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(
-                                PrayerDetailModel.prefersDarkText(onTagHex: swatch.hex) ? Color.black : Color.white
-                            )
-                            .fontWeight(.bold)
-                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    }
-                }
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(model.label(for: swatch))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("TagEditor_Swatch_\(swatch.hex.replacingOccurrences(of: "#", with: ""))")
-        .contextMenu {
-            if !swatch.isDefault {
+        return swatchControl(swatch, selected: selected)
+            .buttonStyle(.plain)
+            .accessibilityLabel(model.label(for: swatch))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("TagEditor_Swatch_\(swatch.hex.replacingOccurrences(of: "#", with: ""))")
+    }
+
+    @ViewBuilder
+    private func swatchControl(_ swatch: TagEditorModel.Swatch, selected: Bool) -> some View {
+        if swatch.isDefault {
+            Button { model.selectedHex = swatch.hex } label: { swatchFace(swatch, selected: selected) }
+        } else {
+            // Not `.contextMenu`: a form row takes one for all its views, so only a control's own menu is per swatch.
+            Menu {
                 Button("Delete Color", role: .destructive) { model.pendingColorDelete = swatch }
+            } label: {
+                swatchFace(swatch, selected: selected)
+            } primaryAction: {
+                model.selectedHex = swatch.hex
             }
+            // VoiceOver is not offered a menu's items behind a primary action.
+            .accessibilityAction(named: "Delete Color") { model.pendingColorDelete = swatch }
         }
+    }
+
+    private func swatchFace(_ swatch: TagEditorModel.Swatch, selected: Bool) -> some View {
+        Circle()
+            .fill(Color.tag(swatch.hex))
+            .frame(width: 44, height: 44)
+            .overlay {
+                Circle().strokeBorder(
+                    selected ? Color.primary : Color(.secondaryText), lineWidth: selected ? 3 : 1)
+            }
+            .overlay {
+                if selected {
+                    // Past this size the glyph leaves the swatch and loses its contrast.
+                    checkmark(onHex: swatch.hex)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                }
+            }
+            .contentShape(.rect)
+    }
+
+    private func wellMark(_ hex: String) -> some View {
+        ZStack {
+            Circle().strokeBorder(Color.primary, lineWidth: 3)
+            // The well's color disc is 18 pt across, so the glyph stops growing at the default text size.
+            checkmark(onHex: hex)
+                .font(.caption2)
+                .dynamicTypeSize(...DynamicTypeSize.large)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func checkmark(onHex hex: String) -> some View {
+        Image(systemName: "checkmark")
+            .foregroundStyle(PrayerDetailModel.prefersDarkText(onTagHex: hex) ? Color.black : Color.white)
+            .fontWeight(.bold)
     }
 
     private var colorDeleteBinding: Binding<Bool> {
