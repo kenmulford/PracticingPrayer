@@ -77,6 +77,7 @@ struct ScopeOptionRow: View {
                     Text(option.activeCount, format: .number)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .accessibilityLabel(TagRow.countText(option.activeCount))
                 }
                 if isSelected {
                     Image(systemName: "checkmark")

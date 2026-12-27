@@ -872,6 +872,7 @@ private struct CollectionRow: View {
                 Text(section.cards.count, format: .number)
                     .monospacedDigit()
                     .secondaryRowStyle()
+                    .accessibilityLabel(HomeModel.countText(section.cards.count, of: .cards))
             }
         }
         .contentShape(Rectangle())

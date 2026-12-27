@@ -30,6 +30,7 @@ struct TagRow: View {
                 Text(summary.prayerCount, format: .number)
                     .secondaryRowStyle()
                     .monospacedDigit()
+                    .accessibilityLabel(Self.countText(summary.prayerCount))
             }
         }
         .accessibilityElement(children: .combine)

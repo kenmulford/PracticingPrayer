@@ -55,6 +55,7 @@ struct ChooseCardsSheet: View {
                             Text(item.activePrayerCount ?? 0, format: .number)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
+                                .accessibilityLabel(TagRow.countText(item.activePrayerCount ?? 0))
                         }
                         .accessibilityElement(children: .combine)
                     }

@@ -56,6 +56,10 @@ final class TagsTests: XCTestCase {
         let app = launch(database: database)
         let open = row(app, "Tag TagsTestsOpen")
         XCTAssertTrue(open.waitForExistence(timeout: 10))
+        let spoken = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Tag TagsTestsOpen' AND label ENDSWITH '1 prayer'"))
+            .firstMatch
+        XCTAssertTrue(spoken.exists, "row does not say \"1 prayer\"")
         open.tap()
         XCTAssertTrue(app.descendants(matching: .any)["TagPrayers_Root"].waitForExistence(timeout: 10))
     }
