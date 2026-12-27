@@ -53,6 +53,7 @@ struct CollectionsView: View {
             } actions: {
                 Button("Try Again") { reload() }
                     .stateButtonStyle()
+                    .prominentLabel()
             }
         case .success(let loaded):
             list(loaded)
