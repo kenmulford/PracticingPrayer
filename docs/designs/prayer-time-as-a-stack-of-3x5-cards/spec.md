@@ -56,7 +56,7 @@ End of the stack.
 
 ### iphone-landscape
 
-Layout B on iPhone in landscape, with Allow Landscape on.
+Layout B on iPhone in landscape, with Landscape Mode on.
 
 956 by 440 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. A prayer that does not fit goes to another face.
 
@@ -80,7 +80,7 @@ Layout B on a closed Duo in portrait.
 
 ### duo-closed-landscape
 
-Layout B on a closed Duo turned during a session, with Allow Landscape on.
+Layout B on a closed Duo turned during a session, with Landscape Mode on.
 
 678 by 466 pt. The system rail on the leading edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One card fills the rest. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
@@ -255,7 +255,7 @@ The frames fix layout and words, and the app's own pattern decides navigation.
 | Which layout ships, A or B | B, one card per screen with all its prayers (Ken, 2026-12-25). `iphone-portrait-layout-a` is not built |
 | Does an answered prayer still show when Previous brings its card back | Yes, checked and undoable, as `PrayerSession.answeredIds` keeps it today |
 | Does the prayer wording reach outside this screen | Yes, by blocker 11 of the release review, built in its own issue |
-| Does Allow Landscape govern an open Duo | No. An open Duo rotates freely, as it does today. A closed Duo rotates only during a session with the setting on (Ken, 2026-12-25) |
+| Does Landscape Mode govern an open Duo | No. An open Duo rotates freely, as it does today. A closed Duo rotates only during a session with the setting on (Ken, 2026-12-25) |
 | Order after grouping | Cards in order of first appearance in the session, prayers in their session order within a card |
 | Position text | Counts cards, as in "Card 2 of 6" (Ken, 2026-12-25). A card on several faces shows its face number beside its name |
 | Going back | Swipe right or Previous steps back one face, and works from the completion screen |
