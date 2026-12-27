@@ -1433,8 +1433,9 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
 
             let drawn = try frames.map { try words(in: image, $0) }
 
+            // "Neighbours" is hyphenated over two lines, and "street" is the last one.
             #expect(
-                drawn.contains { row in ["Collection", "Neighbours", "street"].allSatisfy(row.contains) }, "\(drawn)")
+                drawn.contains { row in ["Collection", "street"].allSatisfy(row.contains) }, "\(drawn)")
         }
     }
 

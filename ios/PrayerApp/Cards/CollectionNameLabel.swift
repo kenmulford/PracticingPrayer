@@ -25,22 +25,26 @@ struct CollectionPicker<Choices: View, Value: View>: View {
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading) {
-                // The picker keeps the word as its label, so VoiceOver reads it once, with the value.
-                Text("Collection")
-                    .accessibilityHidden(true)
-                Picker(selection: $selection) {
+            // The menu style's own label is cut once it wraps, so the menu draws the row.
+            Menu {
+                Picker("Collection", selection: $selection) {
                     choices
-                } label: {
-                    Text("Collection")
-                } currentValueLabel: {
-                    value
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .pickerStyle(.inline)
                 .labelsHidden()
-                .pickerStyle(.menu)
-                .lineLimit(nil)
+            } label: {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Collection")
+                            .foregroundStyle(Color.primary)
+                        value
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .imageScale(.small)
+                        .accessibilityHidden(true)
+                }
             }
         } else {
             Picker("Collection", selection: $selection) {
