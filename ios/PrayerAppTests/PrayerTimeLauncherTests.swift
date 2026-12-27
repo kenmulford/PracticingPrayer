@@ -80,6 +80,39 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
     }
 
+    // The card list puts loose cards before collections and favorites first, so its order is not A to Z here.
+    @Test func `Choose Cards and By Collection order cards by name and then prayers by title`() throws {
+        try withLauncher { launcher, database, cards in
+            let store = PrayerStore(database: database)
+            let box = try CollectionStore(database: database).create(name: "Order collection", now: now)
+            let zulu = try cards.create(CardDraft(title: "zulu order", boxId: box.id), now: now)
+            let mike = try cards.create(CardDraft(title: "Mike order", boxId: box.id), now: now)
+            let alpha = try cards.create(CardDraft(title: "alpha order", boxId: box.id), now: now)
+            let locked = try cards.create(
+                CardDraft(title: "bravo order", boxId: box.id, protectionMode: .lockedVisible), now: now)
+            let loose = try cards.create(CardDraft(title: "november order"), now: now)
+            try cards.setFavorite(id: zulu.id, true, now: now)
+            for card in [zulu, mike, alpha, locked, loose] {
+                for title in ["Beta", "amen"] {
+                    _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "\(title) \(card.title)"), now: now)
+                }
+            }
+            func titles(_ scope: PrayerTimeScope, isSessionUnlocked: Bool = false) throws -> [String] {
+                try launcher.items(for: scope, isSessionUnlocked: isSessionUnlocked).map(\.record.title)
+            }
+            func pairs(_ names: [String]) -> [String] {
+                names.flatMap { ["amen \($0) order", "Beta \($0) order"] }
+            }
+            let chosen = PrayerTimeScope.cards([zulu.id, mike.id, alpha.id, locked.id, loose.id])
+
+            #expect(try titles(chosen) == pairs(["alpha", "Mike", "november", "zulu"]))
+            #expect(try titles(chosen, isSessionUnlocked: true) == pairs(["alpha", "bravo", "Mike", "november", "zulu"]))
+            #expect(try titles(.collection(box.id)) == pairs(["alpha", "Mike", "zulu"]))
+            #expect(
+                try titles(.collection(box.id), isSessionUnlocked: true) == pairs(["alpha", "bravo", "Mike", "zulu"]))
+        }
+    }
+
     @Test func cardsScopeIncludesProtectedPrayersOnlyWhenUnlocked() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)

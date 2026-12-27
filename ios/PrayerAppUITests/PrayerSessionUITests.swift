@@ -161,14 +161,15 @@ final class PrayerSessionUITests: XCTestCase {
         settle { XCUIDevice.shared.hinge?.angle = 2.0 }
         expectKept("half folded, held wide")
         let middle = app.windows.firstMatch.frame.midX
-        XCTAssertLessThanOrEqual(card.frame.maxX, middle - 20, "the card crosses the fold")
+        // The card ends at the fold's gap. The fold's middle is on a pixel, which the window's middle can be half
+        // of one short of.
+        XCTAssertLessThanOrEqual(card.frame.maxX, middle - 20 + 1 / 3, "the card crosses the fold")
         XCTAssertLessThanOrEqual(title.frame.maxX, middle - 20, "the count crosses the fold")
 
         settle { XCUIDevice.shared.orientation = .landscapeLeft }
         expectKept("half folded, held tall")
         let across = app.windows.firstMatch.frame.midY
         let previous = app.buttons["Previous"]
-        // The fold's middle is on a pixel, which the window's middle here is half of one short of.
         XCTAssertLessThanOrEqual(card.frame.maxY, across - 20 + 1 / 3, "the card crosses the fold")
         XCTAssertGreaterThanOrEqual(previous.frame.minY, across + 20, "Previous is not below the fold")
         XCTAssertGreaterThanOrEqual(next.frame.minY, across + 20, "Next is not below the fold")
