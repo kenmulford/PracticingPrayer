@@ -46,6 +46,7 @@ struct CardEditorView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .pickerValueColor()
                     .accessibilityIdentifier("CardEditor_Collection")
                 }
                 Section {

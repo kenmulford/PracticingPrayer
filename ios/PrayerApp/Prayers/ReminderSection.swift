@@ -34,6 +34,7 @@ struct ReminderSection: View {
                     Text("Yearly").tag(PrayerFrequency.yearly)
                 }
                 .pickerStyle(.menu)
+                .pickerValueColor()
                 .disabled(isBusy)
                 .accessibilityIdentifier("PrayerEditor_Repeat")
                 fields
@@ -75,6 +76,7 @@ struct ReminderSection: View {
                     Text(verbatim: name).tag(index)
                 }
             }
+            .pickerValueColor()
             .disabled(isBusy)
             .accessibilityIdentifier("PrayerEditor_ReminderDay")
         case .monthly:
@@ -83,6 +85,7 @@ struct ReminderSection: View {
                     Text(day, format: .number).tag(day)
                 }
             }
+            .pickerValueColor()
             .disabled(isBusy)
             .accessibilityIdentifier("PrayerEditor_ReminderDayOfMonth")
         case .daily:

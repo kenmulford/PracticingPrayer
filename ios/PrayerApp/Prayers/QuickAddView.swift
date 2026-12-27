@@ -111,6 +111,7 @@ struct QuickAddView<Extra: View>: View {
                             .tag(collection.id)
                     }
                 }
+                .pickerValueColor()
             case .existingCard:
                 NavigationLink {
                     CardPickerView(

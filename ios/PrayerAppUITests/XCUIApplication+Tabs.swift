@@ -6,6 +6,16 @@ extension XCUIApplication {
         tabBars.buttons["Cards"].exists ? tabBars.buttons["Cards"] : buttons["Cards"].firstMatch
     }
 
+    func openTab(_ name: String) {
+        let tab = tabBars.buttons[name].exists ? tabBars.buttons[name] : buttons[name].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), "\(name) tab missing")
+        tab.tap()
+    }
+
+    func element(labelStartingWith prefix: String) -> XCUIElement {
+        descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
     /// Opens a collection from the Collections screen by tapping its row, found by the start of its label.
     func openCollection(_ name: String) {
         let row = descendants(matching: .any)
@@ -36,7 +46,7 @@ extension XCUIApplication {
 
     // A card's row label goes on past its name with what the card shows.
     func cardRow(_ title: String) -> XCUIElement {
-        descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        element(labelStartingWith: title)
     }
 
     /// A card's row in a list, which the Home tab's "Quick Add" toolbar button is not.

@@ -42,6 +42,12 @@ extension View {
         modifier(RowTextStyle(color: .primary))
     }
 
+    /// Goes on a menu picker in a form, whose value the system draws in a gray that is too faint on a white row.
+    /// A tint is what reaches that text, and a foreground style does not.
+    func pickerValueColor() -> some View {
+        tint(.secondaryText)
+    }
+
     /// Secondary text in a row, on card paper or straight on the page color.
     func secondaryRowStyle() -> some View {
         modifier(RowTextStyle(color: .secondaryText))
