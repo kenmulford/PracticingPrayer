@@ -77,9 +77,19 @@ final class PrayerSessionUITests: XCTestCase {
 
     func testCompletionDoneDismisses() throws {
         let app = try launch()
-        let completion = app.staticTexts["You've prayed through all your prayers!"]
+        let title = app.staticTexts["PrayerSession_Title"]
+        let completion = app.staticTexts["You've prayed through all your cards"]
         // A card can take more than one face, so the number of taps depends on the screen.
         for _ in 0..<3 where !completion.exists { app.buttons["Next"].tap() }
+        XCTAssertTrue(completion.waitForExistence(timeout: 5))
+        XCTAssertFalse(title.exists, "Completion shows no count")
+        XCTAssertFalse(app.buttons["Next"].exists, "Completion shows no bottom bar")
+        XCTAssertTrue(app.buttons["Close"].exists)
+
+        completion.swipeRight()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Card 2 of 2")
+        app.buttons["Next"].tap()
         XCTAssertTrue(completion.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
@@ -109,7 +119,7 @@ final class PrayerSessionUITests: XCTestCase {
         app.buttons["Next"].tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Continue Without Recording"].tap()
-        XCTAssertTrue(app.staticTexts["You've prayed through all your prayers!"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["You've prayed through all your cards"].waitForExistence(timeout: 5))
     }
 
     func testCloseDismisses() throws {

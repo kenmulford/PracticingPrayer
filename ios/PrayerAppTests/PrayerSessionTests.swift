@@ -504,6 +504,47 @@ private struct SessionCover: View {
         }
     }
 
+    @Test func `The count names the card, holds across its faces and leaves on completion`() async throws {
+        try await withSession(cards: [["countA", "countB"], ["countC"]]) { session, _, _ in
+            session.regroup(measured(session, faceHeight: 170))
+            try #require(faceTitles(session) == [["countA"], ["countB"], ["countC"]])
+            #expect(session.countText == "Card 1 of 2")
+            session.next()
+            #expect(session.countText == "Card 1 of 2")
+            session.next()
+            #expect(session.countText == "Card 2 of 2")
+            session.next()
+            #expect(session.countText == nil)
+        }
+    }
+
+    @Test(arguments: [
+        (false, [PrayerSession.BarControl.previous, .next]),
+        (true, [.previous, .pauseResume, .next]),
+    ])
+    func `The bottom bar holds Pause or Resume only while auto-advance is on`(
+        isAuto: Bool, controls: [PrayerSession.BarControl]
+    ) async throws {
+        try await withSession(titles: ["barA"]) { session, _, _ in
+            #expect(session.barControls(isAuto: isAuto) == controls)
+        }
+    }
+
+    @Test func `Completion has no bottom bar and no auto-advance, and going back returns both`() async throws {
+        try await withSession(cards: [["goneA"], ["goneB"]]) { session, _, _ in
+            session.next()
+            session.next()
+            #expect(session.barControls(isAuto: false).isEmpty)
+            #expect(session.barControls(isAuto: true).isEmpty)
+            #expect(!session.canAutoAdvance)
+
+            session.previous()
+            #expect(session.countText == "Card 2 of 2")
+            #expect(session.barControls(isAuto: false) == [.previous, .next])
+            #expect(session.canAutoAdvance)
+        }
+    }
+
     @Test func `A circle's label names its prayer and state`() {
         #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: false) == "Mark Answered, Peace for Eli")
         #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: true) == "Answered, Peace for Eli")

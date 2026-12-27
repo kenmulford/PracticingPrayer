@@ -78,10 +78,8 @@ struct PrayerSessionView: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button {
+                        Button(role: .close) {
                             services.prayerSession = nil
-                        } label: {
-                            Label("Close", systemImage: "xmark")
                         }
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("PrayerSession_Close")
@@ -89,16 +87,14 @@ struct PrayerSessionView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         autoMenu
                     }
-                    if let face = session.face {
+                    if let count = session.countText {
                         ToolbarItem(placement: .principal) {
-                            Text("Card \(face.cardIndex + 1) of \(session.cardCount)")
+                            Text(count)
                                 .monospacedDigit()
                                 .accessibilityIdentifier("PrayerSession_Title")
                         }
-                        ToolbarItemGroup(placement: .bottomBar) {
-                            bottomBar
-                        }
                     }
+                    bottomBar
                 }
         }
     }
@@ -110,7 +106,7 @@ struct PrayerSessionView: View {
     private var autoMenu: some View {
         Menu {
             Toggle("Auto Advance", isOn: Binding(get: { isAuto }, set: { $0 ? startAuto() : stopAuto() }))
-                .disabled(session.isComplete)
+                .disabled(!session.canAutoAdvance)
                 .accessibilityIdentifier("PrayerSession_AutoToggle")
             Picker("Interval", selection: Binding(get: { interval }, set: setInterval)) {
                 Text("30 Seconds").tag(30)
@@ -119,8 +115,15 @@ struct PrayerSessionView: View {
             }
             .accessibilityIdentifier("PrayerSession_IntervalPicker")
         } label: {
-            Label("Auto Advance", systemImage: "timer")
+            if isAuto {
+                // The color reaches a toolbar's plain image and not the symbol of its `Label`.
+                Image(systemName: "timer")
+                    .prominentLabel()
+            } else {
+                Label("Auto Advance", systemImage: "timer")
+            }
         }
+        .modifier(ProminentWhileOn(isOn: isAuto))
         .accessibilityLabel("Auto Advance")
         .accessibilityIdentifier("PrayerSession_AutoMenu")
     }
@@ -235,36 +238,62 @@ struct PrayerSessionView: View {
     }
 
     private var completion: some View {
-        PrayerSessionCompletion { services.prayerSession = nil }
+        PrayerSessionCompletion(isSwiping: isSwiping) { services.prayerSession = nil }
     }
 
-    @ViewBuilder
-    private var bottomBar: some View {
+    @ToolbarContentBuilder
+    private var bottomBar: some ToolbarContent {
+        let controls = session.barControls(isAuto: isAuto)
+        if !controls.isEmpty {
+            ToolbarItem(placement: .bottomBar) { previousButton }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            if controls.contains(.pauseResume) {
+                ToolbarItem(placement: .bottomBar) { pauseResumeButton }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+            }
+            ToolbarItem(placement: .bottomBar) { nextButton }
+        }
+    }
+
+    private var previousButton: some View {
         Button {
             animated { session.previous() }
         } label: {
-            Label("Previous", systemImage: "chevron.left")
+            // A toolbar cuts a `Label` down to its symbol whatever its style, so the bar's words are plain views.
+            HStack {
+                Image(systemName: "chevron.left")
+                Text("Previous")
+            }
+            .barLabel()
         }
         .disabled(session.isFirst)
         .accessibilityLabel("Previous")
-        Spacer()
-        if isAuto {
-            Button {
-                isPaused ? resumeAuto() : pauseAuto()
-            } label: {
-                if isPaused {
-                    Label("Resume", systemImage: "play.fill")
-                } else {
-                    Label("Pause", systemImage: "pause.fill")
-                }
+    }
+
+    private var pauseResumeButton: some View {
+        Button {
+            isPaused ? resumeAuto() : pauseAuto()
+        } label: {
+            HStack {
+                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                Text(isPaused ? "Resume" : "Pause")
             }
-            .accessibilityLabel(isPaused ? "Resume" : "Pause")
-            .accessibilityIdentifier("PrayerSession_PauseResume")
+            .barLabel()
         }
+        .accessibilityLabel(isPaused ? "Resume" : "Pause")
+        .accessibilityIdentifier("PrayerSession_PauseResume")
+    }
+
+    private var nextButton: some View {
         Button {
             animated { session.next() }
         } label: {
-            Label("Next", systemImage: "chevron.right")
+            HStack {
+                Text("Next")
+                Image(systemName: "chevron.right")
+            }
+            .barLabel()
+            .prominentLabel()
         }
         .buttonStyle(.glassProminent)
         .accessibilityLabel("Next")
@@ -276,15 +305,64 @@ struct PrayerSessionView: View {
     }
 }
 
+/// The auto-advance button is drawn prominent and reads "On" while auto-advance is on.
+private struct ProminentWhileOn: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content
+                // A toolbar `Menu` draws `.glassProminent` as a plain button.
+                .buttonStyle(.borderedProminent)
+                .accessibilityValue("On")
+        } else {
+            content
+        }
+    }
+}
+
+private extension View {
+    /// Bar text stops growing here, or Next moves into an overflow menu on a 375 pt screen.
+    func barLabel() -> some View {
+        dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityShowsLargeContentViewer()
+    }
+}
+
 private struct PrayerSessionCompletion: View {
+    let isSwiping: Bool
     let done: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("You've prayed through all your prayers!", systemImage: "checkmark.circle")
-        } actions: {
-            Button("Done", action: done)
-                .buttonStyle(.glassProminent)
+        ScrollView {
+            VStack(spacing: 20) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 64))
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                Text("You've prayed through all your cards")
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaBar(edge: .bottom) {
+            Button(action: done) {
+                Text("Done")
+                    .bold()
+                    .frame(maxWidth: .infinity)
+                    .prominentLabel()
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            // A swipe that starts on Done must not also end the session.
+            .disabled(isSwiping)
+            .frame(maxWidth: 600)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
         }
     }
 }

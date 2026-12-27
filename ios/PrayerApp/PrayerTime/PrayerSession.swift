@@ -68,6 +68,20 @@ final class PrayerSession: Identifiable {
     var isComplete: Bool { faceIndex >= faces.count }
     var isFirst: Bool { faceIndex == 0 }
     var cardCount: Int { cards.count }
+    var canAutoAdvance: Bool { !isComplete }
+
+    /// The top bar's count of cards, which completion does not show.
+    var countText: String? {
+        face.map { String(localized: "Card \($0.cardIndex + 1) of \(cardCount)") }
+    }
+
+    enum BarControl: Equatable { case previous, pauseResume, next }
+
+    /// The bottom bar from its leading edge. Empty on completion, which has no bar.
+    func barControls(isAuto: Bool) -> [BarControl] {
+        if isComplete { return [] }
+        return isAuto ? [.previous, .pauseResume, .next] : [.previous, .next]
+    }
 
     var positionAnnouncement: String {
         guard let face else { return String(localized: "Prayer session complete") }

@@ -29,8 +29,11 @@ final class PrayerTimeAutoTests: XCTestCase {
         let button = app.buttons["PrayerSession_PauseResume"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertEqual(button.label, "Pause")
+        let menu = app.buttons["PrayerSession_AutoMenu"]
+        XCTAssertEqual(menu.value as? String, "On")
         button.tap()
         XCTAssertEqual(button.label, "Resume")
+        XCTAssertEqual(menu.value as? String, "On", "A paused auto-advance is still on")
     }
 
     func testIPadRotationUnchanged() throws {

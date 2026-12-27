@@ -898,6 +898,9 @@
     "Off" : {
 
     },
+    "On" : {
+
+    },
     "On the \"Settings\" tab, tap \"Backup & Restore\", then \"Back Up Now\" to create a file you can save or share. To restore, tap \"Restore from Backup…\" on the same screen. Restoring replaces all your current data." : {
 
     },
@@ -1391,7 +1394,7 @@
     "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"." : {
 
     },
-    "You've prayed through all your prayers!" : {
+    "You've prayed through all your cards" : {
 
     },
     "Your data wasn't changed. Free up some storage, then try again." : {
