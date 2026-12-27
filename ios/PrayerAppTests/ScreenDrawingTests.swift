@@ -1152,6 +1152,49 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test func `The About icon has rounded corners`() async throws {
+        let window = try await show(NavigationStack { AboutView() })
+        defer { close(window) }
+        let header = try #require(rows(in: window).first?.first)
+        let image = snapshot(window)
+        let fill = try hex(of: image, at: CGPoint(x: header.minX + 6, y: header.midY))
+
+        // The icon is 64 pt, centered, and the first thing drawn down the middle of the header.
+        let top = try #require(
+            try stride(from: header.minY + 0.5, to: header.midY, by: 0.5).first {
+                try hex(of: image, at: CGPoint(x: header.midX, y: $0)) != fill
+            })
+        let icon = CGRect(x: header.midX - 32, y: top, width: 64, height: 64)
+        #expect(try hex(of: image, at: CGPoint(x: icon.minX + 1, y: icon.midY)) != fill, "\(icon)")
+        for corner in [
+            CGPoint(x: icon.minX + 1.5, y: icon.minY + 1.5), CGPoint(x: icon.maxX - 2, y: icon.minY + 1.5),
+            CGPoint(x: icon.minX + 1.5, y: icon.maxY - 2), CGPoint(x: icon.maxX - 2, y: icon.maxY - 2),
+        ] {
+            #expect(try hex(of: image, at: corner) == fill, "\(corner)")
+        }
+    }
+
+    // The log 1.7.2 left is the only one, so the row shows only if the page looks where that release wrote.
+    @Test(arguments: [false, true])
+    func `About offers Send Diagnostic Info when the older log holds something`(hasLog: Bool) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ScreenDrawingTests-diagnostics-\(UUID().uuidString)")
+        let older = directory.appendingPathComponent("Library")
+        try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        if hasLog {
+            try Data("entry\n".utf8).write(to: older.appendingPathComponent(DiagnosticLog.fileName))
+        }
+        let window = try await show(
+            NavigationStack { AboutView(log: DiagnosticLog(directory: directory, olderDirectory: older)) })
+        defer { close(window) }
+        let image = snapshot(window)
+
+        let drawn = try rows(in: window).joined().map { try words(in: image, $0) }
+
+        #expect(drawn.contains { $0.contains("Send Diagnostic Info") } == hasLog, "\(drawn)")
+    }
+
     @Test(arguments: DestructiveButtonScreen.allCases, [UIUserInterfaceStyle.light, .dark])
     fileprivate func `A delete or restore button draws its title in the error red`(
         screen: DestructiveButtonScreen, style: UIUserInterfaceStyle
