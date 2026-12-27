@@ -389,6 +389,9 @@
     "Continue Unencrypted" : {
 
     },
+    "Continue Without Recording" : {
+
+    },
     "Couldn't Delete" : {
 
     },
@@ -396,6 +399,9 @@
 
     },
     "Couldn't Mark Answered" : {
+
+    },
+    "Couldn't Record Prayer" : {
 
     },
     "Couldn't Save" : {

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import PrayerKit
 import SwiftUI
 import Testing
@@ -98,6 +99,44 @@ private func isStoredAnswered(_ id: Int64, in database: PrayerDatabase) throws -
         .contains { $0.record.id == id }
 }
 
+/// Makes the prayed write for these prayers throw, after any earlier prayer of their face was written.
+@MainActor
+private func failPrayedWrites(for ids: [Int64], in database: PrayerDatabase) throws {
+    try database.dbQueue.write { db in
+        try db.execute(sql: """
+            CREATE TRIGGER FailPrayed BEFORE INSERT ON PrayerInteraction
+            WHEN NEW.PrayerId IN (\(ids.map(String.init).joined(separator: ",")))
+            BEGIN SELECT RAISE(ABORT, 'write failed'); END
+            """)
+    }
+}
+
+@MainActor
+private func allowPrayedWrites(in database: PrayerDatabase) throws {
+    try database.dbQueue.write { try $0.execute(sql: "DROP TRIGGER FailPrayed") }
+}
+
+@MainActor
+private func tagRecentlyNotified(_ ids: [Int64], in database: PrayerDatabase) throws {
+    let tags = TagStore(database: database)
+    try tags.seedSystemTags(now: .now)
+    let tag = try #require(try tags.recentlyNotifiedTagId())
+    try database.dbQueue.write { db in
+        for id in ids {
+            try db.execute(
+                sql: "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt) VALUES (0, ?, ?, 0)",
+                arguments: [tag, id])
+        }
+    }
+}
+
+@MainActor
+private func isRecentlyNotified(_ ids: [Int64], in database: PrayerDatabase) throws -> [Bool] {
+    let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
+    let items = try PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: false)
+    return ids.map { id in items.contains { $0.record.id == id && $0.tagIds.contains(tag) } }
+}
+
 /// The session screen in a window, so the faces come from the heights the screen measures.
 @MainActor
 private func show(_ session: PrayerSession, textSize: UIContentSizeCategory = .large) throws -> UIWindow {
@@ -119,6 +158,14 @@ private func settle() async throws {
 }
 
 private struct WriteFailure: Error {}
+
+private struct SessionCover: View {
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        Color.clear.fullScreenCover(item: Bindable(services).prayerSession) { PrayerSessionView(session: $0) }
+    }
+}
 
 @MainActor
 @Suite struct PrayerSessionTests {
@@ -346,9 +393,9 @@ private struct WriteFailure: Error {}
         }
     }
 
-    @Test func `A failed prayed write still moves on and records the other prayers`() async throws {
+    @Test func `A failed prayed write keeps the face, makes no move and keeps its message apart`() async throws {
         try await withSession(titles: ["writeA", "writeB"]) { source, _, ids in
-            var tried: [Int64] = []
+            var tried: [[Int64]] = []
             let session = try #require(PrayerSession(
                 items: source.items,
                 recordPrayed: {
@@ -357,9 +404,95 @@ private struct WriteFailure: Error {}
                 },
                 markAnswered: { _ in }, markActive: { _ in }))
             session.next()
-            #expect(tried == ids)
-            #expect(session.isComplete)
+            #expect(tried == [ids])
+            #expect(session.faceIndex == 0)
+            #expect(session.moves == 0)
+            #expect(session.showsRecordingFailure)
+            #expect(session.recordingFailure == WriteFailure().localizedDescription)
+            #expect(session.errorMessage == nil)
+            session.showsRecordingFailure = false
+            #expect(session.recordingFailure == nil)
         }
+    }
+
+    @Test func `Try Again that fails and then works records the face once, all or nothing`() async throws {
+        try await withSession(cards: [["againA", "againB"], ["againC"]]) { session, database, ids in
+            try tagRecentlyNotified(ids, in: database)
+            try failPrayedWrites(for: [ids[1]], in: database)
+            session.next()
+            #expect(session.showsRecordingFailure)
+
+            session.showsRecordingFailure = false
+            session.next()
+            #expect(session.showsRecordingFailure)
+            #expect(session.faceIndex == 0)
+            try #expect(recorded(ids, in: database) == [0, 0, 0])
+            try #expect(isRecentlyNotified(ids, in: database) == [true, true, true])
+
+            try allowPrayedWrites(in: database)
+            session.showsRecordingFailure = false
+            session.next()
+            #expect(!session.showsRecordingFailure)
+            #expect(session.faceIndex == 1)
+            #expect(session.moves == 1)
+            try #expect(recorded(ids, in: database) == [1, 1, 0])
+            try #expect(isRecentlyNotified(ids, in: database) == [false, false, true])
+        }
+    }
+
+    @Test func `Continue Without Recording leaves a middle face and the last face unrecorded`() async throws {
+        try await withSession(cards: [["skipA"], ["skipB"], ["skipC"]]) { session, database, ids in
+            try tagRecentlyNotified(ids, in: database)
+            session.next()
+            try failPrayedWrites(for: ids, in: database)
+
+            session.next()
+            #expect(session.faceIndex == 1)
+            session.showsRecordingFailure = false
+            session.continueWithoutRecording()
+            #expect(session.faceIndex == 2)
+            #expect(session.moves == 2)
+            #expect(session.positionAnnouncement == "Card 3 of 3. Card skipC")
+
+            session.next()
+            #expect(!session.isComplete)
+            session.showsRecordingFailure = false
+            session.continueWithoutRecording()
+            #expect(session.isComplete)
+            #expect(session.moves == 3)
+            session.continueWithoutRecording()
+            #expect(session.moves == 3)
+
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+            try #expect(isRecentlyNotified(ids, in: database) == [false, true, true])
+        }
+    }
+
+    @Test func `A regrouping under the failure leaves Try Again the face then on screen`() async throws {
+        try await withSession(titles: ["underA", "underB", "underC"]) { session, database, ids in
+            try failPrayedWrites(for: ids, in: database)
+            session.next()
+            session.regroup(measured(session, faceHeight: 160))
+            #expect(session.showsRecordingFailure)
+
+            try allowPrayedWrites(in: database)
+            session.showsRecordingFailure = false
+            session.next()
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+            #expect(session.faceIndex == 1)
+        }
+    }
+
+    @Test(arguments: [
+        (false, true, true, true),
+        (false, false, true, false),
+        (false, true, false, false),
+        (true, true, false, true),
+    ])
+    func `A failure pauses auto-advance only while it runs`(
+        isPaused: Bool, isAuto: Bool, failed: Bool, expected: Bool
+    ) {
+        #expect(PrayerSession.isPaused(isPaused, isAuto: isAuto, recordingFailed: failed) == expected)
     }
 
     @Test func `A move announces the card's position and name`() async throws {
@@ -427,6 +560,46 @@ private struct WriteFailure: Error {}
             try await settle()
             #expect(session.faces == faces)
             #expect(session.faceIndex == session.faces.count - 1)
+        }
+    }
+
+    @Test func `A failed write puts up an alert with Try Again and Continue Without Recording, and no Cancel`() async throws {
+        try await withSession(cards: [["alertA"], ["alertB"]]) { session, database, ids in
+            let window = try show(session)
+            defer { close(window) }
+            try await settle()
+            try failPrayedWrites(for: ids, in: database)
+
+            session.next()
+            try await settle()
+
+            let alert = try #require(window.rootViewController?.presentedViewController as? UIAlertController)
+            #expect(alert.title == "Couldn't Record Prayer")
+            #expect(alert.message == session.recordingFailure)
+            #expect(alert.actions.map(\.title) == ["Try Again", "Continue Without Recording"])
+        }
+    }
+
+    // A lock ends a protected session by clearing it, which the shell presents as here.
+    @Test func `Closing the session under the alert closes both and records nothing`() async throws {
+        try await withSession(cards: [["lockA"], ["lockB"]]) { session, database, ids in
+            let preferences = AppPreferences(defaults: UserDefaults(suiteName: "PrayerSessionTests-\(UUID().uuidString)")!)
+            let services = AppServices(preferences: preferences)
+            let window = try hostedWindow(UIHostingController(rootView: SessionCover().environment(services)))
+            defer { close(window) }
+            services.prayerSession = session
+            try await settle()
+            try failPrayedWrites(for: ids, in: database)
+            session.next()
+            try await settle()
+            let cover = try #require(window.rootViewController?.presentedViewController)
+            try #require(cover.presentedViewController is UIAlertController)
+
+            services.prayerSession = nil
+            try await settle()
+
+            #expect(window.rootViewController?.presentedViewController == nil)
+            try #expect(recorded(ids, in: database) == [0, 0])
         }
     }
 

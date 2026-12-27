@@ -9,7 +9,7 @@ final class PrayerSessionUITests: XCTestCase {
         super.tearDown()
     }
 
-    private func launch() throws -> XCUIApplication {
+    private func launch(arguments: [String] = []) throws -> XCUIApplication {
         let source = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("contracts/db/long-upgraded.db")
@@ -27,7 +27,7 @@ final class PrayerSessionUITests: XCTestCase {
             at: copy.path)
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
-        app.launchArguments = ["-prayerSession", "-ResetTips"]
+        app.launchArguments = ["-prayerSession", "-ResetTips"] + arguments
         app.launch()
         XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 20), "Session did not open")
         return app
@@ -83,6 +83,33 @@ final class PrayerSessionUITests: XCTestCase {
         XCTAssertTrue(completion.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
+    }
+
+    func testFailedRecordingKeepsTheCardUntilTryAgainOrContinue() throws {
+        let app = try launch(arguments: ["-prayerSessionAuto"])
+        let database = try XCTUnwrap(fixtureCopy).path
+        let failWrites = "CREATE TRIGGER FailPrayed BEFORE INSERT ON PrayerInteraction "
+            + "BEGIN SELECT RAISE(ABORT, 'write failed'); END"
+        run(failWrites, at: database)
+        let title = app.staticTexts["PrayerSession_Title"]
+        let alert = app.alerts["Couldn't Record Prayer"]
+        app.buttons["Next"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Try Again"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "A second failure shows the alert again")
+        XCTAssertEqual(title.label, "Card 1 of 2")
+
+        run("DROP TRIGGER FailPrayed", at: database)
+        alert.buttons["Try Again"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Card 2 of 2")
+        XCTAssertTrue(app.buttons["Resume"].exists, "A failure leaves auto-advance paused")
+
+        run(failWrites, at: database)
+        app.buttons["Next"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Continue Without Recording"].tap()
+        XCTAssertTrue(app.staticTexts["You've prayed through all your prayers!"].waitForExistence(timeout: 5))
     }
 
     func testCloseDismisses() throws {

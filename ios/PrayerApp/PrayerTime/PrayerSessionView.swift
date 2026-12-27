@@ -44,6 +44,16 @@ struct PrayerSessionView: View {
                 } message: {
                     Text(session.errorMessage ?? "")
                 }
+                .alert("Couldn't Record Prayer", isPresented: Bindable(session).showsRecordingFailure) {
+                    // A turn later, after the alert has cleared its binding, or that would clear this try's failure.
+                    Button("Try Again") { Task { animated { session.next() } } }
+                    Button("Continue Without Recording") { animated { session.continueWithoutRecording() } }
+                } message: {
+                    Text(session.recordingFailure ?? "")
+                }
+                .onChange(of: session.showsRecordingFailure) { _, failed in
+                    isPaused = PrayerSession.isPaused(isPaused, isAuto: isAuto, recordingFailed: failed)
+                }
                 .task(id: isAuto && !isPaused && !session.isComplete) {
                     guard isAuto && !isPaused && !session.isComplete else { return }
                     while true {

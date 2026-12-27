@@ -49,11 +49,16 @@ final class PrayerSession: Identifiable {
     private(set) var moves = 0
     private(set) var answeredIds: Set<Int64>
     var errorMessage: String?
+    /// Apart from `errorMessage`, so neither alert overwrites the other's text.
+    private(set) var recordingFailure: String?
+    var showsRecordingFailure: Bool {
+        get { recordingFailure != nil }
+        set { if !newValue { recordingFailure = nil } }
+    }
 
-    @ObservationIgnored private let recordPrayed: (Int64) throws -> Void
+    @ObservationIgnored private let recordPrayed: ([Int64]) throws -> Void
     @ObservationIgnored private let markAnsweredWrite: (Int64) throws -> Void
     @ObservationIgnored private let markActiveWrite: (Int64) throws -> Void
-    @ObservationIgnored private let clearRecentlyNotified: (Int64) throws -> Void
     @ObservationIgnored private let reconcile: () -> Void
     // The completion screen is taller than a face, so faces measured there are measured again after going back.
     @ObservationIgnored private var measuredAtEnd = false
@@ -71,10 +76,9 @@ final class PrayerSession: Identifiable {
 
     init?(
         items: [PrayerListItem],
-        recordPrayed: @escaping (Int64) throws -> Void,
+        recordPrayed: @escaping ([Int64]) throws -> Void,
         markAnswered: @escaping (Int64) throws -> Void,
         markActive: @escaping (Int64) throws -> Void,
-        clearRecentlyNotified: @escaping (Int64) throws -> Void = { _ in },
         reconcile: @escaping () -> Void = {}
     ) {
         guard !items.isEmpty else { return nil }
@@ -92,7 +96,6 @@ final class PrayerSession: Identifiable {
         self.recordPrayed = recordPrayed
         self.markAnsweredWrite = markAnswered
         self.markActiveWrite = markActive
-        self.clearRecentlyNotified = clearRecentlyNotified
         self.reconcile = reconcile
     }
 
@@ -102,13 +105,11 @@ final class PrayerSession: Identifiable {
     ) {
         let recorder = PrayerInteractionRecorder(database: database)
         let store = PrayerStore(database: database)
-        let tags = TagStore(database: database)
         self.init(
             items: items,
-            recordPrayed: { _ = try recorder.recordPrayed(prayerId: $0, now: now()) },
+            recordPrayed: { try recorder.recordPrayed(prayerIds: $0, now: now()) },
             markAnswered: { try store.markAnswered(id: $0, now: now()) },
             markActive: { try store.markActive(id: $0, now: now()) },
-            clearRecentlyNotified: { try tags.removeRecentlyNotified(prayerId: $0) },
             reconcile: reconcile)
     }
 
@@ -189,13 +190,24 @@ final class PrayerSession: Identifiable {
 
     func next() {
         guard let face else { return }
-        for item in face.items {
-            do {
-                try recordPrayed(item.record.id)
-                try clearRecentlyNotified(item.record.id)
-            } catch {}
+        do {
+            try recordPrayed(face.items.map(\.record.id))
+        } catch {
+            recordingFailure = error.localizedDescription
+            return
         }
         move(by: 1)
+    }
+
+    /// Leaves the face without a write, so a write that keeps failing strands nobody.
+    func continueWithoutRecording() {
+        guard face != nil else { return }
+        move(by: 1)
+    }
+
+    /// A failure pauses a running auto-advance, so the timer makes no second try behind the alert.
+    static func isPaused(_ isPaused: Bool, isAuto: Bool, recordingFailed: Bool) -> Bool {
+        isPaused || (isAuto && recordingFailed)
     }
 
     func previous() {
