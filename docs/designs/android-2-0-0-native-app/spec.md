@@ -1,4 +1,4 @@
-Status: draft 2026-12-27, awaiting the maintainer's approval
+Status: approved 2026-12-27
 Brief: docs/plans/2.0.0-android-native-brief.md
 
 Screens for the native Android app at 2.0.0. Each file in `screens/` is one screen at one size: a phone (412 by 915 dp), an unfolded foldable (840 by 900 dp) or a tablet in landscape (1280 by 800 dp). Sizes are in dp. The system's status bar and gesture area are left blank.
