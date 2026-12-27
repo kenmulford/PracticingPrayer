@@ -43,7 +43,10 @@ struct CardRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityInputLabels(inputLabels)
     }
+
+    var inputLabels: [String] { [item.isMasked ? String(localized: "Protected") : item.card.title] }
 
     @ViewBuilder
     private var name: some View {
