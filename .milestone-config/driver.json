@@ -1,39 +1,29 @@
 {
-  "integrationBranch": "dev",
+  "integrationBranch": "android-2.0-refactor",
   "protectedBranch": "master",
   "parallel": true,
   "integrationGranularity": "milestone",
-  "sourceGlobs": ["PrayerApp/**", "PrayerApp.Tests/**", "PrayerApp.UITests/**", "ios/**"],
-  "uiSurfaceGlobs": ["PrayerApp/**/*.xaml", "ios/PrayerApp/**/*.swift"],
-  "unitTestCmd": "bash scripts/unit-tests.sh",
-  "e2eTestCmd": "pwsh ./run-uitests.ps1",
+  "sourceGlobs": ["android/**", "PrayerApp/**", "PrayerApp.Tests/**", "PrayerApp.UITests/**", "ios/**"],
+  "uiSurfaceGlobs": ["android/app/src/main/**"],
+  "unitTestCmd": "bash android/scripts/unit-tests.sh",
+  "e2eTestCmd": "bash android/scripts/ui-tests.sh",
+  "testDestinations": {
+    "pp_api36": { "cmd": "bash android/scripts/ui-tests.sh" },
+    "pp_tablet_api36": { "cmd": "bash android/scripts/ui-tests.sh" },
+    "pp_fold_api36": { "cmd": "bash android/scripts/ui-tests.sh" }
+  },
+  "quickIssueGate": true,
   "domainSkills": [
-    "maui-skills:*",
-    "maui-current-apis",
-    "prayer-app-accessibility",
-    "prayer-app-database",
-    "prayer-app-e2e-run",
-    "prayer-app-models",
-    "prayer-app-navigation",
-    "prayer-app-platform",
-    "prayer-app-services",
-    "prayer-app-theming",
-    "prayer-app-ui-testing",
-    "prayer-app-unit-testing",
-    "prayer-app-viewmodels",
-    "prayer-app-views",
-    "swiftui-specialist",
-    "swiftui-whats-new-27",
-    "modernize-tests",
-    "audit-xcode-security-settings",
-    "app-resizability",
-    "app-intents-specialist",
-    "app-intents-whats-new-27",
-    "accessibility-voiceover-specialist",
-    "accessibility-dynamic-type-specialist",
-    "accessibility-sufficient-contrast-specialist",
-    "xctrace"
+    "android-skills:ios-to-android", "android-skills:android-cli", "android-skills:adaptive",
+    "android-skills:navigation-3", "android-skills:navigation-event", "android-skills:edge-to-edge",
+    "android-skills:testing-setup", "m3-expressive", "compose-component-design",
+    "compose-state-and-effects", "compose-animations", "compose-ui-testing-patterns",
+    "kotlin-concurrency-and-flow", "gradle-run"
   ],
-  "nonNegotiables": ["The Android app is MAUI .NET 10 + Community Toolkit. The iOS app is native Swift under ios/.", "The iOS app is Swift 6 with complete concurrency checking, minimum iOS 26.0.", "PrayerKit never imports SwiftUI."],
-  "e2eEnv": { "endpoint": "127.0.0.1:4723", "device": "Android emulator (AVD)" }
+  "nonNegotiables": [
+    "The Android app is native Kotlin and Jetpack Compose under android/. PrayerApp/ (MAUI) and ios/ are not edited.",
+    "android/prayerkit imports nothing from Compose or the Android UI framework.",
+    "The 1.7.2 database, settings, PIN and reminders are used in place. No schema change beyond SchemaUpkeep.",
+    "No network request, no account, no SDK that phones home."
+  ]
 }
