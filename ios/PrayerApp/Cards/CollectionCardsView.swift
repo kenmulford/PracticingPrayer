@@ -129,7 +129,7 @@ struct CollectionCardsView: View {
                 Label("Can't Load Prayer Cards", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success:

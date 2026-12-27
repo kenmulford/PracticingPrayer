@@ -185,7 +185,7 @@ struct TagPrayersView<Route: Hashable>: View {
                 Label("Can't Load Prayers", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let items) where items.isEmpty:

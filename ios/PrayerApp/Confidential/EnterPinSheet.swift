@@ -13,24 +13,7 @@ struct EnterPinSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { dots(0..<6) }
-                    VStack(spacing: 16) {
-                        HStack(spacing: 16) { dots(0..<3) }
-                        HStack(spacing: 16) { dots(3..<6) }
-                    }
-                }
-                .accessibilityHidden(true)
-                .overlay {
-                    SecureField("PIN", text: $pin)
-                        .keyboardType(.numberPad)
-                        .focused($focused)
-                        .foregroundStyle(.clear)
-                        .tint(.clear)
-                        .disabled(isLocked)
-                        .accessibilityValue("\(pin.count) of 6 digits entered")
-                        .accessibilityIdentifier("EnterPin_Field")
-                }
+                PinEntry(pin: $pin, isLocked: isLocked, focused: $focused)
                 status
             }
             .padding()
@@ -63,13 +46,6 @@ struct EnterPinSheet: View {
         }
     }
 
-    private func dots(_ range: Range<Int>) -> some View {
-        ForEach(range, id: \.self) { index in
-            Image(systemName: index < pin.count ? "circle.fill" : "circle")
-                .imageScale(.large)
-        }
-    }
-
     @ViewBuilder private var status: some View {
         if isLocked, let until = flow.lockedUntil {
             Text("Too many attempts. Try again in \(Text(timerInterval: .now...until, countsDown: true)).")
@@ -77,6 +53,47 @@ struct EnterPinSheet: View {
                 .font(.footnote)
         } else if let text = flow.messageText {
             Text(text).font(.footnote)
+        }
+    }
+}
+
+/// The six dots and the clear field over them.
+struct PinEntry: View {
+    @Binding var pin: String
+    let isLocked: Bool
+    var focused: FocusState<Bool>.Binding
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { dots(0..<6) }
+            VStack(spacing: 16) {
+                HStack(spacing: 16) { dots(0..<3) }
+                HStack(spacing: 16) { dots(3..<6) }
+            }
+        }
+        .accessibilityHidden(true)
+        .overlay {
+            SecureField("PIN", text: $pin)
+                .keyboardType(.numberPad)
+                .focused(focused)
+                .foregroundStyle(.clear)
+                .tint(.clear)
+                .disabled(isLocked)
+                .accessibilityValue("\(pin.count) of 6 digits entered")
+                .accessibilityIdentifier("EnterPin_Field")
+        }
+        // The dots and the field are both shorter than 44 pt, so the space around them focuses the field too.
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+        .onTapGesture {
+            if !isLocked { focused.wrappedValue = true }
+        }
+    }
+
+    private func dots(_ range: Range<Int>) -> some View {
+        ForEach(range, id: \.self) { index in
+            Image(systemName: index < pin.count ? "circle.fill" : "circle")
+                .imageScale(.large)
         }
     }
 }

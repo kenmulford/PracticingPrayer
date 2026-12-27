@@ -29,7 +29,7 @@ struct AppShell: View {
                     Button("Try Again") {
                         Task { await services.open() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
                 }
                 .pageColor()

@@ -219,7 +219,7 @@ struct TagsView: View {
                 Label("Can't Load Tags", systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { reload() }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let summaries) where summaries.isEmpty:
@@ -227,7 +227,7 @@ struct TagsView: View {
                 Label("No Tags", systemImage: "tag")
             } actions: {
                 Button("New Tag") { isCreatingTag = true }
-                    .buttonStyle(.borderedProminent)
+                    .stateButtonStyle()
                     .prominentLabel()
             }
         case .success(let summaries):

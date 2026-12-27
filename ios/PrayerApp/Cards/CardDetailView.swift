@@ -389,8 +389,9 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
         }
         // The system's arrow keeps growing with the text size, so the row draws its own.
         .navigationLinkIndicatorVisibility(.hidden)
-        .indexCardControl()
         .scrollRow(prayer.id)
+        // Outside `scrollRow`, whose `id` drops the mark and leaves the line shorter than 44 pt.
+        .indexCardControl()
         .swipeActions(edge: .leading) { statusButton(prayer) }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) { prayerToDelete = prayer }
