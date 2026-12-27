@@ -27,10 +27,13 @@ struct AboutView: View {
         List {
             Section {
                 header
+                    .scrollRow(1)
             }
             Section {
                 linkRow("Privacy Policy", url: Self.privacyURL, identifier: "about.privacy")
+                    .scrollRow(2)
                 linkRow("Website", url: Self.websiteURL, identifier: "about.website")
+                    .scrollRow(3)
             }
             if !logs.isEmpty {
                 Section {
@@ -38,10 +41,12 @@ struct AboutView: View {
                         Text("Send Diagnostic Info")
                     }
                     .accessibilityIdentifier("about.sendDiagnostics")
+                    .scrollRow(4)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .keepsScroll("about", rows: logs.isEmpty ? [1, 2, 3] : [1, 2, 3, 4])
         .frame(maxWidth: 700)
         .pageColor()
         .navigationTitle(Text("About"))

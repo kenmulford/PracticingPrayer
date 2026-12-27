@@ -10,6 +10,7 @@ struct SettingsRow: View {
     var body: some View {
         Label {
             Text(title)
+                .primaryRowStyle()
         } icon: {
             Image(systemName: systemImage)
                 .font(.subheadline)

@@ -209,6 +209,62 @@ final class FoldSheetUITests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
+    // MARK: - Settings collections
+
+    @MainActor
+    private func launchSettingsCollections(angle: CGFloat) throws -> XCUIApplication {
+        XCUIDevice.shared.hinge?.angle = angle
+        let app = XCUIApplication()
+        app.launchEnvironment["PRAYER_DB_PATH"] = try prepareDatabase().path
+        app.launchArguments = ["-ResetTips"]
+        app.launch()
+        tap(app.buttons["Settings"].firstMatch)
+        tap(app.descendants(matching: .any)["settings.row.collections"].firstMatch)
+        return app
+    }
+
+    // Several openings, because one placement proves nothing.
+    @MainActor
+    private func checkCollectionEditorSide(angle: CGFloat) throws {
+        let app = try launchSettingsCollections(angle: angle)
+        for opening in 1...3 {
+            for opener in [app.buttons["Collections_Add"].firstMatch, row(app, collection)] {
+                tap(opener)
+                let name = app.textFields["CollectionEditor_Name"]
+                XCTAssertTrue(name.waitForExistence(timeout: 10), "collection editor missing")
+                Thread.sleep(forTimeInterval: 1.5)
+                // A centered sheet's field has the window's middle for its own.
+                XCTAssertGreaterThan(
+                    name.frame.midX, app.windows.firstMatch.frame.midX + 20,
+                    "opening \(opening): the editor left the trailing side")
+                tap(app.buttons["CollectionEditor_Cancel"].firstMatch)
+                XCTAssertTrue(name.waitForNonExistence(timeout: 10), "opening \(opening): the editor didn't close")
+            }
+        }
+    }
+
+    @MainActor
+    func testSettingsCollectionEditorOpenedFlat() throws { try checkCollectionEditorSide(angle: .pi) }
+
+    @MainActor
+    func testSettingsCollectionEditorOpenedHalfFolded() throws { try checkCollectionEditorSide(angle: 2.0) }
+
+    @MainActor
+    func testSettingsCollectionEditorKeepsInputThroughFold() throws {
+        let app = try launchSettingsCollections(angle: 0)
+        tap(app.buttons["Collections_Add"].firstMatch)
+        let name = app.textFields["CollectionEditor_Name"]
+        type("New", into: name)
+        let protect = app.switches["Protect All Cards"].firstMatch
+        tap(protect.switches.firstMatch)
+        tap(app.buttons["Hidden"].firstMatch)
+        unfoldThenFold(app) {
+            expect(name, "New")
+            XCTAssertEqual(protect.value as? String, "1")
+            expectSelected(app.buttons["Hidden"].firstMatch)
+        }
+    }
+
     // MARK: - Passphrase sheet
 
     private enum PassphraseUse {

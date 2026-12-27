@@ -49,6 +49,12 @@ private func withLibrary(_ body: (AppServices, Library) async throws -> Void) as
     }
 }
 
+/// The Settings page of collections, with nothing open over it.
+@MainActor
+private var settingsCollections: CollectionsView {
+    CollectionsView(editor: .constant(nil), deleteTarget: .constant(nil), revision: .constant(0))
+}
+
 @MainActor
 private func controllers<T: UIViewController>(_ type: T.Type, in window: UIWindow) -> [T] {
     func under(_ controller: UIViewController) -> [UIViewController] {
@@ -842,11 +848,32 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test(arguments: [false, true])
+    func `A Settings page stops at 700 pt on a wider window`(isBackup: Bool) async throws {
+        try await withLibrary { services, _ in
+            let window =
+                if isBackup {
+                    try await show(
+                        NavigationStack { BackupRestoreView(flow: nil, restore: nil) }, services, width: 1032,
+                        height: 1376, sizeClass: .regular)
+                } else {
+                    try await show(
+                        NavigationStack { settingsCollections }, services, width: 1032, height: 1376,
+                        sizeClass: .regular)
+                }
+            defer { close(window) }
+
+            let frames = try #require(rows(in: window).first)
+
+            #expect(frames.allSatisfy { $0.width <= 700 && abs($0.midX - 516) < 1 }, "\(frames)")
+        }
+    }
+
     // 320 pt is the narrowest iPhone window.
     @Test func `A Settings collection's row keeps its name whole at the largest size`() async throws {
         try await withLibrary { services, _ in
             let window = try await show(
-                NavigationStack { CollectionsView() }, services, width: 320, height: 1376,
+                NavigationStack { settingsCollections }, services, width: 320, height: 1376,
                 textSize: .accessibilityExtraExtraExtraLarge)
             defer { close(window) }
             let frames = try #require(rows(in: window).first)
@@ -983,7 +1010,7 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
                 try CollectionStore(database: services.database)
                     .delete(id: library.box, option: .deleteAll, ownerVerified: true)
             }
-            let window = try await show(NavigationStack { CollectionsView() }, services)
+            let window = try await show(NavigationStack { settingsCollections }, services)
             defer { close(window) }
             var drawn = try rowColors(in: window)
             // The Add Collection button under "No Collections Yet" has no gray text.

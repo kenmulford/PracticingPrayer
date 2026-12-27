@@ -109,6 +109,10 @@ struct AppShell: View {
             #endif
         }
         .onChange(of: services.confidential.relockCount) { closeProtectedContent() }
+        // Only when something was unlocked, so leaving the app from a Settings page does not close it otherwise.
+        .onChange(of: services.confidential.isUnlocked) { _, isUnlocked in
+            if !isUnlocked { settingsPath = [] }
+        }
         .onChange(
             of: services.phase == .open && !services.isShowingRestoreResult && NotificationTapHandler.shared.hasPendingTap,
             initial: true
@@ -283,7 +287,7 @@ struct AppShell: View {
         case .tags:
             TagsView(path: $tagsPath)
         case .settings:
-            NavigationStack(path: $settingsPath) { SettingsView() }
+            SettingsView(path: $settingsPath)
         }
     }
 }

@@ -173,8 +173,10 @@ private struct FoldSheetPresentation<Sheet: View>: ViewModifier {
     @State private var layout = FoldLayout()
 
     func body(content: Content) -> some View {
+        // Read here as in `FoldItemSheetPresentation`, or the sheet can open with a fold read too early.
+        let layout = layout
         content
-            .onFoldLayoutChange { layout = $0 }
+            .onFoldLayoutChange { self.layout = $0 }
             .sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 sheet().modifier(FoldSheetPlacement(layout: layout))
             }
@@ -188,8 +190,11 @@ private struct FoldItemSheetPresentation<Item: Identifiable, Sheet: View>: ViewM
     @State private var layout = FoldLayout()
 
     func body(content: Content) -> some View {
+        // A value read only inside the sheet's closure does not run this body again, so the closure keeps the one
+        // it was built with and the sheet misses the fold.
+        let layout = layout
         content
-            .onFoldLayoutChange { layout = $0 }
+            .onFoldLayoutChange { self.layout = $0 }
             .sheet(item: $item, onDismiss: onDismiss) {
                 sheet($0).modifier(FoldSheetPlacement(layout: layout))
             }

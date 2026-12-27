@@ -10,14 +10,18 @@ struct CollectionsView: View {
         let counts: [Int64: Int]
     }
 
-    private struct EditorTarget: Identifiable {
+    struct EditorTarget: Identifiable {
         let record: CardBoxRecord?
         var id: Int64 { record?.id ?? 0 }
     }
 
+    // Held by the Settings root, which presents them, because a fold rebuilds this page.
+    @Binding var editor: EditorTarget?
+    @Binding var deleteTarget: CardBoxRecord?
+    /// Counted up after a save or a delete. A binding, so this page reads it and reloads.
+    @Binding var revision: Int
+
     @State private var load: Result<Loaded, any Error>?
-    @State private var editor: EditorTarget?
-    @State private var deleteTarget: CardBoxRecord?
 
     var body: some View {
         content
@@ -31,11 +35,8 @@ struct CollectionsView: View {
                     ToolbarItem(placement: .topBarTrailing) { addButton }
                 }
             }
-            .foldSheet(item: $editor, onDismiss: reload) { target in
-                CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
-            }
-            .collectionDeleteFlow(target: $deleteTarget, onDeleted: reload)
             .task(id: services.confidential.isUnlocked) { reload() }
+            .onChange(of: revision) { reload() }
     }
 
     private var addButton: some View {
@@ -69,6 +70,7 @@ struct CollectionsView: View {
                     let box = collection.box
                     if box.isSystem {
                         row(collection, trailing: Text("System"))
+                            .scrollRow(box.id)
                     } else {
                         Button { editor = EditorTarget(record: box) } label: {
                             row(collection, trailing: Text("\(loaded.counts[box.id] ?? 0) cards"))
@@ -81,6 +83,7 @@ struct CollectionsView: View {
                             Button("Edit", systemImage: "pencil") { editor = EditorTarget(record: box) }
                             Button("Delete", systemImage: "trash", role: .destructive) { deleteTarget = box }
                         }
+                        .scrollRow(box.id)
                     }
                 }
             }
@@ -92,6 +95,8 @@ struct CollectionsView: View {
                 }
             }
         }
+        .keepsScroll("collections", rows: loaded.collections.map(\.id))
+        .frame(maxWidth: 700)
     }
 
     private func row(_ collection: ListedCollection, trailing: Text) -> some View {
