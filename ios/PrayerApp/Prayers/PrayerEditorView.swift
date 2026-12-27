@@ -144,6 +144,11 @@ struct PrayerEditorView: View {
         } message: {
             Text(model.alert ?? "")
         }
+        .alert("Reminder", isPresented: $model.showsPastReminderAlert) {
+            Button("OK") {}
+        } message: {
+            Text("Pick a future date and time for this reminder.")
+        }
         .onAppear { if model.isNew { titleFocused = true } }
         .task { await model.refreshAuthorization() }
         .onChange(of: model.tagIds) { model.loadTags() }

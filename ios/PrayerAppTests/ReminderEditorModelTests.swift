@@ -94,6 +94,20 @@ private func time(_ hour: Int, _ minute: Int) -> Date {
     Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: .now) ?? .now
 }
 
+private func day(_ offset: Int) -> Date {
+    Calendar.current.date(byAdding: .day, value: offset, to: Calendar.current.startOfDay(for: .now)) ?? .now
+}
+
+/// Saves as of 10:00 today, so whether a reminder is past does not depend on when the test runs.
+@MainActor
+private func save(_ model: PrayerEditorModel, addingAnother: Bool) async -> Bool {
+    addingAnother ? await model.saveAndAddAnother(now: time(10, 0)) : await model.save(now: time(10, 0))
+}
+
+enum ReminderChange: CaseIterable {
+    case time, date, switchedOn, repeatNever
+}
+
 @MainActor
 @Suite struct ReminderEditorModelTests {
     @Test func firstEnableRequestsAndShowsNever() async throws {
@@ -222,9 +236,138 @@ private func time(_ hour: Int, _ minute: Int) -> Date {
             let model = h.editor()
             model.title = "reconcileFailureKeepsEntries"
             model.remindMe = true
+            model.reminderDate = day(1)
             #expect(!(await model.save()))
             #expect(model.alert != nil)
+            #expect(!model.showsPastReminderAlert)
             #expect(model.title == "reconcileFailureKeepsEntries")
+        }
+    }
+
+    @Test(arguments: [false, true], [(0, 9), (0, 10), (-1, 23)])
+    func `A past one-time reminder shows its alert and writes nothing`(
+        addingAnother: Bool, fire: (day: Int, hour: Int)
+    ) async throws {
+        try await withHarness { h in
+            let before = try PrayerStore(database: h.database).prayers(cardId: 2).count
+            let model = h.editor()
+            model.title = "pastOneTime"
+            model.details = "kept"
+            model.remindMe = true
+            model.reminderDate = day(fire.day)
+            model.reminderTime = time(fire.hour, 0)
+
+            #expect(await !save(model, addingAnother: addingAnother))
+
+            #expect(model.showsPastReminderAlert)
+            #expect(model.alert == nil)
+            #expect(h.reconciler.count == 0)
+            try #expect(PrayerStore(database: h.database).prayers(cardId: 2).count == before)
+            #expect(model.title == "pastOneTime")
+            #expect(model.details == "kept")
+            #expect(model.remindMe)
+            #expect(model.reminderDate == day(fire.day))
+            #expect(parts(model.reminderTime) == [fire.hour, 0])
+
+            model.showsPastReminderAlert = false
+            model.reminderDate = day(1)
+            #expect(await save(model, addingAnother: addingAnother))
+            #expect(!model.showsPastReminderAlert)
+            #expect(h.reconciler.count == 1)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A reminder that is off, or one time and still to come, saves with no past alert`(
+        addingAnother: Bool
+    ) async throws {
+        try await withHarness { h in
+            let off = h.editor()
+            off.title = "reminderOff"
+            off.reminderTime = time(9, 0)
+            #expect(await save(off, addingAnother: addingAnother))
+            #expect(!off.showsPastReminderAlert)
+
+            let future = h.editor()
+            future.title = "reminderToCome"
+            future.remindMe = true
+            future.reminderDate = day(0)
+            future.reminderTime = time(10, 1)
+            #expect(await save(future, addingAnother: addingAnother))
+            #expect(!future.showsPastReminderAlert)
+            try #expect(h.record(titled: "reminderToCome").canNotify)
+        }
+    }
+
+    @Test(arguments: [PrayerFrequency.daily, .weekly, .monthly, .yearly], [false, true])
+    func `A repeating reminder saves with no past alert`(
+        frequency: PrayerFrequency, addingAnother: Bool
+    ) async throws {
+        try await withHarness { h in
+            let model = h.editor()
+            model.title = "repeatingReminder"
+            model.remindMe = true
+            model.frequency = frequency
+            model.reminderDate = day(-1)
+            model.reminderTime = time(9, 0)
+            #expect(await save(model, addingAnother: addingAnother))
+            #expect(!model.showsPastReminderAlert)
+            try #expect(h.record(titled: "repeatingReminder").prayerFrequency == frequency)
+        }
+    }
+
+    @Test func `An unchanged past one-time reminder does not stop other edits`() async throws {
+        try await withHarness { h in
+            let past = try #require(Calendar.current.date(from: DateComponents(year: 2020, month: 1, day: 2)))
+            let id = try PrayerStore(database: h.database).create(
+                PrayerDraft(
+                    prayerCardId: 2, title: "pastUnchanged",
+                    reminder: PrayerReminder(
+                        canNotify: true, frequency: .oneTime, hour: 9, minute: 0, dateTicks: past.ticks)),
+                now: .now)
+            let model = h.editor(prayerId: id, cardId: nil)
+            model.title = "pastUnchangedEdited"
+            model.details = "new"
+            // Neither day is part of a one-time reminder.
+            model.dayOfWeek = (model.dayOfWeek + 1) % 7
+            model.dayOfMonth = model.dayOfMonth % 28 + 1
+            #expect(await model.save(now: time(10, 0)))
+            #expect(!model.showsPastReminderAlert)
+            try #expect(h.record(titled: "pastUnchangedEdited").details == "new")
+        }
+    }
+
+    @Test(arguments: ReminderChange.allCases)
+    func `A change that leaves a one-time reminder in the past shows the alert`(
+        change: ReminderChange
+    ) async throws {
+        try await withHarness { h in
+            h.preferences.defaultNotifyHour = 9
+            h.preferences.defaultNotifyMinute = 0
+            let past = try #require(Calendar.current.date(from: DateComponents(year: 2020, month: 1, day: 2)))
+            let stored: PrayerReminder? =
+                switch change {
+                case .time, .date:
+                    PrayerReminder(canNotify: true, frequency: .oneTime, hour: 9, minute: 0, dateTicks: past.ticks)
+                case .switchedOn: nil
+                case .repeatNever: PrayerReminder(canNotify: true, frequency: .daily, hour: 9, minute: 0)
+                }
+            let id = try PrayerStore(database: h.database).create(
+                PrayerDraft(prayerCardId: 2, title: "pastChanged", reminder: stored), now: .now)
+            let model = h.editor(prayerId: id, cardId: nil)
+            model.title = "pastChangedEdited"
+            switch change {
+            case .time: model.reminderTime = time(8, 0)
+            case .date: model.reminderDate = try #require(Calendar.current.date(byAdding: .day, value: 1, to: past))
+            case .switchedOn: model.remindMe = true
+            case .repeatNever: model.frequency = .oneTime
+            }
+
+            #expect(await !model.save(now: time(10, 0)))
+
+            #expect(model.showsPastReminderAlert)
+            #expect(h.reconciler.count == 0)
+            try #expect(h.record(titled: "pastChanged").canNotify == (stored != nil))
         }
     }
 

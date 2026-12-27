@@ -5,15 +5,28 @@ import UserNotifications
 @Observable
 final class NotificationTapHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationTapHandler()
+    static let foregroundOptions: UNNotificationPresentationOptions = [.banner, .list, .sound]
 
     var hasPendingTap = false
     /// An import that presented while a taken tap rebuilds would come ahead of the tap's alert.
     private(set) var holdsImports = false
 
+    // Not the `async` forms: they call the system's completion handler off the main thread, where UIKit aborts.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
-        await MainActor.run { hasPendingTap = true }
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        Task { @MainActor in
+            hasPendingTap = true
+            completionHandler()
+        }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        Task { @MainActor in completionHandler(Self.foregroundOptions) }
     }
 
     func takeTap(isImportOnScreen: Bool) {
