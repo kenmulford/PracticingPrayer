@@ -183,6 +183,62 @@ private struct RowColors {
     }
 }
 
+/// The `ErrorRed` color set as a light or a dark window draws it.
+private func errorRed(_ style: UIUserInterfaceStyle) -> String {
+    style == .dark ? "FF8A80" : "B3261E"
+}
+
+private enum DestructiveButtonScreen: CaseIterable {
+    case prayerPage, prayerEditor, tagEditor, cardEditor, collectionEditor, restore
+
+    var title: String {
+        switch self {
+        case .prayerPage, .prayerEditor: "Delete Prayer"
+        case .tagEditor: "Delete Tag"
+        case .cardEditor: "Delete Card"
+        case .collectionEditor: "Delete Collection"
+        // Without the ellipsis, which Vision can read as periods.
+        case .restore: "Restore from Backup"
+        }
+    }
+
+    @MainActor
+    func view(_ services: AppServices, _ library: Library) throws -> AnyView {
+        let database = services.database
+        let prayer = try #require(try PrayerStore(database: database).prayers(cardId: library.card).first).record.id
+        switch self {
+        case .prayerPage:
+            return AnyView(
+                NavigationStack {
+                    PrayerDetailView(
+                        prayerId: prayer, cardRoute: { CardsRoute.card(id: $0) }, openTag: { _ in }, onChange: {},
+                        onClose: {})
+                }
+                .detailEditorSheets())
+        case .prayerEditor:
+            return AnyView(
+                PrayerEditorView(
+                    prayerId: prayer, database: database, preferences: services.preferences,
+                    reminders: services.reminders))
+        case .tagEditor:
+            let tags = try TagStore(database: database).tags(isSessionUnlocked: false).map(\.tag)
+            let tag = try #require(tags.first { $0.id == library.tag })
+            return AnyView(TagEditorView(database: database, tag: tag))
+        case .cardEditor:
+            let cards = try database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards).map(\.card)
+            let card = try #require(cards.first { $0.id == library.card })
+            return AnyView(
+                CardEditorView(card: card, database: database, preferences: services.preferences, onFinish: { _ in }))
+        case .collectionEditor:
+            let boxes = try CollectionStore(database: database).collections()
+            let box = try #require(boxes.first { $0.id == library.box })
+            return AnyView(CollectionEditorView(database: database, collection: box, onFinish: {}))
+        case .restore:
+            return AnyView(Form { RestoreSection(flow: RestoreFlow(services: services)) })
+        }
+    }
+}
+
 /// The lines of text drawn in `rect`.
 private func words(in image: UIImage, _ rect: CGRect) throws -> String {
     let scaled = rect.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
@@ -1149,6 +1205,66 @@ private nonisolated let iPadSizes = [
             let header = try #require(try rowColors(in: window).first)
 
             #expect(header.contains(RowColors(.light).secondary))
+        }
+    }
+
+    @Test(arguments: DestructiveButtonScreen.allCases, [UIUserInterfaceStyle.light, .dark])
+    fileprivate func `A delete or restore button draws its title in the error red`(
+        screen: DestructiveButtonScreen, style: UIUserInterfaceStyle
+    ) async throws {
+        try await withLibrary { services, library in
+            let window = try await show(try screen.view(services, library), services, height: 1376, style: style)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+            let row = try #require(try frames.first { try words(in: image, $0).contains(screen.title) })
+            let red = errorRed(style)
+
+            #expect(try colors(in: image, row).contains(red))
+            let fill = try hex(of: image, at: CGPoint(x: row.minX + 6, y: row.midY))
+            #expect(contrastRatio(red, fill) >= 4.5, "\(red) on \(fill)")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A Restore button that cannot be tapped is the system's secondary color`(isBusy: Bool) async throws {
+        try await withLibrary { services, _ in
+            // With no flow the button waits for one; a started flow is busy.
+            let flow = isBusy ? RestoreFlow(services: services) : nil
+            flow?.start()
+            let window = try await show(Form { RestoreSection(flow: flow) }, services)
+            defer { close(window) }
+
+            let drawn = try #require(try rowColors(in: window).first)
+
+            #expect(!drawn.contains(errorRed(.light)))
+            // `Color.secondary` over a white row.
+            #expect(drawn.contains("8A8A8E"), "\(drawn.sorted())")
+        }
+    }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `The tag picker's create error is drawn in the error red`(style: UIUserInterfaceStyle) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(
+                NavigationStack { TagPickerView(selection: .constant([])) }, services, style: style)
+            defer { close(window) }
+            let search = try #require(
+                controllers(UINavigationController.self, in: window).first?.topViewController?.navigationItem
+                    .searchController)
+            // A system tag the list leaves out, so creating it always fails and the Create row stays.
+            search.searchBar.text = "Recently Notified"
+            search.searchBar.delegate?.searchBar?(search.searchBar, textDidChange: "Recently Notified")
+            try await pause()
+            let list = try #require(views(UICollectionView.self, in: window).first)
+            list.delegate?.collectionView?(list, performPrimaryActionForItemAt: IndexPath(item: 0, section: 0))
+            try await pause()
+
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+            let row = try #require(try frames.first { try words(in: image, $0).contains("create the tag") })
+
+            #expect(try colors(in: image, row).contains(errorRed(style)))
         }
     }
 

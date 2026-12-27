@@ -106,7 +106,9 @@ struct PrayerEditorView: View {
                     }
                 } else {
                     Section {
-                        Button("Delete Prayer", role: .destructive) { showingDelete = true }
+                        Button(role: .destructive) { showingDelete = true } label: {
+                            Text("Delete Prayer").foregroundStyle(.errorRed)
+                        }
                     }
                 }
             }

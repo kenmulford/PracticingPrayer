@@ -49,7 +49,7 @@ struct TagPickerView: View {
                 .disabled(model.isCreating)
                 if model.createFailed {
                     Text("Couldn't create the tag.")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.errorRed)
                         .accessibilityIdentifier("TagPicker_CreateError")
                 }
             }

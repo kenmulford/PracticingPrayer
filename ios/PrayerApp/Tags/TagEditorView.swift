@@ -43,8 +43,10 @@ struct TagEditorView: View {
                 }
                 if model.canDelete {
                     Section {
-                        Button("Delete Tag", role: .destructive) { showingDelete = true }
-                            .accessibilityIdentifier("TagEditor_DeleteTag")
+                        Button(role: .destructive) { showingDelete = true } label: {
+                            Text("Delete Tag").foregroundStyle(.errorRed)
+                        }
+                        .accessibilityIdentifier("TagEditor_DeleteTag")
                     }
                 }
             }

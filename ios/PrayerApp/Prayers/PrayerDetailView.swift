@@ -145,8 +145,11 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                     }
                 }
                 .scrollRow(Row.status.rawValue)
-                Button("Delete Prayer", role: .destructive) { confirmDelete = true }
-                    .scrollRow(Row.delete.rawValue)
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Text("Delete Prayer")
+                        .foregroundStyle(model.isMutating ? Color.secondary : Color(.errorRed))
+                }
+                .scrollRow(Row.delete.rawValue)
             }
             .disabled(model.isMutating)
         }

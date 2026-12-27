@@ -40,7 +40,9 @@ struct CollectionEditorView: View {
                 }
                 if !model.isNew {
                     Section {
-                        Button("Delete Collection", role: .destructive) { showingDelete = true }
+                        Button(role: .destructive) { showingDelete = true } label: {
+                            Text("Delete Collection").foregroundStyle(.errorRed)
+                        }
                     }
                 }
             }

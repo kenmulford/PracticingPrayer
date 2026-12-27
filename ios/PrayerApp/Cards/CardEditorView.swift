@@ -77,7 +77,9 @@ struct CardEditorView: View {
                         } else {
                             Button("Archive Card", action: archive)
                         }
-                        Button("Delete Card", role: .destructive) { showingDelete = true }
+                        Button(role: .destructive) { showingDelete = true } label: {
+                            Text("Delete Card").foregroundStyle(.errorRed)
+                        }
                     }
                 }
             }
