@@ -51,3 +51,11 @@ How the native app names collections while protection is on.
 ## Sheets that survive a fold
 Where the native app attaches sheets that hold unsaved work.
 > An editor or choice sheet opened from a page or button that folding a Duo rebuilds is presented from the screen's root, as `detailEditorSheets()` does (`ios/PrayerApp/DetailEditorSheets.swift`), so it keeps its unsaved text and selections.
+
+## Reminder rebuilds
+How the native app schedules reminders again after a change.
+> App code rebuilds reminders through `AppServices` (`reconcileReminders()` or `reminders`, `ios/PrayerApp/AppServices.swift`) and never through a `ReminderScheduler` of its own, because only that path runs one rebuild at a time.
+
+## Card changes that lower protection
+How the native app asks for the owner check before a card loses protection.
+> A view that saves, moves, archives or unarchives an existing card asks whether the change lowers protection and runs the write through `ConfidentialSession.changeCard(lowering:)` (`ios/PrayerApp/Confidential/ConfidentialSession.swift`), passing its answer on as `ownerVerified`, as `ios/PrayerApp/Cards/CardDetailView.swift` does.
