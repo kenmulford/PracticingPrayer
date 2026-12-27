@@ -123,7 +123,7 @@ final class CardRowActionModel {
         case .favorite, .unfavorite: model.toggleFavorite()
         case .archive: model.archive(ownerVerified: ownerVerified, reconcile: reconcile)
         case .unarchive: model.unarchive(ownerVerified: ownerVerified, reconcile: reconcile)
-        case .delete: _ = model.delete()
+        case .delete: if model.delete() { reconcile() }
         case .pray, .edit, .moveTo: return nil
         }
         return model.errorMessage

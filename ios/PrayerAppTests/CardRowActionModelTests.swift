@@ -217,6 +217,25 @@ private func model(
         }
     }
 
+    @Test func `A row's Delete rebuilds the reminders, and a failed one does not`() async throws {
+        try await withReminders { harness in
+            let failed = try await harness.rebuilds { reconcile in
+                let error = CardRowActionModel.perform(
+                    .delete, cardId: 999_999, database: harness.database, preferences: harness.preferences,
+                    isSessionUnlocked: false, reconcile: reconcile)
+                #expect(error != nil)
+            }
+            #expect(failed == 0)
+
+            let deletes = try await harness.rebuilds { reconcile in
+                let error = perform(.delete, in: harness, reconcile: reconcile)
+                #expect(error == nil)
+            }
+            #expect(deletes == 1)
+            #expect(harness.pendingBodies == [])
+        }
+    }
+
     @Test func performFailureReturnsMessage() async throws {
         try await withDatabase { database, preferences in
             #expect(CardRowActionModel.perform(.delete, cardId: 999_999, database: database, preferences: preferences, isSessionUnlocked: false, reconcile: {}) != nil)

@@ -35,10 +35,7 @@ struct CardRowActionsHost<Content: View>: View {
                         .delete, cardId: card.card.id, database: services.database,
                         preferences: services.preferences, isSessionUnlocked: isSessionUnlocked,
                         reconcile: { services.reconcileReminders() })
-                    if rowError == nil {
-                        services.reconcileReminders()
-                        onRemoved(card.card.id)
-                    }
+                    if rowError == nil { onRemoved(card.card.id) }
                     onChange()
                 }
             )
