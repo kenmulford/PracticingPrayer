@@ -12,4 +12,8 @@ enum HighPriorityAnnouncement {
     static func post(_ message: String) {
         AccessibilityNotification.Announcement(text(message)).post()
     }
+
+    static func prayerMarked(answered: Bool) -> String {
+        answered ? String(localized: "Prayer marked as answered") : String(localized: "Prayer marked as active")
+    }
 }

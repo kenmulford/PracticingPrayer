@@ -75,13 +75,13 @@ final class PrayerDetailModel {
 
     func markAnswered(now: Date = .now) async {
         if await mutateAndReconcile({ try store.markAnswered(id: prayerId, now: now) }, now: now) {
-            announce(String(localized: "Prayer marked as answered"))
+            announce(HighPriorityAnnouncement.prayerMarked(answered: true))
         }
     }
 
     func markActive(now: Date = .now) async {
         if await mutateAndReconcile({ try store.markActive(id: prayerId, now: now) }, now: now) {
-            announce(String(localized: "Prayer marked as active"))
+            announce(HighPriorityAnnouncement.prayerMarked(answered: false))
         }
     }
 

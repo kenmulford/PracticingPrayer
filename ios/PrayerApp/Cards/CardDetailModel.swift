@@ -153,13 +153,13 @@ final class CardDetailModel {
     }
 
     func markAnswered(prayerId: Int64, now: Date = .now) {
-        mutate(announcing: String(localized: "Prayer marked as answered")) {
+        mutate(announcing: HighPriorityAnnouncement.prayerMarked(answered: true)) {
             try prayers.markAnswered(id: prayerId, now: now)
         }
     }
 
     func markActive(prayerId: Int64, now: Date = .now) {
-        mutate(announcing: String(localized: "Prayer marked as active")) {
+        mutate(announcing: HighPriorityAnnouncement.prayerMarked(answered: false)) {
             try prayers.markActive(id: prayerId, now: now)
         }
     }

@@ -92,7 +92,9 @@ struct PrayersView: View {
         var tagIds: Set<Int64>
     }
 
-    private var isSearching: Bool {
+    private var isSearching: Bool { Self.isSearching(searchText) }
+
+    private static func isSearching(_ searchText: String) -> Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -102,8 +104,7 @@ struct PrayersView: View {
 
     /// The title of the empty message of a narrowed list. A tag filter on its own has no spelling to check.
     static func emptyTitle(searchText: String, hasTagFilter: Bool) -> String {
-        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return hasTagFilter && !isSearching
+        hasTagFilter && !isSearching(searchText)
             ? String(localized: "No Matching Prayers") : PageSearchEmptyState.title(for: searchText)
     }
 
@@ -398,10 +399,7 @@ struct PrayersView: View {
                     .prayerRowActions(
                         item,
                         setAnswered: { answered in
-                            let message = answered
-                                ? String(localized: "Prayer marked as answered")
-                                : String(localized: "Prayer marked as active")
-                            perform(announcing: message) {
+                            perform(announcing: HighPriorityAnnouncement.prayerMarked(answered: answered)) {
                                 if answered {
                                     try store.markAnswered(id: item.record.id, now: .now)
                                 } else {

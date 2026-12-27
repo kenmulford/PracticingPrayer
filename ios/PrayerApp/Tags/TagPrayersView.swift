@@ -165,10 +165,7 @@ struct TagPrayersView<Route: Hashable>: View {
                     .prayerRowActions(
                             item,
                             setAnswered: { answered in
-                                let message = answered
-                                    ? String(localized: "Prayer marked as answered")
-                                    : String(localized: "Prayer marked as active")
-                                perform(announcing: message) {
+                                perform(announcing: HighPriorityAnnouncement.prayerMarked(answered: answered)) {
                                     if answered {
                                         try store.markAnswered(id: item.record.id, now: .now)
                                     } else {

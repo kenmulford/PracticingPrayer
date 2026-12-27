@@ -73,9 +73,7 @@ final class HomeListModel {
     }
 
     func setAnswered(_ item: PrayerListItem, answered: Bool) {
-        let message = answered
-            ? String(localized: "Prayer marked as answered") : String(localized: "Prayer marked as active")
-        perform(announcing: message) {
+        perform(announcing: HighPriorityAnnouncement.prayerMarked(answered: answered)) {
             if answered {
                 try store.markAnswered(id: item.record.id, now: now())
             } else {
