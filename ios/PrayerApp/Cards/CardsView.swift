@@ -49,7 +49,7 @@ nonisolated struct CardsSplit: Equatable, Sendable {
         guard horizontalSizeClass == .regular else { return CardsSplit() }
         guard let fold else { return CardsSplit(hasTwoColumns: false) }
         guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
-        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: FoldLayout.Fold.columnMargin)
+        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin)
     }
 }
 
@@ -290,7 +290,7 @@ struct CardsView: View {
     private func twoColumns(_ split: CardsSplit) -> some View {
         NavigationSplitView(columnVisibility: .constant(.doubleColumn), preferredCompactColumn: $compactColumn) {
             sidebarColumn
-                .safeAreaPadding(.trailing, split.foldMargin)
+                .foldMargin(.trailing, split.foldMargin)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(
                     min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
@@ -302,7 +302,7 @@ struct CardsView: View {
                         destination(route)
                     }
             }
-            .safeAreaPadding(.leading, split.foldMargin)
+            .foldMargin(.leading, split.foldMargin)
         }
         .navigationSplitViewStyle(.balanced)
     }

@@ -8,7 +8,7 @@ nonisolated struct TagsColumns: Equatable, Sendable {
 
     static func pick(fold: FoldLayout.Fold?) -> TagsColumns {
         guard let fold, fold.runsTopToBottom else { return TagsColumns() }
-        return TagsColumns(leadingWidth: fold.leadingColumnWidth, foldMargin: FoldLayout.Fold.columnMargin)
+        return TagsColumns(leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin)
     }
 }
 
@@ -34,6 +34,11 @@ struct TagsView: View {
 
     private var hasLargeTitles: Bool {
         showsLargeTagTitles(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
+    }
+
+    // A Duo held wide keeps the tags list's large title, where a tag's page stays inline.
+    private var listHasLargeTitle: Bool {
+        hasLargeTitles || FoldLayout.isBesideFold(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
     }
 
     var body: some View {
@@ -96,12 +101,12 @@ struct TagsView: View {
         let columns = TagsColumns.pick(fold: layout.fold)
         return NavigationSplitView(columnVisibility: .constant(.doubleColumn)) {
             tagsColumn(selection: chosenSelection)
-                .safeAreaPadding(.trailing, columns.foldMargin)
+                .foldMargin(.trailing, columns.foldMargin)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(columns.leadingWidth)
         } detail: {
             overTagStack
-                .safeAreaPadding(.leading, columns.foldMargin)
+                .foldMargin(.leading, columns.foldMargin)
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -190,7 +195,9 @@ struct TagsView: View {
             .pageColor()
             .navigationTitle(Text(AppTab.tags.title))
             .navigationBarTitleDisplayMode(.large)
-            .background(LargeTitleRoom(isLarge: hasLargeTitles).ignoresSafeArea())
+            .background(
+                LargeTitleRoom(isLarge: listHasLargeTitle, isHalfFolded: layout.fold?.isHalfFolded == true)
+                    .ignoresSafeArea())
             .toolbar { TagsToolbar(newTag: { isCreatingTag = true }) }
             // On the column, which a pop back to it in one column shows again.
             .onAppear { reload() }

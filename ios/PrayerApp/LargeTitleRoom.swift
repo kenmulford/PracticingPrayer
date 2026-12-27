@@ -5,16 +5,23 @@ import UIKit
 /// SwiftUI has no way to ask again. Sizing the bar to fit gives the title that room.
 struct LargeTitleRoom: UIViewControllerRepresentable {
     let isLarge: Bool
+    /// A change of it sizes the bar again, because half folding a Duo and opening it flat keep the window's size and
+    /// need not lay this view out.
+    var isHalfFolded = false
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.isLarge = isLarge
+        controller.isHalfFolded = isHalfFolded
     }
 
     final class Controller: UIViewController {
         var isLarge = false {
             didSet { if isLarge != oldValue { apply() } }
+        }
+        var isHalfFolded = false {
+            didSet { if isHalfFolded != oldValue { apply() } }
         }
 
         override func viewDidAppear(_ animated: Bool) {

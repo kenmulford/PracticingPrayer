@@ -15,6 +15,9 @@ nonisolated struct FoldLayout: Equatable, Sendable {
         /// What each column of that split adds to the system's 16 pt margin. Content stays 20 pt from the middle of
         /// the fold, which keeps both columns off a 40 pt one.
         static let columnMargin: CGFloat = 20 - 16
+        /// `columnMargin` for a split view's column. Half folded, the system already holds each column half the fold
+        /// off its middle, so the column takes that back and nothing moves on folding.
+        var splitColumnMargin: CGFloat { Self.columnMargin - (isHalfFolded ? frame.width / 2 : 0) }
     }
 
     var arrangement = Arrangement.oneColumn
@@ -218,6 +221,14 @@ nonisolated extension EnvironmentValues {
 }
 
 extension View {
+    /// A split column's margin at the fold, on the column's `edge` that faces it. SwiftUI ignores a negative safe area
+    /// padding, so a margin that takes space back is layout padding. Both are always there, so a change of the margin
+    /// rebuilds nothing.
+    func foldMargin(_ edge: Edge.Set, _ margin: CGFloat) -> some View {
+        safeAreaPadding(edge, max(margin, 0))
+            .padding(edge, min(margin, 0))
+    }
+
     /// Attach to the view that positions the content, because the fold's frame is in that view's coordinates.
     func onFoldLayoutChange(
         openTallRule: FoldLayout.Arrangement? = nil, action: @escaping (FoldLayout) -> Void

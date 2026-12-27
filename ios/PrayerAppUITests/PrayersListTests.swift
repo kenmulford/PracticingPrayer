@@ -223,6 +223,18 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
     }
 
+    func testAddPrayerOnTheEmptyActiveListOpensTheEditor() throws {
+        let app = launch(
+            database: try prepareDatabase(["UPDATE PrayerRequest SET IsAnswered = 1, AnsweredAt = CreatedAt"]))
+        XCTAssertTrue(app.staticTexts["No Active Prayers"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["Select a Prayer"].exists, "there is no prayer to select")
+        let add = app.buttons["Add Prayer"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "Add Prayer is not on the empty list")
+        add.tap()
+        XCTAssertTrue(app.navigationBars["New Prayer"].waitForExistence(timeout: 10), "New Prayer editor missing")
+        XCTAssertTrue(app.textFields["PrayerEditor_Title"].waitForExistence(timeout: 5), "title field missing")
+    }
+
     // MARK: - iPad (`Test iPad`)
 
     @MainActor
@@ -355,10 +367,35 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         let field = searchField(app)
         let segments = app.segmentedControls.firstMatch
-        // The fold is 40 pt wide at the middle, and both columns stop 20 pt short of it.
-        let edge = app.windows.firstMatch.frame.midX - 40
+        // As on a flat Duo, the leading column's content ends 20 pt before the middle of the fold.
+        let edge = app.windows.firstMatch.frame.midX - 20
         XCTAssertEqual(row.frame.maxX, edge, accuracy: 1, "rows \(row.frame), field \(field.frame), \(segments.frame)")
         XCTAssertEqual(field.frame.maxX, edge, accuracy: 1, "field \(field.frame)")
+    }
+
+    @MainActor
+    func testHalfFoldingHeldWideKeepsTheLargeTitleAndTheFirstRow() throws {
+        let test = "HalfTitle"
+        let title = "Titled Prayer \(test)"
+        let app = try launchDuo(test, prayer: title, hinge: .pi)
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let heading = app.navigationBars.staticTexts["Prayers"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        let flatHeading = heading.frame
+        let flatRow = row.frame
+        // An inline title is about 20 pt tall.
+        XCTAssertGreaterThan(flatHeading.height, 30, "the title is not large flat")
+
+        // Flat and half folded share one window size, so `setHinge` can't move between them.
+        for angle in [2.0, CGFloat.pi] {
+            XCUIDevice.shared.hinge?.angle = angle
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertEqual(heading.frame.height, flatHeading.height, accuracy: 1, "the title changed at \(angle)")
+            XCTAssertEqual(heading.frame.minY, flatHeading.minY, accuracy: 1, "the title moved at \(angle)")
+            XCTAssertEqual(row.frame.minY, flatRow.minY, accuracy: 1, "the first row moved at \(angle)")
+            XCTAssertEqual(row.frame.maxX, flatRow.maxX, accuracy: 1, "the column edge moved at \(angle)")
+        }
     }
 
     @MainActor

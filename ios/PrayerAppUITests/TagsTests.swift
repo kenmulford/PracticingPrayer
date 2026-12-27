@@ -87,6 +87,37 @@ final class TagsTests: XCTestCase {
         XCTAssertTrue(open.isHittable, "The tags must stay beside the prayer")
     }
 
+    @MainActor
+    func testHalfFoldingHeldWideKeepsTheLargeTitleAndTheFirstRow() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.hinge?.angle = .pi
+        let app = launch(database: try prepareDatabase())
+        // No tag is chosen, so the only cells are the tags list's.
+        let row = app.cells.firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let heading = app.navigationBars.staticTexts["Tags"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        let flatHeading = heading.frame
+        let flatRow = row.frame
+        // An inline title is about 20 pt tall.
+        XCTAssertGreaterThan(flatHeading.height, 30, "the title is not large flat")
+
+        // Flat and half folded share one window size, so `setHinge` can't move between them.
+        for angle in [2.0, CGFloat.pi] {
+            XCUIDevice.shared.hinge?.angle = angle
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertEqual(heading.frame.height, flatHeading.height, accuracy: 1, "the title changed at \(angle)")
+            XCTAssertEqual(heading.frame.minY, flatHeading.minY, accuracy: 1, "the title moved at \(angle)")
+            XCTAssertEqual(row.frame.minY, flatRow.minY, accuracy: 1, "the first row moved at \(angle)")
+            XCTAssertEqual(row.frame.maxX, flatRow.maxX, accuracy: 1, "the column edge moved at \(angle)")
+        }
+    }
+
     /// Opens the tag's page on a closed Duo, after the app has run unfolded once.
     @MainActor
     private func launchClosedWithPageOpen(
