@@ -1,0 +1,1475 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+
+    },
+    "… and %lld more prayers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "… and %lld more prayer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "… and %lld more prayers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@ %lld of %lld" : {
+
+    },
+    "%@ marked as active" : {
+
+    },
+    "%@ marked as answered" : {
+
+    },
+    "%@ · %lld" : {
+
+    },
+    "%@, locked" : {
+
+    },
+    "%lld Answered" : {
+
+    },
+    "%lld Selected" : {
+
+    },
+    "%lld active prayers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active prayer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active prayers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cards"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld" : {
+
+    },
+    "%lld of 6 digits entered" : {
+
+    },
+    "%lld prayers" : {
+
+    },
+    "%lld prayers saved" : {
+
+    },
+    "%lld selected" : {
+
+    },
+    "%lld times since %@" : {
+
+    },
+    "1 Minute" : {
+
+    },
+    "1 prayer" : {
+
+    },
+    "1 time since %@" : {
+
+    },
+    "2 Minutes" : {
+
+    },
+    "30 Seconds" : {
+
+    },
+    "A collection named '%@' already exists. Please choose a different name." : {
+
+    },
+    "A personal worship tool for organizing your prayer life. Create prayer cards, track prayers, set reminders, and spend focused time in prayer." : {
+
+    },
+    "A tag named '%@' already exists. Please choose a different name." : {
+
+    },
+    "About" : {
+
+    },
+    "Active" : {
+
+    },
+    "Active Cards" : {
+
+    },
+    "Add" : {
+
+    },
+    "Add %@" : {
+
+    },
+    "Add Card" : {
+
+    },
+    "Add Collection" : {
+
+    },
+    "Add Prayer" : {
+
+    },
+    "Add To" : {
+
+    },
+    "Add a Prayer" : {
+
+    },
+    "Add a prayer to this card." : {
+
+    },
+    "Add your first prayer to this card." : {
+
+    },
+    "Added %@" : {
+
+    },
+    "All" : {
+
+    },
+    "All Prayed For" : {
+
+    },
+    "All Prayers" : {
+
+    },
+    "Allow Notifications" : {
+
+    },
+    "Already on This Card (%lld)" : {
+
+    },
+    "Already on this card" : {
+
+    },
+    "Answered" : {
+
+    },
+    "Answered, %@" : {
+
+    },
+    "Answered %@" : {
+
+    },
+    "Answered On" : {
+
+    },
+    "Answered on This Day" : {
+
+    },
+    "Anyone using this iPad can see this card." : {
+
+    },
+    "Anyone using this iPhone can see this card." : {
+
+    },
+    "App Settings" : {
+
+    },
+    "Archive" : {
+
+    },
+    "Archive Card" : {
+
+    },
+    "Archived %lld cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Archived %lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Archived %lld cards"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "At least 12 characters." : {
+
+    },
+    "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you." : {
+
+    },
+    "Auto Advance" : {
+
+    },
+    "Auto Advance moves to the next card face on a timer. In Prayer Time, tap the timer button, \"Auto Advance\", and turn on \"Auto Advance\". Set \"Interval\" to \"30 Seconds\", \"1 Minute\" or \"2 Minutes\". Tap \"Pause\" to stop the timer and \"Resume\" to start it again." : {
+
+    },
+    "Auto-advance started" : {
+
+    },
+    "Back" : {
+
+    },
+    "Back Up Now" : {
+
+    },
+    "Backup" : {
+
+    },
+    "Backup & Restore" : {
+
+    },
+    "Backup failed" : {
+
+    },
+    "Black" : {
+
+    },
+    "Blue" : {
+
+    },
+    "Brown" : {
+
+    },
+    "By Collection" : {
+
+    },
+    "By Collection…" : {
+
+    },
+    "By Tags" : {
+
+    },
+    "By Tags…" : {
+
+    },
+    "Can I filter Prayer Time by tags?" : {
+
+    },
+    "Can I move a prayer to a different card?" : {
+
+    },
+    "Can't Load Cards" : {
+
+    },
+    "Can't Load Collections" : {
+
+    },
+    "Can't Load Prayer Cards" : {
+
+    },
+    "Can't Load Prayers" : {
+
+    },
+    "Can't Load Tags" : {
+
+    },
+    "Can't Open Your Prayers" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Card" : {
+
+    },
+    "Card %lld of %lld" : {
+
+    },
+    "Card %lld of %lld. %@" : {
+
+    },
+    "Card %lld of %lld. %@. %lld of %lld" : {
+
+    },
+    "Card Title" : {
+
+    },
+    "Card favorited" : {
+
+    },
+    "Card saved" : {
+
+    },
+    "Card unfavorited" : {
+
+    },
+    "Cards" : {
+
+    },
+    "Cards with no protection of their own take the collection's setting." : {
+
+    },
+    "Change card protection" : {
+
+    },
+    "Change collection protection" : {
+
+    },
+    "Check that \"Allow Notifications\" is on in \"App Settings\" and that \"Remind Me\" is on for the prayer. If \"App Settings\" says notifications are turned off, tap \"Open Settings\" and allow them. Also check that a Focus isn't silencing them." : {
+
+    },
+    "Check the spelling or try a new search." : {
+
+    },
+    "Choose Cards" : {
+
+    },
+    "Choose Cards…" : {
+
+    },
+    "Clear Filter" : {
+
+    },
+    "Close" : {
+
+    },
+    "Collapsed" : {
+
+    },
+    "Collection" : {
+
+    },
+    "Collection deleted" : {
+
+    },
+    "Collection saved" : {
+
+    },
+    "Collections" : {
+
+    },
+    "Collections help you organize your cards." : {
+
+    },
+    "Color" : {
+
+    },
+    "Confidential cards locked" : {
+
+    },
+    "Confidential cards unlocked" : {
+
+    },
+    "Confirm Import" : {
+
+    },
+    "Confirm PIN" : {
+
+    },
+    "Continue Unencrypted" : {
+
+    },
+    "Continue Without Recording" : {
+
+    },
+    "Couldn't Delete" : {
+
+    },
+    "Couldn't Delete Tag" : {
+
+    },
+    "Couldn't Mark Answered" : {
+
+    },
+    "Couldn't Record Prayer" : {
+
+    },
+    "Couldn't Save" : {
+
+    },
+    "Couldn't Share" : {
+
+    },
+    "Couldn't Start Prayer Time" : {
+
+    },
+    "Couldn't Update Card" : {
+
+    },
+    "Couldn't Update Cards" : {
+
+    },
+    "Couldn't Update Prayer" : {
+
+    },
+    "Couldn't create the tag." : {
+
+    },
+    "Couldn't reach Practicing Prayer's storage. Reinstall the app to fix sharing." : {
+
+    },
+    "Couldn't save the prayer right now. Try again." : {
+
+    },
+    "Couldn't verify PIN. Try again." : {
+
+    },
+    "Create %@" : {
+
+    },
+    "Create Your First Prayer Card" : {
+
+    },
+    "Create “%@”" : {
+
+    },
+    "Created tag %@" : {
+
+    },
+    "Custom" : {
+
+    },
+    "Daily" : {
+
+    },
+    "Daily at %@" : {
+
+    },
+    "Dark %@" : {
+
+    },
+    "Dark gray" : {
+
+    },
+    "Date" : {
+
+    },
+    "Day" : {
+
+    },
+    "Day of Month" : {
+
+    },
+    "Default Reminder Time" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete %lld Cards?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld Card?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld Cards?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete All Cards & Prayers" : {
+
+    },
+    "Delete Card" : {
+
+    },
+    "Delete Cards" : {
+
+    },
+    "Delete Collection" : {
+
+    },
+    "Delete Collection…" : {
+
+    },
+    "Delete Color" : {
+
+    },
+    "Delete Prayer" : {
+
+    },
+    "Delete Tag" : {
+
+    },
+    "Delete protected collection" : {
+
+    },
+    "Delete…" : {
+
+    },
+    "Delete “%@” and its %lld prayers?" : {
+
+    },
+    "Delete “%@” and its 1 prayer?" : {
+
+    },
+    "Delete “%@”?" : {
+
+    },
+    "Deleted %lld cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deleted %lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deleted %lld cards"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Details" : {
+
+    },
+    "Diagnostic Log" : {
+
+    },
+    "Did someone share a prayer with you?" : {
+
+    },
+    "Discard Changes" : {
+
+    },
+    "Done" : {
+
+    },
+    "Duplicate Collection Name" : {
+
+    },
+    "Duplicate Tag Name" : {
+
+    },
+    "Edit" : {
+
+    },
+    "Edit Card" : {
+
+    },
+    "Edit Collection" : {
+
+    },
+    "Edit Prayer" : {
+
+    },
+    "Edit Tag" : {
+
+    },
+    "Enter Passphrase" : {
+
+    },
+    "Enter PIN" : {
+
+    },
+    "Everything in this backup was restored." : {
+
+    },
+    "Everything in this share is already on %@." : {
+
+    },
+    "Existing Card" : {
+
+    },
+    "Expanded" : {
+
+    },
+    "Export your prayer data to a file you can restore on another device." : {
+
+    },
+    "Favorite" : {
+
+    },
+    "Filter" : {
+
+    },
+    "Filtered by %@" : {
+
+    },
+    "Get Started" : {
+
+    },
+    "Give it a name — a person, a topic, or a place." : {
+
+    },
+    "Got a shared prayer? Tap the link again to open it here." : {
+
+    },
+    "Gray" : {
+
+    },
+    "Green" : {
+
+    },
+    "Help" : {
+
+    },
+    "Hidden" : {
+
+    },
+    "Hide Confidential" : {
+
+    },
+    "Hide passphrase" : {
+
+    },
+    "Home" : {
+
+    },
+    "How do I add a prayer?" : {
+
+    },
+    "How do I back up my data?" : {
+
+    },
+    "How do I create a prayer card?" : {
+
+    },
+    "How do I organize prayers with tags?" : {
+
+    },
+    "How do I set up prayer reminders?" : {
+
+    },
+    "How does Prayer Time work?" : {
+
+    },
+    "Import" : {
+
+    },
+    "Import it from your clipboard." : {
+
+    },
+    "Imported" : {
+
+    },
+    "Incorrect PIN. %lld attempts left." : {
+
+    },
+    "Interval" : {
+
+    },
+    "Is my data private?" : {
+
+    },
+    "It will be removed from all prayers." : {
+
+    },
+    "It’s Been a While" : {
+
+    },
+    "It’s Been a While After %lld Days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It’s Been a While After %lld Day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It’s Been a While After %lld Days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Keep Editing" : {
+
+    },
+    "Landscape Mode" : {
+
+    },
+    "Last prayed %@" : {
+
+    },
+    "Last prayed today" : {
+
+    },
+    "Last prayed yesterday" : {
+
+    },
+    "Let's set up your first prayer card." : {
+
+    },
+    "Light %@" : {
+
+    },
+    "Light gray" : {
+
+    },
+    "Locked" : {
+
+    },
+    "Loose Cards" : {
+
+    },
+    "Mark Active" : {
+
+    },
+    "Mark Answered" : {
+
+    },
+    "Mark Answered, %@" : {
+
+    },
+    "Monthly" : {
+
+    },
+    "Monthly at %@" : {
+
+    },
+    "Monthly on the %@ at %@" : {
+
+    },
+    "More" : {
+
+    },
+    "Move To" : {
+
+    },
+    "Move To…" : {
+
+    },
+    "Moved %lld cards to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@cards@ to %2$@"
+          },
+          "substitutions" : {
+            "cards" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Moved %arg card"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Moved %arg cards"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Name" : {
+
+    },
+    "Never" : {
+
+    },
+    "New Card" : {
+
+    },
+    "New Collection" : {
+
+    },
+    "New Prayer" : {
+
+    },
+    "New Tag" : {
+
+    },
+    "New reminders start at this time." : {
+
+    },
+    "Next" : {
+
+    },
+    "No Active Cards" : {
+
+    },
+    "No Active Prayers" : {
+
+    },
+    "No active prayers" : {
+
+    },
+    "No Answered Prayers" : {
+
+    },
+    "No Cards" : {
+
+    },
+    "No Collections" : {
+
+    },
+    "No Collections Yet" : {
+
+    },
+    "No Matching Cards" : {
+
+    },
+    "No Matching Prayers" : {
+
+    },
+    "No Prayer Cards" : {
+
+    },
+    "No Prayers" : {
+
+    },
+    "No prayers have the selected tags." : {
+
+    },
+    "No prayers yet" : {
+
+    },
+    "No Results" : {
+
+    },
+    "No Results for “%@”" : {
+
+    },
+    "No Shared Prayer Found" : {
+
+    },
+    "No Tags" : {
+
+    },
+    "No Unanswered Prayers" : {
+
+    },
+    "No cards have a prayer with the selected tags." : {
+
+    },
+    "None" : {
+
+    },
+    "None Selected" : {
+
+    },
+    "Not prayed yet" : {
+
+    },
+    "Notifications" : {
+
+    },
+    "Notifications are turned off in Settings." : {
+
+    },
+    "OK" : {
+
+    },
+    "Off" : {
+
+    },
+    "On" : {
+
+    },
+    "On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. When this is off, it stays in portrait." : {
+
+    },
+    "On the \"Settings\" tab, tap \"Backup & Restore\", then \"Back Up Now\" to create a file you can save or share. To restore, tap \"Restore from Backup…\" on the same screen. Restoring replaces all your current data." : {
+
+    },
+    "Once on %@ at %@" : {
+
+    },
+    "Open Settings" : {
+
+    },
+    "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap the checkmark, \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card." : {
+
+    },
+    "Open protected card" : {
+
+    },
+    "Open protected collection" : {
+
+    },
+    "Orange" : {
+
+    },
+    "PIN" : {
+
+    },
+    "PINs don't match." : {
+
+    },
+    "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode." : {
+
+    },
+    "Passphrase" : {
+
+    },
+    "Pastel %@" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Pick a future date and time for this reminder." : {
+
+    },
+    "Pink" : {
+
+    },
+    "Practicing Prayer" : {
+
+    },
+    "Pray" : {
+
+    },
+    "Pray Now" : {
+
+    },
+    "Pray through your prayers one by one." : {
+
+    },
+    "Prayed" : {
+
+    },
+    "Prayed %@" : {
+
+    },
+    "Prayer %lld" : {
+
+    },
+    "Prayer Not Found" : {
+
+    },
+    "Prayer Time" : {
+
+    },
+    "Prayer deleted" : {
+
+    },
+    "Prayer marked as active" : {
+
+    },
+    "Prayer marked as answered" : {
+
+    },
+    "Prayer saved" : {
+
+    },
+    "Prayer saved. Reminder off." : {
+
+    },
+    "Prayer saved. Reminder on." : {
+
+    },
+    "Prayer session complete" : {
+
+    },
+    "Prayers" : {
+
+    },
+    "Prayers not prayed within this many days appear in your It’s Been a While list on the home page." : {
+
+    },
+    "Previous" : {
+
+    },
+    "Privacy Policy" : {
+
+    },
+    "Protect All Cards" : {
+
+    },
+    "Protect Backup" : {
+
+    },
+    "Protect with a Passphrase" : {
+
+    },
+    "Protected" : {
+
+    },
+    "Protected, locked" : {
+
+    },
+    "Protection" : {
+
+    },
+    "Purple" : {
+
+    },
+    "Quick Add" : {
+
+    },
+    "Red" : {
+
+    },
+    "Remind Me" : {
+
+    },
+    "Reminder" : {
+
+    },
+    "Repeat" : {
+
+    },
+    "Replace all current data with a previously exported backup. This cannot be undone." : {
+
+    },
+    "Replaces all your current data, including protected cards, with everything else in this backup." : {
+
+    },
+    "Restore" : {
+
+    },
+    "Restore Backup?" : {
+
+    },
+    "Restore Complete" : {
+
+    },
+    "Restore Failed" : {
+
+    },
+    "Restore from Backup…" : {
+
+    },
+    "Restore Without Protected Cards" : {
+
+    },
+    "Restoring" : {
+
+    },
+    "Restoring…" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Resumed" : {
+
+    },
+    "Retry" : {
+
+    },
+    "Save" : {
+
+    },
+    "Save ${sharedText} to Practicing Prayer" : {
+
+    },
+    "Save and Add Another" : {
+
+    },
+    "Save shared text as a new prayer card in Practicing Prayer." : {
+
+    },
+    "Save to Prayer" : {
+
+    },
+    "Search Cards" : {
+
+    },
+    "Search Prayers" : {
+
+    },
+    "Search or Create Tags" : {
+
+    },
+    "Select Card" : {
+
+    },
+    "Select Cards" : {
+
+    },
+    "Select a Collection" : {
+
+    },
+    "Select a Prayer" : {
+
+    },
+    "Select a Prayer Card" : {
+
+    },
+    "Select a Tag" : {
+
+    },
+    "Selection cancelled" : {
+
+    },
+    "Send Diagnostic Info" : {
+
+    },
+    "Set PIN" : {
+
+    },
+    "Settings" : {
+
+    },
+    "Share" : {
+
+    },
+    "Shared Text" : {
+
+    },
+    "Show Confidential" : {
+
+    },
+    "Show confidential cards" : {
+
+    },
+    "Show passphrase" : {
+
+    },
+    "Skip Tour" : {
+
+    },
+    "Source" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start Prayer Time with protected prayers" : {
+
+    },
+    "Started" : {
+
+    },
+    "Status" : {
+
+    },
+    "System" : {
+
+    },
+    "Tag deleted" : {
+
+    },
+    "Tag saved" : {
+
+    },
+    "Tags" : {
+
+    },
+    "Tags are labels you can attach to any prayer. On the \"Tags\" tab, tap \"New Tag\", enter a \"Name\", pick a \"Color\", then tap the checkmark, \"Save\". When you add a prayer, or after tapping \"Edit Prayer\" on one, tap \"Tags\" and select the tags you want. On a prayer's page, tap a tag to open that tag's prayers. To edit or delete your tags, use the \"Tags\" tab." : {
+
+    },
+    "Take the Tour Again" : {
+
+    },
+    "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. The position, as in Card 2 of 6, counts cards. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. To keep it in portrait, turn off \"Landscape Mode\" in \"App Settings\" on the \"Settings\" tab." : {
+
+    },
+    "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap the checkmark, \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later." : {
+
+    },
+    "Tap the \"Cards\" tab, tap the plus button, \"Add\", then choose \"New Card\". Inside a collection, tap \"Add Card\" instead. Enter a \"Title\" for a person, topic or place, then tap the checkmark, \"Save\". Tap \"Save and Add Another\" to save it and start another card in the same collection." : {
+
+    },
+    "Tap the link you received to open it." : {
+
+    },
+    "Teal" : {
+
+    },
+    "Text to save as a prayer card." : {
+
+    },
+    "That passphrase isn't right. Nothing was replaced. Try again." : {
+
+    },
+    "That prayer is too long to save from the share sheet. Try a shorter selection." : {
+
+    },
+    "The card is hidden from every list until you choose Show Confidential." : {
+
+    },
+    "The card shows as “Protected” until you unlock with Face ID or your passcode." : {
+
+    },
+    "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase." : {
+
+    },
+    "The shared prayer card file appears to be invalid." : {
+
+    },
+    "The shared prayer card link appears to be invalid or incomplete." : {
+
+    },
+    "The shared prayer link appears to be invalid or incomplete." : {
+
+    },
+    "The star marks a card as a favorite. Open a collection on the \"Cards\" tab, then swipe a card to the right, or touch and hold it, and choose \"Favorite\". Choose \"Unfavorite\" the same way to remove the star. Favorite cards sort to the top of their collection." : {
+
+    },
+    "There are no active prayers to pray for." : {
+
+    },
+    "There's no text to save. Try again with a longer selection." : {
+
+    },
+    "These won't be added." : {
+
+    },
+    "This also deletes its %lld prayers." : {
+
+    },
+    "This also deletes its 1 prayer." : {
+
+    },
+    "This also deletes their %lld active prayers." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This also deletes its %lld active prayer."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This also deletes their %lld active prayers."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "This backup includes confidential cards" : {
+
+    },
+    "This backup includes protected cards. Enter its passphrase to restore everything." : {
+
+    },
+    "This card has no prayers." : {
+
+    },
+    "This file doesn't appear to be a valid Practicing Prayer backup." : {
+
+    },
+    "This is the Quick Add card, so it can't be edited, favorited, archived, or deleted." : {
+
+    },
+    "This prayer was shared from a newer version of Practicing Prayer. Please update the app to import it." : {
+
+    },
+    "This will permanently replace all your current prayer data." : {
+
+    },
+    "Time" : {
+
+    },
+    "Title" : {
+
+    },
+    "Today" : {
+
+    },
+    "Too many attempts. Try again in %@." : {
+
+    },
+    "Too many attempts. Try again later." : {
+
+    },
+    "Try Again" : {
+
+    },
+    "Type a name to create a tag." : {
+
+    },
+    "Unable to Import" : {
+
+    },
+    "Unable to Load" : {
+
+    },
+    "Unable to Load Home" : {
+
+    },
+    "Unanswered" : {
+
+    },
+    "Unarchive" : {
+
+    },
+    "Unarchive Card" : {
+
+    },
+    "Unarchived %lld cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unarchived %lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unarchived %lld cards"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Unassign Cards" : {
+
+    },
+    "Unfavorite" : {
+
+    },
+    "Unlock to see prayers" : {
+
+    },
+    "Version %@ (%@)" : {
+
+    },
+    "Website" : {
+
+    },
+    "Weekly" : {
+
+    },
+    "Weekly at %@" : {
+
+    },
+    "Weekly on %@ at %@" : {
+
+    },
+    "Welcome to Practicing Prayer" : {
+
+    },
+    "What does the star icon do?" : {
+
+    },
+    "What is Auto Advance in Prayer Time?" : {
+
+    },
+    "What is Quick Add?" : {
+
+    },
+    "What text should I save?" : {
+
+    },
+    "When you add a prayer, or after tapping \"Edit Prayer\" on one, turn on \"Remind Me\". Set \"Repeat\" to \"Never\", \"Daily\", \"Weekly\", \"Monthly\" or \"Yearly\". \"Never\" reminds you once. Choose the \"Time\", and the \"Date\", \"Day\" or \"Day of Month\" if shown, then tap the checkmark, \"Save\"." : {
+
+    },
+    "White" : {
+
+    },
+    "Why am I not receiving notifications?" : {
+
+    },
+    "Would you like to pray for your recently notified prayers now?" : {
+
+    },
+    "Yearly" : {
+
+    },
+    "Yearly on %@ at %@" : {
+
+    },
+    "Yellow" : {
+
+    },
+    "Yes. All your data stays on your device. There are no accounts, no cloud sync, and no way for anyone else to see your prayers. Backups are files you control." : {
+
+    },
+    "Yes. On the \"Home\" tab, tap \"Prayer Time\" and choose \"By Tags…\". Select one or more tags, then tap the checkmark, \"Start\". \"By Tags…\" appears once at least one unanswered prayer has a tag." : {
+
+    },
+    "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"." : {
+
+    },
+    "You've prayed through all your cards" : {
+
+    },
+    "Your data wasn't changed. Free up some storage, then try again." : {
+
+    },
+    "Your data wasn't changed. Restart the app and try again." : {
+
+    },
+    "Your passphrase is correct, but the protected cards couldn't be restored. Everything else was restored. Keep this backup file." : {
+
+    }
+  },
+  "version" : "1.0"
+}

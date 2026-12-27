@@ -1,0 +1,189 @@
+import XCTest
+
+final class CardEditorTests: XCTestCase {
+    private var fixtureCopy: URL?
+
+    override func tearDown() {
+        if let fixtureCopy { try? FileManager.default.removeItem(at: fixtureCopy) }
+        super.tearDown()
+    }
+
+    // MARK: - Fixture
+
+    private func prepareDatabase(_ statements: [String] = []) throws -> URL {
+        let copy = try copyFixtureDatabase(statements)
+        fixtureCopy = copy
+        return copy
+    }
+
+    private func launch(database: URL, arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["PRAYER_DB_PATH"] = database.path
+        app.launchArguments = arguments
+        app.launch()
+        openCardsTab(app)
+        return app
+    }
+
+    private func openCardsTab(_ app: XCUIApplication) {
+        let tab = app.cardsTab
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), "Cards tab missing")
+        tab.tap()
+    }
+
+    private func standardArguments(showTip: Bool = false) -> [String] {
+        ["-ResetTips", "-CollectionsBannerDismissed", showTip ? "NO" : "YES", "-ArchivedFolderId", "2"]
+    }
+
+    private func insertCard(_ title: String, favorite: Bool = false, protection: Int = 0, box: String? = nil) -> String {
+        let boxId = box.map { "(SELECT Id FROM CardBox WHERE Name = '\($0)')" } ?? "NULL"
+        return "INSERT INTO PrayerCard (Title, CanNotify, PrayerFrequency, IsAnswered, IsFavorite, CreatedAt, UpdatedAt, "
+            + "IsSystem, IsImported, ProtectionMode, BoxId, PreArchiveBoxId, SystemKey) "
+            + "SELECT '\(title)', CanNotify, PrayerFrequency, IsAnswered, \(favorite ? 1 : 0), CreatedAt, UpdatedAt, "
+            + "IsSystem, IsImported, \(protection), \(boxId), PreArchiveBoxId, SystemKey FROM PrayerCard WHERE Id = 2"
+    }
+
+    private func insertRequest(for card: String, _ title: String) -> String {
+        "INSERT INTO PrayerRequest (PrayerCardId, Title, Details, CanNotify, PrayerFrequency, IsAnswered, AnsweredAt, "
+            + "CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported) "
+            + "SELECT (SELECT Id FROM PrayerCard WHERE Title = '\(card)'), '\(title)', Details, CanNotify, PrayerFrequency, 0, "
+            + "AnsweredAt, CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, "
+            + "IsImported FROM PrayerRequest WHERE Id = 5"
+    }
+
+    // MARK: - Queries
+
+    private func element(_ app: XCUIApplication, label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func element(_ app: XCUIApplication, labelStartingWith prefix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    private func open(_ app: XCUIApplication, card title: String, in collection: String = "Loose Cards") {
+        waitForList(app, collection: collection)
+        let row = element(app, labelStartingWith: title)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) row missing")
+        row.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "\(title) detail missing")
+    }
+
+    private func waitForList(_ app: XCUIApplication, collection: String = "Loose Cards") {
+        app.openCollection(collection)
+    }
+
+    // MARK: - Editor helpers
+
+    private func openEditor(_ app: XCUIApplication, card title: String) {
+        open(app, card: title)
+        let edit = app.navigationBars[title].buttons["Edit"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Edit missing")
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["Edit Card"].waitForExistence(timeout: 10), "editor missing")
+    }
+
+    private func dismissPopover(_ app: XCUIApplication) {
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists, cancel.identifier != "CardEditor_Cancel" {
+            cancel.tap()
+        } else {
+            // Outside the popover and clear of the screen's edge, where the system swallows a tap.
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
+        }
+    }
+
+    // MARK: - Tests
+
+    func testAddCardCreates() throws {
+        let app = launch(database: try prepareDatabase(), arguments: standardArguments())
+        waitForList(app)
+        app.chooseFromAddMenu(.newCard)
+        XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
+        let save = app.buttons["CardEditor_Confirm"].firstMatch
+        XCTAssertFalse(save.isEnabled, "Save must be disabled until a title is entered")
+        let field = app.textFields["CardEditor_Title"]
+        field.tap()
+        field.typeText("EditorCreated")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.navigationBars["New Card"].waitForNonExistence(timeout: 10))
+        // The Add menu is on the Collections screen, so one column is back there.
+        waitForList(app)
+        XCTAssertTrue(element(app, labelStartingWith: "EditorCreated").waitForExistence(timeout: 10), "new card row missing")
+    }
+
+    func testSaveAndAddAnother() throws {
+        let app = launch(database: try prepareDatabase(), arguments: standardArguments())
+        waitForList(app)
+        app.chooseFromAddMenu(.newCard)
+        XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
+        let field = app.textFields["CardEditor_Title"]
+        field.tap()
+        field.typeText("EditorAnother")
+        app.buttons["CardEditor_SaveAndAdd"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["New Card"].exists, "sheet must stay open")
+        let cleared = NSPredicate(format: "value == %@ OR value == %@", "", "Title")
+        let wait = XCTNSPredicateExpectation(predicate: cleared, object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 5), .completed, "title not cleared")
+        XCTAssertFalse(app.buttons["CardEditor_SaveAndAdd"].isEnabled)
+    }
+
+    func testEditShowsValues() throws {
+        let database = try prepareDatabase([insertCard("EditorShow")])
+        let app = launch(database: database, arguments: standardArguments())
+        openEditor(app, card: "EditorShow")
+        XCTAssertEqual(app.textFields["CardEditor_Title"].value as? String, "EditorShow")
+        XCTAssertTrue(app.buttons["Archive Card"].exists)
+        XCTAssertTrue(app.buttons["Delete Card"].exists)
+    }
+
+    func testDeleteMessage() throws {
+        let database = try prepareDatabase([
+            insertCard("EditorZero"),
+            insertCard("EditorOne"), insertRequest(for: "EditorOne", "Editor One Request"),
+            insertCard("EditorTwo"),
+            insertRequest(for: "EditorTwo", "Editor Two A"), insertRequest(for: "EditorTwo", "Editor Two B"),
+        ])
+        let app = launch(database: database, arguments: standardArguments())
+        let cases = [
+            ("EditorZero", "This card has no prayers."),
+            ("EditorOne", "This also deletes its 1 prayer."),
+            ("EditorTwo", "This also deletes its 2 prayers."),
+        ]
+        for (index, (title, message)) in cases.enumerated() {
+            // Each card starts from the Collections screen, which the card opened before covers on one column.
+            if index > 0 {
+                app.terminate()
+                app.launch()
+                openCardsTab(app)
+            }
+            openEditor(app, card: title)
+            app.buttons["Delete Card"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["Delete “\(title)”?"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts[message].exists, "missing: \(message)")
+            if index < cases.count - 1 {
+                dismissPopover(app)
+                // A tap on Cancel lands nowhere while the dialog is still closing.
+                XCTAssertTrue(app.staticTexts["Delete “\(title)”?"].waitForNonExistence(timeout: 5))
+                app.buttons["CardEditor_Cancel"].firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["Edit Card"].waitForNonExistence(timeout: 5))
+            } else {
+                let confirm = app.buttons.matching(NSPredicate(format: "label == %@", "Delete Card")).allElementsBoundByIndex.last
+                confirm?.tap()
+                XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 10), "detail still shown")
+            }
+        }
+    }
+
+    func testDiscardDialog() throws {
+        let database = try prepareDatabase([insertCard("EditorDiscard")])
+        let app = launch(database: database, arguments: standardArguments())
+        openEditor(app, card: "EditorDiscard")
+        let field = app.textFields["CardEditor_Title"]
+        field.tap()
+        field.typeText("X")
+        app.buttons["CardEditor_Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Discard Changes"].firstMatch.waitForExistence(timeout: 5))
+    }
+}

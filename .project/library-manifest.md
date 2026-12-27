@@ -9,7 +9,7 @@ headings stable — they are citation anchors.
 
 ## Runtime & frameworks
 The platform/runtime and primary frameworks, with versions. (Mirror these into milestone-driver `nonNegotiables` where they're hard constraints.)
-> .NET MAUI 10 (TFMs `net10.0-android`, `net10.0-ios`); built against the iOS 27 SDK / Android API 36; minimum supported iOS 16.0 / Android API 24. Hard constraint (milestone-driver `nonNegotiables`): MAUI .NET 10 + Community Toolkit.
+> .NET MAUI 10 (TFMs `net10.0-android`, `net10.0-ios`); built against the iOS 27 SDK / Android API 36; minimum supported iOS 16.0 (MAUI) / Android API 24. Native iOS app: Swift 6, minimum iOS 26.0. Hard constraint (milestone-driver `nonNegotiables`): MAUI .NET 10 + Community Toolkit for the Android app only; the iOS app is native Swift under `ios/`.
 
 ## Approved libraries (by purpose)
 One approved choice per purpose, so a redundant alternative is easy to spot.
@@ -18,11 +18,14 @@ One approved choice per purpose, so a redundant alternative is easy to spot.
 |---|---|---|
 | MVVM | CommunityToolkit.Mvvm 8.4.1 | `ObservableObject` only — explicit `SetProperty` + `new (Async)RelayCommand`; no source generators |
 | MAUI controls & behaviors | CommunityToolkit.Maui 14.0.1 (+ .Core) | Requires `Microsoft.Maui.Controls >= 10.0.41` (pinned 10.0.110) — do not downgrade |
-| Local database | sqlite-net-pcl 1.9.172 + SQLitePCLRaw.bundle_e_sqlite3 2.1.10 | Active Record model pattern |
-| Local notifications | Plugin.LocalNotification 14.0.0 | Per-platform reminders |
+| Local database | sqlite-net-base 1.9.172 + SQLitePCLRaw.bundle_e_sqlite3 3.0.3 | Active Record model pattern. `-base`, not `-pcl`, because `-pcl` pulls the vulnerable `lib.e_sqlite3` 2.1.x (NU1903); provider registered by `SQLitePCL.Batteries_V2.Init()` in `MauiProgram.cs` |
+| Local notifications | Plugin.LocalNotification 14.0.0 | Per-platform reminders, called through `ILocalNotificationCenter` / `LocalNotificationCenterWrapper` |
+| Biometric auth | Oscore.Maui.Biometric 2.5.1 | Confidential Cards unlock (#251, MIT); C# namespace `Maui.Biometric` |
 | Android Material Components (version override) | Xamarin.Google.Android.Material 1.14.0.6 + AndroidX Ktx wrappers (`Activity.Ktx` 1.13.0.1, `Collection.Ktx` 1.6.0.1, `Fragment.Ktx` 1.8.9.3, `Lifecycle.*` 2.11.0.1, `SavedState.SavedState.Ktx` 1.5.0.1) | Android only. Overrides MAUI's transitive 1.12.0.5 so Material never calls `Window.setStatusBarColor` on Android 15+ (#358); wrappers match their AndroidX base so restore has no NU1608. Re-check, and drop if redundant, on each MAUI bump |
 | HTTP factory | Microsoft.Extensions.Http 10.0.5 | Only for strategic privacy-safe online tools; offline by default |
-| Unit testing | xUnit 2.9.2 + NSubstitute 5.3.0 | Parallelization disabled (shared static `_dbService`) |
+| Logging | Microsoft.Extensions.Logging.Debug 10.0.5 | Debug-output logger only |
+| Unit testing | xUnit 2.9.2 (VSTest runner) + NSubstitute 5.3.0 | Parallelization disabled (shared static `_dbService`) |
+| Local database (native iOS, PrayerKit) | GRDB.swift 7.11.1 | Opens the existing SQLite file unchanged from Swift, with records and migrations; MIT license, open source; the approved database library (sqlite-net) is .NET only and cannot be called from Swift; approved in the 2.0.0 plan, epic #441, Persistence decision (GRDB over the existing SQLite file), 2026-10-28. |
 
 ## Adding a dependency (the gate)
 A new dependency is a PAUSE, not an autonomous call. Record what it buys, its license / OSS status, and why nothing approved suffices; a human approves before it's added.
