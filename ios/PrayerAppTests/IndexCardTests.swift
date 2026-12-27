@@ -4,6 +4,11 @@ import Testing
 import UIKit
 @testable import PrayerApp
 
+// Light, with increased contrast.
+private let accent = "415432"
+private let highContrastBorder = "857A5E"
+private let selectedPaper = "E1E4D2"
+
 @MainActor
 struct IndexCardTests {
     @Test func `The header above lines rounds the top and has the red rule`() {
@@ -183,6 +188,126 @@ struct IndexCardTests {
     }
 
     @Test(arguments: [
+        (true, true, ColorSchemeContrast.standard, true),
+        (true, false, .increased, true),
+        (true, true, .increased, true),
+        (true, false, .standard, false),
+        (false, true, .standard, false),
+        (false, false, .increased, false),
+        (false, true, .increased, false),
+        (false, false, .standard, false),
+    ])
+    func `Only a chosen item with either setting on takes the accent border`(
+        isSelected: Bool, differentiateWithoutColor: Bool, contrast: ColorSchemeContrast, shows: Bool
+    ) {
+        #expect(
+            showsChosenBorder(
+                isSelected: isSelected, differentiateWithoutColor: differentiateWithoutColor, contrast: contrast)
+                == shows)
+    }
+
+    @Test func `With increased contrast a chosen card has a 2 pt accent border around its rows`() async throws {
+        let list = List {
+            IndexCard(isSelected: true) {
+                Text("Header")
+            } lines: {
+                Text("One")
+                Text("Two")
+            }
+            IndexCard {
+                Text("Other")
+            }
+        }
+        .indexCardList()
+
+        try await withHosted(list.frame(width: 440), contrast: .high) { window, list in
+            let cards = try rowFrames(in: list).map { $0.map { list.convert($0, to: window) } }
+            let image = snapshot(window)
+            let chosen = cards[0]
+
+            for row in chosen {
+                for x in [row.minX + 0.5, row.minX + 1.5, row.maxX - 1.5, row.maxX - 0.5] {
+                    #expect(try hex(of: image, at: CGPoint(x: x, y: row.midY)) == accent, "\(x) \(row)")
+                }
+                #expect(try hex(of: image, at: CGPoint(x: row.minX + 2.5, y: row.midY)) == selectedPaper)
+            }
+            let header = chosen[0]
+            #expect(try hex(of: image, at: CGPoint(x: header.midX, y: header.minY + 1.5)) == accent)
+            #expect(try hex(of: image, at: CGPoint(x: chosen[2].midX, y: chosen[2].maxY - 1.5)) == accent)
+            // No border crosses from one row to the next, and the rules are drawn inside it.
+            #expect(try hex(of: image, at: CGPoint(x: header.midX, y: header.maxY - 1)) == "CF5A52")
+            #expect(try hex(of: image, at: CGPoint(x: header.minX + 1.5, y: header.maxY - 1)) == accent)
+            #expect(try hex(of: image, at: CGPoint(x: header.midX, y: chosen[1].minY + 0.5)) == selectedPaper)
+            #expect(try hex(of: image, at: CGPoint(x: header.midX, y: chosen[1].maxY - 0.5)) == "A9C4DC")
+            #expect(try hex(of: image, at: CGPoint(x: header.midX, y: chosen[2].minY + 0.5)) == selectedPaper)
+
+            let other = try #require(cards[1].first)
+            #expect(try hex(of: image, at: CGPoint(x: other.minX + 0.5, y: other.midY)) == highContrastBorder)
+            #expect(try hex(of: image, at: CGPoint(x: other.minX + 1.5, y: other.midY)) == "FFFDF5")
+        }
+    }
+
+    @Test func `A chosen one-row card's rules stop inside its accent border`() async throws {
+        let list = List {
+            ForEach([true, false], id: \.self) { isSelected in
+                Section {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 40).overlay(alignment: .bottom) { IndexCardRule(rule: .red) }
+                        Color.clear.frame(height: 40).overlay(alignment: .bottom) { IndexCardRule(rule: .blue) }
+                        Color.clear.frame(height: 40)
+                    }
+                    .indexCardSingleRow(isSelected: isSelected)
+                }
+            }
+        }
+        .indexCardList()
+
+        try await withHosted(list.frame(width: 440), contrast: .high) { window, list in
+            let cards = try rowFrames(in: list).joined().map { list.convert($0, to: window) }
+            let image = snapshot(window)
+            let (chosen, other) = (cards[0], cards[1])
+
+            for (y, rule) in [(chosen.minY + 39, "CF5A52"), (chosen.minY + 79.5, "A9C4DC")] {
+                #expect(try hex(of: image, at: CGPoint(x: chosen.minX + 1.5, y: y)) == accent)
+                #expect(try hex(of: image, at: CGPoint(x: chosen.minX + 2.5, y: y)) == rule)
+                #expect(try hex(of: image, at: CGPoint(x: chosen.maxX - 1.5, y: y)) == accent)
+                #expect(try hex(of: image, at: CGPoint(x: chosen.maxX - 2.5, y: y)) == rule)
+            }
+            #expect(try hex(of: image, at: CGPoint(x: other.minX + 0.5, y: other.minY + 39)) == highContrastBorder)
+            #expect(try hex(of: image, at: CGPoint(x: other.minX + 1.5, y: other.minY + 39)) == "CF5A52")
+        }
+    }
+
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
+    func `In select mode a chosen card's accent border starts beside its circle`(
+        dynamicTypeSize: DynamicTypeSize
+    ) async throws {
+        let list = List(selection: .constant(Set([1]))) {
+            Section {
+                Text("Selectable").frame(maxWidth: .infinity, minHeight: 200)
+                    .tag(1)
+                    .indexCardSingleRow(isSelected: true, isBesideSelectionCircle: true)
+            }
+        }
+        .indexCardList()
+        .environment(\.editMode, .constant(.active))
+
+        try await withHosted(list.frame(width: 440), dynamicTypeSize: dynamicTypeSize, contrast: .high) {
+            window, list in
+            let cell = try #require(list.cellForItem(at: IndexPath(item: 0, section: 0)) as? UICollectionViewListCell)
+            let text = cell.contentView.convert(cell.contentView.bounds, to: window)
+            let row = cell.convert(cell.bounds, to: window)
+            let image = snapshot(window)
+
+            #expect(try hex(of: image, at: CGPoint(x: text.minX + 11, y: row.minY + 40)) == "EBE4D3")
+            #expect(try hex(of: image, at: CGPoint(x: text.minX + 13, y: row.minY + 40)) == accent)
+            #expect(try hex(of: image, at: CGPoint(x: text.minX + 15, y: row.minY + 40)) == selectedPaper)
+            #expect(try hex(of: image, at: CGPoint(x: row.maxX - 1.5, y: row.minY + 40)) == accent)
+            #expect(try hex(of: image, at: CGPoint(x: row.maxX - 20, y: row.minY + 1.5)) == accent)
+        }
+    }
+
+    @Test(arguments: [
         (UIUserInterfaceStyle.light, "FFFDF5", "E3E8DA", "A9C4DC", "CFC5AC"),
         (.dark, "322C1F", "1D2218", "6F8BA3", "5A5140"),
     ])
@@ -345,11 +470,16 @@ struct IndexCardTests {
     }
 
     private func withHosted(
-        _ view: some View, dynamicTypeSize: DynamicTypeSize = .large,
+        _ view: some View, dynamicTypeSize: DynamicTypeSize = .large, contrast: UIAccessibilityContrast? = nil,
         check: (UIWindow, UICollectionView) throws -> Void
     ) async throws {
-        let window = try hostedWindow(
-            UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicTypeSize)))
+        let controller = UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicTypeSize))
+        // The colors the contrast tests read are the light ones.
+        if let contrast {
+            controller.overrideUserInterfaceStyle = .light
+            controller.traitOverrides.accessibilityContrast = contrast
+        }
+        let window = try hostedWindow(controller)
         defer { window.isHidden = true }
 
         var found: UICollectionView?

@@ -34,12 +34,67 @@ extension View {
     /// when it is chosen. A chosen row turns unstyled text white, so the row's content states its own colors.
     func paperRow(isSelected: Bool = false) -> some View {
         environment(\.backgroundProminence, .standard)
-            .listRowBackground(isSelected ? Color.selectedPaper : Color.cardPaper)
+            .listRowBackground(PaperRowBackground(isSelected: isSelected))
     }
 
     /// Secondary text in a row, on card paper or straight on the page color.
     func secondaryRowStyle() -> some View {
         modifier(SecondaryRowStyle())
+    }
+}
+
+/// Whether a chosen card or row also takes an accent border, for a reader who can't rely on its tint.
+nonisolated func showsChosenBorder(
+    isSelected: Bool, differentiateWithoutColor: Bool, contrast: ColorSchemeContrast
+) -> Bool {
+    isSelected && (differentiateWithoutColor || contrast == .increased)
+}
+
+private struct PaperRowBackground: View {
+    let isSelected: Bool
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        (isSelected ? Color.selectedPaper : Color.cardPaper)
+            .overlay {
+                if showsChosenBorder(
+                    isSelected: isSelected, differentiateWithoutColor: differentiateWithoutColor, contrast: contrast)
+                {
+                    ChosenRowBorder()
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+// The row's corners differ by its place in its group. `ConcentricRectangle` does not find them from a row's
+// background, so the border takes them from the list cell.
+private struct ChosenRowBorder: UIViewRepresentable {
+    func makeUIView(context: Context) -> ChosenRowBorderView { ChosenRowBorderView() }
+
+    func updateUIView(_ view: ChosenRowBorderView, context: Context) {}
+}
+
+private final class ChosenRowBorderView: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setNeedsLayout()
+    }
+
+    // UIKit calls this again when a radius or a trait read here changes.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let cell = sequence(first: self as UIView, next: \.superview).lazy
+            .compactMap { $0 as? UICollectionViewCell }.first
+        guard let cell else { return }
+        cornerConfiguration = .corners(
+            topLeftRadius: .fixed(cell.effectiveRadius(corner: .topLeft)),
+            topRightRadius: .fixed(cell.effectiveRadius(corner: .topRight)),
+            bottomLeftRadius: .fixed(cell.effectiveRadius(corner: .bottomLeft)),
+            bottomRightRadius: .fixed(cell.effectiveRadius(corner: .bottomRight)))
+        layer.borderWidth = 2
+        layer.borderColor = UIColor(resource: .accent).resolvedColor(with: traitCollection).cgColor
     }
 }
 

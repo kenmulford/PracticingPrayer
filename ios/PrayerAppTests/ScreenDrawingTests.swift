@@ -10,6 +10,8 @@ private let paper = "FFFDF5"
 private let selectedPaper = "E1E4D2"
 private let border = "CFC5AC"
 private let redRule = "CF5A52"
+/// The accent color in light with increased contrast.
+private let highContrastAccent = "415432"
 
 private let appSourcePath = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("PrayerApp")
@@ -66,13 +68,14 @@ private func pause() async throws {
 private func show(
     _ view: some View, _ services: AppServices, width: CGFloat = 440, height: CGFloat = 956,
     sizeClass: UIUserInterfaceSizeClass = .compact, safeArea: UIEdgeInsets = .zero,
-    textSize: UIContentSizeCategory? = nil
+    textSize: UIContentSizeCategory? = nil, contrast: UIAccessibilityContrast? = nil
 ) async throws -> UIWindow {
     let controller = UIHostingController(
         rootView: view.environment(services).environment(services.onboarding))
     controller.additionalSafeAreaInsets = safeArea
     controller.overrideUserInterfaceStyle = .light
     if let textSize { controller.traitOverrides.preferredContentSizeCategory = textSize }
+    if let contrast { controller.traitOverrides.accessibilityContrast = contrast }
     let window = try hostedWindow(
         controller, frame: CGRect(x: 0, y: 0, width: width, height: height), sizeClass: sizeClass)
     window.overrideUserInterfaceStyle = .light
@@ -208,6 +211,33 @@ private struct PushedTagPage: View {
         case .prayers: PrayersView(path: $prayers)
         case .overAnotherTag: TagsView(path: $tags)
         }
+    }
+}
+
+@MainActor @Observable
+private final class GroupedRowsModel {
+    var rows = [0, 1, 2]
+    let chosen: Int
+
+    init(chosen: Int) {
+        self.chosen = chosen
+    }
+}
+
+/// One inset group of paper rows.
+private struct GroupedRows: View {
+    let model: GroupedRowsModel
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(model.rows, id: \.self) { row in
+                    Text(verbatim: "Row").paperRow(isSelected: row == model.chosen)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .pageColor()
     }
 }
 
@@ -519,21 +549,9 @@ private nonisolated let iPadSizes = [
     @Test(arguments: [RowScreen.collections, .prayers, .tags])
     fileprivate func `The chosen row of a leading column is on selected paper`(screen: RowScreen) async throws {
         try await withLibrary { services, library in
-            let window = try await show(
-                Screen(screen: screen, tag: library.tag), services, width: 1180, height: 820, sizeClass: .regular)
+            let window = try await showColumns(screen, services, library)
             defer { close(window) }
-            // The test simulator's scene is portrait, where Prayers starts with its leading column closed.
-            if screen == .prayers {
-                try #require(controllers(UISplitViewController.self, in: window).first).show(.primary)
-                try await pause()
-            }
-            if screen != .collections {
-                let list = try #require(
-                    views(UICollectionView.self, in: window).filter { !$0.visibleCells.isEmpty }
-                        .min { $0.convert($0.bounds, to: window).minX < $1.convert($1.bounds, to: window).minX })
-                list.delegate?.collectionView?(list, didSelectItemAt: IndexPath(item: 0, section: 0))
-                try await pause()
-            }
+            if screen != .collections { try await chooseLeading(row: 0, in: window) }
             let columns = rows(in: window)
             let leading = try #require(columns.first)
             let image = snapshot(window)
@@ -556,6 +574,128 @@ private nonisolated let iPadSizes = [
                 }
             }
         }
+    }
+
+    @Test(arguments: [RowScreen.collections, .prayers, .tags])
+    fileprivate func `With increased contrast the chosen row of a leading column has an accent border`(
+        screen: RowScreen
+    ) async throws {
+        try await withLibrary { services, library in
+            let window = try await showColumns(screen, services, library, contrast: .high)
+            defer { close(window) }
+            if screen != .collections { try await chooseLeading(row: 0, in: window) }
+            let columns = rows(in: window)
+            let leading = try #require(columns.first)
+            let image = snapshot(window)
+
+            let edges = try leading.map { try hex(of: image, at: CGPoint(x: $0.minX + 1, y: $0.midY)) }
+            #expect(edges.filter { $0 == highContrastAccent }.count == 1, "\(edges)")
+            #expect(edges.filter { $0 == paper }.count == edges.count - 1, "\(edges)")
+            for (frame, edge) in zip(leading, edges) where edge == highContrastAccent {
+                #expect(try hex(of: image, at: CGPoint(x: frame.maxX - 1, y: frame.midY)) == highContrastAccent)
+                #expect(try hex(of: image, at: CGPoint(x: frame.minX + 3, y: frame.midY)) == selectedPaper)
+            }
+            for frame in columns.dropFirst().joined() {
+                #expect(try hex(of: image, at: CGPoint(x: frame.minX + 1, y: frame.midY)) != highContrastAccent)
+            }
+        }
+    }
+
+    // A list with no selection, because a tab's chosen row can also wear the system's focus ring over its corners.
+    @Test(arguments: 0..<3)
+    func `A chosen row's accent border follows its group's corners`(chosen: Int) async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(GroupedRows(model: GroupedRowsModel(chosen: chosen)), services, contrast: .high)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            try #require(frames.count == 3)
+
+            try expectBorder(around: frames[chosen], isFirst: chosen == 0, isLast: chosen == 2, in: snapshot(window))
+        }
+    }
+
+    @Test func `A chosen row that becomes the first of its group takes its corners`() async throws {
+        try await withLibrary { services, _ in
+            let model = GroupedRowsModel(chosen: 1)
+            let window = try await show(GroupedRows(model: model), services, contrast: .high)
+            defer { close(window) }
+
+            model.rows.removeFirst()
+            try await pause()
+
+            let frames = try #require(rows(in: window).first)
+            try #require(frames.count == 2)
+            try expectBorder(around: frames[0], isFirst: true, isLast: false, in: snapshot(window))
+        }
+    }
+
+    @Test func `Turning Increase Contrast on and off redraws the chosen row`() async throws {
+        try await withLibrary { services, _ in
+            let window = try await show(GroupedRows(model: GroupedRowsModel(chosen: 1)), services)
+            defer { close(window) }
+            let frame = try #require(rows(in: window).first)[1]
+            let edge = CGPoint(x: frame.minX + 1, y: frame.midY)
+            let root = try #require(window.rootViewController)
+            #expect(try hex(of: snapshot(window), at: edge) == selectedPaper)
+
+            root.traitOverrides.accessibilityContrast = .high
+            try await pause()
+            #expect(try hex(of: snapshot(window), at: edge) == highContrastAccent)
+
+            root.traitOverrides.accessibilityContrast = .normal
+            try await pause()
+            #expect(try hex(of: snapshot(window), at: edge) == selectedPaper)
+        }
+    }
+
+    private func expectBorder(
+        around frame: CGRect, isFirst: Bool, isLast: Bool, in image: UIImage,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        for (corner, x, y) in [
+            (CGPoint(x: frame.minX, y: frame.minY), 1.0, 1.0),
+            (CGPoint(x: frame.maxX, y: frame.minY), -1.0, 1.0),
+            (CGPoint(x: frame.minX, y: frame.maxY), 1.0, -1.0),
+            (CGPoint(x: frame.maxX, y: frame.maxY), -1.0, -1.0),
+        ] {
+            let isRounded = isFirst && y > 0 || isLast && y < 0
+            // The half point pixel `step` in from the corner. A point between pixels would read a blend of two.
+            func color(_ step: CGFloat) throws -> String {
+                try hex(
+                    of: image,
+                    at: CGPoint(
+                        x: corner.x + x * step - (x < 0 ? 0.5 : 0), y: corner.y + y * step - (y < 0 ? 0.5 : 0)))
+            }
+            #expect(
+                try color(0) == (isRounded ? page : highContrastAccent), "\(corner)", sourceLocation: sourceLocation)
+            // Going in from the corner, the border comes before the row's paper with no gap between them.
+            let first = try stride(from: 0, to: 30, by: 0.5).lazy.map(color)
+                .first { $0 == highContrastAccent || $0 == selectedPaper }
+            #expect(first == highContrastAccent, "\(corner)", sourceLocation: sourceLocation)
+        }
+    }
+
+    /// A screen as wide as an iPad held wide, with its leading column open.
+    private func showColumns(
+        _ screen: RowScreen, _ services: AppServices, _ library: Library, contrast: UIAccessibilityContrast? = nil
+    ) async throws -> UIWindow {
+        let window = try await show(
+            Screen(screen: screen, tag: library.tag), services, width: 1180, height: 820, sizeClass: .regular,
+            contrast: contrast)
+        // The test simulator's scene is portrait, where Prayers starts with its leading column closed.
+        if screen == .prayers {
+            try #require(controllers(UISplitViewController.self, in: window).first).show(.primary)
+            try await pause()
+        }
+        return window
+    }
+
+    private func chooseLeading(row: Int, in window: UIWindow) async throws {
+        let list = try #require(
+            views(UICollectionView.self, in: window).filter { !$0.visibleCells.isEmpty }
+                .min { $0.convert($0.bounds, to: window).minX < $1.convert($1.bounds, to: window).minX })
+        list.delegate?.collectionView?(list, didSelectItemAt: IndexPath(item: row, section: 0))
+        try await pause()
     }
 
     @Test(arguments: [(RowScreen.prayers, "Prayer Time"), (.tagPage, "Edit")])
