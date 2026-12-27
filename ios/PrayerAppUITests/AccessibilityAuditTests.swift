@@ -37,6 +37,12 @@ final class AccessibilityAuditTests: XCTestCase {
             reason: "the system's search field grows from 44 pt to 124 pt at accessibility5 and shows its whole prompt"),
     ]
 
+    /// For a screen that reports this although the accessibility tree holds every text the app draws on it.
+    private static let unnamedText = LeftOut(
+        type: .elementDetection, element: "Potentially inaccessible text",
+        reason: "one issue with no element; each text the app draws was matched to an element of the same moment, "
+            + "which leaves the system's status bar and window resize handle")
+
     private let collection = "Audit Collection"
     private let card = "Audit Card"
     private let prayer = "Audit Prayer"
@@ -175,7 +181,7 @@ final class AccessibilityAuditTests: XCTestCase {
         app.showCollections(for: row)
         require(row)
 
-        try audit(app, leavingOut: Self.systemControls)
+        try audit(app, leavingOut: Self.systemControls + [Self.unnamedText])
     }
 
     @MainActor
@@ -326,7 +332,8 @@ final class AccessibilityAuditTests: XCTestCase {
             leavingOut: Self.systemControls + [
                 LeftOut(
                     type: .contrast, element: "It’s Been a While", detail: "SwiftUI.AccessibilityNode",
-                    mayHaveNoElement: true, reason: "the section header measures 5.43:1")
+                    mayHaveNoElement: true, reason: "the section header measures 5.43:1"),
+                Self.unnamedText,
             ])
     }
 
