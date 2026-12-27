@@ -97,6 +97,40 @@ final class TagsTests: XCTestCase {
         XCTAssertTrue(open.isHittable, "The tags must stay beside the prayer")
     }
 
+    @MainActor
+    func testUnfoldingWithATagOpenShowsItsPageBesideTheList() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCUIDevice.shared.orientation = .portrait
+        let name = "Tag TagsTestsUnfold"
+        let database = try prepareDatabase([
+            insertTag(name, "#336699"),
+            tagRequest(name, "Sample Prayer Entry 1"),
+        ])
+        // Only an app that has run unfolded before unfolds with its list over the page.
+        XCUIDevice.shared.hinge?.angle = .pi
+        let earlier = launch(database: database)
+        XCTAssertTrue(row(earlier, name).waitForExistence(timeout: 20))
+        earlier.terminate()
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = launch(database: database)
+        let tag = app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(tag.waitForExistence(timeout: 20))
+        tag.tap()
+        let prayer = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Sample Prayer Entry 1'")).firstMatch
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10), "tag page missing")
+
+        app.setHinge(.pi)
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertTrue(tag.waitForExistence(timeout: 10), "the tags are gone")
+        XCTAssertLessThanOrEqual(tag.frame.maxX, middle, "the tags cross the fold")
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10) && prayer.isHittable, "the tags cover the tag's page")
+        XCTAssertGreaterThanOrEqual(prayer.frame.minX, middle, "the tag's page crosses the fold")
+    }
+
     func testDeleteConfirmsAndCancelKeeps() throws {
         let database = try prepareDatabase([insertTag("Tag TagsTestsDelete", "#336699")])
         let app = launch(database: database)

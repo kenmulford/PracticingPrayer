@@ -306,8 +306,6 @@ final class PrayersListTests: XCTestCase {
     func testHeldWideShowsListAndPrayerOnEitherSideOfTheFold() throws {
         let test = "HeldWide"
         let title = "Wide Prayer \(test)"
-        // Launched open, because an app launched closed unfolds with the list over its detail once any earlier
-        // run of it has unfolded since the simulator booted.
         let app = try launchDuo(test, prayer: title, hinge: .pi)
         app.setHinge(0)
         app.setHinge(.pi)
@@ -324,6 +322,30 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
         XCTAssertGreaterThanOrEqual(link.frame.minX, middle, "the prayer crosses the fold")
         XCTAssertTrue(app.buttons["New Prayer"].firstMatch.isHittable)
+    }
+
+    @MainActor
+    func testUnfoldingWithAPrayerOpenShowsItBesideTheList() throws {
+        let test = "UnfoldBeside"
+        let title = "Unfold Prayer \(test)"
+        // Only an app that has run unfolded before unfolds with its list over the page.
+        let earlier = try launchDuo(test, prayer: title, hinge: .pi)
+        XCTAssertTrue(listRow(earlier, title).waitForExistence(timeout: 20))
+        earlier.terminate()
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = launch(database: try XCTUnwrap(fixtureCopy))
+        let row = listRow(app, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let link = cardLink(app, test)
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "prayer page missing")
+
+        app.setHinge(.pi)
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list is gone")
+        XCTAssertLessThanOrEqual(row.frame.maxX, middle, "the list crosses the fold")
+        XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the list covers the prayer")
+        XCTAssertGreaterThanOrEqual(link.frame.minX, middle, "the prayer crosses the fold")
     }
 
     @MainActor

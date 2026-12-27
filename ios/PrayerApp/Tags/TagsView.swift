@@ -25,6 +25,8 @@ struct TagsView: View {
     @State private var filter = TagPrayersFilter()
     @State private var scrollPlaces = ScrollPlaces()
     @State private var revision = 0
+    // The split view's identity, so a new value builds it again.
+    @State private var unfolds = 0
 
     private var chosenTagId: Int64? { TagsModel.chosenTagId(in: path) }
 
@@ -37,7 +39,7 @@ struct TagsView: View {
         ZStack {
             switch layout.arrangement {
             case .oneColumn: oneColumn
-            case .twoColumns: twoColumns
+            case .twoColumns: twoColumns.id(unfolds)
             case .splitAboveAndBelow: halfFolded
             }
         }
@@ -47,6 +49,10 @@ struct TagsView: View {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onFoldLayoutChange { arrange($0) }
+                .onUnfold {
+                    scrollPlaces.keep()
+                    unfolds += 1
+                }
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.

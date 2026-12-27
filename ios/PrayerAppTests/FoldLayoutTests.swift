@@ -100,6 +100,31 @@ struct FoldLayoutTests {
         #expect(layout == FoldLayout(arrangement: arrangement, fold: fold))
     }
 
+    @Test(arguments: [false, true])
+    func `Only a regular width holds two columns at a top to bottom fold`(isHalfFolded: Bool) {
+        let fold = FoldLayout.Fold(frame: Self.topToBottom, isHalfFolded: isHalfFolded)
+
+        #expect(FoldLayout.isBesideFold(horizontalSizeClass: .regular, fold: fold))
+        #expect(!FoldLayout.isBesideFold(horizontalSizeClass: .compact, fold: fold))
+    }
+
+    @Test func `No fold and a left to right fold hold no columns at it`() {
+        let fold = FoldLayout.Fold(frame: Self.leftToRight, isHalfFolded: true)
+
+        #expect(!FoldLayout.isBesideFold(horizontalSizeClass: .regular, fold: nil))
+        #expect(!FoldLayout.isBesideFold(horizontalSizeClass: .regular, fold: fold))
+    }
+
+    @Test(arguments: [
+        (Bool?.none, false, false), (nil, true, false), (false, false, false), (false, true, true),
+        (true, true, false), (true, false, false),
+    ])
+    func `A split view is built again only when the window opens into two columns at the fold`(
+        wasBesideFold: Bool?, isBesideFold: Bool, rebuilds: Bool
+    ) {
+        #expect(FoldLayout.rebuildsColumns(wasBesideFold: wasBesideFold, isBesideFold: isBesideFold) == rebuilds)
+    }
+
     @Test func `The reported layout follows the view's width and size class`() async throws {
         let input = ReaderInput()
         var reported: [FoldLayout] = []

@@ -89,6 +89,8 @@ struct PrayersView: View {
     @State private var geometry: FoldGeometry?
     // Nil until the first geometry, so no layout is built to be swapped at once.
     @State private var split: PrayersSplit?
+    // The split view's identity, so a new value builds it again.
+    @State private var unfolds = 0
     // Above the choice of layouts, so each side comes back where it was.
     @State private var scrollPlaces = ScrollPlaces()
     // Above the choice of layouts too, so a rebuilt card or tag page is narrowed as it was.
@@ -127,7 +129,7 @@ struct PrayersView: View {
         ZStack {
             if let split {
                 switch split.arrangement {
-                case .columns: columns(split)
+                case .columns: columns(split).id(unfolds)
                 case .stack: oneColumn
                 case .aboveAndBelow: halfFolded
                 }
@@ -139,6 +141,10 @@ struct PrayersView: View {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
+                .onUnfold {
+                    scrollPlaces.keep()
+                    unfolds += 1
+                }
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
