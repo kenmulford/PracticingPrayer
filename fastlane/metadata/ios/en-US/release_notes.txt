@@ -4,6 +4,7 @@ Practicing Prayer has been rebuilt for iPhone and iPad. Your cards, prayers, tag
 - Home shows how many prayers are unanswered and which ones have waited a while.
 - Cards open by collection, and each card shows its prayers and when you last prayed.
 - iPad and iPhone Duo show your list beside the open page.
+- The whole app now rotates on iPad.
 - Backups are checked before a restore, and your current data is kept if a restore fails.
 - Locked and hidden cards and collections stay private until you unlock them.
 - Better support for VoiceOver, Voice Control, larger text and higher contrast.

@@ -16,7 +16,7 @@ final class UpgradeGateTests: XCTestCase {
             return
         }
 
-        // Phase 1: first native launch over the 1.7.2 install.
+        // Phase 1: first native launch over the 1.7.0 install.
         let app = XCUIApplication()
         app.launchEnvironment["CONFIDENTIAL_AUTH_STUB"] = "passcodeNotSet"
         app.launch()
@@ -33,7 +33,7 @@ final class UpgradeGateTests: XCTestCase {
         openCards(app)
         assertNoTips(app, on: "Cards")
 
-        // Phase 2: the 1.7.2 PIN reveals the confidential card. Sections start collapsed after an upgrade, so the
+        // Phase 2: the 1.7.0 PIN reveals the confidential card. Sections start collapsed after an upgrade, so the
         // card's section is opened first; otherwise its title is hidden whether or not the PIN verifies.
         let looseCards = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Loose Cards")).firstMatch
         XCTAssertTrue(looseCards.waitForExistence(timeout: 10), "Loose Cards section missing")
