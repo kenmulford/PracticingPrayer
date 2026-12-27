@@ -18,8 +18,7 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 - **`master` and `dev` are branch-protected.** You cannot push to them directly. Every change reaches them through a pull request that passes the required `Unit Tests` CI check and is **squash-merged** (one commit per PR).
 - **Never edit `dev` or `master` directly.** Before any edit, confirm `git branch --show-current` is not `dev`/`master`; if it is, create a branch first.
 - **Branch from the right base:**
-  - 2.0.0 work → branch from `ios-2.0-refactor` and open the pull request into it, until epic #441 merges into `dev`
-  - other `feature/*`, `fix/*`, `release/*` → branch from `dev`
+  - `feature/*`, `fix/*`, `release/*` → branch from `dev`
   - `hotfix/*` → branch from `master`
 - **One concern per branch.** If a new concern surfaces mid-branch, branch separately off the appropriate base.
 - **PR flow:** push the branch → `gh pr create --base <dev|master> --fill` → wait for CI green → `gh pr merge --squash --delete-branch`.
