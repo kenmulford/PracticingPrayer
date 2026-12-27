@@ -61,6 +61,8 @@ struct CollectionCardContent: Equatable {
         }
         return parts.joined(separator: ", ")
     }
+
+    var inputLabels: [String] { [name] }
 }
 
 /// A card as one row of a plain `List` that takes `indexCardList()`, so the tap, swipe actions, long press,
@@ -94,6 +96,7 @@ struct CollectionCard: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.voiceOverLabel)
+        .accessibilityInputLabels(content.inputLabels)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

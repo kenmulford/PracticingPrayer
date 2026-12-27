@@ -12,11 +12,16 @@ struct EnterPinSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                PinEntry(pin: $pin, isLocked: isLocked, focused: $focused)
-                status
+            ScrollView {
+                VStack(spacing: 24) {
+                    PinEntry(pin: $pin, isLocked: isLocked, focused: $focused)
+                    status
+                }
+                .padding()
+                .frame(maxWidth: .infinity)
             }
-            .padding()
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
             .pageColor()
             .navigationTitle("Enter PIN")
             .navigationBarTitleDisplayMode(.inline)

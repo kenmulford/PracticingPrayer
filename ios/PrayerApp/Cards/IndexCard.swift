@@ -85,15 +85,16 @@ struct IndexCard<Header: View, Lines: View>: View {
     }
 }
 
-/// A rule inside a card that is one row. It stops at the card's 1 pt border.
+/// A rule inside a card that is one row. It stops at the card's border.
 struct IndexCardRule: View {
     let rule: IndexCardRow.Rule
+    @Environment(\.indexCardBorderWidth) private var borderWidth
 
     var body: some View {
         Rectangle()
             .fill(rule == .red ? .cardRedRule : .cardBlueRule)
             .frame(height: rule.thickness)
-            .padding(.horizontal, 1)
+            .padding(.horizontal, borderWidth)
             .accessibilityHidden(true)
     }
 }
@@ -128,11 +129,19 @@ private struct IndexCardRowStyle: ViewModifier {
 private struct IndexCardSingleRowStyle: ViewModifier {
     let isSelected: Bool
     let isBesideSelectionCircle: Bool
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         // The selection circle grows with the text size and indents only the row's content, not its background,
         // so beside a circle the card is drawn behind the content.
         content
+            .environment(
+                \.indexCardBorderWidth,
+                indexCardBorderWidth(
+                    isOutlined: showsChosenBorder(
+                        isSelected: isSelected, differentiateWithoutColor: differentiateWithoutColor,
+                        contrast: contrast)))
             .background { if isBesideSelectionCircle { card } }
             .padding(.leading, isBesideSelectionCircle ? 12 : 0)
             .listRowInsets(EdgeInsets())
@@ -165,6 +174,8 @@ struct IndexCardBackground: View {
     let row: IndexCardRow
     let isSelected: Bool
     let isStacked: Bool
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -179,8 +190,11 @@ struct IndexCardBackground: View {
 
     // The border is the card's shape showing around the paper, so no edge is stroked between two rows.
     private var card: some View {
-        shape(radius: 8)
-            .fill(.cardBorder)
+        let isOutlined = showsChosenBorder(
+            isSelected: isSelected, differentiateWithoutColor: differentiateWithoutColor, contrast: contrast)
+        let border = indexCardBorderWidth(isOutlined: isOutlined)
+        return shape(radius: 8)
+            .fill(isOutlined ? Color.accentColor : Color.cardBorder)
             .overlay {
                 Rectangle()
                     .fill(isSelected ? .selectedPaper : .cardPaper)
@@ -191,10 +205,11 @@ struct IndexCardBackground: View {
                                 .frame(height: rule.thickness)
                         }
                     }
-                    .clipShape(shape(radius: 7))
+                    .clipShape(shape(radius: 8 - border))
                     .padding(
                         EdgeInsets(
-                            top: row.roundsTop ? 1 : 0, leading: 1, bottom: row.roundsBottom ? 1 : 0, trailing: 1))
+                            top: row.roundsTop ? border : 0, leading: border,
+                            bottom: row.roundsBottom ? border : 0, trailing: border))
             }
     }
 
@@ -210,8 +225,17 @@ struct IndexCardBackground: View {
     }
 }
 
+private nonisolated func indexCardBorderWidth(isOutlined: Bool) -> CGFloat {
+    isOutlined ? 2 : 1
+}
+
 private nonisolated extension ContainerValues {
     @Entry var isIndexCardControl = false
+}
+
+private nonisolated extension EnvironmentValues {
+    /// The border a one-row card's own rules stop at.
+    @Entry var indexCardBorderWidth: CGFloat = 1
 }
 
 private struct IndexCardListStyle: ViewModifier {

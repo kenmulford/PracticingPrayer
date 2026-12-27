@@ -190,7 +190,7 @@ final class CardsListTests: XCTestCase {
         confirm.tap()
         let row = collectionRow(app, name)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "new collection row missing")
-        XCTAssertTrue(row.label.hasSuffix("0"), "new collection should show 0 cards, got \(row.label)")
+        XCTAssertTrue(row.label.hasSuffix("0 cards"), "new collection should show 0 cards, got \(row.label)")
     }
 
     func testLoadFailureShowsTryAgain() throws {

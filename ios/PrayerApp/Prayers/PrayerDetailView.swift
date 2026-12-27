@@ -71,6 +71,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
         List {
             Section {
                 Text(verbatim: prayer.title).font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
                     .scrollRow(Row.title.rawValue)
                 if let details = prayer.details, !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(verbatim: details).font(.body)
@@ -79,30 +80,30 @@ struct PrayerDetailView<CardLink: Hashable>: View {
             }
             Section {
                 NavigationLink(value: cardRoute(prayer.prayerCardId)) {
-                    LabeledContent("Card", value: model.cardTitle)
+                    LabeledContent("Card") { value(model.cardTitle) }
                 }
                 .accessibilityElement(children: .combine)
                 .scrollRow(Row.card.rawValue)
-                LabeledContent("Started", value: date(prayer.createdAtTicks))
+                LabeledContent("Started") { value(date(prayer.createdAtTicks)) }
                     .accessibilityElement(children: .combine)
                     .scrollRow(Row.started.rawValue)
-                LabeledContent("Reminder", value: PrayerDetailModel.reminderSummary(prayer))
+                LabeledContent("Reminder") { value(PrayerDetailModel.reminderSummary(prayer)) }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("PrayerDetail_Reminder")
                     .scrollRow(Row.reminder.rawValue)
                 if prayer.isAnswered, let answered = prayer.answeredAtTicks {
-                    LabeledContent("Answered", value: date(answered))
+                    LabeledContent("Answered") { value(date(answered)) }
                         .accessibilityElement(children: .combine)
                         .scrollRow(Row.answered.rawValue)
                 }
                 if let summary = model.prayedSummary {
-                    LabeledContent("Prayed", value: summary)
+                    LabeledContent("Prayed") { value(summary) }
                         .monospacedDigit()
                         .accessibilityElement(children: .combine)
                         .scrollRow(Row.prayed.rawValue)
                 }
                 if prayer.isImported == true {
-                    LabeledContent("Source", value: String(localized: "Imported"))
+                    LabeledContent("Source") { value(String(localized: "Imported")) }
                         .accessibilityElement(children: .combine)
                         .scrollRow(Row.source.rawValue)
                 }
@@ -130,19 +131,25 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                 }
             }
             Section {
-                if prayer.isAnswered {
-                    Button("Mark Active", systemImage: "arrow.uturn.backward.circle") {
-                        perform { await model.markActive() }
+                // One button for both states, so a tap never removes the element VoiceOver is on.
+                Button(
+                    prayer.isAnswered ? "Mark Active" : "Mark Answered",
+                    systemImage: prayer.isAnswered ? "arrow.uturn.backward.circle" : "checkmark.circle"
+                ) {
+                    perform {
+                        if prayer.isAnswered {
+                            await model.markActive()
+                        } else {
+                            await model.markAnswered()
+                        }
                     }
-                    .scrollRow(Row.status.rawValue)
-                } else {
-                    Button("Mark Answered", systemImage: "checkmark.circle") {
-                        perform { await model.markAnswered() }
-                    }
-                    .scrollRow(Row.status.rawValue)
                 }
-                Button("Delete Prayer", role: .destructive) { confirmDelete = true }
-                    .scrollRow(Row.delete.rawValue)
+                .scrollRow(Row.status.rawValue)
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Text("Delete Prayer")
+                        .foregroundStyle(model.isMutating ? Color.secondary : Color(.errorRed))
+                }
+                .scrollRow(Row.delete.rawValue)
             }
             .disabled(model.isMutating)
         }
@@ -187,6 +194,11 @@ struct PrayerDetailView<CardLink: Hashable>: View {
         } message: {
             Text(model.shareError ?? "")
         }
+    }
+
+    // `LabeledContent` draws a string value in the system's gray, which is too faint on a white row.
+    private func value(_ text: String) -> Text {
+        Text(verbatim: text).foregroundStyle(.secondaryText)
     }
 
     private func perform(_ action: @escaping () async -> Void) {

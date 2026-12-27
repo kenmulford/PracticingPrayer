@@ -20,6 +20,7 @@ final class TagEditorModel {
     @ObservationIgnored private let original: PrayerTagRecord?
     @ObservationIgnored private let originalName: String
     @ObservationIgnored private var originalHex: String?
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
 
     var name: String
     var selectedHex: String?
@@ -27,7 +28,11 @@ final class TagEditorModel {
     var alert: Alert?
     var pendingColorDelete: Swatch?
 
-    init(database: PrayerDatabase, tag: PrayerTagRecord?) {
+    init(
+        database: PrayerDatabase, tag: PrayerTagRecord?,
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
+    ) {
+        self.announce = announce
         self.database = database
         self.original = tag
         self.originalName = tag?.name ?? ""
@@ -181,6 +186,7 @@ final class TagEditorModel {
         guard let original else { return false }
         do {
             try TagStore(database: database).deleteTag(id: original.id)
+            announce(String(localized: "Tag deleted"))
             return true
         } catch {
             alert = .failure(error.localizedDescription)

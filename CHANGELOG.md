@@ -2,6 +2,28 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Accessibility
+
+- #557 Add a high-priority announcement helper and use it for passphrase, PIN and lock messages
+- #558 Announce refused notifications, a short passphrase and a re-added duplicate prayer
+- #559 Announce the result of archiving, moving, favoriting and deleting one card
+- #560 Announce Mark Answered, Mark Active and Delete Prayer wherever they are used
+- #561 Announce Delete Tag from the tag editor and Delete Collection
+- #562 Speak search and tag filter results in Cards, the card picker and Prayers
+- #563 Use the app's readable colors for stars, checkmarks and secondary text on rows
+- #564 Make field prompts and color swatch edges readable in the editors
+- #565 Use the error red for destructive buttons and the tag creation error
+- #566 Keep the Prayers list wide enough and in view on iPad in landscape
+- #567 Show one More menu on a card, a collection and a tag's page
+- #568 Give names their own line on three rows at the accessibility text sizes
+- #569 Make the Enter PIN sheet scroll at the largest text size
+- #570 Keep VoiceOver's place in Prayer Time when the card changes
+- #571 Say what each row's count counts at every text size
+- #572 Let Voice Control open a card by its name alone
+- #573 Make a prayer's title a heading and keep focus on its status button
+- #574 Outline the chosen card or row for Differentiate Without Color and Increase Contrast
+- #575 Run the system's accessibility audit on every main screen as a UI test
+
 ## 2.0.0 Prayer Time and Sheets
 
 - #533 Ask for the owner check when moving, archiving or unarchiving a card lowers its protection

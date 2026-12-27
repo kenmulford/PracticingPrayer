@@ -39,17 +39,25 @@ struct ConfirmImportView: View {
         }
     }
 
+    static func addBack(
+        _ entry: QuickAddModel.PrayerEntry, in model: ConfirmImportModel,
+        announce: @MainActor (String) -> Void = HighPriorityAnnouncement.post
+    ) {
+        model.addBack(id: entry.id)
+        announce(String(localized: "Added \(entry.title)"))
+    }
+
     private func duplicateRow(_ entry: QuickAddModel.PrayerEntry) -> some View {
         HStack {
             VStack(alignment: .leading) {
                 Text(verbatim: entry.title)
                 Text("Already on this card")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .accessibilityElement(children: .combine)
             Spacer()
-            Button { model.addBack(id: entry.id) } label: {
+            Button { Self.addBack(entry, in: model) } label: {
                 Text("Add")
                     // Trailing keeps the word where the row's edge is.
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)

@@ -3,11 +3,16 @@ import SwiftUI
 struct RestoreSection: View {
     let flow: RestoreFlow?
 
+    private var isUnavailable: Bool { flow?.isBusy ?? true }
+
     var body: some View {
         Section {
-            Button("Restore from Backup\u{2026}", role: .destructive) { flow?.start() }
-                .disabled(flow?.isBusy ?? true)
-                .accessibilityIdentifier("backup.restore")
+            Button(role: .destructive) { flow?.start() } label: {
+                Text("Restore from Backup\u{2026}")
+                    .foregroundStyle(isUnavailable ? Color.secondary : Color(.errorRed))
+            }
+            .disabled(isUnavailable)
+            .accessibilityIdentifier("backup.restore")
         } header: {
             Text("Restore")
                 .foregroundStyle(.secondaryText)

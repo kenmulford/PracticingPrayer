@@ -1,4 +1,3 @@
-import Accessibility
 import Foundation
 import Observation
 import PrayerKit
@@ -16,13 +15,16 @@ final class PinFallbackFlow {
     @ObservationIgnored private let record: PinRecord
     @ObservationIgnored private let tracker: PinAttemptTracker
     @ObservationIgnored private let presenter: (any PinSheetPresenting)?
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private var continuation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var isSubmitting = false
 
-    init(record: PinRecord, tracker: PinAttemptTracker, presenter: (any PinSheetPresenting)? = nil) {
+    init(record: PinRecord, tracker: PinAttemptTracker, presenter: (any PinSheetPresenting)? = nil,
+         announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post) {
         self.record = record
         self.tracker = tracker
         self.presenter = presenter
+        self.announce = announce
     }
 
     var messageText: String? {
@@ -50,7 +52,7 @@ final class PinFallbackFlow {
             sheet = .enterPin
             message = .verifyFailed
         }
-        refreshLockout()
+        readLockout()
         presenter?.present(self)
         announceMessage()
         return await withCheckedContinuation { continuation = $0 }
@@ -88,8 +90,7 @@ final class PinFallbackFlow {
             if let until = tracker.activeLockout(in: failed) {
                 message = nil
                 lockedUntil = until
-                AccessibilityNotification.Announcement(
-                    String(localized: "Too many attempts. Try again later.")).post()
+                announce(String(localized: "Too many attempts. Try again later."))
             } else {
                 show(.incorrect(attemptsLeft: tracker.attemptsLeft(in: failed)))
             }
@@ -103,11 +104,19 @@ final class PinFallbackFlow {
     }
 
     func refreshLockout() {
+        if !readLockout() { announceMessage() }
+    }
+
+    // Announces nothing, so run() can post one message after the sheet is up.
+    @discardableResult
+    private func readLockout() -> Bool {
         do {
             lockedUntil = tracker.activeLockout(in: try tracker.state())
+            return true
         } catch {
             lockedUntil = nil
-            show(.verifyFailed)
+            message = .verifyFailed
+            return false
         }
     }
 
@@ -133,7 +142,7 @@ final class PinFallbackFlow {
     }
 
     private func announceMessage() {
-        if let messageText { AccessibilityNotification.Announcement(messageText).post() }
+        if let messageText { announce(messageText) }
     }
 
     private func resolve(_ result: Bool) {

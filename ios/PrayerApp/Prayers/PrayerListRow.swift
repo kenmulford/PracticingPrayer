@@ -6,6 +6,8 @@ struct PrayerListRow: View {
     let cardTitle: String
     let isImported: Bool
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private var answeredDate: String? {
         guard prayer.isAnswered else { return nil }
         return prayer.answeredAtTicks.flatMap { try? Date(ticks: $0) }?
@@ -13,33 +15,53 @@ struct PrayerListRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading) {
-                Text(verbatim: prayer.title)
-                    .font(.body)
-                    .foregroundStyle(Color.primary)
-                HStack(spacing: 4) {
-                    Text(verbatim: cardTitle)
-                    if isImported {
-                        Image(systemName: "tray.and.arrow.down")
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading) {
+                    names
+                    if prayer.isAnswered {
+                        HStack(alignment: .firstTextBaseline) { answeredMark }
                     }
                 }
-                .font(.subheadline)
-                .secondaryRowStyle()
-            }
-            if prayer.isAnswered {
-                Spacer()
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                if let answeredDate {
-                    Text(verbatim: answeredDate)
-                        .font(.subheadline)
-                        .secondaryRowStyle()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading) { names }
+                    if prayer.isAnswered {
+                        Spacer()
+                        answeredMark
+                    }
                 }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibilityText))
+    }
+
+    @ViewBuilder
+    private var names: some View {
+        Text(verbatim: prayer.title)
+            .font(.body)
+            .foregroundStyle(Color.primary)
+        HStack(spacing: 4) {
+            Text(verbatim: cardTitle)
+            if isImported {
+                Image(systemName: "tray.and.arrow.down")
+            }
+        }
+        .font(.subheadline)
+        .secondaryRowStyle()
+    }
+
+    @ViewBuilder
+    private var answeredMark: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(Color.accentColor)
+        if let answeredDate {
+            Text(verbatim: answeredDate)
+                .font(.subheadline)
+                .secondaryRowStyle()
+        }
     }
 
     private var accessibilityText: String {

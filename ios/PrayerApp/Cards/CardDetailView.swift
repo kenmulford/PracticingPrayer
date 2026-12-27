@@ -299,10 +299,14 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 shareButton
                 editButton
-                moreMenu
             }
             .visibilityPriority(.high)
             ToolbarItem(placement: .topBarPinnedTrailing) { newPrayerButton }
+            // A Menu of the app's own can land inside the system's More menu.
+            ToolbarOverflowMenu {
+                moreItems
+                    .disabled(model.isMutating)
+            }
         } else {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 shareButton
@@ -339,25 +343,30 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
 
     private var moreMenu: some View {
         Menu {
-            if !model.isSystem {
-                Button(
-                    model.card?.isFavorite == true ? "Unfavorite" : "Favorite",
-                    systemImage: model.card?.isFavorite == true ? "star.slash" : "star"
-                ) { perform { model.toggleFavorite() } }
-            }
-            Button("Move To…", systemImage: "folder", action: chooseCollection)
-            if !model.isSystem {
-                if model.isArchived {
-                    Button("Unarchive", systemImage: "tray.and.arrow.up", action: unarchive)
-                } else {
-                    Button("Archive", systemImage: "archivebox", action: archive)
-                }
-                Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
-            }
+            moreItems
         } label: {
             Label("More", systemImage: "ellipsis")
         }
         .disabled(model.isMutating)
+    }
+
+    @ViewBuilder
+    private var moreItems: some View {
+        if !model.isSystem {
+            Button(
+                model.card?.isFavorite == true ? "Unfavorite" : "Favorite",
+                systemImage: model.card?.isFavorite == true ? "star.slash" : "star"
+            ) { perform { model.toggleFavorite() } }
+        }
+        Button("Move To…", systemImage: "folder", action: chooseCollection)
+        if !model.isSystem {
+            if model.isArchived {
+                Button("Unarchive", systemImage: "tray.and.arrow.up", action: unarchive)
+            } else {
+                Button("Archive", systemImage: "archivebox", action: archive)
+            }
+            Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+        }
     }
 
     // MARK: - Pray

@@ -26,6 +26,15 @@ struct PassphraseSheet: View {
         }
     }
 
+    static let rule = String(
+        localized: "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
+
+    /// Nil for Enter Passphrase, whose only refused entry is an empty one.
+    static func refusalMessage(_ passphrase: String, for use: Use, isChecking: Bool) -> String? {
+        guard use == .protectBackup, !isChecking, !canConfirm(passphrase, for: use) else { return nil }
+        return String(localized: "At least 12 characters.")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -72,22 +81,25 @@ struct PassphraseSheet: View {
     // Both fields stay in the hierarchy, because a field that is removed drops the focus.
     private var passphraseField: some View {
         ZStack {
-            SecureField("Passphrase", text: $passphrase)
+            SecureField("Passphrase", text: $passphrase, prompt: Text("Passphrase").foregroundStyle(.secondaryText))
                 .focused($focus, equals: .hidden)
                 .opacity(isShown ? 0 : 1)
                 .accessibilityHidden(isShown)
+                .accessibilityHint(Self.rule, isEnabled: use == .protectBackup)
                 .accessibilityIdentifier(fieldIdentifier)
-            TextField("Passphrase", text: $passphrase)
+            TextField("Passphrase", text: $passphrase, prompt: Text("Passphrase").foregroundStyle(.secondaryText))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focus, equals: .shown)
                 .opacity(isShown ? 1 : 0)
                 .accessibilityHidden(!isShown)
+                .accessibilityHint(Self.rule, isEnabled: use == .protectBackup)
                 .accessibilityIdentifier(fieldIdentifier)
         }
         .onSubmit(confirm)
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) {
             turnOffSmartPunctuation($0.object)
+            keepTypedPassphrase($0.object)
         }
     }
 
@@ -99,6 +111,16 @@ struct PassphraseSheet: View {
         field.smartDashesType = .no
         // The keyboard has already read the traits by the time editing begins.
         field.reloadInputViews()
+    }
+
+    // UIKit clears a secure field on the first key typed after editing begins again, which Return and Show or
+    // Hide passphrase both bring about. Text typed since editing began stays, so the passphrase is typed again.
+    private func keepTypedPassphrase(_ object: Any?) {
+        guard let field = object as? UITextField, field.isSecureTextEntry, !passphrase.isEmpty,
+            field.text == passphrase
+        else { return }
+        field.text = ""
+        field.insertText(passphrase)
     }
 
     private var showButton: some View {
@@ -126,7 +148,7 @@ struct PassphraseSheet: View {
             Group {
                 switch use {
                 case .protectBackup:
-                    Text("At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
+                    Text(Self.rule)
                 case .enterPassphrase:
                     Text("This backup includes protected cards. Enter its passphrase to restore everything.")
                 }
@@ -185,6 +207,9 @@ struct PassphraseSheet: View {
     private func confirm() {
         guard !isChecking, Self.canConfirm(passphrase, for: use) else {
             focusField()
+            if let message = Self.refusalMessage(passphrase, for: use, isChecking: isChecking) {
+                HighPriorityAnnouncement.post(message)
+            }
             return
         }
         onConfirm(passphrase)

@@ -159,6 +159,22 @@ final class PrayersListTests: XCTestCase {
         XCTAssertFalse(row(app, plain).exists)
     }
 
+    func testTagFilterMatchingNothingShowsNoMatchingPrayers() throws {
+        let test = "TagNoMatch"
+        let plain = "Plain Prayer \(test)"
+        let app = launch(
+            database: try prepareDatabase([
+                insertCard("Card \(test)"), insertRequest(for: "Card \(test)", plain),
+                insertTag("Tag \(test)", "#FF0000"),
+            ]),
+            extra: ["-PrayersFilterTagIds", "7"])
+        XCTAssertTrue(app.staticTexts["No Matching Prayers"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["No prayers have the selected tags."].exists)
+        XCTAssertFalse(noResults(app).exists, "a tag filter has no spelling to check")
+        XCTAssertFalse(app.buttons["Clear Filter"].exists)
+        XCTAssertFalse(row(app, plain).exists)
+    }
+
     func testDeleteConfirmsAndCancelKeeps() throws {
         let test = "DeleteConfirms"
         let title = "Doomed Prayer \(test)"
@@ -236,9 +252,6 @@ final class PrayersListTests: XCTestCase {
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             XCUIDevice.shared.orientation = orientation
             XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the open prayer is gone")
-            // A tab sidebar left open makes iPadOS keep the list behind Show Sidebar in landscape.
-            let sidebar = app.buttons["Show Sidebar"].firstMatch
-            if orientation.isLandscape, sidebar.exists { sidebar.tap() }
             XCTAssertEqual(searchField(app).value as? String, title)
         }
         XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "the list is hidden after rotating back")

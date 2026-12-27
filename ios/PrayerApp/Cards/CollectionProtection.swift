@@ -38,6 +38,13 @@ nonisolated enum CollectionProtection {
         return listed(boxes, isSessionUnlocked: isSessionUnlocked)
     }
 
+    /// What a move to `boxId` calls its destination.
+    static func moveTargetName(_ database: PrayerDatabase, toBox boxId: Int64, isSessionUnlocked: Bool) -> String {
+        if boxId == 0 { return String(localized: "Loose Cards") }
+        let targets = (try? moveTargets(database, isSessionUnlocked: isSessionUnlocked)) ?? []
+        return targets.first { $0.id == boxId }?.name ?? ""
+    }
+
     static func rootState(of box: CardBoxRecord?, isSessionUnlocked: Bool) -> CollectionRootState {
         guard !isSessionUnlocked, let box else { return .normal }
         switch ProtectionPolicy.collectionMode(of: box) {

@@ -10,6 +10,7 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 @MainActor
 private func withModel(
     scope: HomeListScope,
+    announce: @escaping @MainActor (String) -> Void = { _ in },
     _ body: (HomeListModel, PrayerDatabase) async throws -> Void
 ) async throws {
     let copy = FileManager.default.temporaryDirectory
@@ -22,7 +23,7 @@ private func withModel(
     }
     let database = try PrayerDatabase(path: copy.path)
     defer { try? database.close() }
-    let model = HomeListModel(scope: scope, database: database, overdueDayThreshold: 30)
+    let model = HomeListModel(scope: scope, database: database, overdueDayThreshold: 30, announce: announce)
     model.load()
     try await body(model, database)
 }
@@ -125,8 +126,10 @@ private func ids(_ model: HomeListModel) -> [Int64] {
         try await withModel(scope: .unanswered) { _, database in
             let now = try day(2040, 6, 15)
             let id = try answeredPrayer("Changed", answeredAt: day(2039, 6, 15), in: database)
+            let announcements = RecordedAnnouncements()
             let model = HomeListModel(
-                scope: .answeredOnThisDay, database: database, overdueDayThreshold: 30, now: { now })
+                scope: .answeredOnThisDay, database: database, overdueDayThreshold: 30, now: { now },
+                announce: announcements.record)
             model.load()
             let item = try #require((model.sections ?? []).flatMap(\.items).first { $0.record.id == id })
 
@@ -139,6 +142,36 @@ private func ids(_ model: HomeListModel) -> [Int64] {
 
             #expect(!ids(model).contains(id))
             #expect(model.errorMessage == nil)
+            // The changed row was the only one, so the message outlives the list it came from.
+            #expect(model.isEmpty)
+            #expect(announcements.messages == [deletes ? "Prayer deleted" : "Prayer marked as active"])
+        }
+    }
+
+    @Test func `Mark Answered announces its result once`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(scope: .unanswered, announce: announcements.record) { model, _ in
+            let first = try #require((model.sections ?? []).flatMap(\.items).first)
+            model.setAnswered(first, answered: true)
+            #expect(announcements.messages == ["Prayer marked as answered"])
+        }
+    }
+
+    @Test func `A failed row action announces nothing`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(scope: .unanswered, announce: announcements.record) { model, database in
+            let first = try #require((model.sections ?? []).flatMap(\.items).first)
+            try PrayerStore(database: database).delete(id: first.record.id)
+            model.setAnswered(first, answered: true)
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            model.setAnswered(first, answered: false)
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            model.pendingDelete = first
+            model.confirmDelete()
+            #expect(model.errorMessage != nil)
+            #expect(announcements.messages.isEmpty)
         }
     }
 

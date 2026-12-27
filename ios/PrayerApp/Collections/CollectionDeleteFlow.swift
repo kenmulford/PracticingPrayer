@@ -36,6 +36,7 @@ struct CollectionDeleteFlow: ViewModifier {
     /// Returns false when the owner check is refused, and then nothing is deleted.
     static func delete(
         _ target: CardBoxRecord, option: CollectionDeleteOption, database: PrayerDatabase,
+        announce: @MainActor (String) -> Void = HighPriorityAnnouncement.post,
         verifyOwner: () async -> Bool
     ) async throws -> Bool {
         var verified = false
@@ -44,6 +45,7 @@ struct CollectionDeleteFlow: ViewModifier {
             verified = true
         }
         try CollectionStore(database: database).delete(id: target.id, option: option, ownerVerified: verified)
+        announce(String(localized: "Collection deleted"))
         return true
     }
 

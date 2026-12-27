@@ -24,14 +24,8 @@ final class CollectionsTests: XCTestCase {
         return app
     }
 
-    private func openTab(_ app: XCUIApplication, _ name: String) {
-        let tab = app.tabBars.buttons[name].exists ? app.tabBars.buttons[name] : app.buttons[name].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "\(name) tab missing")
-        tab.tap()
-    }
-
     private func openCollections(_ app: XCUIApplication) {
-        openTab(app, "Settings")
+        app.openTab("Settings")
         let row = app.buttons["settings.row.collections"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Collections row missing")
         row.tap()
@@ -134,7 +128,7 @@ final class CollectionsTests: XCTestCase {
 
     func testLongPressDeleteRemovesCollection() throws {
         let app = launch(database: try prepareDatabase([insertBox("LongPressBox")]))
-        openTab(app, "Cards")
+        app.openTab("Cards")
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH 'LongPressBox'"))
             .firstMatch

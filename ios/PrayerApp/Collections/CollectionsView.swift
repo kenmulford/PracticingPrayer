@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CollectionsView: View {
     @Environment(AppServices.self) private var services
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     struct Loaded {
         let collections: [ListedCollection]
@@ -86,7 +87,7 @@ struct CollectionsView: View {
             if user.isEmpty {
                 Section {
                     Text("No Collections Yet")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Button("Add Collection") { editor = EditorTarget(record: nil) }
                 }
             }
@@ -94,12 +95,25 @@ struct CollectionsView: View {
     }
 
     private func row(_ collection: ListedCollection, trailing: Text) -> some View {
-        HStack {
-            CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
-            Spacer()
+        let name = CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
+        let value =
             trailing
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+            .foregroundStyle(.secondaryText)
+            .monospacedDigit()
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading) {
+                    name
+                    value
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack {
+                    name
+                    Spacer()
+                    value
+                }
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

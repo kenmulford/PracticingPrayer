@@ -236,6 +236,81 @@ private func model(
         }
     }
 
+    @Test func `Each row action announces its result once`() async throws {
+        try await withDatabase(archivedFolderId: 2) { database, preferences in
+            let box = try CollectionStore(database: database).create(name: "Row Announced", now: .now)
+            let announcements = RecordedAnnouncements()
+            @MainActor func perform(_ action: CardRowAction) -> String? {
+                CardRowActionModel.perform(
+                    action, cardId: 2, database: database, preferences: preferences, isSessionUnlocked: false,
+                    announce: announcements.record, reconcile: {})
+            }
+            @MainActor func move(_ cardId: Int64, toBox boxId: Int64) -> String? {
+                CardRowActionModel.move(
+                    cardId: cardId, toBox: boxId, database: database, preferences: preferences,
+                    isSessionUnlocked: false, announce: announcements.record, reconcile: {})
+            }
+            #expect(perform(.favorite) == nil)
+            #expect(perform(.unfavorite) == nil)
+            #expect(move(2, toBox: box.id) == nil)
+            #expect(move(2, toBox: 0) == nil)
+            #expect(perform(.archive) == nil)
+            #expect(perform(.unarchive) == nil)
+            #expect(perform(.delete) == nil)
+            // Card 4 is the Quick Add card.
+            #expect(move(4, toBox: box.id) == nil)
+            #expect(announcements.messages == [
+                "Card favorited", "Card unfavorited", "Moved 1 card to Row Announced",
+                "Moved 1 card to Loose Cards", "Archived 1 card", "Unarchived 1 card", "Deleted 1 card",
+                "Moved 1 card to Row Announced",
+            ])
+        }
+    }
+
+    @Test func `A card with no prayers announces the same strings`() async throws {
+        try await withDatabase { database, preferences in
+            let made = try CardMutations(database: database, preferences: preferences).create(
+                CardDraft(title: "Empty", boxId: 0, protectionMode: .unprotected), now: .now)
+            let announcements = RecordedAnnouncements()
+            #expect(CardRowActionModel.perform(
+                .delete, cardId: made.id, database: database, preferences: preferences, isSessionUnlocked: false,
+                announce: announcements.record, reconcile: {}) == nil)
+            #expect(announcements.messages == ["Deleted 1 card"])
+        }
+    }
+
+    @Test func `A refused or failed row action announces nothing`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withReminders { harness in
+            _ = try await harness.protectCard()
+            @MainActor func perform(
+                _ action: CardRowAction, cardId: Int64 = 2, ownerVerified: Bool = false
+            ) -> String? {
+                CardRowActionModel.perform(
+                    action, cardId: cardId, database: harness.database, preferences: harness.preferences,
+                    isSessionUnlocked: false, ownerVerified: ownerVerified, announce: announcements.record,
+                    reconcile: {})
+            }
+            @MainActor func move(ownerVerified: Bool = false) -> String? {
+                CardRowActionModel.move(
+                    cardId: 2, toBox: 0, database: harness.database, preferences: harness.preferences,
+                    isSessionUnlocked: false, ownerVerified: ownerVerified, announce: announcements.record,
+                    reconcile: {})
+            }
+            #expect(move() != nil)
+            #expect(perform(.archive) != nil)
+
+            try harness.mutations.archive(id: 2, now: .now, ownerVerified: true)
+            try harness.failWrites()
+            #expect(perform(.favorite) != nil)
+            #expect(move(ownerVerified: true) != nil)
+            #expect(perform(.unarchive, ownerVerified: true) != nil)
+            #expect(perform(.delete, cardId: 999_999) != nil)
+
+            #expect(announcements.messages.isEmpty)
+        }
+    }
+
     @Test func performFailureReturnsMessage() async throws {
         try await withDatabase { database, preferences in
             #expect(CardRowActionModel.perform(.delete, cardId: 999_999, database: database, preferences: preferences, isSessionUnlocked: false, reconcile: {}) != nil)

@@ -1,7 +1,7 @@
 import PrayerKit
 import SwiftUI
 
-/// The layout Prayers builds, from the view's size, the width class and a Duo's fold.
+/// The layout Prayers builds, from the view's size, the width class, a Duo's fold, the text size and the tab sidebar.
 nonisolated struct PrayersSplit: Equatable, Sendable {
     enum Arrangement: Equatable, Sendable { case columns, stack, aboveAndBelow }
 
@@ -12,18 +12,20 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
     /// What each column adds to the system's 16 pt margin beside the fold.
     var foldMargin: CGFloat = 0
     /// The system's style can lay the list over the open prayer, across a Duo's fold or on an iPad held tall.
-    /// A wide iPad keeps that style.
+    /// A wide iPad keeps that style at a standard text size with the tab sidebar closed.
     var isBalanced = false
 
     static func pick(
-        size: CGSize, horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?, idiom: UIUserInterfaceIdiom
+        size: CGSize, horizontalSizeClass: UserInterfaceSizeClass?, fold: FoldLayout.Fold?, idiom: UIUserInterfaceIdiom,
+        isTabSidebarOpen: Bool, textSize: DynamicTypeSize
     ) -> PrayersSplit {
         // A phone before its fold is read too: unfolding widens the window first, and a system-style split view
         // shown then stays over the prayer after the style changes.
         var split = PrayersSplit(isBalanced: idiom == .phone)
         guard let fold else {
-            // The system hides the list of a window that is taller than wide, however wide it is.
-            if size.height > size.width,
+            // The system hides the list of a window that is taller than wide, however wide it is. In a wide one it
+            // narrows the list at an accessibility text size, and hides it behind an open tab sidebar.
+            if size.height > size.width || textSize.isAccessibilitySize || isTabSidebarOpen,
                 FoldLayout.pick(size: size, horizontalSizeClass: horizontalSizeClass, fold: nil).arrangement
                     == .twoColumns
             {
@@ -56,6 +58,8 @@ struct PrayersView: View {
     @Binding var path: [PrayersRoute]
     @Environment(AppServices.self) private var services
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.tabBarPlacement) private var tabBarPlacement
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
 
@@ -88,15 +92,39 @@ struct PrayersView: View {
         var tagIds: Set<Int64>
     }
 
-    private var isNarrowed: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selectedTagIds.isEmpty
+    private var isSearching: Bool { Self.isSearching(searchText) }
+
+    private static func isSearching(_ searchText: String) -> Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isNarrowed: Bool { isSearching || !selectedTagIds.isEmpty }
+
+    private var query: Query { Query(segment: segment, searchText: searchText, tagIds: selectedTagIds) }
+
+    /// The title of the empty message of a narrowed list. A tag filter on its own has no spelling to check.
+    static func emptyTitle(searchText: String, hasTagFilter: Bool) -> String {
+        hasTagFilter && !isSearching(searchText)
+            ? String(localized: "No Matching Prayers") : PageSearchEmptyState.title(for: searchText)
+    }
+
+    private var emptyTitle: String {
+        Self.emptyTitle(searchText: searchText, hasTagFilter: !selectedTagIds.isEmpty)
+    }
+
+    private var resultText: String? {
+        guard case .success(let items)? = load else { return nil }
+        return ResultAnnouncement.text(
+            isNarrowed: isNarrowed, count: items.count, unit: .prayers, emptyTitle: emptyTitle,
+            tagNames: TagFilterMenu.selectedNames(selectedTagIds, in: tags))
     }
 
     private var picked: PrayersSplit? {
         geometry.map {
             .pick(
                 size: $0.size, horizontalSizeClass: horizontalSizeClass, fold: $0.fold,
-                idiom: UIDevice.current.userInterfaceIdiom)
+                idiom: UIDevice.current.userInterfaceIdiom, isTabSidebarOpen: tabBarPlacement == .sidebar,
+                textSize: dynamicTypeSize)
         }
     }
 
@@ -141,7 +169,8 @@ struct PrayersView: View {
             reload()
             reloadTags()
         }
-        .task(id: Query(segment: segment, searchText: searchText, tagIds: selectedTagIds)) { reload() }
+        .task(id: query) { reload() }
+        .announcesResult(resultText, for: query)
         .onChange(of: selection) {
             path = []
             showPlace()
@@ -258,7 +287,7 @@ struct PrayersView: View {
             .prayerTimeStart($prayScope)
             .deletePrayerDialog(isPresented: deleteBinding, title: pendingDelete?.record.title ?? "") {
                 if let item = pendingDelete {
-                    perform {
+                    perform(announcing: String(localized: "Prayer deleted")) {
                         try store.delete(id: item.record.id)
                         services.reconcileReminders()
                         deselect(item.record.id)
@@ -343,8 +372,15 @@ struct PrayersView: View {
                     .prominentLabel()
             }
         case .success(let items) where items.isEmpty:
-            if isNarrowed {
+            if isSearching {
                 PageSearchEmptyState(text: searchText)
+            } else if !selectedTagIds.isEmpty {
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("No prayers have the selected tags.")
+                        .foregroundStyle(.secondaryText)
+                }
             } else {
                 switch segment {
                 case .active: ContentUnavailableView("No Active Prayers", systemImage: "list.bullet")
@@ -363,7 +399,7 @@ struct PrayersView: View {
                     .prayerRowActions(
                         item,
                         setAnswered: { answered in
-                            perform {
+                            perform(announcing: HighPriorityAnnouncement.prayerMarked(answered: answered)) {
                                 if answered {
                                     try store.markAnswered(id: item.record.id, now: .now)
                                 } else {
@@ -400,9 +436,10 @@ struct PrayersView: View {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
-    private func perform(_ change: () throws -> Void) {
+    private func perform(announcing result: String, _ change: () throws -> Void) {
         do {
             try change()
+            HighPriorityAnnouncement.post(result)
         } catch {
             errorMessage = error.localizedDescription
         }

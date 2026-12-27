@@ -36,12 +36,6 @@ final class OnboardingTests: XCTestCase {
         app.staticTexts[label].firstMatch
     }
 
-    private func openTab(_ app: XCUIApplication, _ name: String) {
-        let tab = app.tabBars.buttons[name].exists ? app.tabBars.buttons[name] : app.buttons[name].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 15))
-        tab.tap()
-    }
-
     private func launchEmpty(step: String, arguments: [String] = []) -> XCUIApplication {
         let copy = FileManager.default.temporaryDirectory
             .appendingPathComponent("OnboardingTests-empty-\(UUID().uuidString).db")
@@ -117,7 +111,7 @@ final class OnboardingTests: XCTestCase {
         // iOS 27.2 keeps the dismissed sheet's text in the accessibility tree, so dismissal is proven by the Cards tab
         // opening the Cards screen, which a sheet that was still up would block.
         app.buttons["Skip Tour"].firstMatch.tap()
-        openTab(app, "Cards")
+        app.openTab("Cards")
         XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
         XCTAssertFalse(text(app, Self.addCardTitle).waitForExistence(timeout: 3))
     }
@@ -132,7 +126,7 @@ final class OnboardingTests: XCTestCase {
 
     func testResumeAtAddRequestShowsAddPrayerTip() throws {
         let app = try launchWithFixture(step: "AddRequest", complete: false)
-        openTab(app, "Cards")
+        app.openTab("Cards")
         XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
         app.chooseFromAddMenu(.newCard)
         let field = app.textFields["CardEditor_Title"]
@@ -167,7 +161,7 @@ final class OnboardingTests: XCTestCase {
 
     func testEmptyCardTipSitsAboveEmptyStateAndNewPrayerAdvances() throws {
         let app = launchEmpty(step: "CreateCard")
-        openTab(app, "Cards")
+        app.openTab("Cards")
         let add = try XCTUnwrap(emptyStateButton(app, "Add Card"))
         add.tap()
         createCard(app, named: "OnboardingTests Overlap Card")
@@ -205,7 +199,7 @@ final class OnboardingTests: XCTestCase {
 
     func testTakeTheTourAgain() throws {
         let app = try launchWithFixture(step: "Complete", complete: true)
-        openTab(app, "Settings")
+        app.openTab("Settings")
         let row = app.descendants(matching: .any)["settings.row.help"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -225,10 +219,10 @@ final class OnboardingTests: XCTestCase {
 
     func testTakeTheTourAgainShowsAddCardTipOnCards() throws {
         let app = try launchWithFixture(step: "Complete", complete: true)
-        openTab(app, "Cards")
+        app.openTab("Cards")
         XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
         XCTAssertFalse(text(app, Self.addCardTitle).waitForExistence(timeout: 3))
-        openTab(app, "Settings")
+        app.openTab("Settings")
         let row = app.descendants(matching: .any)["settings.row.help"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -236,7 +230,7 @@ final class OnboardingTests: XCTestCase {
         app.buttons["Take the Tour Again"].tap()
         XCTAssertTrue(text(app, Self.welcomeTitle).waitForExistence(timeout: 10))
         app.buttons["Get Started"].firstMatch.tap()
-        openTab(app, "Cards")
+        app.openTab("Cards")
         XCTAssertTrue(text(app, Self.addCardTitle).waitForExistence(timeout: 10))
     }
 }

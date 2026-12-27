@@ -53,18 +53,18 @@ struct PrayerEditorView: View {
                         }
                     } label: {
                         LabeledContent("Card") {
-                            if model.cardTitle.isEmpty {
-                                Text("Select Card").foregroundStyle(.secondary)
-                            } else {
-                                Text(verbatim: model.cardTitle)
-                            }
+                            (model.cardTitle.isEmpty ? Text("Select Card") : Text(verbatim: model.cardTitle))
+                                .foregroundStyle(.secondaryText)
                         }
                     }
                     .accessibilityIdentifier("PrayerEditor_Card")
-                    TextField("Title", text: $model.title)
+                    TextField("Title", text: $model.title, prompt: Text("Title").foregroundStyle(.secondaryText))
                         .focused($titleFocused)
                         .accessibilityIdentifier("PrayerEditor_Title")
-                    TextField("Details", text: $model.details, axis: .vertical)
+                    TextField(
+                        "Details", text: $model.details, prompt: Text("Details").foregroundStyle(.secondaryText),
+                        axis: .vertical
+                    )
                         .lineLimit(3...8)
                         .accessibilityIdentifier("PrayerEditor_Details")
                 }
@@ -106,7 +106,9 @@ struct PrayerEditorView: View {
                     }
                 } else {
                     Section {
-                        Button("Delete Prayer", role: .destructive) { showingDelete = true }
+                        Button(role: .destructive) { showingDelete = true } label: {
+                            Text("Delete Prayer").foregroundStyle(.errorRed)
+                        }
                     }
                 }
             }
@@ -150,7 +152,7 @@ struct PrayerEditorView: View {
     @ViewBuilder
     private var tagsLabel: some View {
         if model.selectedTags.isEmpty {
-            Text("Tags").foregroundStyle(.secondary)
+            Text("Tags").foregroundStyle(.secondaryText)
         } else {
             TagFlowLayout(isOnePerLine: dynamicTypeSize.isAccessibilitySize) {
                 ForEach(model.selectedTags, id: \.id) { TagChip(tag: $0) }

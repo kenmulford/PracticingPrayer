@@ -86,9 +86,10 @@ struct AppSettingsView: View {
             if isOn {
                 Task {
                     let granted = await NotificationAuthorization.request()
-                    authorization = await NotificationAuthorization.status()
+                    let status = await NotificationAuthorization.status()
+                    authorization = status
                     Self.notificationsAnswered(
-                        granted: granted, isOn: &allowNotifications, preferences: preferences,
+                        granted: granted, status: status, isOn: &allowNotifications, preferences: preferences,
                         rebuild: { services.reconcileReminders() })
                 }
             } else {
@@ -106,12 +107,15 @@ struct AppSettingsView: View {
     /// The preference is stored before the rebuild starts, because a rebuild schedules nothing while it is off.
     @discardableResult
     static func notificationsAnswered(
-        granted: Bool, isOn: inout Bool, preferences: AppPreferences, rebuild: () -> Task<Void, Never>
+        granted: Bool, status: UNAuthorizationStatus, isOn: inout Bool, preferences: AppPreferences,
+        rebuild: () -> Task<Void, Never>,
+        announce: @MainActor (String) -> Void = HighPriorityAnnouncement.post
     ) -> Task<Void, Never>? {
         guard isOn else { return nil }
         preferences.allowNotifications = granted
         guard granted else {
             isOn = false
+            if status == .denied { announce(String(localized: "Notifications are turned off in Settings.")) }
             return nil
         }
         return rebuild()
@@ -145,6 +149,8 @@ struct AppSettingsView: View {
                         openURL(url)
                     }
                 }
+                // The footer's own font is 13 pt, too small for the accent on the page color.
+                .font(.body)
                 .accessibilityIdentifier("appSettings.openSettings")
             }
         } else if allowNotifications {

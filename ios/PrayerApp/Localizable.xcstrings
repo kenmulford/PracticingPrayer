@@ -169,6 +169,9 @@
     "Add your first prayer to this card." : {
 
     },
+    "Added %@" : {
+
+    },
     "All" : {
 
     },
@@ -238,6 +241,9 @@
           }
         }
       }
+    },
+    "At least 12 characters." : {
+
     },
     "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you." : {
 
@@ -323,10 +329,19 @@
     "Card %lld of %lld. %@" : {
 
     },
+    "Card %lld of %lld. %@. %lld of %lld" : {
+
+    },
     "Card Title" : {
 
     },
+    "Card favorited" : {
+
+    },
     "Card saved" : {
+
+    },
+    "Card unfavorited" : {
 
     },
     "Cards" : {
@@ -365,6 +380,9 @@
     "Collection" : {
 
     },
+    "Collection deleted" : {
+
+    },
     "Collection saved" : {
 
     },
@@ -375,6 +393,9 @@
 
     },
     "Color" : {
+
+    },
+    "Confidential cards locked" : {
 
     },
     "Confidential cards unlocked" : {
@@ -850,10 +871,16 @@
     "No Matching Cards" : {
 
     },
+    "No Matching Prayers" : {
+
+    },
     "No Prayer Cards" : {
 
     },
     "No Prayers" : {
+
+    },
+    "No prayers have the selected tags." : {
 
     },
     "No prayers yet" : {
@@ -1327,6 +1354,28 @@
     },
     "Unarchive Card" : {
 
+    },
+    "Unarchived %lld cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unarchived %lld card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unarchived %lld cards"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Unassign Cards" : {
 

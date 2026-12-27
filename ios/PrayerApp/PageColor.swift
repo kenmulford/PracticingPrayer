@@ -34,21 +34,88 @@ extension View {
     /// when it is chosen. A chosen row turns unstyled text white, so the row's content states its own colors.
     func paperRow(isSelected: Bool = false) -> some View {
         environment(\.backgroundProminence, .standard)
-            .listRowBackground(isSelected ? Color.selectedPaper : Color.cardPaper)
+            .listRowBackground(PaperRowBackground(isSelected: isSelected))
+    }
+
+    /// A row's main text, where the list fills a chosen row with the accent and not with paper.
+    func primaryRowStyle() -> some View {
+        modifier(RowTextStyle(color: .primary))
+    }
+
+    /// Goes on a menu picker in a form, whose value the system draws in a gray that is too faint on a white row.
+    /// A tint is what reaches that text, and a foreground style does not.
+    func pickerValueColor() -> some View {
+        tint(.secondaryText)
     }
 
     /// Secondary text in a row, on card paper or straight on the page color.
     func secondaryRowStyle() -> some View {
-        modifier(SecondaryRowStyle())
+        modifier(RowTextStyle(color: .secondaryText))
     }
 }
 
-private struct SecondaryRowStyle: ViewModifier {
+/// Whether a chosen card or row also takes an accent border, for a reader who can't rely on its tint.
+nonisolated func showsChosenBorder(
+    isSelected: Bool, differentiateWithoutColor: Bool, contrast: ColorSchemeContrast
+) -> Bool {
+    isSelected && (differentiateWithoutColor || contrast == .increased)
+}
+
+private struct PaperRowBackground: View {
+    let isSelected: Bool
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        (isSelected ? Color.selectedPaper : Color.cardPaper)
+            .overlay {
+                if showsChosenBorder(
+                    isSelected: isSelected, differentiateWithoutColor: differentiateWithoutColor, contrast: contrast)
+                {
+                    ChosenRowBorder()
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+// The row's corners differ by its place in its group. `ConcentricRectangle` does not find them from a row's
+// background, so the border takes them from the list cell.
+private struct ChosenRowBorder: UIViewRepresentable {
+    func makeUIView(context: Context) -> ChosenRowBorderView { ChosenRowBorderView() }
+
+    func updateUIView(_ view: ChosenRowBorderView, context: Context) {}
+}
+
+private final class ChosenRowBorderView: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setNeedsLayout()
+    }
+
+    // UIKit calls this again when a radius or a trait read here changes.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let cell = sequence(first: self as UIView, next: \.superview).lazy
+            .compactMap { $0 as? UICollectionViewCell }.first
+        guard let cell else { return }
+        cornerConfiguration = .corners(
+            topLeftRadius: .fixed(cell.effectiveRadius(corner: .topLeft)),
+            topRightRadius: .fixed(cell.effectiveRadius(corner: .topRight)),
+            bottomLeftRadius: .fixed(cell.effectiveRadius(corner: .bottomLeft)),
+            bottomRightRadius: .fixed(cell.effectiveRadius(corner: .bottomRight)))
+        layer.borderWidth = 2
+        layer.borderColor = UIColor(resource: .accent).resolvedColor(with: traitCollection).cgColor
+    }
+}
+
+private struct RowTextStyle: ViewModifier {
+    let color: Color
     @Environment(\.backgroundProminence) private var prominence
 
     func body(content: Content) -> some View {
-        // A selected row is filled with the accent, where only the system's own style stays readable.
-        content.foregroundStyle(prominence == .increased ? AnyShapeStyle(.secondary) : AnyShapeStyle(.secondaryText))
+        // A selected row is filled with the accent, where the system's own text colors are too faint to read.
+        content.foregroundStyle(prominence == .increased ? Color.onAccent : color)
     }
 }
 
@@ -81,13 +148,13 @@ extension View {
 struct PageSearchEmptyState: View {
     let text: String
 
-    private var title: LocalizedStringKey {
-        text.isEmpty ? "No Results" : "No Results for “\(text)”"
+    static func title(for text: String) -> String {
+        text.isEmpty ? String(localized: "No Results") : String(localized: "No Results for “\(text)”")
     }
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "magnifyingglass")
+            Label(Self.title(for: text), systemImage: "magnifyingglass")
         } description: {
             Text("Check the spelling or try a new search.")
                 .foregroundStyle(.secondaryText)

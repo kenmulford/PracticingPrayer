@@ -22,7 +22,7 @@ struct CollectionEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.name)
+                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(.secondaryText))
                         .accessibilityIdentifier("CollectionEditor_Name")
                 }
                 Section {
@@ -40,7 +40,9 @@ struct CollectionEditorView: View {
                 }
                 if !model.isNew {
                     Section {
-                        Button("Delete Collection", role: .destructive) { showingDelete = true }
+                        Button(role: .destructive) { showingDelete = true } label: {
+                            Text("Delete Collection").foregroundStyle(.errorRed)
+                        }
                     }
                 }
             }

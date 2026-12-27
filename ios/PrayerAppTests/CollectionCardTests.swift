@@ -87,6 +87,17 @@ private func listItem(
         #expect(content.count == 0)
         #expect(content.lines == [CollectionCardContent.Line(text: line, isSecondary: true)])
         #expect(content.voiceOverLabel == "Card, \(line)")
+        #expect(content.inputLabels == ["Card"])
+    }
+
+    @Test(arguments: [(CardProtectionMode.unprotected, "Sarah Mitchell"), (.lockedVisible, "Protected")])
+    func `Voice Control takes the card's name alone, or Protected for a masked card`(
+        mode: CardProtectionMode, name: String
+    ) throws {
+        let item = try listItem("Sarah Mitchell", active: ["Healing"], mode: mode, favorite: true)
+
+        #expect(CollectionCardContent(item: item, isHidden: true).inputLabels == [name])
+        #expect(CardRow(item: item, isHidden: true).inputLabels == [name])
     }
 
     @Test(arguments: [

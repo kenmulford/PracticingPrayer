@@ -29,13 +29,17 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 }
 
 @Test(arguments: [
-    (UIUserInterfaceStyle.light, UIAccessibilityContrast.normal, "5A6E4B"),
-    (UIUserInterfaceStyle.dark, UIAccessibilityContrast.normal, "9DB58A"),
-    (UIUserInterfaceStyle.light, UIAccessibilityContrast.high, "415432"),
-    (UIUserInterfaceStyle.dark, UIAccessibilityContrast.high, "B5CEA2"),
-])
-func accentColorAppearances(style: UIUserInterfaceStyle, contrast: UIAccessibilityContrast, hex: String) throws {
-    let color = try #require(UIColor(named: "AccentColor"))
+    ("AccentColor", UIUserInterfaceStyle.light, UIAccessibilityContrast.normal, "5A6E4B"),
+    ("AccentColor", .dark, .normal, "9DB58A"),
+    ("AccentColor", .light, .high, "415432"),
+    ("AccentColor", .dark, .high, "B5CEA2"),
+    ("CardBorder", .light, .high, "857A5E"),
+    ("CardBorder", .dark, .high, "8C8168"),
+] as [(String, UIUserInterfaceStyle, UIAccessibilityContrast, String)])
+func `A color with a high contrast value takes it`(
+    name: String, style: UIUserInterfaceStyle, contrast: UIAccessibilityContrast, hex: String
+) throws {
+    let color = try #require(UIColor(named: name))
     let traits = UITraitCollection(traitsFrom: [
         UITraitCollection(userInterfaceStyle: style),
         UITraitCollection(accessibilityContrast: contrast),

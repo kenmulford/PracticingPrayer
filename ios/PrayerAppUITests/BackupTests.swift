@@ -68,6 +68,8 @@ final class BackupTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("abcdefghijk")
         XCTAssertFalse(app.buttons["backup.protectBackup"].firstMatch.isEnabled)
+        // Return on the refused entry, so the last character only enables the button if text and focus stayed.
+        field.typeText("\n")
         field.typeText("l")
         XCTAssertTrue(app.buttons["backup.protectBackup"].firstMatch.isEnabled)
     }

@@ -16,10 +16,12 @@ private func copyOf(_ fixture: String, named test: String) throws -> URL {
 }
 
 @MainActor
-private func loadedModel(_ fixture: String, test: String) throws -> (TagPickerModel, TagStore, URL) {
+private func loadedModel(
+    _ fixture: String, test: String, announce: @escaping @MainActor (String) -> Void = { _ in }
+) throws -> (TagPickerModel, TagStore, URL) {
     let copy = try copyOf(fixture, named: test)
     let store = TagStore(database: try PrayerDatabase(path: copy.path))
-    let model = TagPickerModel()
+    let model = TagPickerModel(announce: announce)
     model.load(using: store)
     return (model, store, copy)
 }
@@ -70,16 +72,22 @@ struct TagPickerModelTests {
     }
 
     @Test func createAddsTagWithFirstDefaultColor() async throws {
-        let (model, store, copy) = try loadedModel("long-upgraded.db", test: "createAddsTagWithFirstDefaultColor")
+        let announced = RecordedAnnouncements()
+        let (model, store, copy) = try loadedModel(
+            "long-upgraded.db", test: "createAddsTagWithFirstDefaultColor", announce: announced.record)
         defer { try? FileManager.default.removeItem(at: copy) }
         let record = try #require(await model.create(name: "Grief", using: store))
         #expect(record.name == "Grief")
         #expect(record.color == "#B84040")
         #expect(model.tags.contains(record))
+        #expect(announced.messages.isEmpty)
     }
 
+    // The reload brings in the other tag, so the Create row and its message are gone.
     @Test func duplicateCreateFailsAndReloads() async throws {
-        let (model, store, copy) = try loadedModel("long-upgraded.db", test: "duplicateCreateFailsAndReloads")
+        let announced = RecordedAnnouncements()
+        let (model, store, copy) = try loadedModel(
+            "long-upgraded.db", test: "duplicateCreateFailsAndReloads", announce: announced.record)
         defer { try? FileManager.default.removeItem(at: copy) }
         let other = TagStore(database: try PrayerDatabase(path: copy.path))
         _ = try other.createTag(name: "Race", color: "#B84040", now: Date())
@@ -87,6 +95,27 @@ struct TagPickerModelTests {
         #expect(result == nil)
         #expect(model.createFailed)
         #expect(model.tags.contains { $0.name == "Race" })
+        #expect(model.createCandidate(for: "Race") == nil)
+        #expect(announced.messages.isEmpty)
+    }
+
+    // A system tag the list leaves out, so creating it always fails and the Create row stays.
+    @Test func `Every failed create that keeps the Create row announces the error`() async throws {
+        let announced = RecordedAnnouncements()
+        let (model, store, copy) = try loadedModel(
+            "long-upgraded.db", test: "failedCreateAnnounces", announce: announced.record)
+        defer { try? FileManager.default.removeItem(at: copy) }
+
+        #expect(await model.create(name: "Recently Notified", using: store) == nil)
+        try #require(model.createCandidate(for: "Recently Notified") != nil)
+        #expect(announced.messages == ["Couldn't create the tag."])
+
+        #expect(await model.create(name: "Recently Notified", using: store) == nil)
+        #expect(announced.messages == ["Couldn't create the tag.", "Couldn't create the tag."])
+
+        model.clearCreateError()
+        #expect(!model.createFailed)
+        #expect(announced.messages.count == 2)
     }
 
     @Test func colorHexParses() {

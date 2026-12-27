@@ -134,6 +134,20 @@ struct CardsView: View {
 
     private var isNarrowed: Bool { isSearching || !selectedTagIds.isEmpty }
 
+    private var listFilter: CardListFilter { CardListFilter(searchText: searchText, tagIds: selectedTagIds) }
+
+    /// The title of the empty message of a narrowed list.
+    private var emptyTitle: String {
+        isSearching ? PageSearchEmptyState.title(for: searchText) : String(localized: "No Matching Cards")
+    }
+
+    private var resultText: String? {
+        guard case .success(let list)? = load else { return nil }
+        return ResultAnnouncement.text(
+            isNarrowed: isNarrowed, count: list.totalMatchCount, unit: .cards, emptyTitle: emptyTitle,
+            tagNames: TagFilterMenu.selectedNames(selectedTagIds, in: tags))
+    }
+
     private var isTabSidebarOpen: Bool { tabBarPlacement == .sidebar }
 
     private var columns: CardsColumns {
@@ -196,7 +210,8 @@ struct CardsView: View {
             bannerDismissed = services.preferences.collectionsBannerDismissed
             reloadTags()
         }
-        .task(id: CardListFilter(searchText: searchText, tagIds: selectedTagIds)) { reload() }
+        .task(id: listFilter) { reload() }
+        .announcesResult(resultText, for: listFilter)
         .task { await watchTip() }
         .onChange(of: selection) {
             path = []
@@ -453,7 +468,7 @@ struct CardsView: View {
                     PageSearchEmptyState(text: searchText)
                 } else if !selectedTagIds.isEmpty {
                     ContentUnavailableView {
-                        Label("No Matching Cards", systemImage: "line.3.horizontal.decrease.circle")
+                        Label(emptyTitle, systemImage: "line.3.horizontal.decrease.circle")
                     } description: {
                         Text("No cards have a prayer with the selected tags.")
                             .foregroundStyle(.secondaryText)
@@ -651,8 +666,7 @@ struct CardsView: View {
     }
 
     private var filterSubtitle: String {
-        let names = TagFilterMenu.selectedNames(selectedTagIds, in: tags).joined(separator: ", ")
-        return names.isEmpty ? "" : String(localized: "Filtered by \(names)")
+        ResultAnnouncement.filteredBy(TagFilterMenu.selectedNames(selectedTagIds, in: tags))
     }
 
     private func sectionName(_ section: CardSection) -> String {
@@ -730,8 +744,7 @@ struct CardsView: View {
 
     private func reload() {
         load = Result {
-            try services.database.cardList(
-                filter: CardListFilter(searchText: searchText, tagIds: selectedTagIds), isSessionUnlocked: isSessionUnlocked)
+            try services.database.cardList(filter: listFilter, isSessionUnlocked: isSessionUnlocked)
         }
         if case .success(let list) = load {
             rootSections = CollectionProtection.rootSections(list.sections, isSessionUnlocked: isSessionUnlocked)
@@ -872,6 +885,7 @@ private struct CollectionRow: View {
                 Text(section.cards.count, format: .number)
                     .monospacedDigit()
                     .secondaryRowStyle()
+                    .accessibilityLabel(HomeModel.countText(section.cards.count, of: .cards))
             }
         }
         .contentShape(Rectangle())

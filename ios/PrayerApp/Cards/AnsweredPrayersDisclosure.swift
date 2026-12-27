@@ -58,7 +58,7 @@ struct PrayerRow: View {
             }
             Spacer(minLength: 0)
             if prayer.isAnswered {
-                CardSymbol(systemName: "checkmark.circle.fill", color: .green)
+                CardSymbol(systemName: "checkmark.circle.fill", color: .accentColor)
                     .accessibilityLabel("Answered")
             }
             CardSymbol(systemName: "chevron.forward", color: .secondaryText)

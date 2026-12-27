@@ -3,6 +3,17 @@ import Observation
 import PrayerKit
 import SwiftUI
 
+/// The places VoiceOver focus can be that a move cares about. A face is keyed by its id.
+nonisolated enum PrayerCardFocus: Hashable, Sendable {
+    case name(face: Int64)
+    case faceNumber(face: Int64)
+    case circle(prayer: Int64)
+    case title(prayer: Int64)
+    case details(prayer: Int64)
+    case completionTitle
+    case previous, pauseResume, next, done
+}
+
 @Observable
 final class PrayerSession: Identifiable {
     #if DEBUG
@@ -60,6 +71,7 @@ final class PrayerSession: Identifiable {
     @ObservationIgnored private let markAnsweredWrite: (Int64) throws -> Void
     @ObservationIgnored private let markActiveWrite: (Int64) throws -> Void
     @ObservationIgnored private let reconcile: () -> Void
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     // The completion screen is taller than a face, so faces measured there are measured again after going back.
     @ObservationIgnored private var measuredAtEnd = false
     @ObservationIgnored private var showsLastFace = false
@@ -90,7 +102,23 @@ final class PrayerSession: Identifiable {
 
     var positionAnnouncement: String {
         guard let face else { return String(localized: "Prayer session complete") }
+        if face.count > 1 {
+            return String(localized: """
+                Card \(face.cardIndex + 1) of \(cardCount). \(face.cardTitle). \(face.number) of \(face.count)
+                """)
+        }
         return String(localized: "Card \(face.cardIndex + 1) of \(cardCount). \(face.cardTitle)")
+    }
+
+    /// Where VoiceOver focus goes once a move is on screen, from where it was before. Nil leaves it alone.
+    func focus(afterMoveFrom held: PrayerCardFocus?) -> PrayerCardFocus? {
+        guard let held else { return nil }
+        // Completion takes the bar's controls away as well as the card.
+        guard let face else { return .completionTitle }
+        switch held {
+        case .previous, .pauseResume, .next: return nil
+        case .name, .faceNumber, .circle, .title, .details, .completionTitle, .done: return .name(face: face.id)
+        }
     }
 
     init?(
@@ -98,7 +126,8 @@ final class PrayerSession: Identifiable {
         recordPrayed: @escaping ([Int64]) throws -> Void,
         markAnswered: @escaping (Int64) throws -> Void,
         markActive: @escaping (Int64) throws -> Void,
-        reconcile: @escaping () -> Void = {}
+        reconcile: @escaping () -> Void = {},
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
     ) {
         guard !items.isEmpty else { return nil }
         let byCard = Dictionary(grouping: items, by: \.record.prayerCardId)
@@ -116,6 +145,7 @@ final class PrayerSession: Identifiable {
         self.markAnsweredWrite = markAnswered
         self.markActiveWrite = markActive
         self.reconcile = reconcile
+        self.announce = announce
     }
 
     convenience init?(
@@ -266,6 +296,6 @@ final class PrayerSession: Identifiable {
         moves += 1
         measuredAtEnd = false
         showsLastFace = false
-        AccessibilityNotification.Announcement(positionAnnouncement).post()
+        announce(positionAnnouncement)
     }
 }

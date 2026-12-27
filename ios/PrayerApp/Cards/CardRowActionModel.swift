@@ -114,10 +114,12 @@ final class CardRowActionModel {
 
     static func perform(
         _ action: CardRowAction, cardId: Int64, database: PrayerDatabase, preferences: AppPreferences,
-        isSessionUnlocked: Bool, ownerVerified: Bool = false, reconcile: () -> Void
+        isSessionUnlocked: Bool, ownerVerified: Bool = false,
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post, reconcile: () -> Void
     ) -> String? {
         let model = CardDetailModel(
-            cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked)
+            cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked,
+            announce: announce)
         model.load()
         switch action {
         case .favorite, .unfavorite: model.toggleFavorite()
@@ -131,10 +133,12 @@ final class CardRowActionModel {
 
     static func move(
         cardId: Int64, toBox boxId: Int64, database: PrayerDatabase, preferences: AppPreferences,
-        isSessionUnlocked: Bool, ownerVerified: Bool = false, reconcile: () -> Void
+        isSessionUnlocked: Bool, ownerVerified: Bool = false,
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post, reconcile: () -> Void
     ) -> String? {
         let model = CardDetailModel(
-            cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked)
+            cardId: cardId, database: database, preferences: preferences, isSessionUnlocked: isSessionUnlocked,
+            announce: announce)
         model.load()
         model.move(toBox: boxId, ownerVerified: ownerVerified, reconcile: reconcile)
         return model.errorMessage

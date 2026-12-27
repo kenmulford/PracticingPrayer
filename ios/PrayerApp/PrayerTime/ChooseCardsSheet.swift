@@ -51,10 +51,12 @@ struct ChooseCardsSheet: View {
                     ForEach(section.cards, id: \.card.id) { item in
                         HStack {
                             Text(item.card.title)
+                                .primaryRowStyle()
                             Spacer()
                             Text(item.activePrayerCount ?? 0, format: .number)
-                                .foregroundStyle(.secondary)
+                                .secondaryRowStyle()
                                 .monospacedDigit()
+                                .accessibilityLabel(TagRow.countText(item.activePrayerCount ?? 0))
                         }
                         .accessibilityElement(children: .combine)
                     }

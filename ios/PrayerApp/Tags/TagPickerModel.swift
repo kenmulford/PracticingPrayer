@@ -10,6 +10,11 @@ final class TagPickerModel {
     private(set) var loadState: LoadState = .idle
     private(set) var isCreating = false
     private(set) var createFailed = false
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
+
+    init(announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post) {
+        self.announce = announce
+    }
 
     func load(using store: TagStore) {
         do {
@@ -49,6 +54,8 @@ final class TagPickerModel {
         } catch {
             createFailed = true
             if error as? TagError == .duplicateName { load(using: store) }
+            // The message is under the Create row, which a reload can remove.
+            if createCandidate(for: name) != nil { announce(String(localized: "Couldn't create the tag.")) }
             return nil
         }
     }

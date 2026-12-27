@@ -6,14 +6,19 @@ import SwiftUI
 final class TagsModel {
     @ObservationIgnored private let database: PrayerDatabase
     @ObservationIgnored private let isSessionUnlocked: () -> Bool
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
 
     private(set) var load: Result<[TagSummary], any Error>?
     var pendingDelete: PrayerTagRecord?
     var errorMessage: String?
 
-    init(database: PrayerDatabase, isSessionUnlocked: @escaping () -> Bool = { false }) {
+    init(
+        database: PrayerDatabase, isSessionUnlocked: @escaping () -> Bool = { false },
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
+    ) {
         self.database = database
         self.isSessionUnlocked = isSessionUnlocked
+        self.announce = announce
     }
 
     static func canDelete(_ tag: PrayerTagRecord) -> Bool {
@@ -65,7 +70,7 @@ final class TagsModel {
         }
         do {
             try TagStore(database: database).deleteTag(id: tag.id)
-            AccessibilityNotification.Announcement(String(localized: "Tag deleted")).post()
+            announce(String(localized: "Tag deleted"))
             return true
         } catch {
             errorMessage = error.localizedDescription

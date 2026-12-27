@@ -82,6 +82,15 @@ final class PrayerTimeScopeTests: XCTestCase {
         app.descendants(matching: .any)["PrayerSession_Title"].firstMatch
     }
 
+    private func assertSpoken(
+        _ app: XCUIApplication, _ name: String, _ count: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", name, count))
+            .firstMatch
+        XCTAssertTrue(row.exists, "\(name) does not say \"\(count)\"", file: file, line: line)
+    }
+
     // MARK: - Tests
 
     func testAllRequestsStartsSession() throws {
@@ -99,6 +108,7 @@ final class PrayerTimeScopeTests: XCTestCase {
         XCTAssertFalse(startButton.isEnabled)
         let row = app.staticTexts["Alpha \(test)"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        assertSpoken(app, "Alpha \(test)", "1 prayer")
         row.tap()
         XCTAssertTrue(startButton.isEnabled)
         XCTAssertEqual(startButton.label, "Start")
@@ -114,6 +124,7 @@ final class PrayerTimeScopeTests: XCTestCase {
         chooseScope(app, "By Tags…")
         let row = app.staticTexts["Tag \(test)"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        assertSpoken(app, "Tag \(test)", "1 prayer")
         row.tap()
         start(app)
         XCTAssertTrue(sessionTitle(app).waitForExistence(timeout: 20))
@@ -128,6 +139,7 @@ final class PrayerTimeScopeTests: XCTestCase {
         chooseScope(app, "By Collection…")
         let row = app.staticTexts["Collection \(test)"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        assertSpoken(app, "Collection \(test)", "1 prayer")
         row.tap()
         start(app)
         XCTAssertTrue(sessionTitle(app).waitForExistence(timeout: 20))

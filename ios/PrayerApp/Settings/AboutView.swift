@@ -79,7 +79,7 @@ struct AboutView: View {
                 .font(.title2.bold())
             Text("Version \(version) (\(build))")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text("A personal worship tool for organizing your prayer life. Create prayer cards, track prayers, set reminders, and spend focused time in prayer.")
                 .font(.body)
         }

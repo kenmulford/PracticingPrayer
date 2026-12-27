@@ -1,4 +1,3 @@
-import Accessibility
 import Foundation
 import Observation
 
@@ -11,9 +10,12 @@ final class ConfidentialSession {
     @ObservationIgnored private let authenticator: any DeviceOwnerAuthenticating
     @ObservationIgnored private var inFlight: Task<Bool, Never>?
     @ObservationIgnored private var verifyInFlight: Task<Bool, Never>?
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
 
-    init(authenticator: any DeviceOwnerAuthenticating) {
+    init(authenticator: any DeviceOwnerAuthenticating,
+         announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post) {
         self.authenticator = authenticator
+        self.announce = announce
     }
 
     func authenticate(reason: LocalizedStringResource) async -> Bool {
@@ -57,6 +59,8 @@ final class ConfidentialSession {
     func toggle() {
         if isUnlocked {
             relock()
+            // Not in relock(), which also runs when the app goes to the background.
+            announce(String(localized: "Confidential cards locked"))
         } else {
             Task { _ = await authenticate(reason: "Show confidential cards") }
         }
@@ -69,7 +73,7 @@ final class ConfidentialSession {
     private func unlock() {
         guard !isUnlocked else { return }
         isUnlocked = true
-        AccessibilityNotification.Announcement(String(localized: "Confidential cards unlocked")).post()
+        announce(String(localized: "Confidential cards unlocked"))
     }
 
     private func evaluate(reason: LocalizedStringResource) async -> Bool {

@@ -17,6 +17,7 @@ final class HomeListModel {
     private let overdueDayThreshold: Int
     private let isSessionUnlocked: () -> Bool
     private let now: () -> Date
+    private let announce: @MainActor (String) -> Void
 
     private(set) var sections: [HomeListSection]?
     private(set) var loadFailed = false
@@ -25,13 +26,15 @@ final class HomeListModel {
 
     init(
         scope: HomeListScope, database: PrayerDatabase, overdueDayThreshold: Int,
-        isSessionUnlocked: @escaping () -> Bool = { false }, now: @escaping () -> Date = { .now }
+        isSessionUnlocked: @escaping () -> Bool = { false }, now: @escaping () -> Date = { .now },
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
     ) {
         self.scope = scope
         self.database = database
         self.overdueDayThreshold = overdueDayThreshold
         self.isSessionUnlocked = isSessionUnlocked
         self.now = now
+        self.announce = announce
     }
 
     var isEmpty: Bool { sections?.allSatisfy { $0.items.isEmpty } ?? true }
@@ -70,7 +73,7 @@ final class HomeListModel {
     }
 
     func setAnswered(_ item: PrayerListItem, answered: Bool) {
-        perform {
+        perform(announcing: HighPriorityAnnouncement.prayerMarked(answered: answered)) {
             if answered {
                 try store.markAnswered(id: item.record.id, now: now())
             } else {
@@ -82,17 +85,19 @@ final class HomeListModel {
     func confirmDelete() {
         guard let item = pendingDelete else { return }
         pendingDelete = nil
-        perform { try store.delete(id: item.record.id) }
+        perform(announcing: String(localized: "Prayer deleted")) { try store.delete(id: item.record.id) }
     }
 
     private var store: PrayerStore { PrayerStore(database: database) }
 
-    private func perform(_ change: () throws -> Void) {
+    private func perform(announcing result: String, _ change: () throws -> Void) {
         do {
             try change()
+            load()
+            announce(result)
         } catch {
             errorMessage = error.localizedDescription
+            load()
         }
-        load()
     }
 }

@@ -407,15 +407,17 @@ private struct SessionCover: View {
     @Test func `A failed prayed write keeps the face, makes no move and keeps its message apart`() async throws {
         try await withSession(titles: ["writeA", "writeB"]) { source, _, ids in
             var tried: [[Int64]] = []
+            let spoken = RecordedAnnouncements()
             let session = try #require(PrayerSession(
                 items: source.items,
                 recordPrayed: {
                     tried.append($0)
                     throw WriteFailure()
                 },
-                markAnswered: { _ in }, markActive: { _ in }))
+                markAnswered: { _ in }, markActive: { _ in }, announce: spoken.record))
             session.next()
             #expect(tried == [ids])
+            #expect(spoken.messages == [])
             #expect(session.faceIndex == 0)
             #expect(session.moves == 0)
             #expect(session.showsRecordingFailure)
@@ -512,6 +514,63 @@ private struct SessionCover: View {
             #expect(session.positionAnnouncement == "Card 2 of 2. Card sayB")
             session.next()
             #expect(session.positionAnnouncement == "Prayer session complete")
+        }
+    }
+
+    @Test func `A move to one of a card's several faces announces the face as well`() async throws {
+        try await withSession(cards: [["manyA"], ["manyB", "manyC", "manyD"]]) { session, _, _ in
+            session.regroup(measured(session, faceHeight: 170))
+            session.next()
+            session.next()
+            #expect(session.positionAnnouncement == "Card 2 of 2. Card manyB. 2 of 3")
+        }
+    }
+
+    @Test func `A move passes the position to be announced, and a mark or a new face split passes nothing`() async throws {
+        try await withSession(cards: [["tellA"], ["tellB", "tellC"]]) { source, _, _ in
+            let spoken = RecordedAnnouncements()
+            let session = try #require(PrayerSession(
+                items: source.items, recordPrayed: { _ in }, markAnswered: { _ in }, markActive: { _ in },
+                announce: spoken.record))
+            session.regroup(measured(session, faceHeight: 170))
+            session.toggleAnswered(session.items[0])
+            session.toggleAnswered(session.items[0])
+            #expect(spoken.messages == [])
+
+            session.next()
+            session.next()
+            session.next()
+            session.previous()
+            #expect(spoken.messages == [
+                "Card 2 of 2. Card tellB. 1 of 2", "Card 2 of 2. Card tellB. 2 of 2", "Prayer session complete",
+                "Card 2 of 2. Card tellB. 2 of 2",
+            ])
+        }
+    }
+
+    @Test func `Focus follows a move from the card or a control that goes, and otherwise stays`() async throws {
+        try await withSession(cards: [["focusA", "focusB"]]) { session, _, ids in
+            session.regroup(measured(session, faceHeight: 170))
+            let card: [PrayerCardFocus] = [
+                .name(face: ids[0]), .faceNumber(face: ids[0]), .circle(prayer: ids[0]), .title(prayer: ids[0]),
+                .details(prayer: ids[0]),
+            ]
+            let barButtons: [PrayerCardFocus] = [.previous, .pauseResume, .next]
+
+            session.next()
+            #expect(session.focus(afterMoveFrom: nil) == nil)
+            for held in card + [.completionTitle, .done] {
+                #expect(session.focus(afterMoveFrom: held) == .name(face: ids[1]))
+            }
+            for held in barButtons {
+                #expect(session.focus(afterMoveFrom: held) == nil)
+            }
+
+            session.next()
+            #expect(session.focus(afterMoveFrom: nil) == nil)
+            for held in card + barButtons {
+                #expect(session.focus(afterMoveFrom: held) == .completionTitle)
+            }
         }
     }
 

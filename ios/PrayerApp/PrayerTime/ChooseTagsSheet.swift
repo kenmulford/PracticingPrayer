@@ -68,15 +68,16 @@ struct ScopeOptionRow: View {
                 }
                 if option.isLocked {
                     Image(systemName: "lock.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .accessibilityHidden(true)
                 }
                 Text(option.name)
                 Spacer()
                 if !option.isLocked {
                     Text(option.activeCount, format: .number)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .monospacedDigit()
+                        .accessibilityLabel(TagRow.countText(option.activeCount))
                 }
                 if isSelected {
                     Image(systemName: "checkmark")

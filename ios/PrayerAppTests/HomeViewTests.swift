@@ -116,17 +116,94 @@ func snapshot(_ window: UIWindow) -> UIImage {
     }
 }
 
+/// The image's pixels in sRGB, four bytes each, row by row from the top.
+func rgba(of image: CGImage) throws -> [UInt8] {
+    var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    try data.withUnsafeMutableBytes { buffer in
+        let context = try #require(
+            CGContext(
+                data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    }
+    return data
+}
+
 /// The color at a point, as "RRGGBB" in sRGB.
 func hex(of image: UIImage, at point: CGPoint) throws -> String {
     let pixel = CGRect(x: point.x * image.scale, y: point.y * image.scale, width: 1, height: 1)
-    let cropped = try #require(image.cgImage?.cropping(to: pixel))
-    var rgba = [UInt8](repeating: 0, count: 4)
-    let context = try #require(
-        CGContext(
-            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    return String(format: "%02X%02X%02X", rgba[0], rgba[1], rgba[2])
+    let data = try rgba(of: try #require(image.cgImage?.cropping(to: pixel)))
+    return String(format: "%02X%02X%02X", data[0], data[1], data[2])
+}
+
+/// Long enough for a hosted screen to load and settle.
+@MainActor
+func pause() async throws {
+    try await Task.sleep(for: .milliseconds(900))
+}
+
+/// `view` in a window of that size once it has settled, light unless told otherwise. The caller closes the window.
+@MainActor
+func show(
+    _ view: some View, _ services: AppServices? = nil, width: CGFloat = 440, height: CGFloat = 956,
+    sizeClass: UIUserInterfaceSizeClass = .compact, safeArea: UIEdgeInsets = .zero,
+    textSize: UIContentSizeCategory? = nil, contrast: UIAccessibilityContrast? = nil,
+    style: UIUserInterfaceStyle = .light
+) async throws -> UIWindow {
+    let controller = UIHostingController(
+        rootView: view.environment(services).environment(services?.onboarding))
+    controller.additionalSafeAreaInsets = safeArea
+    controller.overrideUserInterfaceStyle = style
+    if let textSize { controller.traitOverrides.preferredContentSizeCategory = textSize }
+    if let contrast { controller.traitOverrides.accessibilityContrast = contrast }
+    let window = try hostedWindow(
+        controller, frame: CGRect(x: 0, y: 0, width: width, height: height), sizeClass: sizeClass)
+    window.overrideUserInterfaceStyle = style
+    try await pause()
+    window.layoutIfNeeded()
+    return window
+}
+
+@MainActor
+func close(_ window: UIWindow) {
+    window.rootViewController?.dismiss(animated: false)
+    window.isHidden = true
+}
+
+/// Open services over a new database in a temporary file, which is removed after `body`.
+@MainActor
+func withTemporaryServices(
+    reminderCenter: any ReminderCenter = SystemReminderCenter(),
+    // Runs first, because the services read some preferences only as they are made.
+    preparing prepare: (AppPreferences) -> Void = { _ in },
+    _ body: (AppServices) async throws -> Void
+) async throws {
+    let name = "TemporaryServices-\(UUID().uuidString)"
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).db").path
+    defer {
+        for suffix in ["", "-journal", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+    }
+    let preferences = AppPreferences(defaults: UserDefaults(suiteName: name)!)
+    prepare(preferences)
+    let services = AppServices(preferences: preferences, databasePath: path, reminderCenter: reminderCenter)
+    await services.open()
+    try #require(services.phase == .open)
+    try await body(services)
+}
+
+/// The app's row colors as a light or a dark window draws them.
+struct RowColors {
+    let star: String
+    let accent: String
+    let secondary: String
+
+    init(_ style: UIUserInterfaceStyle) {
+        let isDark = style == .dark
+        star = isDark ? "E3B94A" : "9A6F00"
+        accent = isDark ? "9DB58A" : "5A6E4B"
+        secondary = isDark ? "C4BCA8" : "5F5A4C"
+    }
 }
 
 @MainActor
