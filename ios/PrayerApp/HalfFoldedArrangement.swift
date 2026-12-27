@@ -23,7 +23,7 @@ struct HalfFoldedArrangement<Upper: View, Lower: View>: View {
                 lower.modifier(FoldSide(edge: .top, foldMiddle: foldMiddle))
             }
             .arrangementViewStyle(.split.axes(.vertical))
-            .background(background, ignoresSafeAreaEdges: .all)
+            .pageBackdrop(background)
             .onGeometryChange(for: CGFloat?.self) { proxy in
                 FoldGeometry(proxy).fold.map { proxy.frame(in: .global).minY + $0.frame.midY }
             } action: { foldMiddle = $0 }

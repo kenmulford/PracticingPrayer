@@ -40,6 +40,40 @@ struct PassphraseSheetTests {
         #expect(PassphraseSheet.rule == "At least 12 characters. You'll need this passphrase to restore your protected cards. We can't recover it for you.")
     }
 
+    // The keyboard is another window, so what this one draws under it shows around the keyboard and behind a sheet.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `The page color reaches behind the keyboard`(style: UIUserInterfaceStyle) async throws {
+        var contentBottom: CGFloat = 0
+        let window = try await show(
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { contentBottom = $0 }
+                .pageColor(),
+            width: 440, height: 956, style: style)
+        defer { close(window) }
+        let page = try hex(of: snapshot(window), at: CGPoint(x: 5, y: 300))
+
+        let screen = window.screen.bounds
+        let keyboard = CGRect(x: 0, y: 600, width: screen.width, height: screen.height - 600)
+        let info: [AnyHashable: Any] = [
+            UIResponder.keyboardFrameBeginUserInfoKey: keyboard.offsetBy(dx: 0, dy: keyboard.height),
+            UIResponder.keyboardFrameEndUserInfoKey: keyboard,
+            UIResponder.keyboardAnimationDurationUserInfoKey: 0.0,
+            UIResponder.keyboardAnimationCurveUserInfoKey: 7,
+            UIResponder.keyboardIsLocalUserInfoKey: true,
+        ]
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillShowNotification] {
+            NotificationCenter.default.post(name: name, object: window.screen, userInfo: info)
+        }
+        defer {
+            NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: window.screen)
+        }
+        try await pause()
+
+        // Without the keyboard's safe area the check below would pass whatever draws the page color.
+        try #require(contentBottom <= keyboard.minY, "\(contentBottom)")
+        #expect(try hex(of: snapshot(window), at: CGPoint(x: 5, y: 800)) == page)
+    }
+
     // Return ends editing and starts it again, and Show or Hide passphrase moves it between the two fields.
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase])
     func `The next key after editing begins again keeps the typed passphrase`(use: PassphraseSheet.Use) async throws {

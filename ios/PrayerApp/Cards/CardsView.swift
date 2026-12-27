@@ -193,7 +193,7 @@ struct CardsView: View {
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
-        .background(.pageBackground, ignoresSafeAreaEdges: .all)
+        .pageBackdrop()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Set only on these changes, so a column the person hides stays hidden.
         .onChange(of: width) { showColumns() }

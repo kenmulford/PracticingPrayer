@@ -174,7 +174,7 @@ private enum DestructiveButtonScreen: CaseIterable {
 }
 
 /// The lines of text drawn in `rect`.
-private func words(in image: UIImage, _ rect: CGRect) throws -> String {
+func words(in image: UIImage, _ rect: CGRect) throws -> String {
     let scaled = rect.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
     let cropped = try #require(image.cgImage?.cropping(to: scaled))
     let request = VNRecognizeTextRequest()

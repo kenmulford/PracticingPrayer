@@ -89,8 +89,9 @@ struct HomeView: View {
     @State private var prayerTimeSheet: PrayerTimeSheet?
     @State private var layout = FoldLayout()
     @State private var frame = CGRect.zero
-    /// Once the second list exists it stays, hidden, so closing and opening a Duo keeps its scroll position.
-    @State private var hasSecondList = false
+    /// Keeps the second list's place while one list is on screen. A hidden list would stay in the accessibility
+    /// tree, and the navigation bar can follow it in place of the first one and lose the large title.
+    @State private var scrollPlaces = ScrollPlaces()
     @State private var isAtTop = true
     /// Where the second group of one scroll would start with no room added, as last measured and at rest.
     @State private var secondGroupTop: CGFloat?
@@ -100,13 +101,16 @@ struct HomeView: View {
 
     var body: some View {
         columns
-            .onFoldLayoutChange(openTallRule: .splitAboveAndBelow) { layout = $0 }
+            .onFoldLayoutChange(openTallRule: .splitAboveAndBelow) { next in
+                // The width moves margins only, so the layout alone says whether the second list goes.
+                if placement.hasTwoLists, !HomePlacement.pick(next, width: frame.width).hasTwoLists {
+                    scrollPlaces.keep()
+                }
+                layout = next
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .pageColor()
             .background(LargeTitleInset(leading: placement.cardLeading(width: frame.width)))
-            .onChange(of: placement.hasTwoLists, initial: true) { _, hasTwo in
-                if hasTwo { hasSecondList = true }
-            }
             .onChange(of: isAtTop ? secondGroupTop : nil) { _, top in
                 if let top { restingSecondGroupTop = top }
             }
@@ -179,11 +183,9 @@ struct HomeView: View {
         return stack {
             firstList(placement)
                 .frame(width: firstWidth, height: firstHeight)
-            if hasSecondList || placement.hasTwoLists {
+            if placement.hasTwoLists {
                 secondList(placement)
-                    .opacity(placement.hasTwoLists ? 1 : 0)
-                    .allowsHitTesting(placement.hasTwoLists)
-                    .accessibilityHidden(!placement.hasTwoLists)
+                    .environment(\.scrollPlaces, scrollPlaces)
             }
         }
     }
@@ -234,11 +236,14 @@ struct HomeView: View {
     private func secondList(_ placement: HomePlacement) -> some View {
         var margins: EdgeInsets?
         if case .sideBySide(_, _, let trailing) = placement { margins = trailing }
+        let rows = model.trailingCards(limit: HomePlacement.prayerLimit(layout))
+            .flatMap { [$0.headerRow] + $0.rows.map(\.id) }
         return List {
             secondGroup()
         }
         .indexCardList(margins: margins)
         .bottomFade()
+        .keepsScroll("home", rows: rows)
         .accessibilityIdentifier("Home_SecondGroup")
     }
 
@@ -342,6 +347,11 @@ struct HomeView: View {
     }
 }
 
+private extension HomeTrailingCard {
+    /// Negative, so a title's row never shares an id with a prayer's.
+    var headerRow: Int64 { kind == .answeredOnThisDay ? -2 : -1 }
+}
+
 private struct HomeTrailingCardView: View {
     let card: HomeTrailingCard
     let spaceAbove: CGFloat
@@ -364,6 +374,7 @@ private struct HomeTrailingCardView: View {
                     onTop?($0 - inset - spaceAbove)
                 }
                 .onDisappear { onTop?(nil) }
+                .scrollRow(card.headerRow)
         } lines: {
             if card.rows.isEmpty {
                 Text("No Unanswered Prayers")
@@ -378,6 +389,7 @@ private struct HomeTrailingCardView: View {
                             .foregroundStyle(.secondaryText)
                     }
                 }
+                .scrollRow(row.id)
             }
             if card.moreCount > 0 {
                 link(card.route) {

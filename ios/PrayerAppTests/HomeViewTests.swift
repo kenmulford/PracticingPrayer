@@ -647,6 +647,33 @@ struct HomeViewTests {
         #expect(!second.isEmpty && second.allSatisfy { abs($0.minX - 840) < 0.5 && abs($0.width - 504) < 0.5 }, "\(second)")
     }
 
+    // Turned wide, Home shows two lists. Turned back, a second list left hidden would stay in the accessibility
+    // tree, and the navigation bar could follow it and draw no large title.
+    @Test func `Home turned wide and back draws its large title over one list`() async throws {
+        try await withTemporaryServices(preparing: { $0.onboardingComplete = true }) { services in
+            let window = try await show(AppShell(), services, width: 440, height: 956)
+            defer { close(window) }
+            @MainActor func turn(width: CGFloat, height: CGFloat, sizeClass: UIUserInterfaceSizeClass) async throws {
+                window.traitOverrides.horizontalSizeClass = sizeClass
+                window.frame.size = CGSize(width: width, height: height)
+                try await pause()
+                window.layoutIfNeeded()
+            }
+            try await turn(width: 956, height: 440, sizeClass: .regular)
+            try #require(views(UICollectionView.self, in: window).count == 2)
+
+            try await turn(width: 440, height: 956, sizeClass: .compact)
+
+            #expect(views(UICollectionView.self, in: window).count == 1)
+            let title = try #require(
+                views(UILabel.self, in: window).first { $0.text == "Home" && $0.font.pointSize > 30 })
+            // A collapsed bar keeps the label and draws nothing there, so the pixels are read.
+            let drawn = try words(
+                in: snapshot(window), title.convert(title.bounds, to: window).insetBy(dx: -4, dy: -4))
+            #expect(drawn.contains("Home"), "\(drawn)")
+        }
+    }
+
     @Test(arguments: [(CGFloat(440), CGFloat(16)), (669, 34.5), (1032, 216)])
     func `The title lines up with the cards of one column`(width: CGFloat, leading: CGFloat) {
         #expect(HomePlacement.oneColumn.cardLeading(width: width) == leading)
