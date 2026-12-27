@@ -112,10 +112,13 @@ struct CollectionCardsToolbar: ToolbarContent {
         } else if #available(iOS 27, *) {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 prayButton
-                moreItem
+                if menu == nil { selectButton }
             }
             .visibilityPriority(.high)
             ToolbarItem(placement: .topBarPinnedTrailing) { addButton }
+            if let menu {
+                ToolbarOverflowMenu { collectionItems(menu) }
+            }
         } else {
             ToolbarItem(placement: .topBarTrailing) { prayButton }
             ToolbarItem(placement: .topBarTrailing) { moreItem }
@@ -147,20 +150,23 @@ struct CollectionCardsToolbar: ToolbarContent {
     @ViewBuilder
     private var moreItem: some View {
         if let menu {
-            Menu("More", systemImage: "ellipsis") {
-                selectButton
-                Button("Edit Collection", systemImage: "pencil") {
-                    if let box = menu.box { menu.edit(box) }
-                }
-                .disabled(menu.box == nil)
-                Button("Delete Collection…", systemImage: "trash", role: .destructive) {
-                    if let box = menu.box { menu.delete(box) }
-                }
-                .disabled(menu.box == nil)
-            }
+            Menu("More", systemImage: "ellipsis") { collectionItems(menu) }
         } else {
             selectButton
         }
+    }
+
+    @ViewBuilder
+    private func collectionItems(_ menu: CollectionMenuState) -> some View {
+        selectButton
+        Button("Edit Collection", systemImage: "pencil") {
+            if let box = menu.box { menu.edit(box) }
+        }
+        .disabled(menu.box == nil)
+        Button("Delete Collection…", systemImage: "trash", role: .destructive) {
+            if let box = menu.box { menu.delete(box) }
+        }
+        .disabled(menu.box == nil)
     }
 
     private var selectButton: some View {

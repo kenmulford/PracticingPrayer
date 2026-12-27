@@ -26,11 +26,12 @@ struct TagPrayersToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         if #available(iOS 27, *) {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                editButton
-                moreMenu
+            ToolbarItemGroup(placement: .topBarTrailing) { editButton }
+                .visibilityPriority(.high)
+            // Outside the menu, because an empty overflow menu would still be added.
+            if canDelete {
+                ToolbarOverflowMenu { deleteButton }
             }
-            .visibilityPriority(.high)
         } else {
             ToolbarItem(placement: .topBarTrailing) { editButton }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
@@ -45,10 +46,14 @@ struct TagPrayersToolbar: ToolbarContent {
     private var moreMenu: some View {
         if canDelete {
             Menu {
-                Button("Delete Tag", systemImage: "trash", role: .destructive, action: requestDelete)
+                deleteButton
             } label: {
                 Label("More", systemImage: "ellipsis")
             }
         }
+    }
+
+    private var deleteButton: some View {
+        Button("Delete Tag", systemImage: "trash", role: .destructive, action: requestDelete)
     }
 }

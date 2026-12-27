@@ -146,6 +146,36 @@ final class CardDetailUITests: XCTestCase {
         XCTAssertLessThanOrEqual(edits.count, editCount, "Edit must not be in More")
     }
 
+    @MainActor
+    func testMoreHoldsNoSecondMore() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let database = try prepareDatabase([
+            insertCard("DetailOneMore"),
+            insertRequest(for: "DetailOneMore", "DetailOneMore Prayer"),
+            "UPDATE PrayerRequest SET IsAnswered = 1 WHERE Title != 'DetailOneMore Prayer'",
+        ])
+        // The card page from Home sits in a column too narrow for all of its buttons.
+        let app = launch(database: database, arguments: standardArguments(), tab: "Home")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Unanswered'")).firstMatch.tap()
+        let row = element(app, labelStartingWith: "DetailOneMore Prayer")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "prayer row missing")
+        row.tap()
+        let cardRow = element(app, labelStartingWith: "Card, DetailOneMore")
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 10), "Card row missing")
+        cardRow.tap()
+        XCTAssertTrue(header(app, "DetailOneMore").waitForExistence(timeout: 10), "card page missing")
+
+        let more = app.buttons["More"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        let framesBefore = app.collectionViewFrames()
+        more.tap()
+        let menu = try XCTUnwrap(app.openedMenuCollectionView(excluding: framesBefore), "More menu did not open")
+        XCTAssertTrue(menu.buttons["Move To…"].waitForExistence(timeout: 5), "Move To… missing")
+        XCTAssertFalse(menu.buttons["More"].exists, "a More inside More")
+    }
+
     func testMoveToUpdatesSubtitle() throws {
         let database = try prepareDatabase([insertBox("DetailMove Box"), insertCard("DetailMove")])
         let app = launch(database: database, arguments: standardArguments())
