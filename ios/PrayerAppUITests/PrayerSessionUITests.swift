@@ -38,7 +38,8 @@ final class PrayerSessionUITests: XCTestCase {
     }
 
     func testSwipeMovesToTheNextCardAndBack() throws {
-        let app = try launch()
+        // Held upright, card 1's two prayers share a face. A phone held wide has room for one.
+        let app = try launch(arguments: ["-PrayerTimeLandscape", "NO"])
         let title = app.staticTexts["PrayerSession_Title"]
         let card = app.otherElements["PrayerSession_Card"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -91,7 +92,8 @@ final class PrayerSessionUITests: XCTestCase {
     }
 
     func testFailedRecordingKeepsTheCardUntilTryAgainOrContinue() throws {
-        let app = try launch(arguments: ["-prayerSessionAuto"])
+        // Upright, so the first Next leaves card 1 and records it.
+        let app = try launch(arguments: ["-prayerSessionAuto", "-PrayerTimeLandscape", "NO"])
         let database = try XCTUnwrap(fixtureCopy).path
         let failWrites = "CREATE TRIGGER FailPrayed BEFORE INSERT ON PrayerInteraction "
             + "BEGIN SELECT RAISE(ABORT, 'write failed'); END"
@@ -183,6 +185,90 @@ final class PrayerSessionUITests: XCTestCase {
         settle { XCUIDevice.shared.orientation = .portrait }
         app.setHinge(0)
         expectKept("closed again, paused", "Resume")
+    }
+
+    @MainActor
+    func testSessionOpensWideOnAPhoneHeldUpright() throws {
+        let app = try openFromHome()
+        expectWide(true, app, "as opened")
+        // The phone never moved, so nothing may take it back to portrait.
+        Thread.sleep(forTimeInterval: 3)
+        expectWide(true, app, "3 seconds on")
+        leaveAndReturn(app)
+        expectWide(true, app, "back, having left it wide")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expectWide(true, app, "held wide")
+        XCUIDevice.shared.orientation = .portrait
+        expectWide(false, app, "turned upright")
+        leaveAndReturn(app)
+        expectWide(false, app, "back, having left it upright")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
+        expectWide(false, app, "closed")
+
+        // Closed while still wide, with the phone upright.
+        startSession(app)
+        expectWide(true, app, "opened again")
+        app.buttons["Close"].tap()
+        expectWide(false, app, "closed while wide")
+    }
+
+    @MainActor
+    func testSessionStaysUprightWithLandscapeModeOff() throws {
+        let app = try openFromHome(arguments: ["-PrayerTimeLandscape", "NO"])
+        Thread.sleep(forTimeInterval: 3)
+        expectWide(false, app, "as opened")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        expectWide(false, app, "held wide")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Starts from Home's button, as a person does, on a phone or a closed Duo held upright.
+    @MainActor
+    private func openFromHome(arguments: [String] = []) throws -> XCUIApplication {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "Needs a phone")
+        XCUIDevice.shared.hinge?.angle = 0
+        XCUIDevice.shared.orientation = .portrait
+        let copy = try copyFixtureDatabase()
+        fixtureCopy = copy
+        let app = XCUIApplication()
+        app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
+        app.launchArguments = ["-ResetTips", "-CollectionsBannerDismissed", "YES"] + arguments
+        app.launch()
+        startSession(app)
+        return app
+    }
+
+    @MainActor
+    private func startSession(_ app: XCUIApplication) {
+        let prayerTime = app.buttons["Home_PrayerTimeButton"].firstMatch
+        XCTAssertTrue(prayerTime.waitForExistence(timeout: 20), "Prayer Time button missing")
+        prayerTime.tap()
+        let all = app.buttons["All Prayers"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10), "All Prayers missing")
+        all.tap()
+        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 10), "Session did not open")
+    }
+
+    @MainActor
+    private func leaveAndReturn(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        // A turn on the way back comes after the app is in front, and `expectWide` would pass before it.
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    @MainActor
+    private func expectWide(
+        _ wide: Bool, _ app: XCUIApplication, _ state: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let window = app.windows.firstMatch
+        let isExpected = NSPredicate { _, _ in (window.frame.width > window.frame.height) == wide }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isExpected, object: nil)], timeout: 10)
+        XCTAssertEqual(result, .completed, "\(state): \(window.frame.size)", file: file, line: line)
     }
 
     func testCloseDismisses() throws {

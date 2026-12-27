@@ -181,9 +181,6 @@
     "All Prayers" : {
 
     },
-    "Allow Landscape" : {
-
-    },
     "Allow Notifications" : {
 
     },
@@ -746,6 +743,9 @@
     "Keep Editing" : {
 
     },
+    "Landscape Mode" : {
+
+    },
     "Last prayed %@" : {
 
     },
@@ -932,6 +932,9 @@
 
     },
     "On" : {
+
+    },
+    "On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. When this is off, it stays in portrait." : {
 
     },
     "On the \"Settings\" tab, tap \"Backup & Restore\", then \"Back Up Now\" to create a file you can save or share. To restore, tap \"Restore from Backup…\" on the same screen. Restoring replaces all your current data." : {
@@ -1222,7 +1225,7 @@
     "Take the Tour Again" : {
 
     },
-    "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. The position, as in Card 2 of 6, counts cards. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time can rotate to landscape while \"Allow Landscape\" is on in \"App Settings\" on the \"Settings\" tab." : {
+    "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. The position, as in Card 2 of 6, counts cards. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. To keep it in portrait, turn off \"Landscape Mode\" in \"App Settings\" on the \"Settings\" tab." : {
 
     },
     "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap the checkmark, \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later." : {

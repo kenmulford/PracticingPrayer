@@ -63,6 +63,12 @@ struct PrayerSessionView: View {
             #endif
         }
         .onDisappear { AppDelegate.setPrayerSessionActive(false) }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { _ in
+            AppDelegate.prayerSessionWillDeactivate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { _ in
+            AppDelegate.prayerSessionDidActivate()
+        }
         .alert("Couldn't Mark Answered", isPresented: errorBinding) {
             Button("OK") {}
         } message: {

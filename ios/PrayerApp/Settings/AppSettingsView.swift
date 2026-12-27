@@ -58,13 +58,16 @@ struct AppSettingsView: View {
             }
 
             Section {
-                Toggle("Allow Landscape", isOn: $allowLandscape)
+                Toggle("Landscape Mode", isOn: $allowLandscape)
                     .accessibilityIdentifier("appSettings.allowLandscape")
                     .scrollRow(4)
             } header: {
                 Text("Prayer Time")
                     .foregroundStyle(.secondaryText)
                     .accessibilityAddTraits(.isHeader)
+            } footer: {
+                Text("On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. When this is off, it stays in portrait.")
+                    .foregroundStyle(.secondaryText)
             }
 
             #if DEBUG
