@@ -153,26 +153,30 @@ final class CardDetailModel {
     }
 
     func markAnswered(prayerId: Int64, now: Date = .now) {
-        mutate { try prayers.markAnswered(id: prayerId, now: now) }
+        mutate(announcing: String(localized: "Prayer marked as answered")) {
+            try prayers.markAnswered(id: prayerId, now: now)
+        }
     }
 
     func markActive(prayerId: Int64, now: Date = .now) {
-        mutate { try prayers.markActive(id: prayerId, now: now) }
+        mutate(announcing: String(localized: "Prayer marked as active")) {
+            try prayers.markActive(id: prayerId, now: now)
+        }
     }
 
     func deletePrayer(id: Int64) {
-        mutate { try prayers.delete(id: id) }
+        mutate(announcing: String(localized: "Prayer deleted")) { try prayers.delete(id: id) }
     }
 
     @discardableResult
-    private func mutate(announcing result: String? = nil, _ work: () throws -> Void) -> Bool {
+    private func mutate(announcing result: String, _ work: () throws -> Void) -> Bool {
         guard !isMutating else { return false }
         isMutating = true
         defer { isMutating = false }
         do {
             try work()
             load()
-            if let result { announce(result) }
+            announce(result)
             return true
         } catch {
             errorMessage = error.localizedDescription

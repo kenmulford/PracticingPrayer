@@ -369,6 +369,36 @@ private func withModel(
         }
     }
 
+    @Test func `Each prayer action on a card announces its result once`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(announce: announcements.record) { model, _ in
+            let id = try #require(model.activePrayers.first?.id)
+            model.markAnswered(prayerId: id)
+            model.markActive(prayerId: id)
+            model.deletePrayer(id: id)
+            #expect(announcements.messages == [
+                "Prayer marked as answered", "Prayer marked as active", "Prayer deleted",
+            ])
+        }
+    }
+
+    @Test func `A failed prayer action on a card announces nothing`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(announce: announcements.record) { model, database in
+            let id = try #require(model.activePrayers.first?.id)
+            try PrayerStore(database: database).delete(id: id)
+            model.markAnswered(prayerId: id)
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            model.markActive(prayerId: id)
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            model.deletePrayer(id: id)
+            #expect(model.errorMessage != nil)
+            #expect(announcements.messages.isEmpty)
+        }
+    }
+
     @Test func systemCardFlag() async throws {
         try await withModel(cardId: 4) { model, _ in
             #expect(model.isSystem)

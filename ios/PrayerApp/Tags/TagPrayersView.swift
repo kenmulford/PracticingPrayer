@@ -73,7 +73,9 @@ struct TagPrayersView<Route: Hashable>: View {
             }
             .prayerTimeStart($prayScope)
             .deletePrayerDialog(isPresented: deleteBinding, title: pendingDelete?.record.title ?? "") {
-                if let item = pendingDelete { perform { try store.delete(id: item.record.id) } }
+                if let item = pendingDelete {
+                    perform(announcing: String(localized: "Prayer deleted")) { try store.delete(id: item.record.id) }
+                }
             }
             .confirmationDialog(
                 Text("Delete “\(model?.pendingDelete?.name ?? "")”?"), isPresented: tagDeleteBinding,
@@ -163,7 +165,10 @@ struct TagPrayersView<Route: Hashable>: View {
                     .prayerRowActions(
                             item,
                             setAnswered: { answered in
-                                perform {
+                                let message = answered
+                                    ? String(localized: "Prayer marked as answered")
+                                    : String(localized: "Prayer marked as active")
+                                perform(announcing: message) {
                                     if answered {
                                         try store.markAnswered(id: item.record.id, now: .now)
                                     } else {
@@ -206,10 +211,11 @@ struct TagPrayersView<Route: Hashable>: View {
         Binding(get: { model?.errorMessage != nil }, set: { if !$0 { model?.errorMessage = nil } })
     }
 
-    private func perform(_ change: () throws -> Void) {
+    private func perform(announcing result: String, _ change: () throws -> Void) {
         do {
             try change()
             services.reconcileReminders()
+            HighPriorityAnnouncement.post(result)
         } catch {
             errorMessage = error.localizedDescription
         }

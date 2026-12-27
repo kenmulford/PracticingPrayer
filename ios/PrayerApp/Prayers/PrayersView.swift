@@ -286,7 +286,7 @@ struct PrayersView: View {
             .prayerTimeStart($prayScope)
             .deletePrayerDialog(isPresented: deleteBinding, title: pendingDelete?.record.title ?? "") {
                 if let item = pendingDelete {
-                    perform {
+                    perform(announcing: String(localized: "Prayer deleted")) {
                         try store.delete(id: item.record.id)
                         services.reconcileReminders()
                         deselect(item.record.id)
@@ -398,7 +398,10 @@ struct PrayersView: View {
                     .prayerRowActions(
                         item,
                         setAnswered: { answered in
-                            perform {
+                            let message = answered
+                                ? String(localized: "Prayer marked as answered")
+                                : String(localized: "Prayer marked as active")
+                            perform(announcing: message) {
                                 if answered {
                                     try store.markAnswered(id: item.record.id, now: .now)
                                 } else {
@@ -435,9 +438,10 @@ struct PrayersView: View {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
-    private func perform(_ change: () throws -> Void) {
+    private func perform(announcing result: String, _ change: () throws -> Void) {
         do {
             try change()
+            HighPriorityAnnouncement.post(result)
         } catch {
             errorMessage = error.localizedDescription
         }

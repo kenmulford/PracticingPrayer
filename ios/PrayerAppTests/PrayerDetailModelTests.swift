@@ -10,6 +10,7 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 @MainActor
 private func withModel(
     title: String, tagNames: [String] = [], interactions: Int = 0,
+    announce: @escaping @MainActor (String) -> Void = { _ in },
     _ body: (PrayerDetailModel, PrayerDatabase, Int64, RecordingReconciler) async throws -> Void
 ) async throws {
     let copy = FileManager.default.temporaryDirectory
@@ -32,7 +33,7 @@ private func withModel(
         try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [id], now: .now)
     }
     let reconciler = RecordingReconciler()
-    let model = PrayerDetailModel(prayerId: id, database: database, reminders: reconciler)
+    let model = PrayerDetailModel(prayerId: id, database: database, reminders: reconciler, announce: announce)
     model.load()
     try await body(model, database, id, reconciler)
 }
@@ -162,6 +163,47 @@ private func withModel(
             await model.markAnswered()
             #expect(model.errorMessage != nil)
             #expect(!model.isMutating)
+        }
+    }
+
+    @Test func `Each action on a prayer's page announces its result once`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(title: "announces", announce: announcements.record) { model, _, _, _ in
+            await model.markAnswered()
+            await model.markActive()
+            #expect(await model.delete())
+            #expect(announcements.messages == [
+                "Prayer marked as answered", "Prayer marked as active", "Prayer deleted",
+            ])
+        }
+    }
+
+    @Test func `A failed write on a prayer's page announces nothing`() async throws {
+        let announcements = RecordedAnnouncements()
+        try await withModel(title: "failedWrite", announce: announcements.record) { model, database, id, _ in
+            try PrayerStore(database: database).delete(id: id)
+            await model.markAnswered()
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            await model.markActive()
+            #expect(model.errorMessage != nil)
+            model.errorMessage = nil
+            #expect(await model.delete() == false)
+            #expect(model.errorMessage != nil)
+            #expect(announcements.messages.isEmpty)
+        }
+    }
+
+    @Test func `A failed reminder rebuild announces nothing`() async throws {
+        struct RebuildFailure: Error {}
+        let announcements = RecordedAnnouncements()
+        try await withModel(title: "failedRebuild", announce: announcements.record) { model, _, _, reconciler in
+            reconciler.error = RebuildFailure()
+            await model.markAnswered()
+            await model.markActive()
+            #expect(await model.delete() == false)
+            #expect(reconciler.count == 3)
+            #expect(announcements.messages.isEmpty)
         }
     }
 

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import PrayerKit
-import SwiftUI
 
 @Observable
 final class PrayerDetailModel {
@@ -11,6 +10,7 @@ final class PrayerDetailModel {
     @ObservationIgnored private let database: PrayerDatabase
     @ObservationIgnored private let reminders: any ReminderReconciling
     @ObservationIgnored private let isSessionUnlocked: () -> Bool
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
 
     private(set) var phase: Phase = .loading
     private(set) var prayer: PrayerRequestRecord?
@@ -33,12 +33,14 @@ final class PrayerDetailModel {
 
     init(
         prayerId: Int64, database: PrayerDatabase, reminders: any ReminderReconciling,
-        isSessionUnlocked: @escaping () -> Bool = { false }
+        isSessionUnlocked: @escaping () -> Bool = { false },
+        announce: @escaping @MainActor (String) -> Void = HighPriorityAnnouncement.post
     ) {
         self.isSessionUnlocked = isSessionUnlocked
         self.prayerId = prayerId
         self.database = database
         self.reminders = reminders
+        self.announce = announce
     }
 
     private var store: PrayerStore { PrayerStore(database: database) }
@@ -73,13 +75,13 @@ final class PrayerDetailModel {
 
     func markAnswered(now: Date = .now) async {
         if await mutateAndReconcile({ try store.markAnswered(id: prayerId, now: now) }, now: now) {
-            AccessibilityNotification.Announcement(String(localized: "Prayer marked as answered")).post()
+            announce(String(localized: "Prayer marked as answered"))
         }
     }
 
     func markActive(now: Date = .now) async {
         if await mutateAndReconcile({ try store.markActive(id: prayerId, now: now) }, now: now) {
-            AccessibilityNotification.Announcement(String(localized: "Prayer marked as active")).post()
+            announce(String(localized: "Prayer marked as active"))
         }
     }
 
@@ -128,7 +130,9 @@ final class PrayerDetailModel {
     }
 
     func delete(now: Date = .now) async -> Bool {
-        await mutateAndReconcile({ try store.delete(id: prayerId) }, now: now)
+        guard await mutateAndReconcile({ try store.delete(id: prayerId) }, now: now) else { return false }
+        announce(String(localized: "Prayer deleted"))
+        return true
     }
 
     /// True when black text has the higher contrast on the tag color: the two tie at relative luminance 0.179.
