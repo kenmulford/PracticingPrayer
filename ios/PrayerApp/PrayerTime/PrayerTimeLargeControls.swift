@@ -8,6 +8,7 @@ struct PrayerTimeLargeControls: View {
     let previous: () -> Void
     let pauseResume: () -> Void
     let next: () -> Void
+    var focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?
 
     var body: some View {
         HStack(spacing: 16) {
@@ -17,6 +18,7 @@ struct PrayerTimeLargeControls: View {
             .buttonStyle(.glass)
             .disabled(isFirst)
             .accessibilityLabel("Previous")
+            .prayerCardFocus(focus, equals: .previous)
             .frame(maxWidth: 290)
             if controls.contains(.pauseResume) {
                 Button(action: pauseResume) {
@@ -25,6 +27,7 @@ struct PrayerTimeLargeControls: View {
                 .buttonStyle(.glass)
                 .accessibilityLabel(isPaused ? "Resume" : "Pause")
                 .accessibilityIdentifier("PrayerSession_PauseResume")
+                .prayerCardFocus(focus, equals: .pauseResume)
                 .frame(maxWidth: 290)
             }
             Button(action: next) {
@@ -33,6 +36,7 @@ struct PrayerTimeLargeControls: View {
             }
             .buttonStyle(.glassProminent)
             .accessibilityLabel("Next")
+            .prayerCardFocus(focus, equals: .next)
             .frame(maxWidth: 290)
         }
         .buttonBorderShape(.capsule)

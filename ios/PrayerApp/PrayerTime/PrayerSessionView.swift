@@ -24,6 +24,9 @@ struct PrayerSessionView: View {
     @State private var hasVerticalBar = false
     @State private var measurements = PrayerSession.FaceMeasurements()
     @GestureState private var isSwiping = false
+    @AccessibilityFocusState(for: .voiceOver) private var focus: PrayerCardFocus?
+    // The alert takes focus off the card, so a try from it moves from where the failed move found focus.
+    @State private var focusAtFailure: PrayerCardFocus?
 
     init(session: PrayerSession) {
         self.session = session
@@ -67,8 +70,10 @@ struct PrayerSessionView: View {
         }
         .alert("Couldn't Record Prayer", isPresented: Bindable(session).showsRecordingFailure) {
             // A turn later, after the alert has cleared its binding, or that would clear this try's failure.
-            Button("Try Again") { Task { animated { session.next() } } }
-            Button("Continue Without Recording") { animated { session.continueWithoutRecording() } }
+            Button("Try Again") { Task { animated(from: focusAtFailure) { session.next() } } }
+            Button("Continue Without Recording") {
+                animated(from: focusAtFailure) { session.continueWithoutRecording() }
+            }
         } message: {
             Text(session.recordingFailure ?? "")
         }
@@ -123,13 +128,14 @@ struct PrayerSessionView: View {
         } lower: {
             ZStack {
                 if session.isComplete {
-                    PrayerSessionDoneButton(isSwiping: isSwiping) { services.prayerSession = nil }
+                    PrayerSessionDoneButton(isSwiping: isSwiping, focus: $focus) { services.prayerSession = nil }
                 } else {
                     PrayerTimeLargeControls(
                         controls: session.barControls(isAuto: isAuto), isFirst: session.isFirst, isPaused: isPaused,
                         previous: { animated { session.previous() } },
                         pauseResume: { isPaused ? resumeAuto() : pauseAuto() },
-                        next: { animated { session.next() } })
+                        next: { animated { session.next() } },
+                        focus: $focus)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -304,7 +310,7 @@ struct PrayerSessionView: View {
             if let cardSize {
                 IndexCardStack(
                     session: session, size: cardSize, line: line(for: cardSize), exit: slot.size.width * 1.5,
-                    isSwiping: isSwiping, showsEdges: layout != .halfFoldedWide)
+                    isSwiping: isSwiping, showsEdges: layout != .halfFoldedWide, focus: $focus)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -381,7 +387,7 @@ struct PrayerSessionView: View {
 
     private var completion: some View {
         // Half folded tall, Done sits below the fold.
-        PrayerSessionCompletion(isSwiping: isSwiping, showsDone: layout != .halfFoldedTall) {
+        PrayerSessionCompletion(isSwiping: isSwiping, showsDone: layout != .halfFoldedTall, focus: $focus) {
             services.prayerSession = nil
         }
     }
@@ -418,6 +424,7 @@ struct PrayerSessionView: View {
         }
         .disabled(session.isFirst)
         .accessibilityLabel("Previous")
+        .accessibilityFocused($focus, equals: .previous)
     }
 
     private var pauseResumeButton: some View {
@@ -436,6 +443,7 @@ struct PrayerSessionView: View {
         }
         .accessibilityLabel(isPaused ? "Resume" : "Pause")
         .accessibilityIdentifier("PrayerSession_PauseResume")
+        .accessibilityFocused($focus, equals: .pauseResume)
     }
 
     private var nextButton: some View {
@@ -457,11 +465,22 @@ struct PrayerSessionView: View {
         }
         .buttonStyle(.glassProminent)
         .accessibilityLabel("Next")
+        .accessibilityFocused($focus, equals: .next)
     }
 
     private func animated(_ action: () -> Void) {
+        animated(from: focus, action)
+    }
+
+    private func animated(from held: PrayerCardFocus?, _ action: () -> Void) {
+        let moves = session.moves
         // The top card slides, or the faces cross-fade with Reduce Motion.
-        withAnimation(reduceMotion ? .easeInOut : .snappy, action)
+        withAnimation(reduceMotion ? .easeInOut : .snappy, action) {
+            // Only now is the new face or the completion title there to take focus. A nil write would
+            // dismiss VoiceOver's focus.
+            if session.moves > moves, let target = session.focus(afterMoveFrom: held) { focus = target }
+        }
+        if session.showsRecordingFailure { focusAtFailure = held }
     }
 }
 
@@ -512,6 +531,7 @@ private struct VerticalBarReader: ViewModifier {
 private struct PrayerSessionCompletion: View {
     let isSwiping: Bool
     let showsDone: Bool
+    let focus: AccessibilityFocusState<PrayerCardFocus?>.Binding
     let done: () -> Void
 
     var body: some View {
@@ -524,6 +544,8 @@ private struct PrayerSessionCompletion: View {
                 Text("You've prayed through all your cards")
                     .font(.title.bold())
                     .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused(focus, equals: .completionTitle)
             }
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
@@ -532,7 +554,7 @@ private struct PrayerSessionCompletion: View {
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaBar(edge: .bottom) {
             if showsDone {
-                PrayerSessionDoneButton(isSwiping: isSwiping, done: done)
+                PrayerSessionDoneButton(isSwiping: isSwiping, focus: focus, done: done)
                     .padding(.bottom, 8)
             }
         }
@@ -541,6 +563,7 @@ private struct PrayerSessionCompletion: View {
 
 private struct PrayerSessionDoneButton: View {
     let isSwiping: Bool
+    let focus: AccessibilityFocusState<PrayerCardFocus?>.Binding
     let done: () -> Void
 
     var body: some View {
@@ -554,6 +577,7 @@ private struct PrayerSessionDoneButton: View {
         .controlSize(.large)
         // A swipe that starts on Done must not also end the session.
         .disabled(isSwiping)
+        .accessibilityFocused(focus, equals: .done)
         .frame(maxWidth: 600)
         .padding(.horizontal, 16)
     }

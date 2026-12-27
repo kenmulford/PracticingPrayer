@@ -82,6 +82,7 @@ struct IndexCardStack: View {
     let isSwiping: Bool
     /// Off where the faces still to come lie beside the card.
     var showsEdges = true
+    let focus: AccessibilityFocusState<PrayerCardFocus?>.Binding
 
     static func edgeCount(faceIndex: Int, faceCount: Int) -> Int {
         max(0, min(IndexCardEdge.all.count, faceCount - 1 - faceIndex))
@@ -92,7 +93,7 @@ struct IndexCardStack: View {
             ForEach(shownFaces, id: \.element.id) { index, face in
                 IndexCardFace(
                     session: session, face: face, size: size, line: line, isSwiping: isSwiping,
-                    isBeside: index != session.faceIndex)
+                    isBeside: index != session.faceIndex, focus: focus)
                     .offset(x: index < session.faceIndex ? -exit : 0)
                     .zIndex(Double(-index))
                     .transition(reduceMotion ? .opacity : .identity)
@@ -164,6 +165,7 @@ private struct IndexCardFace: View {
     var isPreview = false
     /// The face before or after the one on screen.
     var isBeside = false
+    var focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?
     @State private var nameHeight: CGFloat = 0
 
     private var isHiddenFromAccessibility: Bool { isBeside || isPreview }
@@ -183,7 +185,7 @@ private struct IndexCardFace: View {
                         ForEach(face.items, id: \.record.id) { item in
                             IndexCardPrayer(
                                 session: session, item: item, size: size, line: line, isSwiping: isSwiping,
-                                isPreview: isPreview)
+                                isPreview: isPreview, focus: focus)
                         }
                     }
                     .indexCardColumn()
@@ -213,7 +215,7 @@ private struct IndexCardFace: View {
     private var name: some View {
         IndexCardName(
             title: face.cardTitle, number: face.number, count: face.count, size: size,
-            isHiddenFromAccessibility: isHiddenFromAccessibility)
+            isHiddenFromAccessibility: isHiddenFromAccessibility, focus: focus, faceId: face.id)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { nameHeight = $0 }
     }
 }
@@ -241,6 +243,8 @@ private struct IndexCardName: View {
     let count: Int
     let size: IndexCardStackSize
     var isHiddenFromAccessibility = false
+    var focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?
+    var faceId: Int64 = 0
 
     // Hiding does not take a text out of the hierarchy when it is outside the card's scroll view, so a hidden
     // face's texts also lose their words.
@@ -251,6 +255,7 @@ private struct IndexCardName: View {
                     .font(.title.bold().scaled(by: size.textScale))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityLabel(Text(verbatim: ""), isEnabled: isHiddenFromAccessibility)
+                    .prayerCardFocus(focus, equals: .name(face: faceId))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if count > 1 {
                     Text("\(number) of \(count)")
@@ -259,6 +264,7 @@ private struct IndexCardName: View {
                         .foregroundStyle(.secondaryText)
                         .fixedSize()
                         .accessibilityLabel(Text(verbatim: ""), isEnabled: isHiddenFromAccessibility)
+                        .prayerCardFocus(focus, equals: .faceNumber(face: faceId))
                 }
             }
             .padding(.horizontal, 20)
@@ -279,6 +285,7 @@ private struct IndexCardPrayer: View {
     let line: CGFloat
     let isSwiping: Bool
     var isPreview = false
+    var focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?
 
     var body: some View {
         let isAnswered = session.isAnswered(item)
@@ -301,14 +308,17 @@ private struct IndexCardPrayer: View {
                 .disabled(isSwiping)
                 .padding(.bottom, line - touch)
                 .accessibilityLabel(PrayerSession.circleLabel(item.record.title, isAnswered: isAnswered))
+                .prayerCardFocus(focus, equals: .circle(prayer: item.record.id))
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.record.title)
                     .font(.title2.weight(.semibold).scaled(by: size.textScale))
+                    .prayerCardFocus(focus, equals: .title(prayer: item.record.id))
                 if let details = item.record.details, !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(details)
                         .font(.body.scaled(by: size.textScale))
                         .foregroundStyle(.secondaryText)
+                        .prayerCardFocus(focus, equals: .details(prayer: item.record.id))
                 }
             }
             .lineHeight(.exact(points: line))
@@ -351,6 +361,20 @@ struct IndexCardRuler: View {
         .fixedSize(horizontal: false, vertical: true)
         .hidden()
         .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Binds VoiceOver focus where the screen gives a binding. A view passes one, or none, for its whole life.
+    @ViewBuilder
+    func prayerCardFocus(
+        _ focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?, equals value: PrayerCardFocus
+    ) -> some View {
+        if let focus {
+            accessibilityFocused(focus, equals: value)
+        } else {
+            self
+        }
     }
 }
 

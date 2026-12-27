@@ -323,6 +323,9 @@
     "Card %lld of %lld. %@" : {
 
     },
+    "Card %lld of %lld. %@. %lld of %lld" : {
+
+    },
     "Card Title" : {
 
     },
