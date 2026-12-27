@@ -90,12 +90,13 @@ struct IndexCardStack: View {
     var body: some View {
         ZStack {
             ForEach(shownFaces, id: \.element.id) { index, face in
-                IndexCardFace(session: session, face: face, size: size, line: line, isSwiping: isSwiping)
+                IndexCardFace(
+                    session: session, face: face, size: size, line: line, isSwiping: isSwiping,
+                    isBeside: index != session.faceIndex)
                     .offset(x: index < session.faceIndex ? -exit : 0)
                     .zIndex(Double(-index))
                     .transition(reduceMotion ? .opacity : .identity)
                     .allowsHitTesting(index == session.faceIndex)
-                    .accessibilityHidden(index != session.faceIndex)
             }
         }
         .frame(width: size.card.width, height: size.card.height)
@@ -131,7 +132,6 @@ struct IndexCardPreview: View {
                     count: IndexCardStack.edgeCount(
                         faceIndex: session.faceIndex + 1, faceCount: session.faces.count))
             }
-            .accessibilityHidden(true)
     }
 }
 
@@ -162,7 +162,11 @@ private struct IndexCardFace: View {
     let line: CGFloat
     let isSwiping: Bool
     var isPreview = false
+    /// The face before or after the one on screen.
+    var isBeside = false
     @State private var nameHeight: CGFloat = 0
+
+    private var isHiddenFromAccessibility: Bool { isBeside || isPreview }
 
     // A name that stayed put here would leave the prayers no room.
     private var scrollsName: Bool {
@@ -201,11 +205,15 @@ private struct IndexCardFace: View {
                 row: .pick(isHeader: false, isFirst: true, isLast: true), isSelected: false, isStacked: false)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("PrayerSession_Card")
+        // UI tests read the hierarchy, which lists a container by its identifier even when it is hidden.
+        .accessibilityIdentifier(isHiddenFromAccessibility ? "" : "PrayerSession_Card")
+        .accessibilityHidden(isHiddenFromAccessibility)
     }
 
     private var name: some View {
-        IndexCardName(title: face.cardTitle, number: face.number, count: face.count, size: size)
+        IndexCardName(
+            title: face.cardTitle, number: face.number, count: face.count, size: size,
+            isHiddenFromAccessibility: isHiddenFromAccessibility)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { nameHeight = $0 }
     }
 }
@@ -232,13 +240,17 @@ private struct IndexCardName: View {
     let number: Int
     let count: Int
     let size: IndexCardStackSize
+    var isHiddenFromAccessibility = false
 
+    // Hiding does not take a text out of the hierarchy when it is outside the card's scroll view, so a hidden
+    // face's texts also lose their words.
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(title)
                     .font(.title.bold().scaled(by: size.textScale))
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityLabel(Text(verbatim: ""), isEnabled: isHiddenFromAccessibility)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if count > 1 {
                     Text("\(number) of \(count)")
@@ -246,6 +258,7 @@ private struct IndexCardName: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondaryText)
                         .fixedSize()
+                        .accessibilityLabel(Text(verbatim: ""), isEnabled: isHiddenFromAccessibility)
                 }
             }
             .padding(.horizontal, 20)

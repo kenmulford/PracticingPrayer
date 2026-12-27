@@ -55,10 +55,18 @@ final class PrayerSessionUITests: XCTestCase {
         let title = app.staticTexts["PrayerSession_Title"]
         let card = app.otherElements["PrayerSession_Card"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        // The card beside the one on screen is drawn too, and its name may not be read. Home, behind the
+        // session, lists both names equally often, so the card on screen is the one name extra.
+        func extra(_ name: String, over other: String) -> Int {
+            app.staticTexts.matching(identifier: name).count - app.staticTexts.matching(identifier: other).count
+        }
+        XCTAssertEqual(extra("Fixture Card 1", over: "Fixture Card 2"), 1)
         card.swipeLeft()
         XCTAssertEqual(title.label, "Card 2 of 2")
+        XCTAssertEqual(extra("Fixture Card 2", over: "Fixture Card 1"), 1)
         card.swipeRight()
         XCTAssertEqual(title.label, "Card 1 of 2")
+        XCTAssertEqual(extra("Fixture Card 1", over: "Fixture Card 2"), 1)
     }
 
     func testCircleMarksAndUnmarksOnTheSameCard() throws {
@@ -173,7 +181,8 @@ final class PrayerSessionUITests: XCTestCase {
         expectKept("half folded, held tall")
         let across = app.windows.firstMatch.frame.midY
         let previous = app.buttons["Previous"]
-        XCTAssertLessThanOrEqual(card.frame.maxY, across - 20, "the card crosses the fold")
+        // The fold's middle is on a pixel, which the window's middle here is half of one short of.
+        XCTAssertLessThanOrEqual(card.frame.maxY, across - 20 + 1 / 3, "the card crosses the fold")
         XCTAssertGreaterThanOrEqual(previous.frame.minY, across + 20, "Previous is not below the fold")
         XCTAssertGreaterThanOrEqual(next.frame.minY, across + 20, "Next is not below the fold")
         XCTAssertGreaterThan(pauseResume.frame.minX, previous.frame.maxX)
