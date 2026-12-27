@@ -291,8 +291,14 @@ final class TouchTargetUITests: XCTestCase {
         openCardPage(app)
 
         expectCloseTarget(app, "Close") {
+            let before = app.collectionViewFrames()
             tap(app.buttons["More"].firstMatch)
-            tap(app.buttons["Move To…"].firstMatch)
+            let move = app.buttons["Move To…"].firstMatch
+            // A toolbar with no room for More puts it in an overflow menu that is called More too.
+            if !move.waitForExistence(timeout: 2), let menu = app.openedMenuCollectionView(excluding: before) {
+                tap(menu.buttons["More"].firstMatch)
+            }
+            tap(move)
         }
     }
 }

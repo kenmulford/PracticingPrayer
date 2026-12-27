@@ -95,6 +95,8 @@ struct CardsView: View {
     @State private var width: CGFloat = 0
     // Nil until the first geometry, so no columns are built to be swapped at once.
     @State private var split: CardsSplit?
+    // The two column split view's identity, so a new value builds it again.
+    @State private var unfolds = 0
     @State private var place = CardsPlace()
     // Above the choice of arrangements, so both sides come back where they were.
     @State private var scrollPlaces = ScrollPlaces()
@@ -147,7 +149,7 @@ struct CardsView: View {
                 if split.isAboveAndBelow {
                     halfFolded
                 } else if split.hasTwoColumns {
-                    twoColumns(split)
+                    twoColumns(split).id(unfolds)
                 } else {
                     threeColumns
                 }
@@ -161,6 +163,7 @@ struct CardsView: View {
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: {
                     arrange(.pick(horizontalSizeClass: horizontalSizeClass, fold: $0.fold))
                 }
+                .onUnfold(keeping: scrollPlaces, rebuilding: $unfolds)
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.

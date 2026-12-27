@@ -236,6 +236,9 @@ final class PrayersListTests: XCTestCase {
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             XCUIDevice.shared.orientation = orientation
             XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the open prayer is gone")
+            // A tab sidebar left open makes iPadOS keep the list behind Show Sidebar in landscape.
+            let sidebar = app.buttons["Show Sidebar"].firstMatch
+            if orientation.isLandscape, sidebar.exists { sidebar.tap() }
             XCTAssertEqual(searchField(app).value as? String, title)
         }
         XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable, "the list is hidden after rotating back")

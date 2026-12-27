@@ -221,6 +221,45 @@ final class CardsListTests: XCTestCase {
     }
 
     @MainActor
+    func testUnfoldingWithACardOpenShowsItBesideTheList() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs a device with a hinge")
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCUIDevice.shared.orientation = .portrait
+        let box = "A CardsListUnfold"
+        let database = try prepareDatabase([
+            insertBox(box),
+            insertCard("UnfoldCard", box: box),
+            insertRequest(for: "UnfoldCard", "Unfold Request"),
+        ])
+        // Only an app that has run unfolded before unfolds with its list over the page.
+        XCUIDevice.shared.hinge?.angle = .pi
+        let earlier = launch(database: database, arguments: standardArguments())
+        XCTAssertTrue(collectionRow(earlier, box).waitForExistence(timeout: 20))
+        earlier.terminate()
+        XCUIDevice.shared.hinge?.angle = 0
+        let app = launch(database: database, arguments: standardArguments())
+        app.openCollection(box)
+        let card = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'UnfoldCard'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "collection's cards missing")
+        card.tap()
+        // The collection's row for the card also holds the prayer's name, so wait for what only the card page has.
+        XCTAssertTrue(app.buttons["CardDetail_PrayButton"].waitForExistence(timeout: 10), "card page did not open")
+        let prayer = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Unfold Request'")).firstMatch
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10), "card page missing")
+
+        app.setHinge(.pi)
+        let middle = app.windows.firstMatch.frame.midX
+        let collection = collectionRow(app, box)
+        XCTAssertTrue(collection.waitForExistence(timeout: 10), "the collections are gone")
+        XCTAssertLessThanOrEqual(collection.frame.maxX, middle, "the collections cross the fold")
+        XCTAssertTrue(prayer.waitForExistence(timeout: 10) && prayer.isHittable, "the collections cover the card")
+        XCTAssertGreaterThanOrEqual(prayer.frame.minX, middle, "the card page crosses the fold")
+    }
+
+    @MainActor
     func testSelectingRowShowsDetailPlaceholder() throws {
         try skipWithoutColumns()
         let app = launch(database: try prepareDatabase(), arguments: standardArguments())

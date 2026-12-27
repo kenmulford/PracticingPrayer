@@ -38,9 +38,11 @@ nonisolated struct FoldLayout: Equatable, Sendable {
         horizontalSizeClass == .regular && fold?.runsTopToBottom == true
     }
 
-    /// `wasBesideFold` is nil on the first reading of the window, which is a launch and not an unfold.
-    static func rebuildsColumns(wasBesideFold: Bool?, isBesideFold: Bool) -> Bool {
-        wasBesideFold == false && isBesideFold
+    /// `wasBesideFold` is nil on the first reading of the window, which is a launch and not an unfold. A half folded
+    /// unfold shows its columns right as they are, and a rebuild there has left the page's search, which the system
+    /// moves beside the tabs, stuck open over the page with the tab bar collapsed.
+    static func rebuildsColumns(wasBesideFold: Bool?, isBesideFold: Bool, isHalfFolded: Bool) -> Bool {
+        wasBesideFold == false && isBesideFold && !isHalfFolded
     }
 }
 
@@ -106,7 +108,10 @@ private struct UnfoldReader: ViewModifier {
                 if wasBesideFold != nil {
                     guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
                 }
-                if FoldLayout.rebuildsColumns(wasBesideFold: wasBesideFold, isBesideFold: reading.isBesideFold) {
+                if FoldLayout.rebuildsColumns(
+                    wasBesideFold: wasBesideFold, isBesideFold: reading.isBesideFold,
+                    isHalfFolded: reading.geometry?.fold?.isHalfFolded == true)
+                {
                     places.keep()
                     unfolds += 1
                 }
@@ -220,10 +225,10 @@ extension View {
         modifier(FoldLayoutReader(openTallRule: openTallRule, action: action))
     }
 
-    /// Builds a split view again once the window has settled after opening into two columns at a top to bottom fold,
-    /// by counting up `unfolds`, the split view's identity. One shown while the window is still changing can leave its
-    /// list over the open page, whatever its style and column visibility. Its lists keep their place in `places`.
-    /// Attach to the view that positions the content.
+    /// Builds a split view again once the window has settled after opening flat into two columns at a top to bottom
+    /// fold, by counting up `unfolds`, the split view's identity. One shown while the window is still changing can
+    /// leave its list over the open page, whatever its style and column visibility. Its lists keep their place in
+    /// `places`. Attach to the view that positions the content.
     func onUnfold(keeping places: ScrollPlaces, rebuilding unfolds: Binding<Int>) -> some View {
         modifier(UnfoldReader(places: places, unfolds: unfolds))
     }

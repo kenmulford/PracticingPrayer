@@ -116,13 +116,17 @@ struct FoldLayoutTests {
     }
 
     @Test(arguments: [
-        (Bool?.none, false, false), (nil, true, false), (false, false, false), (false, true, true),
-        (true, true, false), (true, false, false),
+        (Bool?.none, false, false, false), (nil, true, false, false), (false, false, false, false),
+        (false, true, false, true), (false, true, true, false), (true, true, false, false),
+        (true, false, false, false),
     ])
-    func `A split view is built again only when the window opens into two columns at the fold`(
-        wasBesideFold: Bool?, isBesideFold: Bool, rebuilds: Bool
+    func `A split view is built again only when the window opens flat into two columns at the fold`(
+        wasBesideFold: Bool?, isBesideFold: Bool, isHalfFolded: Bool, rebuilds: Bool
     ) {
-        #expect(FoldLayout.rebuildsColumns(wasBesideFold: wasBesideFold, isBesideFold: isBesideFold) == rebuilds)
+        let rebuilt = FoldLayout.rebuildsColumns(
+            wasBesideFold: wasBesideFold, isBesideFold: isBesideFold, isHalfFolded: isHalfFolded)
+
+        #expect(rebuilt == rebuilds)
     }
 
     @Test func `The reported layout follows the view's width and size class`() async throws {
