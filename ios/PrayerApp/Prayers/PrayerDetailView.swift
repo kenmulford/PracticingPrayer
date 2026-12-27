@@ -71,6 +71,7 @@ struct PrayerDetailView<CardLink: Hashable>: View {
         List {
             Section {
                 Text(verbatim: prayer.title).font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
                     .scrollRow(Row.title.rawValue)
                 if let details = prayer.details, !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(verbatim: details).font(.body)
@@ -130,17 +131,20 @@ struct PrayerDetailView<CardLink: Hashable>: View {
                 }
             }
             Section {
-                if prayer.isAnswered {
-                    Button("Mark Active", systemImage: "arrow.uturn.backward.circle") {
-                        perform { await model.markActive() }
+                // One button for both states, so a tap never removes the element VoiceOver is on.
+                Button(
+                    prayer.isAnswered ? "Mark Active" : "Mark Answered",
+                    systemImage: prayer.isAnswered ? "arrow.uturn.backward.circle" : "checkmark.circle"
+                ) {
+                    perform {
+                        if prayer.isAnswered {
+                            await model.markActive()
+                        } else {
+                            await model.markAnswered()
+                        }
                     }
-                    .scrollRow(Row.status.rawValue)
-                } else {
-                    Button("Mark Answered", systemImage: "checkmark.circle") {
-                        perform { await model.markAnswered() }
-                    }
-                    .scrollRow(Row.status.rawValue)
                 }
+                .scrollRow(Row.status.rawValue)
                 Button("Delete Prayer", role: .destructive) { confirmDelete = true }
                     .scrollRow(Row.delete.rawValue)
             }
