@@ -108,11 +108,13 @@ final class OnboardingTests: XCTestCase {
     func testSkipTourShowsNoTip() throws {
         let app = try launchWithFixture(step: "None", complete: false)
         XCTAssertTrue(text(app, Self.welcomeTitle).waitForExistence(timeout: 15))
-        // iOS 27.2 keeps the dismissed sheet's text in the accessibility tree, so dismissal is proven by the Cards tab
-        // opening the Cards screen, which a sheet that was still up would block.
+        // iOS 27.2 keeps the dismissed sheet's text in the accessibility tree, so dismissal is proven by the Collections
+        // column coming up on the Cards tab, which a sheet that was still up would block.
         app.buttons["Skip Tour"].firstMatch.tap()
         app.openTab("Cards")
-        XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
+        XCTAssertFalse(text(app, Self.addCardTitle).waitForExistence(timeout: 3))
+        app.showCollections(for: app.navigationBars["Collections"])
+        XCTAssertTrue(app.navigationBars["Collections"].exists)
         XCTAssertFalse(text(app, Self.addCardTitle).waitForExistence(timeout: 3))
     }
 
@@ -220,7 +222,6 @@ final class OnboardingTests: XCTestCase {
     func testTakeTheTourAgainShowsAddCardTipOnCards() throws {
         let app = try launchWithFixture(step: "Complete", complete: true)
         app.openTab("Cards")
-        XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
         XCTAssertFalse(text(app, Self.addCardTitle).waitForExistence(timeout: 3))
         app.openTab("Settings")
         let row = app.descendants(matching: .any)["settings.row.help"]

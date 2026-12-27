@@ -23,6 +23,9 @@ nonisolated struct CardsColumns: Equatable, Sendable {
         if width >= 1032 { columns.detailMinimumWidth = 320 }
         // At these sizes the large title "Collections" is up to 311 pt wide, and is cut off in the narrower column.
         if textSize.isAccessibilitySize { columns.collectionsWidth = 360 }
+        // The system's own card column cuts off the large title "Loose Cards" at the two largest sizes. From 1032 pt
+        // three columns are on screen, which leaves this one no room to grow.
+        if width < 1032, textSize >= .accessibility4 { columns.cardsWidth = 400 }
         // The tab sidebar is a column of its own, and Cards shows three at most.
         columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
         return columns
@@ -155,6 +158,15 @@ struct CardsView: View {
     }
 
     private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
+
+    // For three columns. The system writes .all here when the person brings the column up, and the column's own
+    // onAppear runs while it is closed too.
+    private var isCollectionsColumnShown: Bool { columnVisibility == .all }
+
+    private var isEmptiedByTagFilter: Bool {
+        guard case .success(let list)? = load else { return false }
+        return list.totalMatchCount == 0 && !isSearching && !selectedTagIds.isEmpty
+    }
 
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the columns are swapped.
@@ -320,6 +332,14 @@ struct CardsView: View {
                     ideal: columns.collectionsWidth ?? UISplitViewController.automaticDimension)
         } content: {
             contentColumn
+                // The Add Card tip lives in the Collections column, so this one shows it while that one is hidden.
+                .safeAreaBar(edge: .top) {
+                    if !isCollectionsColumnShown {
+                        addCardTipView
+                            .padding(.horizontal)
+                            .padding(.bottom, 8)
+                    }
+                }
                 .toolbar(removing: removedToggle)
                 .navigationSplitViewColumnWidth(ideal: columns.cardsWidth ?? UISplitViewController.automaticDimension)
         } detail: {
@@ -470,14 +490,7 @@ struct CardsView: View {
                 if isSearching {
                     PageSearchEmptyState(text: searchText)
                 } else if !selectedTagIds.isEmpty {
-                    ContentUnavailableView {
-                        Label(emptyTitle, systemImage: "line.3.horizontal.decrease.circle")
-                    } description: {
-                        Text("No cards have a prayer with the selected tags.")
-                            .foregroundStyle(.secondaryText)
-                    } actions: {
-                        PageActionButton(title: "Clear Filter") { selectedTagIds = [] }
-                    }
+                    TagFilterEmptyState(title: emptyTitle) { selectedTagIds = [] }
                 } else {
                     VStack {
                         addCardTipView.padding(.horizontal)
@@ -592,7 +605,9 @@ struct CardsView: View {
                     boxId: id, selection: cardSelection, isSelecting: $isSelecting,
                     selectedIds: $selectedIds, revision: listRevision, onTap: { place.personTapped() },
                     addCard: { addCard(toBox: id) }, onChange: reload, onRemoved: deselect,
-                    onEdit: editCollection, onDelete: deleteCollection)
+                    onEdit: editCollection, onDelete: deleteCollection,
+                    // Three columns are built only for a regular width with no fold.
+                    hasLargeTitle: split?.hasTwoColumns == false)
             } else {
                 ContentUnavailableView("Select a Collection", systemImage: "folder")
             }
@@ -681,8 +696,14 @@ struct CardsView: View {
         if let selection {
             destination(selection)
         } else {
-            ContentUnavailableView("Select a Prayer Card", systemImage: "rectangle.stack")
-                .pageColor()
+            Group {
+                if isEmptiedByTagFilter, !isCollectionsColumnShown {
+                    TagFilterEmptyState(title: emptyTitle) { selectedTagIds = [] }
+                } else {
+                    ContentUnavailableView("Select a Prayer Card", systemImage: "rectangle.stack")
+                }
+            }
+            .pageColor()
         }
     }
 
@@ -818,6 +839,22 @@ struct CardsView: View {
                 dismissBanner()
                 return
             }
+        }
+    }
+}
+
+private struct TagFilterEmptyState: View {
+    let title: String
+    let clearFilter: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text("No cards have a prayer with the selected tags.")
+                .foregroundStyle(.secondaryText)
+        } actions: {
+            PageActionButton(title: "Clear Filter", action: clearFilter)
         }
     }
 }

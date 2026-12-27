@@ -527,6 +527,36 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    // 820 pt is the test iPad held upright, where the cards column is the middle one and the Collections column is
+    // closed. The only card is loose, so Loose Cards is the collection the app chooses.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `Cards draws its chosen collection's title whole at the largest size`(style: UIUserInterfaceStyle) async throws {
+        try await withTemporaryServices(preparing: {
+            $0.collectionsBannerDismissed = true
+            $0.onboardingComplete = true
+        }) { services in
+            _ = try CardMutations(database: services.database, preferences: services.preferences)
+                .create(CardDraft(title: "Al"), now: .now)
+            let window = try await show(
+                AppShell(), services, width: 820, height: 1180, sizeClass: .regular,
+                textSize: .accessibilityExtraExtraExtraLarge, style: style)
+            defer { close(window) }
+            try tabs(in: window).sidebar.isHidden = true
+            try await showTab(1, in: window)
+            // A hosted split view this narrow can start with the cards column closed too.
+            let split = try splitView(in: window)
+            if split.displayMode == .secondaryOnly {
+                split.show(.supplementary)
+                try await pause()
+            }
+
+            let title = try largeTitle("Loose Cards", in: window)
+
+            let column = try stack(titled: "Loose Cards", in: window)
+            #expect(title.maxX <= column.view.convert(column.view.bounds, to: window).maxX, "\(title)")
+        }
+    }
+
     @Test(arguments: [false, true])
     func `A collection's cards are drawn as index cards`(isSelecting: Bool) async throws {
         try await withLibrary { services, library in

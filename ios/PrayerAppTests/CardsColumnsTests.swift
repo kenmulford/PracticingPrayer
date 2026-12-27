@@ -32,7 +32,7 @@ struct CardsColumnsTests {
     // The word "Collections" is 311 pt wide as a large title at the largest size.
     @Test(
         arguments: [CGFloat(820), 1032, 1376],
-        [DynamicTypeSize.accessibility1, .accessibility5])
+        [DynamicTypeSize.accessibility1, .accessibility3])
     func `An accessibility text size widens the collections column for its title`(width: CGFloat, textSize: DynamicTypeSize) {
         let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: textSize)
         let usual = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: .large)
@@ -40,6 +40,24 @@ struct CardsColumnsTests {
         #expect(columns.collectionsWidth == 360)
         #expect(columns.cardsWidth == usual.cardsWidth)
         #expect(columns.visibility == usual.visibility)
+    }
+
+    @Test(arguments: [CGFloat(820), 1031], [DynamicTypeSize.accessibility4, .accessibility5])
+    func `The two largest sizes widen a narrow view's cards column for its title`(
+        width: CGFloat, textSize: DynamicTypeSize
+    ) {
+        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: textSize)
+
+        #expect(columns.cardsWidth == 400)
+        #expect(columns.visibility == .automatic)
+    }
+
+    @Test(arguments: [CGFloat(1032), 1376], [DynamicTypeSize.accessibility4, .accessibility5])
+    func `From 1032 pt the largest sizes keep the cards column's width`(width: CGFloat, textSize: DynamicTypeSize) {
+        let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: textSize)
+        let usual = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: .large)
+
+        #expect(columns.cardsWidth == usual.cardsWidth)
     }
 
     @Test func `The largest size short of accessibility keeps the usual widths`() {

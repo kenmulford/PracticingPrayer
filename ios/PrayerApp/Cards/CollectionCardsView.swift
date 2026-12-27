@@ -14,6 +14,8 @@ struct CollectionCardsView: View {
     let onRemoved: (Int64) -> Void
     let onEdit: (CardBoxRecord) -> Void
     let onDelete: (CardBoxRecord) -> Void
+    /// Read by the screen above the split view column, because a column's own width class is compact.
+    let hasLargeTitle: Bool
 
     @Environment(AppServices.self) private var services
     @Environment(DetailEditorPresenter.self) private var editors
@@ -30,7 +32,8 @@ struct CollectionCardsView: View {
         boxId: Int64, selection: Binding<CardsRoute?>, isSelecting: Binding<Bool>,
         selectedIds: Binding<Set<Int64>>, revision: Int, onTap: @escaping () -> Void, addCard: @escaping () -> Void,
         onChange: @escaping () -> Void, onRemoved: @escaping (Int64) -> Void,
-        onEdit: @escaping (CardBoxRecord) -> Void, onDelete: @escaping (CardBoxRecord) -> Void
+        onEdit: @escaping (CardBoxRecord) -> Void, onDelete: @escaping (CardBoxRecord) -> Void,
+        hasLargeTitle: Bool = false
     ) {
         self.boxId = boxId
         _selection = selection
@@ -43,6 +46,7 @@ struct CollectionCardsView: View {
         self.onRemoved = onRemoved
         self.onEdit = onEdit
         self.onDelete = onDelete
+        self.hasLargeTitle = hasLargeTitle
     }
 
     private var isSessionUnlocked: Bool { services.confidential.isUnlocked }
@@ -91,6 +95,7 @@ struct CollectionCardsView: View {
             .pageSubtitle(isSelecting ? name : "")
             .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
             .navigationBarTitleDisplayMode(.large)
+            .background(LargeTitleRoom(isLarge: hasLargeTitle).ignoresSafeArea())
             .toolbar {
                 CollectionCardsToolbar(
                     canPray: canPray, pray: pray, addCard: addCard, menu: collectionMenu, select: selectState)
