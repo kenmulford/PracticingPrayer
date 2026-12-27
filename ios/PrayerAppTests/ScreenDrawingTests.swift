@@ -387,22 +387,16 @@ private nonisolated let iPadSizes = [
             let list = try #require(views(UICollectionView.self, in: page.view).first)
             list.scrollToItem(at: IndexPath(item: 15, section: 0), at: .top, animated: false)
             try await pause()
-            func topItem() -> Int? {
-                let edge = list.contentOffset.y + list.adjustedContentInset.top + 1
-                return list.indexPathsForVisibleItems
-                    .filter { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > edge }
-                    .min()?.item
-            }
-            let scrolled = try #require(topItem())
-            try #require(scrolled > 5)
+            let scrolled = try #require(list.topVisibleItem)
+            try #require(scrolled.item > 5)
 
             try await showTab(0, in: window)
             try await showTab(3, in: window)
-            #expect(topItem() == scrolled)
+            #expect(list.topVisibleItem == scrolled)
 
             window.frame.size = CGSize(width: 1376, height: 1032)
             try await pause()
-            #expect(topItem() == scrolled)
+            #expect(list.topVisibleItem == scrolled)
             // A bar with room for the large title is over 100 pt tall, and would lie over the scrolled list.
             #expect(try stack(titled: "Family", in: window).navigationBar.frame.height < 100)
         }

@@ -24,6 +24,8 @@ struct TagsView: View {
     // Above the choice of layouts, so a fold keeps the chosen tag's segment and search text and both scroll places.
     @State private var filter = TagPrayersFilter()
     @State private var scrollPlaces = ScrollPlaces()
+    // There too, so a rebuilt card or tag page over the chosen tag's page is narrowed as it was.
+    @State private var pageFilters: [PathPage<TagsRoute>: PageFilters] = [:]
     @State private var revision = 0
     // The split view's identity, so a new value builds it again.
     @State private var unfolds = 0
@@ -49,10 +51,7 @@ struct TagsView: View {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onFoldLayoutChange { arrange($0) }
-                .onUnfold {
-                    scrollPlaces.keep()
-                    unfolds += 1
-                }
+                .onUnfold(keeping: scrollPlaces, rebuilding: $unfolds)
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
@@ -63,6 +62,7 @@ struct TagsView: View {
             reload()
         }
         .onChange(of: chosenTagId) { filter = TagPrayersFilter() }
+        .onChange(of: path) { pageFilters = pageFilters.pruned(to: path) }
         .foldSheet(isPresented: $isCreatingTag, onDismiss: reload) {
             TagEditorView(database: services.database, tag: nil)
         }
@@ -153,15 +153,19 @@ struct TagsView: View {
             // In one column the chosen tag's page is pushed, and keeps what the column beside the list shows.
             tagPage(id, keptFilter: layout.arrangement == .oneColumn ? $filter : nil)
         case .openedTag(let id):
-            tagPage(id, tagRoute: TagsRoute.openedTag(id:), keptFilter: nil)
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
+                tagPage(id, tagRoute: TagsRoute.openedTag(id:), keptFilter: filters.tag)
+            }
         case .prayer(let id):
             PrayerDetailView(
                 prayerId: id, cardRoute: TagsRoute.card(id:), openTag: { path.append(.openedTag(id: $0)) },
                 revision: revision, onChange: reload, onClose: { closePage(route) })
         case .card(let id):
-            CardDetailView(
-                cardId: id, prayerRoute: TagsRoute.prayer(id:), revision: revision, onChange: reload,
-                onClose: { closePage(route) })
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
+                CardDetailView(
+                    cardId: id, prayerRoute: TagsRoute.prayer(id:), revision: revision, onChange: reload,
+                    onClose: { closePage(route) }, keptFilter: filters.card)
+            }
         }
     }
 

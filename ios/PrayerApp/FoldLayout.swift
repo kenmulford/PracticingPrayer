@@ -79,7 +79,8 @@ private struct FoldLayoutReader: ViewModifier {
 }
 
 private struct UnfoldReader: ViewModifier {
-    let action: () -> Void
+    let places: ScrollPlaces
+    @Binding var unfolds: Int
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var geometry: FoldGeometry?
     @State private var wasBesideFold: Bool?
@@ -106,10 +107,54 @@ private struct UnfoldReader: ViewModifier {
                     guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
                 }
                 if FoldLayout.rebuildsColumns(wasBesideFold: wasBesideFold, isBesideFold: reading.isBesideFold) {
-                    action()
+                    places.keep()
+                    unfolds += 1
                 }
                 wasBesideFold = reading.isBesideFold
             }
+    }
+}
+
+/// One page of a screen's path, which can hold the same card's or tag's page twice.
+struct PathPage<Route: Hashable>: Hashable {
+    let route: Route
+    let occurrence: Int
+}
+
+struct PageFilters {
+    var card = CardDetailFilter()
+    var tag = TagPrayersFilter()
+}
+
+/// A card or tag page of a path, narrowed by what `filters` holds for it. The screen holds `filters` above its
+/// choice of layouts, so a rebuilt page is narrowed as it was.
+struct FilteredPage<Route: Hashable, Content: View>: View {
+    @Binding private var filters: [PathPage<Route>: PageFilters]
+    // Kept from the push, so a second page of its route starts with its own filter.
+    @State private var occurrence: Int
+    private let route: Route
+    private let content: (Binding<PageFilters>) -> Content
+
+    init(
+        _ route: Route, in path: [Route], filters: Binding<[PathPage<Route>: PageFilters]>,
+        @ViewBuilder content: @escaping (Binding<PageFilters>) -> Content
+    ) {
+        _filters = filters
+        self.route = route
+        self.content = content
+        occurrence = path.count { $0 == route } - 1
+    }
+
+    var body: some View {
+        let page = PathPage(route: route, occurrence: occurrence)
+        content(Binding(get: { filters[page] ?? PageFilters() }, set: { filters[page] = $0 }))
+    }
+}
+
+extension Dictionary {
+    /// Without the filters of the pages that `path` no longer holds.
+    func pruned<Route>(to path: [Route]) -> Self where Key == PathPage<Route>, Value == PageFilters {
+        filter { page, _ in path.count { $0 == page.route } > page.occurrence }
     }
 }
 
@@ -175,11 +220,12 @@ extension View {
         modifier(FoldLayoutReader(openTallRule: openTallRule, action: action))
     }
 
-    /// Runs once the window has settled after opening into two columns at a top to bottom fold, so a split view can
-    /// be built again. One shown while the window is still changing can leave its list over the open page, whatever
-    /// its style and column visibility. Attach to the view that positions the content.
-    func onUnfold(perform action: @escaping () -> Void) -> some View {
-        modifier(UnfoldReader(action: action))
+    /// Builds a split view again once the window has settled after opening into two columns at a top to bottom fold,
+    /// by counting up `unfolds`, the split view's identity. One shown while the window is still changing can leave its
+    /// list over the open page, whatever its style and column visibility. Its lists keep their place in `places`.
+    /// Attach to the view that positions the content.
+    func onUnfold(keeping places: ScrollPlaces, rebuilding unfolds: Binding<Int>) -> some View {
+        modifier(UnfoldReader(places: places, unfolds: unfolds))
     }
 
     /// A sheet that sits on the trailing side of a top to bottom fold, and elsewhere where the system puts it.

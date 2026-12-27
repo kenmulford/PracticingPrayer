@@ -98,6 +98,8 @@ struct CardsView: View {
     @State private var place = CardsPlace()
     // Above the choice of arrangements, so both sides come back where they were.
     @State private var scrollPlaces = ScrollPlaces()
+    // There too, so a rebuilt card or tag page is narrowed as it was.
+    @State private var pageFilters: [PathPage<CardsRoute>: PageFilters] = [:]
     @State private var isOpenedFromResults = false
     @State private var isSelecting = false
     @State private var selectedIds: Set<Int64> = []
@@ -218,6 +220,7 @@ struct CardsView: View {
             reload()
             reloadTags()
         }
+        .onChange(of: pages) { pageFilters = pageFilters.pruned(to: pages) }
     }
 
     private func arrange(_ next: CardsSplit) {
@@ -667,22 +670,26 @@ struct CardsView: View {
     private func destination(_ route: CardsRoute) -> some View {
         switch route {
         case .card(let id):
-            CardDetailView(
-                cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
-                onClose: { closeDetail(route) })
+            FilteredPage(route, in: pages, filters: $pageFilters) { filters in
+                CardDetailView(
+                    cardId: id, prayerRoute: CardsRoute.prayer(id:), revision: listRevision, onChange: reload,
+                    onClose: { closeDetail(route) }, keptFilter: filters.card)
+            }
         case .prayer(let id):
             PrayerDetailView(
                 prayerId: id, cardRoute: CardsRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
                 onChange: reload, onClose: { closeDetail(route) })
         case .tagPrayers(let id):
-            TagPrayersView(
-                tagId: id, path: $path, tagRoute: CardsRoute.tagPrayers(id:), prayerRoute: CardsRoute.prayer(id:),
-                onChange: {
-                    reloadTags()
-                    reload()
-                },
-                // Three columns are built only for a regular width with no fold.
-                hasLargeTitle: split?.hasTwoColumns == false)
+            FilteredPage(route, in: pages, filters: $pageFilters) { filters in
+                TagPrayersView(
+                    tagId: id, path: $path, tagRoute: CardsRoute.tagPrayers(id:), prayerRoute: CardsRoute.prayer(id:),
+                    onChange: {
+                        reloadTags()
+                        reload()
+                    }, keptFilter: filters.tag,
+                    // Three columns are built only for a regular width with no fold.
+                    hasLargeTitle: split?.hasTwoColumns == false)
+            }
         }
     }
 

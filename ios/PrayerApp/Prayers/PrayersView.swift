@@ -52,30 +52,6 @@ nonisolated struct PrayersSplit: Equatable, Sendable {
     }
 }
 
-/// One page of the Prayers path, which can hold the same card's or tag's page twice.
-private struct PathPage: Hashable {
-    let route: PrayersRoute
-    let occurrence: Int
-}
-
-private struct PageFilters {
-    var card = CardDetailFilter()
-    var tag = TagPrayersFilter()
-}
-
-/// Keeps the occurrence a page had when it was pushed, so a second page of its route starts with its own filter.
-private struct NumberedPage<Content: View>: View {
-    @State private var occurrence: Int
-    private let content: (Int) -> Content
-
-    init(_ occurrence: Int, @ViewBuilder content: @escaping (Int) -> Content) {
-        self.content = content
-        self.occurrence = occurrence
-    }
-
-    var body: some View { content(occurrence) }
-}
-
 struct PrayersView: View {
     @Binding var path: [PrayersRoute]
     @Environment(AppServices.self) private var services
@@ -94,7 +70,7 @@ struct PrayersView: View {
     // Above the choice of layouts, so each side comes back where it was.
     @State private var scrollPlaces = ScrollPlaces()
     // Above the choice of layouts too, so a rebuilt card or tag page is narrowed as it was.
-    @State private var pageFilters: [PathPage: PageFilters] = [:]
+    @State private var pageFilters: [PathPage<PrayersRoute>: PageFilters] = [:]
     @State private var segment: PrayerSegment = .active
     @State private var searchText = ""
     @State private var selectedTagIds: Set<Int64> = []
@@ -141,10 +117,7 @@ struct PrayersView: View {
             // The whole window, because the split view measures its columns from the window's edges.
             Color.clear
                 .onGeometryChange(for: FoldGeometry.self) { FoldGeometry($0) } action: { geometry = $0 }
-                .onUnfold {
-                    scrollPlaces.keep()
-                    unfolds += 1
-                }
+                .onUnfold(keeping: scrollPlaces, rebuilding: $unfolds)
                 .ignoresSafeArea()
         }
         // Behind the split view, which leaves the area of a top tab bar and of the tab sidebar undrawn.
@@ -173,18 +146,7 @@ struct PrayersView: View {
             path = []
             showPlace()
         }
-        .onChange(of: path) {
-            pageFilters = pageFilters.filter { page, _ in occurrences(of: page.route) > page.occurrence }
-        }
-    }
-
-    private func occurrences(of route: PrayersRoute) -> Int {
-        path.count { $0 == route }
-    }
-
-    private func filters(of route: PrayersRoute, _ occurrence: Int) -> Binding<PageFilters> {
-        let page = PathPage(route: route, occurrence: occurrence)
-        return Binding(get: { pageFilters[page] ?? PageFilters() }, set: { pageFilters[page] = $0 })
+        .onChange(of: path) { pageFilters = pageFilters.pruned(to: path) }
     }
 
     private func arrange(_ picked: PrayersSplit) {
@@ -328,20 +290,20 @@ struct PrayersView: View {
                 prayerId: id, cardRoute: PrayersRoute.card(id:), openTag: { path.append(.tagPrayers(id: $0)) },
                 onChange: reload, onClose: { closeDetail(route) })
         case .card(let id):
-            NumberedPage(occurrences(of: route) - 1) { occurrence in
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
                 CardDetailView(
                     cardId: id, prayerRoute: PrayersRoute.prayer(id:), onChange: reload,
-                    onClose: { closeDetail(route) }, keptFilter: filters(of: route, occurrence).card)
+                    onClose: { closeDetail(route) }, keptFilter: filters.card)
             }
         case .tagPrayers(let id):
-            NumberedPage(occurrences(of: route) - 1) { occurrence in
+            FilteredPage(route, in: path, filters: $pageFilters) { filters in
                 TagPrayersView(
                     tagId: id, path: $path, tagRoute: PrayersRoute.tagPrayers(id:),
                     prayerRoute: PrayersRoute.prayer(id:),
                     onChange: {
                         reloadTags()
                         reload()
-                    }, keptFilter: filters(of: route, occurrence).tag,
+                    }, keptFilter: filters.tag,
                     hasLargeTitle: showsLargeTagTitles(
                         horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold))
             }
