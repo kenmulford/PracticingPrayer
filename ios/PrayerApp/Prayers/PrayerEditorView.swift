@@ -61,6 +61,7 @@ struct PrayerEditorView: View {
                         axis: .vertical
                     )
                         .nameField($model.title)
+                        .accessibilityLabel("Title")
                         .focused($titleFocused)
                         .accessibilityIdentifier("PrayerEditor_Title")
                     TextField(
@@ -68,6 +69,7 @@ struct PrayerEditorView: View {
                         axis: .vertical
                     )
                         .lineLimit(3...8)
+                        .accessibilityLabel("Details")
                         .accessibilityIdentifier("PrayerEditor_Details")
                 }
                 ReminderSection(model: model)

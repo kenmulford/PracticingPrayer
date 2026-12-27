@@ -400,7 +400,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let app = try launch(["-confirmImportHarness"])
         require(app.navigationBars["Confirm Import"])
         for text in ["Shared", "Sample Prayer Entry 1", "New One"] {
-            require(app.textViews.matching(NSPredicate(format: "value == %@", text)).firstMatch)
+            require(app.textFields.matching(NSPredicate(format: "value == %@", text)).firstMatch)
         }
 
         // The audit reports text near the bottom of the sheet, which its larger sizes push out of view. Each was
@@ -408,6 +408,7 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(
             app,
             leavingOut: [
+                LeftOut(type: .dynamicType, element: "Collection", reason: "the label of a system menu picker, in the body style"),
                 LeftOut(type: .dynamicType, element: "Prayer 2", reason: "the header grows from 40.5 pt to 47.5 pt"),
                 LeftOut(
                     type: .contrast, element: "Contrast failed", detail: "SwiftUI.AccessibilityNode",

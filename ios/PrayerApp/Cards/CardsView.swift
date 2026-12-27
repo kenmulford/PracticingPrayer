@@ -11,7 +11,9 @@ nonisolated struct CardsColumns: Equatable, Sendable {
     /// The system tiles three columns at 1032 pt only when the card column states a minimum this narrow.
     var detailMinimumWidth: CGFloat?
 
-    static func pick(width: CGFloat, isTabSidebarOpen: Bool, textSize: DynamicTypeSize) -> CardsColumns {
+    static func pick(
+        width: CGFloat, isTabSidebarOpen: Bool, textSize: DynamicTypeSize, hasNoCards: Bool = false
+    ) -> CardsColumns {
         var columns = CardsColumns()
         // 1372 pt holds both columns beside a 600 pt card with 16 pt on each side. 1032 pt is the portrait width of a
         // 13-inch iPad.
@@ -27,7 +29,9 @@ nonisolated struct CardsColumns: Equatable, Sendable {
         // three columns are on screen, which leaves this one no room to grow.
         if width < 1032, textSize >= .accessibility4 { columns.cardsWidth = 400 }
         // The tab sidebar is a column of its own, and Cards shows three at most.
-        columns.visibility = isTabSidebarOpen ? .doubleColumn : width >= 1032 ? .all : .automatic
+        // Below 1032 pt the system's own choice hides the cards column too. With no cards, the collections column
+        // holds Add Card.
+        columns.visibility = !isTabSidebarOpen && (width >= 1032 || hasNoCards) ? .all : .doubleColumn
         return columns
     }
 }
@@ -154,7 +158,7 @@ struct CardsView: View {
     private var isTabSidebarOpen: Bool { tabBarPlacement == .sidebar }
 
     private var columns: CardsColumns {
-        .pick(width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: dynamicTypeSize)
+        .pick(width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: dynamicTypeSize, hasNoCards: hasNoCards)
     }
 
     private var removedToggle: ToolbarDefaultItemKind? { isTabSidebarOpen ? .sidebarToggle : nil }
@@ -198,6 +202,8 @@ struct CardsView: View {
         // Set only on these changes, so a column the person hides stays hidden.
         .onChange(of: width) { showColumns() }
         .onChange(of: isTabSidebarOpen, initial: true) { showColumns() }
+        // The first card, or the last one going, changes a narrow view's columns.
+        .onChange(of: hasNoCards) { if width < 1032 { showColumns() } }
         .onChange(of: horizontalSizeClass) {
             // Three columns wait for the geometry, which on unfolding knows of the fold.
             if horizontalSizeClass == .compact {

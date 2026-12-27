@@ -30,6 +30,7 @@ struct TagEditorView: View {
                         axis: .vertical
                     )
                         .nameField($model.name)
+                        .accessibilityLabel("Name")
                         .disabled(!model.isNameEditable)
                         .accessibilityIdentifier("TagEditor_Name")
                 }

@@ -16,11 +16,21 @@ struct CardsColumnsTests {
         #expect(columns.cardsWidth == cards)
     }
 
-    @Test func `A view narrower than 1032 pt keeps the system's columns`() {
+    @Test func `A view narrower than 1032 pt shows the cards list beside the page at the system's widths`() {
         let columns = CardsColumns.pick(width: 1031, isTabSidebarOpen: false, textSize: .large)
-        #expect(columns.visibility == .automatic)
+        #expect(columns.visibility == .doubleColumn)
         #expect(columns.collectionsWidth == nil)
         #expect(columns.cardsWidth == nil)
+    }
+
+    // Only the collections column offers Add Card and the tour's tip to a person with no cards.
+    @Test(arguments: [CGFloat(820), 1031], [false, true])
+    func `With no cards a narrow view shows the collections column unless the tab sidebar is open`(
+        width: CGFloat, isTabSidebarOpen: Bool
+    ) {
+        let columns = CardsColumns.pick(
+            width: width, isTabSidebarOpen: isTabSidebarOpen, textSize: .large, hasNoCards: true)
+        #expect(columns.visibility == (isTabSidebarOpen ? .doubleColumn : .all))
     }
 
     @Test(arguments: [CGFloat(1376), 1032, 1031])
@@ -49,7 +59,7 @@ struct CardsColumnsTests {
         let columns = CardsColumns.pick(width: width, isTabSidebarOpen: false, textSize: textSize)
 
         #expect(columns.cardsWidth == 400)
-        #expect(columns.visibility == .automatic)
+        #expect(columns.visibility == .doubleColumn)
     }
 
     @Test(arguments: [CGFloat(1032), 1376], [DynamicTypeSize.accessibility4, .accessibility5])

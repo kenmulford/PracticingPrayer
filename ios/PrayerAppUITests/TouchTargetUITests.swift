@@ -182,7 +182,7 @@ final class TouchTargetUITests: XCTestCase {
         expectCloseTarget(app, "QuickAdd_Cancel", open: open)
 
         open()
-        let title = app.textViews.matching(NSPredicate(format: "placeholderValue == 'Title' OR label == 'Title'"))
+        let title = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Title' OR label == 'Title'"))
             .firstMatch
         tap(title)
         title.typeText("Typed")
@@ -197,7 +197,7 @@ final class TouchTargetUITests: XCTestCase {
         expectCloseTarget(app, "CollectionEditor_Cancel", open: open)
 
         open()
-        let name = app.textViews["CollectionEditor_Name"]
+        let name = app.textFields["CollectionEditor_Name"]
         tap(name)
         name.typeText("Typed")
         expectConfirmTarget(app, "CollectionEditor_Confirm")
@@ -211,7 +211,7 @@ final class TouchTargetUITests: XCTestCase {
         expectCloseTarget(app, "CardEditor_Cancel", open: open)
 
         open()
-        let title = app.textViews["CardEditor_Title"]
+        let title = app.textFields["CardEditor_Title"]
         tap(title)
         title.typeText("Typed")
         expectConfirmTarget(app, "CardEditor_Confirm")

@@ -146,7 +146,7 @@ final class CollectionCardsTests: XCTestCase {
         app.openCollection("A CollectionCardsRename")
         _ = try openCollectionMore(app)
         app.buttons["Edit Collection"].firstMatch.tap()
-        let name = app.textViews["CollectionEditor_Name"]
+        let name = app.textFields["CollectionEditor_Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         // A tap at the trailing edge puts the caret after the old name.
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()

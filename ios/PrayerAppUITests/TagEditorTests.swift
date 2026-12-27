@@ -51,7 +51,7 @@ final class TagEditorTests: XCTestCase {
         let add = app.buttons["New Tag"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        let field = app.textViews["TagEditor_Name"]
+        let field = app.textFields["TagEditor_Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         return field
     }
@@ -92,7 +92,7 @@ final class TagEditorTests: XCTestCase {
         let discard = app.buttons["Discard Changes"].firstMatch
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         discard.tap()
-        XCTAssertTrue(app.textViews["TagEditor_Name"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["TagEditor_Name"].waitForNonExistence(timeout: 5))
     }
 
     func testLongPressDeletesOneCustomColor() throws {
@@ -171,7 +171,7 @@ final class TagEditorTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         target.swipeLeft()
         app.buttons["Edit"].firstMatch.tap()
-        let field = app.textViews["TagEditor_Name"]
+        let field = app.textFields["TagEditor_Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         clearAndTypeText("Tag EditorTestsRenamed", in: field)
         app.buttons["TagEditor_Confirm"].firstMatch.tap()

@@ -52,7 +52,7 @@ final class CollectionsTests: XCTestCase {
         let add = app.buttons["Collections_Add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), "add button missing")
         add.tap()
-        let field = app.textViews["CollectionEditor_Name"]
+        let field = app.textFields["CollectionEditor_Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "name field missing")
         field.tap()
         field.typeText(name)
@@ -88,7 +88,7 @@ final class CollectionsTests: XCTestCase {
         let row = element(app, labelContaining: "RenameBox")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        let field = app.textViews["CollectionEditor_Name"]
+        let field = app.textFields["CollectionEditor_Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.clearAndTypeText("RenamedBox")

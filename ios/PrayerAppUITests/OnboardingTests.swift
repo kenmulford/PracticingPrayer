@@ -44,7 +44,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     private func createCard(_ app: XCUIApplication, named title: String) {
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText(title)
@@ -122,16 +122,18 @@ final class OnboardingTests: XCTestCase {
         let app = try launchWithFixture(step: "None", complete: false)
         XCTAssertTrue(text(app, Self.welcomeTitle).waitForExistence(timeout: 15))
         app.buttons["Get Started"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
+        app.showCollections(for: app.navigationBars["Collections"])
+        XCTAssertTrue(app.navigationBars["Collections"].exists)
         XCTAssertTrue(text(app, Self.addCardTitle).waitForExistence(timeout: 10))
     }
 
     func testResumeAtAddRequestShowsAddPrayerTip() throws {
         let app = try launchWithFixture(step: "AddRequest", complete: false)
         app.openTab("Cards")
-        XCTAssertTrue(app.navigationBars["Collections"].waitForExistence(timeout: 10))
+        app.showCollections(for: app.navigationBars["Collections"])
+        XCTAssertTrue(app.navigationBars["Collections"].exists)
         app.chooseFromAddMenu(.newCard)
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("OnboardingTests Resume Card")

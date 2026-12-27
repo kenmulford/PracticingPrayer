@@ -46,7 +46,7 @@ final class ConfidentialUnlockTests: XCTestCase {
     private func createLockedCard(_ app: XCUIApplication, title: String) {
         app.chooseFromAddMenu(.newCard)
         XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         field.tap()
         field.typeText(title)
         app.buttons["Locked"].firstMatch.tap()
@@ -134,7 +134,7 @@ final class ConfidentialUnlockTests: XCTestCase {
         XCTAssertTrue(app.buttons["Hide Confidential"].firstMatch.waitForExistence(timeout: 5))
         app.chooseFromAddMenu(.newCard)
         XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         field.tap()
         field.typeText("KeptText")
 

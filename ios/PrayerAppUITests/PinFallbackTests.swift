@@ -28,7 +28,7 @@ final class PinFallbackTests: XCTestCase {
     private func createLockedCard(_ app: XCUIApplication, title: String) {
         app.chooseFromAddMenu(.newCard)
         XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         field.tap()
         field.typeText(title)
         app.buttons["Locked"].firstMatch.tap()

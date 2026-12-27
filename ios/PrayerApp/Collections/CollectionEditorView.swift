@@ -27,6 +27,7 @@ struct CollectionEditorView: View {
                         axis: .vertical
                     )
                         .nameField($model.name)
+                        .accessibilityLabel("Name")
                         .accessibilityIdentifier("CollectionEditor_Name")
                 }
                 Section {

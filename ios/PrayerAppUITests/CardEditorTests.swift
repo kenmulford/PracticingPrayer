@@ -102,7 +102,7 @@ final class CardEditorTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
         let save = app.buttons["CardEditor_Confirm"].firstMatch
         XCTAssertFalse(save.isEnabled, "Save must be disabled until a title is entered")
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         field.tap()
         field.typeText("EditorCreated")
         XCTAssertTrue(save.isEnabled)
@@ -118,7 +118,7 @@ final class CardEditorTests: XCTestCase {
         waitForList(app)
         app.chooseFromAddMenu(.newCard)
         XCTAssertTrue(app.navigationBars["New Card"].waitForExistence(timeout: 10))
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         field.tap()
         field.typeText("EditorAnother")
         app.buttons["CardEditor_SaveAndAdd"].firstMatch.tap()
@@ -133,7 +133,7 @@ final class CardEditorTests: XCTestCase {
         let database = try prepareDatabase([insertCard("EditorShow")])
         let app = launch(database: database, arguments: standardArguments())
         openEditor(app, card: "EditorShow")
-        XCTAssertEqual(app.textViews["CardEditor_Title"].value as? String, "EditorShow")
+        XCTAssertEqual(app.textFields["CardEditor_Title"].value as? String, "EditorShow")
         XCTAssertTrue(app.buttons["Archive Card"].exists)
         XCTAssertTrue(app.buttons["Delete Card"].exists)
     }
@@ -180,7 +180,7 @@ final class CardEditorTests: XCTestCase {
         let database = try prepareDatabase([insertCard("EditorDiscard")])
         let app = launch(database: database, arguments: standardArguments())
         openEditor(app, card: "EditorDiscard")
-        let field = app.textViews["CardEditor_Title"]
+        let field = app.textFields["CardEditor_Title"]
         field.tap()
         field.typeText("X")
         app.buttons["CardEditor_Cancel"].firstMatch.tap()

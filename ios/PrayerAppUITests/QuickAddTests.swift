@@ -49,11 +49,11 @@ final class QuickAddTests: XCTestCase {
         let newCard = app.segmentedControls.buttons["New Card"].firstMatch
         XCTAssertTrue(newCard.waitForExistence(timeout: 5))
         newCard.tap()
-        let cardTitle = app.textViews["Card Title"]
+        let cardTitle = app.textFields["Card Title"]
         XCTAssertTrue(cardTitle.waitForExistence(timeout: 5))
         cardTitle.tap()
         cardTitle.typeText("UITest Card")
-        let prayerTitle = app.textViews["Title"].firstMatch
+        let prayerTitle = app.textFields["Title"].firstMatch
         prayerTitle.tap()
         prayerTitle.typeText("UITest Prayer")
 
@@ -72,7 +72,7 @@ final class QuickAddTests: XCTestCase {
         let app = launchOnNewDatabase()
         openQuickAdd(app)
 
-        let prayerTitle = app.textViews["Title"].firstMatch
+        let prayerTitle = app.textFields["Title"].firstMatch
         XCTAssertTrue(prayerTitle.waitForExistence(timeout: 5))
         prayerTitle.tap()
         prayerTitle.typeText("First Prayer")
@@ -98,7 +98,7 @@ final class QuickAddTests: XCTestCase {
         let app = try launchWithFixture()
         openQuickAdd(app)
 
-        let prayerTitle = app.textViews["Title"].firstMatch
+        let prayerTitle = app.textFields["Title"].firstMatch
         XCTAssertTrue(prayerTitle.waitForExistence(timeout: 5))
         prayerTitle.tap()
         prayerTitle.typeText("Unsaved")

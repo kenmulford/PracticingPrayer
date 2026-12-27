@@ -32,6 +32,7 @@ struct CardEditorView: View {
                         axis: .vertical
                     )
                         .nameField($model.title)
+                        .accessibilityLabel("Title")
                         .focused($titleFocused)
                         .accessibilityIdentifier("CardEditor_Title")
                     CollectionPicker(selection: $model.boxId) {

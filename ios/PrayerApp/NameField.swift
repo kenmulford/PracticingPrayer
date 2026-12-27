@@ -8,6 +8,14 @@ extension View {
     }
 }
 
+private extension UIResponder {
+    // Sent with no target, so it reaches whichever field is being typed in.
+    @objc func moveCaretToEnd() {
+        guard let input = self as? any UITextInput else { return }
+        input.selectedTextRange = input.textRange(from: input.endOfDocument, to: input.endOfDocument)
+    }
+}
+
 private struct NameFieldEditing: ViewModifier {
     @Binding var text: String
     @FocusState private var isFocused: Bool
@@ -15,6 +23,14 @@ private struct NameFieldEditing: ViewModifier {
     func body(content: Content) -> some View {
         content
             .focused($isFocused)
+            // The tap that focuses a field with a vertical axis leaves the caret at the start of the text, where a
+            // one-line field puts it at the end. A later tap places it where the person tapped.
+            .onChange(of: isFocused) {
+                guard isFocused else { return }
+                Task {
+                    UIApplication.shared.sendAction(#selector(UIResponder.moveCaretToEnd), to: nil, from: nil, for: nil)
+                }
+            }
             // Only a change is looked at, so opening a record never rewrites its name.
             .onChange(of: text) { old, new in
                 let prefix = zip(old, new).prefix { $0 == $1 }.count

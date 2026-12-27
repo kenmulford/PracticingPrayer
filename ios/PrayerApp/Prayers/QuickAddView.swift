@@ -108,6 +108,7 @@ struct QuickAddView<Extra: View>: View {
                     axis: .vertical
                 )
                 .nameField($model.cardTitle)
+                .accessibilityLabel("Card Title")
                 CollectionPicker(selection: $model.collectionId) {
                     if let hidden = model.hiddenCollectionId {
                         Text(verbatim: "").tag(hidden).disabled(true)
@@ -152,6 +153,7 @@ struct QuickAddView<Extra: View>: View {
                 "Title", text: entry.title, prompt: Text("Title").foregroundStyle(.secondaryText), axis: .vertical
             )
                 .nameField(entry.title)
+                .accessibilityLabel("Title")
                 .swipeActions(edge: .trailing) {
                     if model.prayers.count > 1 {
                         Button("Delete", role: .destructive) {
@@ -162,6 +164,7 @@ struct QuickAddView<Extra: View>: View {
             TextField(
                 "Details", text: entry.details, prompt: Text("Details").foregroundStyle(.secondaryText),
                 axis: .vertical)
+            .accessibilityLabel("Details")
         } header: {
             Text("Prayer \(number)")
                 .foregroundStyle(.secondaryText)
