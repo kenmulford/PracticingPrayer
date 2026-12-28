@@ -3,10 +3,10 @@ Brief: docs/designs/earlier-data-found-in-backup-and-restore/brief.md
 
 ## Flows
 
-- Get earlier data back: `backup-and-restore`, `get-back-confirmation`, the owner check when the app is locked, the Restoring overlay, then `get-back-result` over Home
+- Get earlier data back: `backup-and-restore`, `get-back-confirmation`, the owner check when it applies, the Restoring overlay, then `get-back-result` over Home
 - Cancel: `backup-and-restore`, `get-back-confirmation`, `backup-and-restore`
 - Owner check cancelled or failed: `backup-and-restore`, `get-back-confirmation`, the owner check, `backup-and-restore`, with nothing changed and no alert
-- Damaged file, or a failure before the swap: `backup-and-restore`, `get-back-confirmation`, the owner check when the app is locked, `get-back-result`, `backup-and-restore`
+- Damaged file, or a failure before the swap: `backup-and-restore`, `get-back-confirmation`, the owner check when it applies, `get-back-result`, `backup-and-restore`
 - Failure during the swap, with the current data put back: the same steps, then `get-back-result` over Home, because the tabs are rebuilt as after a restore today
 - Failure during the swap, with the current data not put back: `get-back-result` over today's "Can't Open Your Prayers" page, whose Try Again puts it back
 
@@ -43,7 +43,7 @@ A system alert with OK. Done, over Home: "Restore Complete", "Your earlier data 
 | backup-and-restore | iOS | `Button("Back Up Now", systemImage: "arrow.up.doc")` | Back up the current data. Unchanged |
 | backup-and-restore | iOS | `Button(role: .destructive)` | Restore from Backup…, which starts a restore from a file. Unchanged. The confirm step is today's Restore Backup? alert |
 | backup-and-restore | iOS | `Button("Get Back")` | Ask to get back that row's kept file. Borderless style, 44 pt touch area, VoiceOver label "Get Back" followed by the row's date and time |
-| get-back-confirmation | iOS | `Button("Get Back", role: .destructive)` | Replace the current data with the chosen kept file (DESTRUCTIVE). The confirm step is this alert, then the owner check when the app is locked |
+| get-back-confirmation | iOS | `Button("Get Back", role: .destructive)` | Replace the current data with the chosen kept file (DESTRUCTIVE). The confirm step is this alert, then the owner check when it applies |
 | get-back-confirmation | iOS | `Button("Cancel", role: .cancel)` | Close with nothing changed |
 | get-back-result | iOS | `alert(_:isPresented:presenting:actions:message:)` | OK closes the message |
 
@@ -59,6 +59,6 @@ The frames fix layout and words, and the app's own pattern decides navigation.
 
 | Question | Resolution |
 |---|---|
-| Whether Get Back needs the owner check | Yes, after the confirmation, on every Get Back while the app is locked, because older data can hold a card from before it was protected (the maintainer, 2026-12-28). It does not depend on what is protected now, because a restore can remove the only record of a protection. It uses `ConfidentialSession.verifyOwner(reason:)` in `ios/PrayerApp/Confidential/ConfidentialSession.swift`, which leaves the app locked |
+| Whether Get Back needs the owner check | Only when the app is locked and the current data or a kept file holds a Locked or Hidden card or collection, because older data can hold a card from before it was protected. It runs after the confirmation. When nothing is protected, nothing is asked: no Face ID, no PIN and no PIN setup (the maintainer, 2026-12-28). A damaged kept file does not count as protected. It uses `ConfidentialSession.verifyOwner(reason:)` in `ios/PrayerApp/Confidential/ConfidentialSession.swift`, which leaves the app locked |
 | What the two counts include | Every card and prayer the person added, archived cards and answered prayers included. The app's built-in cards are left out (the maintainer, 2026-12-28) |
 | What a row shows while locked when everything in its file is Locked or Hidden | The date and time, "0 cards, 0 prayers" and Get Back, because the brief allows no note that something was left out |
