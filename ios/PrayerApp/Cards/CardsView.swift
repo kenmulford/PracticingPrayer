@@ -44,6 +44,8 @@ nonisolated struct CardsSplit: Equatable, Sendable {
     var leadingWidth: CGFloat?
     /// What each column adds to the system's 16 pt margin beside the fold.
     var foldMargin: CGFloat = 0
+    /// What the leading column takes back from its navigation controller.
+    var barRoom: CGFloat = 0
     /// A half folded Duo held tall shows its two sides in place of a split view.
     var isAboveAndBelow = false
 
@@ -56,7 +58,9 @@ nonisolated struct CardsSplit: Equatable, Sendable {
         guard horizontalSizeClass == .regular else { return CardsSplit() }
         guard let fold else { return CardsSplit(hasTwoColumns: false) }
         guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
-        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin)
+        return CardsSplit(
+            leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin,
+            barRoom: FoldLayout.barRoom(horizontalSizeClass: horizontalSizeClass, fold: fold))
     }
 }
 
@@ -311,7 +315,7 @@ struct CardsView: View {
     private func twoColumns(_ split: CardsSplit) -> some View {
         NavigationSplitView(columnVisibility: .constant(.doubleColumn), preferredCompactColumn: $compactColumn) {
             sidebarColumn
-                .foldMargin(.trailing, split.foldMargin)
+                .leadingFoldColumn(margin: split.foldMargin, barRoom: split.barRoom)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(
                     min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,

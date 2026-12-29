@@ -369,8 +369,8 @@ final class PrayersListTests: XCTestCase {
         let segments = app.segmentedControls.firstMatch
         // As on a flat Duo, the leading column's content ends 20 pt before the middle of the fold.
         let edge = app.windows.firstMatch.frame.midX - 20
-        // The search field is not checked, because it ends 20 pt earlier when half folded (#592).
         XCTAssertEqual(row.frame.maxX, edge, accuracy: 1, "rows \(row.frame), field \(field.frame), \(segments.frame)")
+        XCTAssertEqual(field.frame.maxX, row.frame.maxX, accuracy: 1, "rows \(row.frame), field \(field.frame)")
     }
 
     @MainActor
