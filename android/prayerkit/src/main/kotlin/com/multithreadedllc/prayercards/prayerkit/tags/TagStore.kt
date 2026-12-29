@@ -129,7 +129,7 @@ class TagStore(private val database: PrayerDatabase) {
             )
         }
 
-        private fun recentlyNotifiedId(connection: SQLiteConnection): Long? =
+        internal fun recentlyNotifiedId(connection: SQLiteConnection): Long? =
             connection.prepare("SELECT Id FROM PrayerTag WHERE LOWER(Name) = LOWER(?)").use {
                 it.bindText(1, recentlyNotifiedName)
                 if (it.step()) it.getLong(0) else null

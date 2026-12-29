@@ -7,7 +7,7 @@ import java.io.File
 internal fun contractDb(file: String) = File("../../contracts/db", file)
 
 /** Runs [body] on a temporary copy of a fixture, so that no test opens the committed file. */
-internal fun <T> withContractCopy(file: String, body: (File) -> T): T {
+internal inline fun <T> withContractCopy(file: String, body: (File) -> T): T {
     val copy = File.createTempFile("pk_contract_", ".db")
     try {
         contractDb(file).copyTo(copy, overwrite = true)
