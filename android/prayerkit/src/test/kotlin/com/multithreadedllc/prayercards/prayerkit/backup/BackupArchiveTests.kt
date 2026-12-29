@@ -40,9 +40,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-// Gradle runs a module's tests from the module's directory.
-private fun contractBackup(file: String) = File("../../contracts/backup", file)
-
 private fun le16(data: ByteArray, at: Int): Int =
     (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8)
 
@@ -344,7 +341,7 @@ class BackupArchiveTests {
     @Test
     fun theContractArchivesOpen() {
         for (name in listOf("maui-made.pcrd", "native-made.pcrd")) {
-            val copy = contractBackup(name).copyTo(File(folder.root, name))
+            val copy = backupFile(name).copyTo(File(folder.root, name))
 
             val entries = BackupArchive.entries(copy)
 
@@ -639,7 +636,7 @@ class BackupArchiveTests {
 
     private val leftover get() = File(folder.root, "prayer_app_backup.tmp")
 
-    private val mauiMade get() = contractBackup("maui-made.pcrd")
+    private val mauiMade get() = backupFile("maui-made.pcrd")
 
     /** The rows of the long-upgraded fixture as the prepare step leaves them. */
     private fun preparedRows(): List<List<List<String?>>> {
@@ -1128,7 +1125,7 @@ class BackupArchiveTests {
                     writeBytes(archiveOf("prayer_app.db" to contractDb(name).readBytes()))
                 }
             } else {
-                contractBackup(name).copyTo(File(directory, name))
+                backupFile(name).copyTo(File(directory, name))
             }
             val source = File(directory, "source.db")
             source.writeBytes(BackupArchive.entries(archive).getValue("prayer_app.db"))
@@ -1491,16 +1488,16 @@ class BackupArchiveTests {
 
     @Test
     fun decodeReturnsTheContractPayload() {
-        val blob = contractBackup("native/confidential.enc").readBytes()
+        val blob = backupFile("native/confidential.enc").readBytes()
 
-        val payload = ConfidentialBackupImporter.decode(blob, contractBackup("passphrase.txt").readText().trim())
+        val payload = ConfidentialBackupImporter.decode(blob, backupFile("passphrase.txt").readText().trim())
 
-        assertEquals(ConfidentialExportPayload.fromJSON(contractBackup("payload.json").readText()), payload)
+        assertEquals(ConfidentialExportPayload.fromJSON(backupFile("payload.json").readText()), payload)
     }
 
     @Test
     fun decodeRefusesAWrongPassphrase() {
-        val blob = contractBackup("native/confidential.enc").readBytes()
+        val blob = backupFile("native/confidential.enc").readBytes()
 
         assertThrows(ConfidentialBackupError.AuthenticationFailed::class.java) {
             ConfidentialBackupImporter.decode(blob, "not the passphrase")
@@ -1511,6 +1508,6 @@ class BackupArchiveTests {
     fun writeNativeArchiveFixture() {
         assumeTrue(System.getenv("PP_WRITE_BACKUP_FIXTURES") == "1")
         val database = contractDb("native-written.db").readBytes()
-        contractBackup("native-made.pcrd").writeBytes(archiveOf("prayer_app.db" to database))
+        backupFile("native-made.pcrd").writeBytes(archiveOf("prayer_app.db" to database))
     }
 }
