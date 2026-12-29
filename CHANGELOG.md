@@ -2,6 +2,32 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Data and domain
+
+- #622 Port the seven database records and the shared read, write and ordering helpers to `prayerkit`
+- #623 Port `SchemaUpkeep` and prove it against the contract databases
+- #624 Port `ProtectionPolicy` and `PrivacyCoverPolicy`
+- #625 Port `PrayerStore`: create, edit, delete, answer and list prayers
+- #626 Port `AppPreferences` over the 1.7.2 settings keys
+- #627 Port `CardMutations`: create, edit, favorite, move, archive and delete cards
+- #628 Port the card list: sorting, filtering and masking
+- #629 Port `CollectionStore` with the Hidden collection name rule
+- #630 Port the tag and color stores and the launch upkeep that seeds them
+- #631 Port `HomeMetrics` and `PrayerInteractionRecorder`
+- #632 Port `QuickAddSaver`
+- #633 Port the share format: `ShareCodec`, link routing and the clipboard link check
+- #634 Port `ImportResolver`: find duplicates and save an import
+- #635 Port `TextSelectionParser` and `SharePayloadClassifier`
+- #636 Port the PIN record and the wrong-attempt lockout
+- #637 Port the encrypted backup payload: `ConfidentialBackupCrypto`, its JSON and `PassphrasePolicy`
+- #638 Port the `.pcrd` container: write, read and inspect a backup archive
+- #639 Port `BackupExporter` with the scrubbed copy
+- #640 Port the restore check: prepare a verified copy of a backup
+- #641 Port the restore swap, put-back and leftover recovery at launch
+- #642 Port the Recently Notified rebuild, `NotificationPromptPolicy` and `NotificationTapHandler`
+- #643 Port `OnboardingCoordinator`
+- #644 Prove the whole port on an aged database and account for every Swift test
+
 ## 2.0.0 Android Spike: upgrade in place
 
 - #604 Create the `android/` Gradle project with the `prayerkit` and `app` modules and their test scripts
