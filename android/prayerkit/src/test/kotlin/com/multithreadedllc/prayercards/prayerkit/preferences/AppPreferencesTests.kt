@@ -8,6 +8,7 @@ class AppPreferencesTests {
     private class MapStore : KeyValueStore {
         val values = mutableMapOf<String, Any>()
         val readKeys = mutableSetOf<String>()
+        val writtenKeys = mutableSetOf<String>()
 
         override fun get(key: String): Any? {
             readKeys += key
@@ -15,6 +16,7 @@ class AppPreferencesTests {
         }
 
         override fun putBoolean(key: String, value: Boolean) {
+            writtenKeys += key
             values[key] = value
         }
     }
@@ -142,6 +144,43 @@ class AppPreferencesTests {
             p.nativeRemindersMigrated = true
             assertEquals(others + ("NativeRemindersMigrated" to true), d.values)
             assertEquals(true, AppPreferences(d).nativeRemindersMigrated)
+        }
+    }
+
+    @Test
+    fun aStoreOfOnly160sKeysReadsShareHandoffPromptedAsFalseAndIsNotWritten() {
+        withStore { d, p ->
+            val stored = mapOf<String, Any>(
+                "FirstRun" to false,
+                "AutoModeIntervalSeconds" to 45,
+                "OverdueDayThreshold" to 14,
+                "OnboardingComplete" to true,
+                "OnboardingStep" to "Complete",
+                "DefaultNotifyHour" to 7,
+                "DefaultNotifyMinute" to 30,
+                "AllowNotifications" to false,
+                "QuickAddTipDismissed" to true,
+                "CollectionsBannerDismissed" to true,
+                "PrayerTimeLandscape" to false,
+                "ArchivedFolderId" to 3,
+                "ExpandedSectionIds" to "4,5",
+            )
+            d.values.putAll(stored)
+            assertEquals(false, p.shareHandoffPrompted)
+            assertEquals(45, p.autoModeIntervalSeconds)
+            assertEquals(14, p.overdueDayThreshold)
+            assertEquals(true, p.onboardingComplete)
+            assertEquals("Complete", p.onboardingStep)
+            assertEquals(7, p.defaultNotifyHour)
+            assertEquals(30, p.defaultNotifyMinute)
+            assertEquals(false, p.allowNotifications)
+            assertEquals(true, p.collectionsBannerDismissed)
+            assertEquals(false, p.prayerTimeLandscape)
+            assertEquals(3, p.archivedFolderId)
+            assertEquals("4,5", p.expandedSectionIds)
+            readEveryKey(p)
+            assertEquals(emptySet<String>(), d.writtenKeys)
+            assertEquals(stored, d.values)
         }
     }
 
