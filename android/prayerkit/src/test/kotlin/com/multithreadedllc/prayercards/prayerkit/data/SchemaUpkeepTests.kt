@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -529,6 +530,134 @@ class SchemaUpkeepTests {
                     assertEquals(fixture, before, database.rowCounts())
                 }
             }
+        }
+    }
+
+    private fun PrayerDatabase.tagNames() = values("SELECT Name FROM PrayerTag ORDER BY Id")
+
+    private fun PrayerDatabase.colorCount() = values("SELECT COUNT(*) FROM UserColor").single()
+
+    // Only the columns that name a row, because the upkeep fills the NULLs of an upgraded file.
+    private fun PrayerDatabase.tagsAndColors() =
+        rows("SELECT Id, Name FROM PrayerTag ORDER BY Id") to rows("SELECT Id, HexValue FROM UserColor ORDER BY Id")
+
+    private fun PrayerDatabase.assertNothingSeeded() {
+        assertEquals(emptyList<Any?>(), tagNames())
+        assertEquals(0L, colorCount())
+    }
+
+    @Test
+    fun runAtLaunchRunsTheUpkeepThenBeforeSeedsThenTheSeeds() = PrayerDatabase(emptyFile().path).use { database ->
+        var startedSeeds = 0L
+
+        SchemaUpkeep.runAtLaunch(database, beforeSeeds = {
+            // Fails unless the upkeep has created the tables, and no seed has run yet.
+            database.assertNothingSeeded()
+            startedSeeds = LocalDateTime.now().ticks
+        })
+
+        assertEquals(listOf("Recently Notified"), database.tagNames())
+        assertEquals(8L, database.colorCount())
+        val stamps = database.values("SELECT CreatedAt FROM PrayerTag UNION ALL SELECT CreatedAt FROM UserColor")
+        assertEquals(List(9) { stamps.first() }, stamps)
+        assertTrue(stamps.first() as Long >= startedSeeds)
+    }
+
+    @Test
+    fun runAtLaunchAddsNoTagAndNoColorToTheFixtures() {
+        for (fixture in listOf("fresh-install", "long-upgraded")) {
+            withContractCopy("$fixture.db") { copy ->
+                PrayerDatabase(copy.path).use { database ->
+                    val before = database.tagsAndColors()
+
+                    SchemaUpkeep.runAtLaunch(database, failed = { throw AssertionError("A step failed", it) })
+
+                    assertEquals(fixture, before, database.tagsAndColors())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSecondRunAtLaunchAddsAndChangesNothing() {
+        for (file in listOf(emptyFile(), legacyFile())) {
+            PrayerDatabase(file.path).use { database ->
+                SchemaUpkeep.runAtLaunch(database)
+                val first = database.snapshot()
+
+                SchemaUpkeep.runAtLaunch(database)
+
+                assertEquals(first, database.snapshot())
+            }
+        }
+    }
+
+    @Test
+    fun aThrowFromTheUpkeepRunsNoSeed() = upgraded(emptyFile()) { database ->
+        // The tables can take both seeds, but a "System" collection with no key makes the upkeep throw.
+        database.execute("DELETE FROM CardBox", "INSERT INTO CardBox (Name) VALUES ('System')")
+        var ranBeforeSeeds = false
+
+        assertThrows(RuntimeException::class.java) {
+            SchemaUpkeep.runAtLaunch(database, beforeSeeds = { ranBeforeSeeds = true })
+        }
+
+        assertEquals(false, ranBeforeSeeds)
+        database.assertNothingSeeded()
+    }
+
+    @Test
+    fun aThrowFromBeforeSeedsRunsNoSeed() = PrayerDatabase(emptyFile().path).use { database ->
+        val refusal = IllegalStateException("refused")
+
+        val thrown = assertThrows(IllegalStateException::class.java) {
+            SchemaUpkeep.runAtLaunch(database, beforeSeeds = { throw refusal })
+        }
+
+        assertSame(refusal, thrown)
+        database.assertNothingSeeded()
+    }
+
+    @Test
+    fun aFailedSeedThrowsAndAFailedTagSeedRunsNoColorSeed() {
+        for ((table, tags) in listOf("PrayerTag" to emptyList(), "UserColor" to listOf("Recently Notified"))) {
+            PrayerDatabase(emptyFile().path).use { database ->
+                assertThrows(table, RuntimeException::class.java) {
+                    SchemaUpkeep.runAtLaunch(database, beforeSeeds = {
+                        database.execute(
+                            "CREATE TRIGGER fail BEFORE INSERT ON $table BEGIN SELECT RAISE(ABORT, 'refused'); END",
+                        )
+                    })
+                }
+
+                assertEquals(table, tags, database.tagNames())
+                assertEquals(table, 0L, database.colorCount())
+            }
+        }
+    }
+
+    @Test
+    fun aLoggedStepStopsTheSeedsOnlyWhenBeforeSeedsThrows() {
+        val file = legacyFile("INSERT INTO PrayerRequest (Id, PrayerFrequency, CreatedAt) VALUES (1, 0, 'abc')")
+
+        PrayerDatabase(file.path).use { database ->
+            val failures = mutableListOf<Exception>()
+
+            assertThrows(IllegalStateException::class.java) {
+                SchemaUpkeep.runAtLaunch(
+                    database,
+                    failed = { failures += it },
+                    beforeSeeds = { check(failures.isEmpty()) },
+                )
+            }
+            assertEquals(listOf<Exception>(TicksDateError.InvalidValue("CreatedAt")), failures)
+            database.assertNothingSeeded()
+
+            SchemaUpkeep.runAtLaunch(database, failed = { failures += it })
+
+            assertEquals(2, failures.size)
+            assertEquals(listOf("Recently Notified"), database.tagNames())
+            assertEquals(8L, database.colorCount())
         }
     }
 

@@ -2,6 +2,8 @@ package com.multithreadedllc.prayercards.prayerkit.data
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import java.time.LocalDateTime
 import java.util.logging.Logger
 
@@ -30,6 +32,22 @@ private val nullDefaults = listOf(
  * as the MAUI app does.
  */
 object SchemaUpkeep {
+    /**
+     * Everything a launch runs on an opened database, and a restore on its copy. [beforeSeeds] runs first
+     * because a seed can fail on a table that a skipped step left incomplete.
+     */
+    fun runAtLaunch(
+        database: PrayerDatabase,
+        failed: (Exception) -> Unit = {},
+        beforeSeeds: () -> Unit = {},
+    ) {
+        run(database, failed = failed)
+        beforeSeeds()
+        val now = LocalDateTime.now()
+        TagStore(database).seedSystemTags(now)
+        UserColorStore(database).seedDefaults(now)
+    }
+
     fun run(
         database: PrayerDatabase,
         now: LocalDateTime = LocalDateTime.now(),
