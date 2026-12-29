@@ -21,6 +21,8 @@ kotlin {
 dependencies {
     // `api`, because a record is built from a `SQLiteStatement`.
     api(libs.androidx.sqlite)
+    // `api`, because `PrayerDatabase.read` hands its caller the driver's connection.
+    api(libs.androidx.sqlite.bundled)
 
     testImplementation(libs.junit)
     testImplementation(libs.androidx.sqlite.bundled)

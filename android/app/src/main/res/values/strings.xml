@@ -3,4 +3,22 @@
     <string name="app_name">Practicing Prayer</string>
     <string name="reminder_channel_name">Prayer Reminders</string>
     <string name="reminder_channel_description">Scheduled prayer reminder notifications</string>
+    <string name="cant_open_title">Can\'t Open Your Prayers</string>
+    <string name="try_again">Try Again</string>
+    <plurals name="card_count">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <plurals name="prayer_count">
+        <item quantity="one">%d prayer</item>
+        <item quantity="other">%d prayers</item>
+    </plurals>
+    <plurals name="tag_count">
+        <item quantity="one">%d tag</item>
+        <item quantity="other">%d tags</item>
+    </plurals>
+    <plurals name="collection_count">
+        <item quantity="one">%d collection</item>
+        <item quantity="other">%d collections</item>
+    </plurals>
 </resources>
