@@ -97,7 +97,6 @@ class ConfidentialExportSplitterTests {
         val result = split(listOf(card(1, mode = CardProtectionMode.Hidden), card(2)))
 
         assertEquals(listOf(1L), result.confidentialCards.map { it.id })
-        assertEquals(listOf(2L), result.remainingCards.map { it.id })
     }
 
     @Test
@@ -111,7 +110,6 @@ class ConfidentialExportSplitterTests {
         )
 
         assertEquals(listOf(1L), result.confidentialCards.map { it.id })
-        assertEquals(listOf(2L), result.remainingCards.map { it.id })
     }
 
     @Test
@@ -119,7 +117,6 @@ class ConfidentialExportSplitterTests {
         val result = split(listOf(card(1, mode = CardProtectionMode.Hidden, boxId = 99), card(2, boxId = 99)))
 
         assertEquals(listOf(1L), result.confidentialCards.map { it.id })
-        assertEquals(listOf(2L), result.remainingCards.map { it.id })
     }
 
     @Test
@@ -133,7 +130,6 @@ class ConfidentialExportSplitterTests {
         )
 
         assertEquals(listOf(1L), result.confidentialCards.map { it.id })
-        assertEquals(listOf(2L), result.remainingCards.map { it.id })
     }
 
     @Test
@@ -159,11 +155,8 @@ class ConfidentialExportSplitterTests {
         )
 
         assertEquals(listOf(100L), result.confidentialPrayers.map { it.id })
-        assertEquals(listOf(101L), result.remainingPrayers.map { it.id })
         assertEquals(listOf(500L), result.confidentialInteractions.map { it.id })
-        assertEquals(listOf(501L), result.remainingInteractions.map { it.id })
         assertEquals(listOf(900L), result.confidentialTagJunctions.map { it.id })
-        assertEquals(listOf(901L), result.remainingTagJunctions.map { it.id })
     }
 
     @Test
@@ -176,7 +169,6 @@ class ConfidentialExportSplitterTests {
         )
 
         assertEquals(emptyList<PrayerCardTagRecord>(), result.confidentialTagJunctions)
-        assertEquals(listOf(1L, 2L), result.remainingTagJunctions.map { it.id })
     }
 
     @Test
@@ -192,7 +184,6 @@ class ConfidentialExportSplitterTests {
         assertTrue(result.confidentialPrayers.isEmpty())
         assertTrue(result.confidentialInteractions.isEmpty())
         assertTrue(result.confidentialTagJunctions.isEmpty())
-        assertEquals(1, result.remainingCards.size)
     }
 
     @Test
@@ -207,11 +198,14 @@ class ConfidentialExportSplitterTests {
         ScrubbedDatabase.write(source, destination, result)
 
         val scrubbed = Rows.read(destination)
-        assertEquals(result.remainingCards.map { it.id }, scrubbed.cards.map { it.id })
-        assertEquals(result.remainingPrayers, scrubbed.prayers)
-        assertEquals(result.remainingInteractions, scrubbed.interactions)
-        assertEquals(result.remainingTagJunctions, scrubbed.junctions)
-        assertEquals(rows.cards.size - result.confidentialCards.size, scrubbed.cards.size)
+        // Cards are compared by id, because the split saw the first card as Hidden and the file did not.
+        assertEquals(
+            rows.cards.map { it.id } - result.confidentialCards.map { it.id }.toSet(),
+            scrubbed.cards.map { it.id },
+        )
+        assertEquals(rows.prayers - result.confidentialPrayers.toSet(), scrubbed.prayers)
+        assertEquals(rows.interactions - result.confidentialInteractions.toSet(), scrubbed.interactions)
+        assertEquals(rows.junctions - result.confidentialTagJunctions.toSet(), scrubbed.junctions)
         assertArrayEquals(before, source.readBytes())
     }
 
@@ -244,8 +238,9 @@ class ConfidentialExportSplitterTests {
         }
         val rows = Rows.read(source)
         val result = rows.split(cards = rows.firstCardHidden())
-        val remaining = result.remainingCards.map { it.title } +
-            result.remainingPrayers.flatMap { listOfNotNull(it.title, it.details) }
+        val confidentialCardIds = result.confidentialCards.map { it.id }.toSet()
+        val remaining = rows.cards.filterNot { it.id in confidentialCardIds }.map { it.title } +
+            (rows.prayers - result.confidentialPrayers.toSet()).flatMap { listOfNotNull(it.title, it.details) }
         val needles = (
             result.confidentialCards.map { it.title } +
                 result.confidentialPrayers.flatMap { listOfNotNull(it.title, it.details) }
