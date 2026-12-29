@@ -110,7 +110,7 @@ final class CardEditorModel {
         guard let id = original?.id, !hasReadStoredCard else { return }
         hasReadStoredCard = true
         do {
-            guard let stored = try storedRecord(id: id) else { throw CardMutationError.cardNotFound(id) }
+            guard let stored = try database.storedCard(id: id) else { throw CardMutationError.cardNotFound(id) }
             original = stored
             originalBoxId = stored.boxId ?? 0
             originalMode = stored.protectionMode ?? .unprotected
@@ -199,13 +199,8 @@ final class CardEditorModel {
         return perform { try mutations.delete(id: original.id) }
     }
 
-    private func storedRecord(id: Int64) throws -> PrayerCardRecord? {
-        let list = try database.cardList(isSessionUnlocked: true)
-        return list.sections.lazy.compactMap({ $0.cards.first { $0.card.id == id }?.card }).first
-    }
-
     private func refreshStoredBox(id: Int64) throws {
-        guard let record = try storedRecord(id: id) else { return }
+        guard let record = try database.storedCard(id: id) else { return }
         original = record
         originalBoxId = record.boxId ?? 0
         boxId = originalBoxId

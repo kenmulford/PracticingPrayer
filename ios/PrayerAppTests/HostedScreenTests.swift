@@ -2,7 +2,6 @@ import PrayerKit
 import SwiftUI
 import Testing
 import UIKit
-import Vision
 @testable import PrayerApp
 
 /// A protected card and a plain one, each with one prayer, all under one tag.
@@ -205,14 +204,6 @@ private struct Hosted {
 
     func sheetHolds(_ text: String) -> Bool {
         sheet.map { views(UITextView.self, in: $0.view).contains { $0.text.contains(text) } } ?? false
-    }
-
-    /// The words drawn in the window.
-    func words() throws -> String {
-        let request = VNRecognizeTextRequest()
-        request.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: try #require(snapshot(window).cgImage)).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
     }
 
     func close() {
@@ -895,7 +886,9 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             try await lock(services, hosted)
 
             #expect(hosted.shownTitles.contains(title) == (title != "Collections"))
-            if title == "Collections" { #expect(try !hosted.words().contains("Quiet")) }
+            if title == "Collections" {
+                #expect(try !words(in: snapshot(hosted.window), hosted.window.bounds).contains("Quiet"))
+            }
         }
     }
 
@@ -1060,12 +1053,12 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             let hosted = try Hosted(picker, services: services, isCompact: true)
             defer { hosted.close() }
             try await hosted.settle()
-            try #require(try hosted.words().contains(protectedTitle))
+            try #require(try words(in: snapshot(hosted.window), hosted.window.bounds).contains(protectedTitle))
 
             try await lock(services, hosted)
 
-            #expect(try !hosted.words().contains(protectedTitle))
-            #expect(try hosted.words().contains(plainTitle))
+            #expect(try !words(in: snapshot(hosted.window), hosted.window.bounds).contains(protectedTitle))
+            #expect(try words(in: snapshot(hosted.window), hosted.window.bounds).contains(plainTitle))
         }
     }
 

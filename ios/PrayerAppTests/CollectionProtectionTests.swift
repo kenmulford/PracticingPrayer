@@ -261,17 +261,6 @@ private func selection(
     }
 }
 
-@MainActor
-private final class FixedAuthenticator: DeviceOwnerAuthenticating {
-    let outcome: DeviceOwnerAuthOutcome
-
-    init(_ outcome: DeviceOwnerAuthOutcome) {
-        self.outcome = outcome
-    }
-
-    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome { outcome }
-}
-
 /// Card 1 of the fixture, made Locked and listed as a locked picker lists it.
 @MainActor
 private func withMaskedCard(_ body: (PrayerDatabase, CardListItem) async throws -> Void) async throws {
@@ -297,7 +286,7 @@ private func withMaskedCard(_ body: (PrayerDatabase, CardListItem) async throws 
 @MainActor
 @Suite struct CardPickerPickTests {
     private func session(_ outcome: DeviceOwnerAuthOutcome) -> ConfidentialSession {
-        ConfidentialSession(authenticator: FixedAuthenticator(outcome), announce: { _ in })
+        ConfidentialSession(authenticator: CountingAuthenticator(outcome), announce: { _ in })
     }
 
     @Test func `A successful authentication picks the card by its real name`() async throws {
@@ -331,7 +320,7 @@ private func withMaskedCard(_ body: (PrayerDatabase, CardListItem) async throws 
             var session: ConfidentialSession?
             // The unlock announcement is the one step between the unlock and the card read.
             session = ConfidentialSession(
-                authenticator: FixedAuthenticator(.success), announce: { _ in session?.relock() })
+                authenticator: CountingAuthenticator(.success), announce: { _ in session?.relock() })
             let title = try await CardPickerView.unlockedTitle(
                 of: item, in: database, session: try #require(session))
             #expect(title == nil)

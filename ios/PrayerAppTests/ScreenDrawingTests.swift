@@ -224,6 +224,8 @@ func words(in image: UIImage, _ rect: CGRect) throws -> String {
 
 private enum RowScreen: CaseIterable { case collections, prayers, tags, tagPage }
 
+private enum ChosenRowScreen: CaseIterable { case cardPicker, moveToCollection, scopeOption }
+
 private struct Screen: View {
     let screen: RowScreen
     let tag: Int64
@@ -1523,28 +1525,34 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
-    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
-    func `A chosen row's checkmark is the accent color`(style: UIUserInterfaceStyle) async throws {
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], ChosenRowScreen.allCases)
+    fileprivate func `A chosen row's checkmark is the accent color`(
+        style: UIUserInterfaceStyle, screen: ChosenRowScreen
+    ) async throws {
         try await withLibrary { services, library in
-            let collections = CollectionProtection.listed(
-                try CollectionStore(database: services.database).collections(), isSessionUnlocked: false)
-            let option = PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false)
-            for view in [
-                AnyView(
+            let view: AnyView
+            switch screen {
+            case .cardPicker:
+                view = AnyView(
                     NavigationStack {
                         CardPickerView(
                             database: services.database, selectedCardId: library.card, onSelect: { _, _ in })
-                    }),
-                AnyView(MoveToCollectionSheet(collections: collections, currentBoxId: library.box, select: { _ in })),
-                AnyView(List { ScopeOptionRow(option: option, isSelected: true, action: {}) }),
-            ] {
-                let window = try await show(view, services, style: style)
-                defer { close(window) }
-
-                let drawn = try rowColors(in: window)
-
-                #expect(drawn.filter { $0.contains(RowColors(style).accent) }.count == 1)
+                    })
+            case .moveToCollection:
+                let collections = CollectionProtection.listed(
+                    try CollectionStore(database: services.database).collections(), isSessionUnlocked: false)
+                view = AnyView(
+                    MoveToCollectionSheet(collections: collections, currentBoxId: library.box, select: { _ in }))
+            case .scopeOption:
+                let option = PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false)
+                view = AnyView(List { ScopeOptionRow(option: option, isSelected: true, action: {}) })
             }
+            let window = try await show(view, services, style: style)
+            defer { close(window) }
+
+            let drawn = try rowColors(in: window)
+
+            #expect(drawn.filter { $0.contains(RowColors(style).accent) }.count == 1)
         }
     }
 

@@ -411,7 +411,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             .create(CardDraft(title: "Secret allScope", protectionMode: .lockedVisible), now: now)
         let prayer = try PrayerStore(database: database)
             .create(PrayerDraft(prayerCardId: card.id, title: "secret"), now: now)
-        let authenticator = CountingOwnerAuthenticator(.success)
+        let authenticator = CountingAuthenticator(.success)
         let session = ConfidentialSession(authenticator: authenticator)
         let launcher = PrayerTimeLauncher(database: database)
         #expect(ids(try await launcher.items(for: .all, session: session)).contains(prayer))
@@ -444,13 +444,13 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             id: box.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
         let launcher = PrayerTimeLauncher(database: database)
 
-        let allowing = CountingOwnerAuthenticator(.success)
+        let allowing = CountingAuthenticator(.success)
         await #expect(throws: PrayerTimeLauncherError.noActivePrayers) {
             try await launcher.items(for: .collection(box.id), session: ConfidentialSession(authenticator: allowing))
         }
         #expect(allowing.calls == 1)
 
-        let failing = CountingOwnerAuthenticator(.failed)
+        let failing = CountingAuthenticator(.failed)
         let items = try await launcher.items(for: .collection(box.id), session: ConfidentialSession(authenticator: failing))
         #expect(items.isEmpty)
         #expect(failing.calls == 1)
@@ -473,7 +473,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             .create(PrayerDraft(prayerCardId: card.id, title: "secret"), now: now)
         try collections.setProtection(
             id: box.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
-        let authenticator = CountingOwnerAuthenticator(.success)
+        let authenticator = CountingAuthenticator(.success)
         let session = ConfidentialSession(authenticator: authenticator)
         let items = try await PrayerTimeLauncher(database: database).items(for: .collection(box.id), session: session)
         #expect(ids(items) == [prayer])
@@ -488,7 +488,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             try store.markAnswered(id: done, now: now)
             let open = try cards.create(CardDraft(title: "Open allLockedAnswered"), now: now)
             let openPrayer = try store.create(PrayerDraft(prayerCardId: open.id, title: "open"), now: now)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .all, session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items).contains(openPrayer))
             #expect(authenticator.calls == 1)
@@ -504,7 +504,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
                 .create(PrayerDraft(prayerCardId: card.id, title: "hidden"), now: now)
             try collections.setProtection(
                 id: box.id, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .all, session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == ids(try launcher.items(for: .all)))
             #expect(!ids(items).contains(hidden))
@@ -522,7 +522,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let done = try store.create(PrayerDraft(prayerCardId: locked.id, title: "done", tagIds: [tag.id]), now: now)
             try store.markAnswered(id: done, now: now)
             try cards.archive(id: locked.id, now: now, ownerVerified: false)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .tags([tag.id]), session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == [openPrayer])
             #expect(authenticator.calls == 0)
@@ -535,12 +535,12 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let card = try cards.create(CardDraft(title: "Secret cardsMasked", protectionMode: .lockedVisible), now: now)
             let done = try store.create(PrayerDraft(prayerCardId: card.id, title: "done"), now: now)
             try store.markAnswered(id: done, now: now)
-            let allowing = CountingOwnerAuthenticator(.success)
+            let allowing = CountingAuthenticator(.success)
             await #expect(throws: PrayerTimeLauncherError.noActivePrayers) {
                 try await launcher.items(for: .cards([card.id]), session: ConfidentialSession(authenticator: allowing))
             }
             #expect(allowing.calls == 1)
-            let failing = CountingOwnerAuthenticator(.failed)
+            let failing = CountingAuthenticator(.failed)
             let items = try await launcher.items(for: .cards([card.id]), session: ConfidentialSession(authenticator: failing))
             #expect(items.isEmpty)
             #expect(failing.calls == 1)
@@ -552,25 +552,10 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let card = try cards.create(CardDraft(title: "Open cardsUnmasked"), now: now)
             let prayer = try PrayerStore(database: database)
                 .create(PrayerDraft(prayerCardId: card.id, title: "p"), now: now)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .cards([card.id]), session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == [prayer])
             #expect(authenticator.calls == 0)
         }
-    }
-}
-
-@MainActor
-private final class CountingOwnerAuthenticator: DeviceOwnerAuthenticating {
-    var outcome: DeviceOwnerAuthOutcome
-    private(set) var calls = 0
-
-    init(_ outcome: DeviceOwnerAuthOutcome) {
-        self.outcome = outcome
-    }
-
-    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome {
-        calls += 1
-        return outcome
     }
 }

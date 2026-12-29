@@ -15,15 +15,29 @@ struct ProtectedContent {
     }
 
     func hidesCard(_ id: Int64) -> Bool {
-        (try? database?.effectiveProtectionMode(ofCard: id)) != .unprotected
+        (try? readHidesCard(id)) ?? true
+    }
+
+    /// `hidesCard` for a caller that reports a failed read.
+    func readHidesCard(_ id: Int64) throws -> Bool {
+        try database?.effectiveProtectionMode(ofCard: id) != .unprotected
     }
 
     func hidesPrayer(_ id: Int64) -> Bool {
+        hidesAnyPrayer([id])
+    }
+
+    func hidesAnyPrayer(_ ids: [Int64]) -> Bool {
+        let visible = lockedSessionPrayerIds()
+        return ids.contains { !visible.contains($0) }
+    }
+
+    private func lockedSessionPrayerIds() -> Set<Int64> {
         let visible = database.flatMap {
             try? PrayerStore(database: $0)
                 .prayers(segment: .all, isSessionUnlocked: false, includingArchivedCards: true)
         }
-        return visible?.contains { $0.record.id == id } != true
+        return Set(visible?.map(\.record.id) ?? [])
     }
 
     func storedCollection(_ id: Int64) -> CardBoxRecord? {

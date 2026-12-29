@@ -54,6 +54,8 @@ private func withContent(_ body: (ProtectedContent, PrayerDatabase, Seeded) thro
             #expect(!content.hidesPrayer(seeded.prayer))
             #expect(content.hidesPrayer(seeded.lockedPrayer))
             #expect(content.hidesPrayer(987_654))
+            #expect(!content.hidesAnyPrayer([seeded.prayer]))
+            #expect(content.hidesAnyPrayer([seeded.prayer, seeded.lockedPrayer]))
         }
     }
 
@@ -85,6 +87,8 @@ private func withContent(_ body: (ProtectedContent, PrayerDatabase, Seeded) thro
             try database.close()
             #expect(content.hidesCard(seeded.card))
             #expect(content.hidesPrayer(seeded.prayer))
+            #expect(content.hidesAnyPrayer([seeded.prayer]))
+            #expect(throws: (any Error).self) { try content.readHidesCard(seeded.card) }
             #expect(content.hidesCollection(seeded.locked))
         }
     }
