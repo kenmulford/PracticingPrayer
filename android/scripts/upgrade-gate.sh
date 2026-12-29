@@ -2,6 +2,7 @@
 # Upgrade-in-place gate for the native Android app.
 # Builds 1.7.2 from tag v1.7.2 with the Android debug key, installs it on the pp_api36 emulator, seeds data and
 # PIN 135790 through the Appium suite, then records the journal mode, files and alarms that 1.7.2 leaves behind.
+# Then installs the native app over it and checks that the data, settings, PIN, reminders and launcher entry survive.
 # Exit 0 only when every check passes. Needs Appium at APPIUM_SERVER_URL (default http://127.0.0.1:4723).
 #   GATE_OLD_APP    a 1.7.2 APK to reuse; when the file is missing, the fresh build is copied there
 #   GATE_LOG        the run log, and the findings go to its folder; unset, a new folder is made and kept
@@ -23,6 +24,30 @@ LAUNCH_SECONDS=180
 ALARM_SECONDS=180
 # Polls in a row that must count the same alarms, because 1.7.2 schedules them one at a time.
 ALARM_STEADY_POLLS=5
+NATIVE_RECEIVER="$APP_ID/.reminders.ReminderAlarmReceiver"
+NATIVE_ALARM_SECONDS=60
+# Time for a launch to crash or to finish its rebuild.
+SETTLE_SECONDS=5
+TEST_CLASS="$APP_ID.UpgradeGateTests"
+TEST_RUNNER="$APP_ID.test/androidx.test.runner.AndroidJUnitRunner"
+# The seeded reminders, one of each kind.
+REMINDER_COUNT=5
+TABLES=(PrayerCard PrayerRequest PrayerTag CardBox)
+# The names UpgradeGateTests reads the counts of TABLES by.
+COUNT_ARGUMENTS=(cards prayers tags collections)
+REMINDER_ROWS="select Id, PrayerFrequency, CanNotify, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsAnswered from PrayerRequest where CanNotify = 1 order by Id"
+# What TestDataSeed.UpgradeGateSettings writes, as UpgradeGateChecks.swift (settingFailures) expects it: key, type, value.
+SETTINGS=(
+  "AutoModeIntervalSeconds int 45"
+  "OverdueDayThreshold int 14"
+  "DefaultNotifyHour int 7"
+  "DefaultNotifyMinute int 30"
+  "CollectionsBannerDismissed boolean true"
+  "PrayerTimeLandscape boolean false"
+  "ShareHandoffPrompted boolean true"
+  "OnboardingComplete boolean true"
+  "OnboardingStep string Complete"
+)
 
 # This Mac's SDK and JDK. A value already set wins.
 if [ -z "${ANDROID_HOME:-}" ] && [ -d "$HOME/Library/Developer/Android/sdk" ]; then
@@ -38,8 +63,23 @@ if [ -x "$HOME/.dotnet/dotnet" ]; then
 fi
 
 STEP_NUMBER=0
-step() { STEP_NUMBER=$((STEP_NUMBER + 1)); printf '\n%s step %s: %s\n' "$(date +%T)" "$STEP_NUMBER" "$1"; }
+STEP_NAME=""
+step() { STEP_NUMBER=$((STEP_NUMBER + 1)); STEP_NAME="$1"; printf '\n%s step %s: %s\n' "$(date +%T)" "$STEP_NUMBER" "$1"; }
 fail() { printf '\nupgrade-gate: %s\n' "$1" >&2; exit 1; }
+
+# A failed check is kept and the run goes on, so that one run names every failed check.
+FAILURES=()
+check_failed() { FAILURES+=("$1"); printf 'upgrade-gate: FAILED %s\n' "$1"; }
+# expect <check> <expected> <actual>
+expect() { [ "$2" = "$3" ] || check_failed "$1: expected $2, actual $3"; }
+report_failures() {
+  [ "${#FAILURES[@]}" -gt 0 ] || return 0
+  printf '\nupgrade-gate: FAIL, %s failed check(s)\n' "${#FAILURES[@]}"
+  printf '  %s\n' "${FAILURES[@]}"
+  # The list names each check, so the step the run happens to end in is not the failed one.
+  STEP_NAME=""
+  exit 1
+}
 
 [ -n "${ANDROID_HOME:-}" ] || fail "ANDROID_HOME is not set and no SDK is at $HOME/Library/Developer/Android/sdk"
 ADB="$ANDROID_HOME/platform-tools/adb"
@@ -82,6 +122,9 @@ shutdown_emulator() {
 
 cleanup() {
   local code=$?
+  if [ "$code" != 0 ] && [ -n "$STEP_NAME" ]; then
+    printf 'upgrade-gate: FAIL at step %s: %s\n' "$STEP_NUMBER" "$STEP_NAME"
+  fi
   if [ -n "$EMULATOR_PID" ]; then
     shutdown_emulator
   fi
@@ -207,6 +250,64 @@ alarms_settled() {
   [ "$STEADY_POLLS" -ge "$ALARM_STEADY_POLLS" ]
 }
 
+# alarm_list <app_alarms output> prints "trigger-time receiver" for each alarm.
+alarm_list() {
+  awk '
+    /: Alarm\{/ { fire_at = ""; if (match($0, /origWhen [0-9]+/)) fire_at = substr($0, RSTART + 9, RLENGTH - 9) }
+    /^ *tag=\*[a-z]*alarm\*:/ { sub(/^ *tag=\*[a-z]*alarm\*:/, ""); print fire_at, $0 }
+  ' "$1"
+}
+
+native_alarms() {
+  alarm_list "$1" | awk -v receiver="$NATIVE_RECEIVER" '$2 == receiver'
+}
+
+native_alarm_count() {
+  native_alarms "$1" | grep -c . || true
+}
+
+# Takes the dump and the device time it was taken at, and succeeds once the native alarms are all there.
+DUMP_TIME=""
+native_alarms_pending() {
+  DUMP_TIME="$("$ADB" shell date +%s | tr -d '\r')000"
+  app_alarms >"$GATE_DIR/alarms-after-install.txt"
+  [ "$(native_alarm_count "$GATE_DIR/alarms-after-install.txt")" = "$REMINDER_COUNT" ]
+}
+
+# setting_line <settings file> <key>
+setting_line() {
+  grep -F "name=\"$2\"" "$1" | sed 's/^ *//' || true
+}
+
+# check_settings <settings file> <when> compares the nine elements, so that a changed type fails too.
+check_settings() {
+  local setting key type value entry actual
+  for setting in "${SETTINGS[@]}"; do
+    read -r key type value <<<"$setting"
+    if [ "$type" = string ]; then
+      entry="<string name=\"$key\">$value</string>"
+    else
+      entry="<$type name=\"$key\" value=\"$value\" />"
+    fi
+    actual="$(setting_line "$1" "$key")"
+    expect "setting $key $2" "$entry" "${actual:-none}"
+  done
+}
+
+table_count() {
+  query_database "$1" "select count(*) from $2"
+}
+
+# The report's stack trace starts with the failed assertion's message, which holds each failed check of the test.
+failure_message() {
+  awk '
+    /^INSTRUMENTATION_RESULT: shortMsg=/ { sub(/^[^=]*=/, ""); print }
+    /^INSTRUMENTATION_STATUS: stack=/ && !seen { sub(/^[^=]*=/, ""); inside = seen = 1 }
+    inside && /^[[:space:]]+at / { inside = 0 }
+    inside
+  ' "$1"
+}
+
 step "check the debug key, Appium and the devices"
 [ -f "$KEYSTORE" ] || fail "the Android debug keystore is missing at $KEYSTORE"
 curl -fsS "$APPIUM_URL/status" >/dev/null || fail "Appium does not answer at $APPIUM_URL (start: appium --port 4723)"
@@ -308,18 +409,8 @@ query_database "$GATE_DIR/seeded-db" \
 REMINDERS="$(query_database "$GATE_DIR/seeded-db" "select count(*) from PrayerRequest where Title like '% UpgradeGate'")"
 [ "$REMINDERS" = 5 ] || fail "the database holds $REMINDERS of the five UpgradeGate reminder prayers"
 
-for entry in \
-  '<int name="AutoModeIntervalSeconds" value="45" />' \
-  '<int name="OverdueDayThreshold" value="14" />' \
-  '<int name="DefaultNotifyHour" value="7" />' \
-  '<int name="DefaultNotifyMinute" value="30" />' \
-  '<boolean name="CollectionsBannerDismissed" value="true" />' \
-  '<boolean name="PrayerTimeLandscape" value="false" />' \
-  '<boolean name="ShareHandoffPrompted" value="true" />' \
-  '<boolean name="OnboardingComplete" value="true" />' \
-  '<string name="OnboardingStep">Complete</string>'; do
-  grep -qF "$entry" "$GATE_DIR/settings.xml" || fail "the settings file does not hold $entry"
-done
+check_settings "$GATE_DIR/settings.xml" "after the seed"
+report_failures
 
 {
   echo "journal mode after the first launch: $FIRST_MODE"
@@ -338,4 +429,96 @@ if [ "${GATE_SEED_ONLY:-}" = 1 ]; then
   printf '\nupgrade-gate: PASS (seed only)\n'
   exit 0
 fi
-printf '\nupgrade-gate: PASS (no step follows the findings yet)\n'
+
+step "check the row counts and the reminder rows before the native install"
+COUNTS=()
+for table in "${TABLES[@]}"; do
+  count="$(table_count "$GATE_DIR/seeded-db" "$table")"
+  echo "$table: $count"
+  [ "$count" -gt 0 ] || check_failed "row count of $table before the install: expected more than 0, actual $count"
+  COUNTS+=("$count")
+done
+query_database "$GATE_DIR/seeded-db" "$REMINDER_ROWS" >"$GATE_DIR/reminder-rows.txt"
+cat "$GATE_DIR/reminder-rows.txt"
+expect "reminder rows before the install" "$REMINDER_COUNT" "$(grep -c . "$GATE_DIR/reminder-rows.txt" || true)"
+report_failures
+
+step "build the native app and its instrumented test"
+BUILD_LOG="$GATE_DIR/build-native.log"
+"$ROOT/android/gradlew" -p "$ROOT/android" :app:assembleDebug :app:assembleDebugAndroidTest >"$BUILD_LOG" 2>&1 \
+  || { tail -n 30 "$BUILD_LOG" | cut -c1-300; fail "the native build failed (log: $BUILD_LOG)"; }
+NATIVE_APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
+TEST_APK="$ROOT/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+[ -f "$NATIVE_APK" ] || fail "the native APK is not at $NATIVE_APK"
+[ -f "$TEST_APK" ] || fail "the test APK is not at $TEST_APK"
+
+# From here the app is never uninstalled, and nothing force-stops it until both alarm dumps are taken, because a
+# stopped app's alarms are cancelled.
+step "install the native app over $OLD_VERSION"
+"$ADB" install -r "$NATIVE_APK" || fail "adb install -r refused $NATIVE_APK"
+INSTALLED_AT=$SECONDS
+
+step "wait for the alarms that MY_PACKAGE_REPLACED sets, before anything starts the app"
+until native_alarms_pending; do
+  [ "$SECONDS" -lt $((INSTALLED_AT + NATIVE_ALARM_SECONDS)) ] || break
+  sleep 2
+done
+ALARM_TIMES="$(native_alarms "$GATE_DIR/alarms-after-install.txt" | awk '{ print $1 }' | sort | paste -sd, -)"
+ACTUAL_ALARMS="$(alarm_list "$GATE_DIR/alarms-after-install.txt")"
+echo "$ACTUAL_ALARMS"
+[ "$(native_alarm_count "$GATE_DIR/alarms-after-install.txt")" = "$REMINDER_COUNT" ] \
+  || check_failed "alarm check: expected $REMINDER_COUNT alarms to \
+$NATIVE_RECEIVER within ${NATIVE_ALARM_SECONDS}s of the install, one for each of the reminder prayers \
+$(cut -d '|' -f 1 "$GATE_DIR/reminder-rows.txt" | paste -sd, -), actual: ${ACTUAL_ALARMS:-none}"
+
+step "first launch through $MAIN_ACTIVITY"
+STARTED="$("$ADB" shell am start -W -n "$MAIN_ACTIVITY" 2>&1)" || fail "the first launch failed: $STARTED"
+echo "$STARTED"
+grep -q '^Status: ok' <<<"$STARTED" || fail "the first launch did not report Status: ok"
+sleep "$SETTLE_SECONDS"
+"$ADB" shell pidof "$APP_ID" >/dev/null || fail "the app's process stopped after the first launch"
+
+step "check the alarms, the data and the settings after the first launch"
+app_alarms >"$GATE_DIR/alarms-after-launch.txt"
+# The brief's "The upgrade contract" lists no 1.7.2 alarm that cannot be cancelled, so none is allowed.
+{ alarm_list "$GATE_DIR/alarms.txt"; alarm_list "$ROOT/contracts/android-upgrade/alarms.txt"; } \
+  | awk '{ print $2 }' | sort -u >"$TMP/legacy-receivers.txt"
+LEFT="$(alarm_list "$GATE_DIR/alarms-after-launch.txt" | grep -F -f "$TMP/legacy-receivers.txt" || true)"
+[ -z "$LEFT" ] || check_failed "1.7.2 alarms after the first launch: expected none, actual: $LEFT"
+
+pull_database "$GATE_DIR/launched-db"
+for i in "${!TABLES[@]}"; do
+  expect "row count of ${TABLES[$i]} after the first launch" \
+    "${COUNTS[$i]}" "$(table_count "$GATE_DIR/launched-db" "${TABLES[$i]}")"
+done
+expect "reminder rows after the first launch" \
+  "$(cat "$GATE_DIR/reminder-rows.txt")" "$(query_database "$GATE_DIR/launched-db" "$REMINDER_ROWS")"
+has_file "$SETTINGS_FILE" || fail "the settings file $SETTINGS_FILE is missing"
+pull_file "$SETTINGS_FILE" "$GATE_DIR/settings-after.xml"
+check_settings "$GATE_DIR/settings-after.xml" "after the first launch"
+
+step "run $TEST_CLASS"
+"$ADB" install -r -t "$TEST_APK" || fail "adb install -r refused $TEST_APK"
+# adb drops an empty argument, so a missing alarm list is passed as a word.
+TEST_ARGUMENTS=(-e upgradeGate true -e class "$TEST_CLASS" -e dumpTime "$DUMP_TIME" -e alarmTimes "${ALARM_TIMES:-none}")
+for i in "${!TABLES[@]}"; do
+  TEST_ARGUMENTS+=(-e "${COUNT_ARGUMENTS[$i]}" "${COUNTS[$i]}")
+done
+for setting in "${SETTINGS[@]}"; do
+  read -r key type value <<<"$setting"
+  TEST_ARGUMENTS+=(-e "$key" "$value")
+done
+REPORT="$GATE_DIR/instrumentation.txt"
+"$ADB" shell am instrument -w -r "${TEST_ARGUMENTS[@]}" "$TEST_RUNNER" 2>&1 | tr -d '\r' >"$REPORT" \
+  || check_failed "am instrument: expected exit 0, actual a failure"
+cat "$REPORT"
+# A crash, a failure, a skip and a run of no test all leave am with exit 0, so the report decides.
+if ! grep -qx 'INSTRUMENTATION_CODE: -1' "$REPORT" \
+  || ! grep -qx 'INSTRUMENTATION_STATUS_CODE: 0' "$REPORT" \
+  || grep -q -e '^INSTRUMENTATION_STATUS_CODE: -' -e '^INSTRUMENTATION_RESULT: shortMsg=' "$REPORT"; then
+  MESSAGE="$(failure_message "$REPORT")"
+  check_failed "$TEST_CLASS: expected it to run and pass, actual: ${MESSAGE:-it did not, see $REPORT}"
+fi
+
+report_failures
+printf '\nupgrade-gate: PASS\n'
