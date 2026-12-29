@@ -24,6 +24,7 @@ Release notes for Practicing Prayer, newest first.
 - #758 Show archived cards' prayers only in Archived Cards, and stop their reminders
 - #759 Merge several cards into one
 - #766 Draw the "I Prayed" checkbox as praying hands
+- #771 Stop iOS from keeping or reviving a PIN lockout that is over
 
 ## v2.0.0 - Native iPhone and iPad app
 
