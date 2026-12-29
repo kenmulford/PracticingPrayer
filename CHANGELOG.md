@@ -2,6 +2,22 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Spike: upgrade in place
+
+- #604 Create the `android/` Gradle project with the `prayerkit` and `app` modules and their test scripts
+- #605 Run the Android tests in CI and in `scripts/unit-tests.sh`, and name the native Android app in `CLAUDE.md`
+- #606 Seed a real 1.7.2 install from `upgrade-gate.sh` and record what it leaves behind
+- #607 Open the 1.7.2 database in place and show its row counts on one plain screen
+- #608 Port `TicksDate` and `PrayerRequestRecord` so 1.7.2 dates and reminder fields read exactly
+- #609 Port `ReminderTrigger` to compute each reminder's next fire time
+- #610 Read the 1.7.2 settings file through `AppPreferences`
+- #611 Read the PIN record 1.7.2 stored and verify a PIN against it
+- #612 Keep 1.7.2's launcher entry, intent filters, permissions and notification channel
+- #613 Port the `ReminderScheduler` planning that decides which alarms should be pending
+- #614 Rebuild alarms on launch and after the update, and clear 1.7.2's leftovers
+- #615 Install the native app over 1.7.2 in `upgrade-gate.sh` and assert that nothing is lost
+- #616 List what 1.6.0 to 1.7.1 stored differently from 1.7.2 and test each difference
+
 ## v2.0.0 - Native iPhone and iPad app
 
 **Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over the previous version and keeps the person's data. Android stays on the .NET MAUI app.
