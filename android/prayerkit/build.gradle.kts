@@ -23,9 +23,9 @@ dependencies {
     api(libs.androidx.sqlite)
     // `api`, because `PrayerDatabase.read` hands its caller the driver's connection.
     api(libs.androidx.sqlite.bundled)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.serialization.json)
 }
 
 // The tests read the shared fixtures, so a changed fixture must run them again.
