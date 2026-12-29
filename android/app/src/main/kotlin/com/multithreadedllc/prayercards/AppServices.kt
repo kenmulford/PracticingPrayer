@@ -46,7 +46,7 @@ class AppServices(
     private val center = reminderCenter { checkNotNull(database).prayerIds() }
 
     private val reconciler = ReminderReconciler {
-        ReminderScheduler(checkNotNull(database), preferences, center) { Log.e("Reminders", it) }
+        ReminderScheduler(checkNotNull(database), preferences, center)
     }
 
     @Synchronized

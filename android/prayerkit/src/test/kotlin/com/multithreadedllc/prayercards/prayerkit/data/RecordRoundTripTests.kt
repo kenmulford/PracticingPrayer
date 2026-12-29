@@ -7,6 +7,8 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -25,18 +27,8 @@ private val otherColumns = listOf(
     "NotifyHour", "NotifyMinute", "NotifyDayOfWeek", "NotifyDayOfMonth", "IsImported",
 )
 
-// Gradle runs a module's tests from the module's directory.
-private fun contractDb(file: String) = File("../../contracts/db", file)
-
-private fun <T> withCopy(file: String, body: (SQLiteConnection, File) -> T): T {
-    val copy = File.createTempFile("pk_records_", ".db")
-    try {
-        contractDb(file).copyTo(copy, overwrite = true)
-        return BundledSQLiteDriver().open(copy.path).use { body(it, copy) }
-    } finally {
-        listOf("", "-journal", "-wal", "-shm").forEach { File(copy.path + it).delete() }
-    }
-}
+private fun <T> withCopy(file: String, body: (SQLiteConnection, File) -> T): T =
+    withContractCopy(file) { copy -> BundledSQLiteDriver().open(copy.path).use { body(it, copy) } }
 
 private fun <T> SQLiteConnection.rows(read: (SQLiteStatement) -> T): List<T> =
     prepare("SELECT * FROM $TABLE ORDER BY Id").use { statement ->

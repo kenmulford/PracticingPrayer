@@ -2,12 +2,14 @@ package com.multithreadedllc.prayercards.prayerkit.reminders
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.MapStore
+import com.multithreadedllc.prayercards.prayerkit.contractDb
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
+import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.Modifier
@@ -20,9 +22,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 private const val FRESH = "fresh-install.db"
 private const val LONG_UPGRADED = "long-upgraded.db"
@@ -39,21 +39,6 @@ private fun instant(local: LocalDateTime): Instant = local.atZone(zone).toInstan
 private val noon = instant(date(2025, 3, 1, 12))
 
 private fun request(prayerId: Long, fireAt: LocalDateTime) = ReminderRequest(prayerId, instant(fireAt))
-
-// Gradle runs a module's tests from the module's directory.
-private fun contractDb(file: String) = File("../../contracts/db", file)
-
-private class MapStore : KeyValueStore {
-    val values = mutableMapOf<String, Any>()
-    val writtenKeys = mutableListOf<String>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-        writtenKeys += key
-    }
-}
 
 private class FakeReminderCenter : ReminderCenter {
     val calls = mutableListOf<String>()
@@ -132,12 +117,7 @@ private class Rig(val file: File, val database: PrayerDatabase) {
 }
 
 class ReminderSchedulerTests {
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    private fun withCopy(file: String, body: Rig.() -> Unit) {
-        val copy = folder.newFile()
-        contractDb(file).copyTo(copy, overwrite = true)
+    private fun withCopy(file: String, body: Rig.() -> Unit) = withContractCopy(file) { copy ->
         PrayerDatabase(copy.path).use { Rig(copy, it).body() }
     }
 
@@ -394,7 +374,7 @@ class ReminderSchedulerTests {
     @Test
     fun aFailedDatabaseReadThrowsBeforeAnyNativeRequestChanges() {
         val damage = listOf(
-            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 1",
+            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
             "ALTER TABLE PrayerCard RENAME COLUMN BoxId TO Renamed",
         )
         for (sql in damage) {
@@ -411,6 +391,37 @@ class ReminderSchedulerTests {
                 assertEquals(sql, listOf(ReminderRequest(99, noon)), center.pending)
             }
         }
+    }
+
+    // 1.6.0 to 1.6.2 made no NotifyDate column.
+    @Test
+    fun aDatabaseWithoutNotifyDateStillPlansItsReminders() = withCopy(LONG_UPGRADED) {
+        execute("ALTER TABLE PrayerRequest DROP COLUMN NotifyDate")
+        reconcile()
+        assertEquals(listOf(request(7, date(2025, 4, 1, 9))), center.pending)
+    }
+
+    @Test
+    fun anUnreadableAnsweredOrSilencedPrayerDoesNotStopTheOthers() {
+        for (setup in listOf("IsAnswered = 1", "CanNotify = 0")) {
+            withCopy(FRESH) {
+                val unreadable = insertPrayer()
+                val other = insertPrayer()
+                execute("UPDATE PrayerRequest SET $setup, PrayerFrequency = 9 WHERE Id = $unreadable")
+                reconcile()
+                assertEquals(setup, listOf(other), center.pending.map { it.prayerId })
+            }
+        }
+    }
+
+    @Test
+    fun aFailedFirstReadLeavesTheLegacyRemindersForTheNextRebuild() = withCopy(LONG_UPGRADED) {
+        center.legacy += "legacy"
+        execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
+        assertThrows(RecordDecodingError::class.java) { reconcile() }
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(setOf("legacy"), center.legacy)
+        assertEquals(false, preferences.nativeRemindersMigrated)
     }
 
     @Test

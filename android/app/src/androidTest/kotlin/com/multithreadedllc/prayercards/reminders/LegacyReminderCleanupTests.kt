@@ -1,15 +1,11 @@
 package com.multithreadedllc.prayercards.reminders
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,20 +16,12 @@ import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
-/** The receiver 1.7.2's alarms name, as the plugin declared it. */
-private const val PLUGIN_RECEIVER = "plugin.LocalNotification.ScheduledAlarmReceiver"
-
-/** Every notification ID in the lists of `plugin-preferences.xml`. */
-private val FIXTURE_IDS = listOf(28, 29, 30, 32) + (1_003_101..1_003_111)
-
 @RunWith(AndroidJUnit4::class)
 class LegacyReminderCleanupTests {
     @get:Rule
     val testName = TestName()
 
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val context = instrumentation.targetContext
-    private val alarmManager = context.getSystemService(AlarmManager::class.java)
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val armed = mutableListOf<Int>()
     private val storeNames = mutableListOf<String>()
 
@@ -43,44 +31,15 @@ class LegacyReminderCleanupTests {
             storeNames += it
         }
 
-    private fun storeFile(name: String) = File(context.dataDir, "shared_prefs/$name.xml")
-
     private fun store(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
-    private fun asset(name: String): ByteArray = instrumentation.context.assets.open(name).use { it.readBytes() }
-
     /** A copy of the plugin file 1.7.2 left, under a name of this test's own. */
-    private fun fixtureStore(): String {
-        val name = storeName()
-        val file = storeFile(name)
-        file.parentFile!!.mkdirs()
-        file.writeBytes(asset("plugin-preferences.xml"))
-        return name
-    }
+    private fun fixtureStore(): String = storeName().also { copyPluginStore("plugin-preferences.xml", it) }
 
-    private fun legacyIntent() = Intent().setClassName(context.packageName, PLUGIN_RECEIVER)
-
-    /** As the plugin made its alarms, which set `FLAG_IMMUTABLE` only from API 31. */
     private fun arm(vararg ids: Int) {
-        val immutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_IMMUTABLE else 0
-        for (id in ids) {
-            armed += id
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + 86_400_000,
-                PendingIntent.getBroadcast(
-                    context,
-                    id,
-                    legacyIntent().putExtra("ReturnRequestActionId", 0),
-                    PendingIntent.FLAG_UPDATE_CURRENT or immutable,
-                ),
-            )
-        }
-        assertTrue("alarms were not armed", pendingAlarms(PLUGIN_RECEIVER).size >= ids.size)
+        armed += ids.toList()
+        armLegacyAlarms(ids.toList())
     }
-
-    private fun pending(id: Int): PendingIntent? =
-        PendingIntent.getBroadcast(context, id, legacyIntent(), legacyAlarmFlags(Build.VERSION.SDK_INT))
 
     private fun cleanup(store: String, vararg prayerIds: Long, cancelUnknownAlarms: Boolean = false) =
         LegacyReminderCleanup(context, { prayerIds.toList() }, store, cancelUnknownAlarms)
@@ -92,19 +51,14 @@ class LegacyReminderCleanupTests {
 
     @After
     fun removeTheAlarmsAndTheStores() {
-        for (id in armed) {
-            pending(id)?.let {
-                alarmManager.cancel(it)
-                it.cancel()
-            }
-        }
+        cancelLegacyAlarms(armed)
         storeNames.forEach { context.deleteSharedPreferences(it) }
     }
 
     @Test
     fun theCleanupNamesTheReceiverTheAlarmFixtureRecords() {
         val receivers = Regex("""tag=\*walarm\*:(\S+)""")
-            .findAll(asset("alarms.txt").decodeToString())
+            .findAll(testAsset("alarms.txt").decodeToString())
             .map { it.groupValues[1] }
             .toSet()
 
@@ -124,7 +78,7 @@ class LegacyReminderCleanupTests {
 
         cleanup(name, 910_100).run()
 
-        assertEquals(emptyList<Int>(), (stored + ofTheDatabase).filter { pending(it) != null })
+        assertEquals(emptyList<Int>(), (stored + ofTheDatabase).filter { pendingLegacyAlarm(it) != null })
         assertEquals(1, pendingAlarms(PLUGIN_RECEIVER).size)
         assertListsAreRemoved(name)
     }
@@ -148,7 +102,7 @@ class LegacyReminderCleanupTests {
         cleanup(name, 910_200).run()
 
         assertEquals(emptyList<PendingAlarm>(), pendingAlarms(PLUGIN_RECEIVER))
-        assertFalse(storeFile(name).exists())
+        assertFalse(preferencesFile(name).exists())
     }
 
     @Test

@@ -19,11 +19,11 @@ class ReminderScheduler(
     private val log: (String) -> Unit = ::logError,
 ) {
     fun reconcile(now: Instant) {
-        // Before the AllowNotifications check, so that no 1.7.2 leftover survives the first launch.
-        if (!preferences.nativeRemindersMigrated) clearLegacyRequests()
-
-        // The whole plan first, so that a failed read leaves the pending alarms as they were.
+        // The whole plan first, so that a failed read leaves every pending alarm, 1.7.2's
+        // included, and the next rebuild starts again.
         val requests = pendingRequests(now)
+        // Also with AllowNotifications off, so that no 1.7.2 leftover survives that rebuild.
+        if (!preferences.nativeRemindersMigrated) clearLegacyRequests()
         center.removeAllPendingRequests()
         for (request in requests) {
             try {
@@ -56,8 +56,14 @@ class ReminderScheduler(
     private fun notifyingPrayers(): List<PrayerRequestRecord> {
         val archivedBoxId = preferences.archivedFolderId
         return database.read { connection ->
+            // Filtered here, so that a row no alarm needs is never decoded and cannot stop the plan.
+            // 1.6.0 to 1.6.2 made no NotifyDate column: a record reads the first column of a name,
+            // so the appended NULL counts only where `*` holds none.
             val records = connection
-                .prepare("SELECT * FROM ${PrayerRequestRecord.databaseTableName}")
+                .prepare(
+                    "SELECT *, NULL AS NotifyDate FROM ${PrayerRequestRecord.databaseTableName} " +
+                        "WHERE CanNotify != 0 AND IFNULL(IsAnswered, 0) = 0",
+                )
                 .use { row -> buildList { while (row.step()) add(PrayerRequestRecord(row)) } }
             // Named by the archived cards, so that a prayer whose card row is missing still counts.
             val archivedCardIds = if (archivedBoxId == 0) {
@@ -68,7 +74,7 @@ class ReminderScheduler(
                     buildSet { while (row.step()) add(row.getLong(0)) }
                 }
             }
-            records.filter { it.canNotify && !it.isAnswered && it.prayerCardId !in archivedCardIds }
+            records.filter { it.prayerCardId !in archivedCardIds }
         }
     }
 

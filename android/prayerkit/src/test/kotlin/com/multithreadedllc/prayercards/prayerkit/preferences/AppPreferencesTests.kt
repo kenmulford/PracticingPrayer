@@ -1,26 +1,11 @@
 package com.multithreadedllc.prayercards.prayerkit.preferences
 
+import com.multithreadedllc.prayercards.prayerkit.MapStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AppPreferencesTests {
-    private class MapStore : KeyValueStore {
-        val values = mutableMapOf<String, Any>()
-        val readKeys = mutableSetOf<String>()
-        val writtenKeys = mutableSetOf<String>()
-
-        override fun get(key: String): Any? {
-            readKeys += key
-            return values[key]
-        }
-
-        override fun putBoolean(key: String, value: Boolean) {
-            writtenKeys += key
-            values[key] = value
-        }
-    }
-
     private fun withStore(body: (MapStore, AppPreferences) -> Unit) {
         val store = MapStore()
         body(store, AppPreferences(store))
@@ -179,7 +164,7 @@ class AppPreferencesTests {
             assertEquals(3, p.archivedFolderId)
             assertEquals("4,5", p.expandedSectionIds)
             readEveryKey(p)
-            assertEquals(emptySet<String>(), d.writtenKeys)
+            assertEquals(emptyList<String>(), d.writtenKeys)
             assertEquals(stored, d.values)
         }
     }
