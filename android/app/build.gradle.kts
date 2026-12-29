@@ -1,0 +1,69 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+/** The trimmed output of a git command, or null when git is missing or fails. */
+fun git(vararg args: String): String? = runCatching {
+    val run = providers.exec {
+        workingDir = rootDir
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }
+    run.standardOutput.asText.get().trim().takeIf { run.result.get().exitValue == 0 }
+}.getOrNull()
+
+// A shallow clone counts only the commits it fetched, which would give a version code Play
+// refuses, so there is no fallback and no override.
+fun commitCount(): Int =
+    git("rev-parse", "--is-shallow-repository")
+        ?.takeIf { it == "false" }
+        ?.let { git("rev-list", "--count", "HEAD")?.toIntOrNull() }
+        ?: throw GradleException(
+            "Cannot compute the version code: this is a shallow clone, or git failed. " +
+                "Run 'git fetch --unshallow' in a full clone of the repository."
+        )
+
+android {
+    namespace = "com.multithreadedllc.prayercards"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.multithreadedllc.prayercards"
+        minSdk = 24
+        targetSdk = 36
+        // The offset keeps the code above every MAUI build's, which was the bare commit count.
+        versionCode = 2_000_000 + commitCount()
+        versionName = "2.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+}
+
+dependencies {
+    implementation(project(":prayerkit"))
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.activity.compose)
+
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+
+    testImplementation(libs.junit)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+}
