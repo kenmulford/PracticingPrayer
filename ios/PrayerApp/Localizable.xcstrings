@@ -1,9 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "" : {
-
-    },
     "… and %lld more prayers" : {
       "localizations" : {
         "en" : {
@@ -26,6 +23,9 @@
         }
       }
     },
+    "%@ · %lld" : {
+
+    },
     "%@ %lld of %lld" : {
 
     },
@@ -35,16 +35,7 @@
     "%@ marked as answered" : {
 
     },
-    "%@ · %lld" : {
-
-    },
     "%@, locked" : {
-
-    },
-    "%lld Answered" : {
-
-    },
-    "%lld Selected" : {
 
     },
     "%lld active prayers" : {
@@ -68,6 +59,9 @@
           }
         }
       }
+    },
+    "%lld Answered" : {
+
     },
     "%lld cards" : {
       "localizations" : {
@@ -104,6 +98,9 @@
 
     },
     "%lld selected" : {
+
+    },
+    "%lld Selected" : {
 
     },
     "%lld times since %@" : {
@@ -148,6 +145,12 @@
     "Add %@" : {
 
     },
+    "Add a Prayer" : {
+
+    },
+    "Add a prayer to this card." : {
+
+    },
     "Add Card" : {
 
     },
@@ -158,12 +161,6 @@
 
     },
     "Add To" : {
-
-    },
-    "Add a Prayer" : {
-
-    },
-    "Add a prayer to this card." : {
 
     },
     "Add your first prayer to this card." : {
@@ -184,16 +181,13 @@
     "Allow Notifications" : {
 
     },
-    "Already on This Card (%lld)" : {
-
-    },
     "Already on this card" : {
 
     },
-    "Answered" : {
+    "Already on This Card (%lld)" : {
 
     },
-    "Answered, %@" : {
+    "Answered" : {
 
     },
     "Answered %@" : {
@@ -203,6 +197,9 @@
 
     },
     "Answered on This Day" : {
+
+    },
+    "Answered, %@" : {
 
     },
     "Anyone using this iPad can see this card." : {
@@ -332,13 +329,13 @@
     "Card %lld of %lld. %@. %lld of %lld" : {
 
     },
-    "Card Title" : {
-
-    },
     "Card favorited" : {
 
     },
     "Card saved" : {
+
+    },
+    "Card Title" : {
 
     },
     "Card unfavorited" : {
@@ -360,6 +357,9 @@
 
     },
     "Check the spelling or try a new search." : {
+
+    },
+    "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode." : {
 
     },
     "Choose Cards" : {
@@ -413,6 +413,9 @@
     "Continue Without Recording" : {
 
     },
+    "Couldn't create the tag." : {
+
+    },
     "Couldn't Delete" : {
 
     },
@@ -422,10 +425,16 @@
     "Couldn't Mark Answered" : {
 
     },
+    "Couldn't reach Practicing Prayer's storage. Reinstall the app to fix sharing." : {
+
+    },
     "Couldn't Record Prayer" : {
 
     },
     "Couldn't Save" : {
+
+    },
+    "Couldn't save the prayer right now. Try again." : {
 
     },
     "Couldn't Share" : {
@@ -443,25 +452,16 @@
     "Couldn't Update Prayer" : {
 
     },
-    "Couldn't create the tag." : {
-
-    },
-    "Couldn't reach Practicing Prayer's storage. Reinstall the app to fix sharing." : {
-
-    },
-    "Couldn't save the prayer right now. Try again." : {
-
-    },
     "Couldn't verify PIN. Try again." : {
+
+    },
+    "Create “%@”" : {
 
     },
     "Create %@" : {
 
     },
     "Create Your First Prayer Card" : {
-
-    },
-    "Create “%@”" : {
 
     },
     "Created tag %@" : {
@@ -495,6 +495,15 @@
 
     },
     "Delete" : {
+
+    },
+    "Delete “%@” and its %lld prayers?" : {
+
+    },
+    "Delete “%@” and its 1 prayer?" : {
+
+    },
+    "Delete “%@”?" : {
 
     },
     "Delete %lld Cards?" : {
@@ -540,22 +549,13 @@
     "Delete Prayer" : {
 
     },
-    "Delete Tag" : {
-
-    },
     "Delete protected collection" : {
 
     },
+    "Delete Tag" : {
+
+    },
     "Delete…" : {
-
-    },
-    "Delete “%@” and its %lld prayers?" : {
-
-    },
-    "Delete “%@” and its 1 prayer?" : {
-
-    },
-    "Delete “%@”?" : {
 
     },
     "Deleted %lld cards" : {
@@ -844,10 +844,10 @@
     "New Prayer" : {
 
     },
-    "New Tag" : {
+    "New reminders start at this time." : {
 
     },
-    "New reminders start at this time." : {
+    "New Tag" : {
 
     },
     "Next" : {
@@ -856,16 +856,19 @@
     "No Active Cards" : {
 
     },
-    "No Active Prayers" : {
+    "No active prayers" : {
 
     },
-    "No active prayers" : {
+    "No Active Prayers" : {
 
     },
     "No Answered Prayers" : {
 
     },
     "No Cards" : {
+
+    },
+    "No cards have a prayer with the selected tags." : {
 
     },
     "No Collections" : {
@@ -907,9 +910,6 @@
     "No Unanswered Prayers" : {
 
     },
-    "No cards have a prayer with the selected tags." : {
-
-    },
     "None" : {
 
     },
@@ -925,10 +925,10 @@
     "Notifications are turned off in Settings." : {
 
     },
-    "OK" : {
+    "Off" : {
 
     },
-    "Off" : {
+    "OK" : {
 
     },
     "On" : {
@@ -943,9 +943,6 @@
     "Once on %@ at %@" : {
 
     },
-    "Open Settings" : {
-
-    },
     "Open a card and tap \"New Prayer\". Enter a \"Title\" and any \"Details\", then tap the checkmark, \"Save\". Tap \"Save and Add Another\" to save it and add another prayer to the same card." : {
 
     },
@@ -955,16 +952,10 @@
     "Open protected collection" : {
 
     },
+    "Open Settings" : {
+
+    },
     "Orange" : {
-
-    },
-    "PIN" : {
-
-    },
-    "PINs don't match." : {
-
-    },
-    "Choose a 6-digit PIN. It opens your protected cards when this device has no passcode." : {
 
     },
     "Passphrase" : {
@@ -982,7 +973,13 @@
     "Pick a future date and time for this reminder." : {
 
     },
+    "PIN" : {
+
+    },
     "Pink" : {
+
+    },
+    "PINs don't match." : {
 
     },
     "Practicing Prayer" : {
@@ -1006,12 +1003,6 @@
     "Prayer %lld" : {
 
     },
-    "Prayer Not Found" : {
-
-    },
-    "Prayer Time" : {
-
-    },
     "Prayer deleted" : {
 
     },
@@ -1019,6 +1010,9 @@
 
     },
     "Prayer marked as answered" : {
+
+    },
+    "Prayer Not Found" : {
 
     },
     "Prayer saved" : {
@@ -1031,6 +1025,9 @@
 
     },
     "Prayer session complete" : {
+
+    },
+    "Prayer Time" : {
 
     },
     "Prayers" : {
@@ -1138,16 +1135,10 @@
     "Search Cards" : {
 
     },
-    "Search Prayers" : {
-
-    },
     "Search or Create Tags" : {
 
     },
-    "Select Card" : {
-
-    },
-    "Select Cards" : {
+    "Search Prayers" : {
 
     },
     "Select a Collection" : {
@@ -1160,6 +1151,12 @@
 
     },
     "Select a Tag" : {
+
+    },
+    "Select Card" : {
+
+    },
+    "Select Cards" : {
 
     },
     "Selection cancelled" : {
