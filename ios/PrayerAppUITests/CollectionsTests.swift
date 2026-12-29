@@ -143,9 +143,7 @@ final class CollectionsTests: XCTestCase {
         XCTAssertTrue(unassign.waitForExistence(timeout: 10))
         unassign.tap()
         // A hidden Collections column passes the absence check by itself, so the column is brought up first.
-        let archived = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH 'Archived'"))
-            .firstMatch
+        let archived = app.collectionRow("Archived")
         app.showCollections(for: archived)
         XCTAssertTrue(archived.exists, "Archived row missing")
         XCTAssertTrue(row.waitForNonExistence(timeout: 10))

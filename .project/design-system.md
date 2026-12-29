@@ -65,7 +65,7 @@ One shared card view draws every card on Home, in Cards and in Prayer Time, so a
 
 **Plain screens.** Collections, Prayers, Tags, Settings and every edit screen use the system's rows on the page color, because they are lists and forms and not cards.
 
-**Symbols.** The custom praying hands symbol marks only actions that start prayer: Prayer Time and Pray. `hands.and.sparkles` is hand washing and is not used. The Prayers tab is `list.bullet`. On Home, It's Been a While is `clock`, Unanswered is `circle`, Active Cards is `rectangle.stack` and Answered on This Day is `checkmark.circle`.
+**Symbols.** The custom praying hands symbol marks actions that start prayer (Prayer Time and Pray) and the "I Prayed" checkbox, and nothing else. `hands.and.sparkles` is hand washing and is not used. The Prayers tab is `list.bullet`. On Home, It's Been a While is `clock`, Unanswered is `circle`, Active Cards is `rectangle.stack` and Answered on This Day is `checkmark.circle`.
 
 **Sheets.** The system X (`Button(role: .close)`) and checkmark (`Button(role: .confirm)`).
 

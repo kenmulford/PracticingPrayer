@@ -228,7 +228,8 @@ struct TagPrayersView<Route: Hashable>: View {
     private func reload() {
         load = Result {
             try store.prayers(
-                segment: segment, search: searchText, tagIds: [tagId], isSessionUnlocked: isSessionUnlocked)
+                segment: segment, search: searchText, tagIds: [tagId], isSessionUnlocked: isSessionUnlocked,
+                includingArchivedCards: false)
         }
     }
 

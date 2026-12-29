@@ -133,9 +133,7 @@ final class QuickAddModel {
     func clearProtectedPick() {
         guard !targetsSystemCard, let cardId = pickedCardId else { return }
         do {
-            let card = try database.cardList(isSessionUnlocked: false).sections.flatMap(\.cards)
-                .first { $0.card.id == cardId }
-            if card?.isMasked == false { return }
+            if try !ProtectedContent(database: database).readHidesCard(cardId) { return }
         } catch {
             cardErrorMessage = error.localizedDescription
         }

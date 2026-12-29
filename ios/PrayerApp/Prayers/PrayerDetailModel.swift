@@ -48,7 +48,8 @@ final class PrayerDetailModel {
     func load() {
         do {
             let id = prayerId
-            let items = try store.prayers(segment: .all, isSessionUnlocked: isSessionUnlocked())
+            let items = try store.prayers(
+                segment: .all, isSessionUnlocked: isSessionUnlocked(), includingArchivedCards: true)
             guard let item = items.first(where: { $0.record.id == id }) else {
                 prayer = nil
                 phase = .notFound

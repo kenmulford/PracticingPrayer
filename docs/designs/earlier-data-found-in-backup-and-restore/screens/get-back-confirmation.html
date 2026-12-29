@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>get-back-confirmation</title>
+<style>
+:root{color-scheme:light dark;--page:#EBE4D3;--paper:#FFFDF5;--under:#F6F0DF;--red:#CF5A52;--border:#CFC5AC;--accent:#5A6E4B;--on:#FFFFFF;--soft:#5F5A4C;--ink:#000000}
+@media (prefers-color-scheme: dark){:root{--page:#12110B;--paper:#322C1F;--under:#3D3626;--red:#E58279;--border:#5A5140;--accent:#9DB58A;--on:#000000;--soft:#C4BCA8;--ink:#FFFFFF}}
+.light{color-scheme:light;--page:#EBE4D3;--paper:#FFFDF5;--under:#F6F0DF;--red:#CF5A52;--border:#CFC5AC;--accent:#5A6E4B;--on:#FFFFFF;--soft:#5F5A4C;--ink:#000000}
+.dark{color-scheme:dark;--page:#12110B;--paper:#322C1F;--under:#3D3626;--red:#E58279;--border:#5A5140;--accent:#9DB58A;--on:#000000;--soft:#C4BCA8;--ink:#FFFFFF}
+*{box-sizing:border-box;margin:0;padding:0}
+body{padding:24px;font:17px/1.3 -apple-system,system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+h1{font-size:20px;line-height:25px;margin-bottom:16px}
+h2{display:inline-block;font-size:15px;line-height:20px;border:1px dashed currentColor;border-radius:8px;padding:4px 10px;margin-bottom:12px}
+section{margin-bottom:32px}
+.set{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+figure{max-width:100%;overflow-x:auto}
+figcaption{display:inline-block;font-size:13px;line-height:18px;border:1px dashed currentColor;border-radius:8px;padding:4px 10px;margin-top:8px}
+.note{display:block;max-width:720px;font-size:13px;line-height:18px;border:1px dashed currentColor;border-radius:8px;padding:8px 12px;margin-top:16px}
+
+.f{box-sizing:content-box;position:relative;overflow:hidden;background:var(--page);color:var(--ink);border:1px solid var(--border);border-radius:40px}
+.phone{width:440px;height:956px}
+.pad{width:1376px;height:1032px;border-radius:24px}
+.duo{width:951px;height:669px;border-radius:32px}
+.dimmed{filter:brightness(.6)}
+
+/* The Backup & Restore page, as screens/backup-and-restore.html draws it */
+.page{position:absolute;inset:0;background:var(--page);color:var(--ink);display:flex;flex-direction:column;overflow-wrap:break-word}
+.scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+.form{width:100%;max-width:700px;margin:0 auto;padding:0 16px 24px}
+.hdr{font-size:17px;line-height:1.3;font-weight:600;color:var(--soft);margin:18px 16px 8px}
+.group{background:var(--paper);border-radius:8px}
+.row{display:flex;align-items:center;min-height:52px;padding:4px 16px}
+.kept{padding:12px 16px 4px}
+.kept + .kept{border-top:1px solid var(--border)}
+.date{font-size:17px}
+.counts{font-size:15px;color:var(--soft);margin-top:2px}
+.ftr{font-size:13px;color:var(--soft);margin:8px 16px 0}
+.page button{appearance:none;-webkit-appearance:none;background:none;border:0;font:inherit;color:var(--accent);text-align:left;min-height:44px;min-width:44px;display:inline-flex;align-items:center;gap:10px}
+.page button.destructive{color:var(--red)}
+.page button .ico{width:1.2em;height:1.2em;flex:none}
+
+.status{flex:none;height:62px}
+.nav{position:relative;flex:none;height:52px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600}
+.back{position:absolute;left:16px;top:4px;width:44px;height:44px;border-radius:50%;background:var(--paper);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.tabbar{flex:none;display:flex;justify-content:space-around;align-items:center;height:62px;margin:0 20px 20px;border-radius:31px;background:var(--paper);border:1px solid var(--border)}
+.tab{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;font-weight:600;min-width:56px}
+.tab svg{width:24px;height:24px}
+.tab.on{color:var(--accent)}
+.toptabs{flex:none;align-self:center;display:flex;align-items:center;gap:4px;height:44px;padding:0 6px;border-radius:22px;background:var(--paper);border:1px solid var(--border);font-size:15px;font-weight:600}
+.toptabs span{padding:6px 14px;border-radius:16px;display:flex;align-items:center}
+.toptabs .on{color:var(--accent);border:1px solid var(--accent)}
+.toptabs svg{width:20px;height:20px}
+
+.cols{flex:1;min-height:0;display:flex}
+.col{width:475.5px;display:flex;flex-direction:column;min-height:0;padding-top:20px}
+.col.lead{padding-right:4px}
+.col.trail{padding-left:4px;padding-right:76px}
+.large{flex:none;font-size:34px;font-weight:700;padding:8px 16px 4px;min-height:52px}
+.list{padding:0 20px 24px 16px}
+.list .group{margin-top:20px}
+.srow{display:flex;align-items:center;gap:12px;min-height:52px;padding:4px 16px;border-radius:8px}
+.srow + .srow{border-top:1px solid var(--border)}
+.srow.chosen{border:2px solid var(--accent)}
+.tile{width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--on);display:flex;align-items:center;justify-content:center;flex:none;font-weight:700;font-size:15px}
+.tile svg{width:18px;height:18px}
+.chev{margin-left:auto;width:12px;height:12px;color:var(--soft)}
+.rail{position:absolute;right:10px;top:14px;bottom:14px;width:56px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.pill{width:56px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-radius:28px;background:var(--paper);border:1px solid var(--border)}
+.item{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center}
+.item svg{width:24px;height:24px}
+.item.on{color:var(--accent);border:1px solid var(--accent)}
+
+/* The alert */
+.alert{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:320px;background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:32px;padding:22px 16px 16px}
+.alert .tx{padding:0 8px}
+.alert h3{font-size:17px;line-height:22px;font-weight:600;margin-bottom:6px}
+.alert p{font-size:15px;line-height:20px}
+.acts{display:flex;gap:10px;margin-top:18px}
+.acts button{flex:1;min-width:0;min-height:48px;border:0;border-radius:24px;background:var(--under);color:var(--ink);font:600 17px/22px -apple-system,system-ui,sans-serif}
+.acts button.get{color:var(--red)}
+.duo .alert{left:715px}
+
+/* Largest text size */
+.ax .hdr{font-size:53px;line-height:1.2;margin-top:28px}
+.ax .row{min-height:88px;padding-top:12px;padding-bottom:12px}
+.ax .page button,.ax .date{font-size:53px;line-height:1.2}
+.ax .counts{font-size:49px;line-height:1.2}
+.ax .kept{padding-top:20px;padding-bottom:12px}
+.ax .ftr{font-size:44px;line-height:1.2}
+.ax .page button .ico{width:1em;height:1em}
+.ax .alert{width:408px}
+.ax .alert .tx{height:652px;overflow:hidden;position:relative}
+.ax .alert h3{font-size:53px;line-height:62px}
+.ax .alert p{font-size:49px;line-height:58px}
+.ax .acts{flex-direction:column;gap:8px;margin-top:16px}
+.ax .acts button{flex:none;min-height:80px;border-radius:40px;font-size:53px;line-height:62px}
+.thumb{position:absolute;right:0;top:4px;width:4px;height:420px;border-radius:2px;background:var(--soft)}
+
+.spin{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--soft)}
+.spin svg{width:40px;height:40px;stroke:currentColor;stroke-width:3;stroke-linecap:round;fill:none}
+.solo{position:static;transform:none}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v5h5M12 19v-8M8.5 14.5 12 11l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M8 3l9 9-9 9" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M5 10v11h5v-6h4v6h5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-cards" viewBox="0 0 24 24"><path d="M4 10h16v11H4zM6 6.5h12M8 3h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3.5 6h1M3.5 12h1M3.5 18h1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11zM7.5 7.5h.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 5h6l2 3h10v11H3z" fill="currentColor"/></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M18 2v5h-5M20 12a8 8 0 0 1-14 5.3M6 22v-5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-side" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM9 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+</defs>
+</svg>
+
+<h1>get-back-confirmation</h1>
+
+<section>
+<h2>Confirm step for Get Back (destructive)</h2>
+<div class="set">
+
+<figure>
+<div class="f phone light">
+  <div class="page dimmed">
+    <div class="status"></div>
+    <div class="nav"><span class="back" aria-hidden="true"><svg width="20" height="20"><use href="#i-back"/></svg></span><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+    <div class="scroll"><div class="form">
+      <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+      <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+      <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+      <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+      <h3 class="hdr">Earlier data found</h3>
+      <div class="group">
+        <div class="kept"><p class="date">Dec 20, 2026 at 8:14 AM [draft]</p><p class="counts">12 cards, 48 prayers [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Dec 3, 2026 at 7:02 PM [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Nov 28, 2026 at 6:45 AM [draft]</p><p class="counts">9 cards, 31 prayers [draft]</p><button type="button">Get Back</button></div>
+      </div>
+      <p class="ftr">Older data kept on this device. Getting it back replaces your current data.</p>
+    </div></div>
+    <div class="tabbar" title="ios/PrayerApp/AppTab.swift"><span class="tab"><svg aria-hidden="true"><use href="#i-home"/></svg>Home</span><span class="tab"><svg aria-hidden="true"><use href="#i-cards"/></svg>Cards</span><span class="tab"><svg aria-hidden="true"><use href="#i-list"/></svg>Prayers</span><span class="tab"><svg aria-hidden="true"><use href="#i-tag"/></svg>Tags</span><span class="tab on"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</span></div>
+  </div>
+  <div class="alert" role="alertdialog" aria-labelledby="t1">
+    <div class="tx"><h3 id="t1">Get Back This Data?</h3><p>The data from Dec 20, 2026 at 8:14 AM will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</p></div>
+    <div class="acts"><button type="button">Cancel</button><button type="button" class="get">Get Back</button></div>
+  </div>
+</div>
+<figcaption>iPhone 440 by 956 pt, light</figcaption>
+</figure>
+
+<figure>
+<div class="f phone dark">
+  <div class="page dimmed">
+    <div class="status"></div>
+    <div class="nav"><span class="back" aria-hidden="true"><svg width="20" height="20"><use href="#i-back"/></svg></span><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+    <div class="scroll"><div class="form">
+      <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+      <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+      <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+      <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+      <h3 class="hdr">Earlier data found</h3>
+      <div class="group">
+        <div class="kept"><p class="date">Dec 20, 2026 at 8:14 AM [draft]</p><p class="counts">12 cards, 48 prayers [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Dec 3, 2026 at 7:02 PM [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Nov 28, 2026 at 6:45 AM [draft]</p><p class="counts">9 cards, 31 prayers [draft]</p><button type="button">Get Back</button></div>
+      </div>
+      <p class="ftr">Older data kept on this device. Getting it back replaces your current data.</p>
+    </div></div>
+    <div class="tabbar" title="ios/PrayerApp/AppTab.swift"><span class="tab"><svg aria-hidden="true"><use href="#i-home"/></svg>Home</span><span class="tab"><svg aria-hidden="true"><use href="#i-cards"/></svg>Cards</span><span class="tab"><svg aria-hidden="true"><use href="#i-list"/></svg>Prayers</span><span class="tab"><svg aria-hidden="true"><use href="#i-tag"/></svg>Tags</span><span class="tab on"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</span></div>
+  </div>
+  <div class="alert" role="alertdialog" aria-labelledby="t2">
+    <div class="tx"><h3 id="t2">Get Back This Data?</h3><p>The data from Dec 20, 2026 at 8:14 AM will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</p></div>
+    <div class="acts"><button type="button">Cancel</button><button type="button" class="get">Get Back</button></div>
+  </div>
+</div>
+<figcaption>iPhone 440 by 956 pt, dark</figcaption>
+</figure>
+
+<figure>
+<div class="f phone ax">
+  <div class="page dimmed">
+    <div class="status"></div>
+    <div class="nav"><span class="back" aria-hidden="true"><svg width="20" height="20"><use href="#i-back"/></svg></span><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+    <div class="scroll"><div class="form">
+      <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+      <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+      <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+      <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+      <h3 class="hdr">Earlier data found</h3>
+      <div class="group">
+        <div class="kept"><p class="date">Dec 20, 2026 at 8:14 AM [draft]</p><p class="counts">12 cards, 48 prayers [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Dec 3, 2026 at 7:02 PM [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Nov 28, 2026 at 6:45 AM [draft]</p><p class="counts">9 cards, 31 prayers [draft]</p><button type="button">Get Back</button></div>
+      </div>
+      <p class="ftr">Older data kept on this device. Getting it back replaces your current data.</p>
+    </div></div>
+    <div class="tabbar" title="ios/PrayerApp/AppTab.swift"><span class="tab"><svg aria-hidden="true"><use href="#i-home"/></svg>Home</span><span class="tab"><svg aria-hidden="true"><use href="#i-cards"/></svg>Cards</span><span class="tab"><svg aria-hidden="true"><use href="#i-list"/></svg>Prayers</span><span class="tab"><svg aria-hidden="true"><use href="#i-tag"/></svg>Tags</span><span class="tab on"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</span></div>
+  </div>
+  <div class="alert" role="alertdialog" aria-labelledby="t3">
+    <div class="tx"><h3 id="t3">Get Back This Data?</h3><p>The data from Dec 20, 2026 at 8:14 AM will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</p><span class="thumb" aria-hidden="true"></span></div>
+    <div class="acts"><button type="button" class="get">Get Back</button><button type="button">Cancel</button></div>
+  </div>
+</div>
+<figcaption>iPhone 440 by 956 pt, largest text (the title and message scroll, the buttons stay)</figcaption>
+</figure>
+
+<figure>
+<div class="f pad">
+  <div class="page dimmed">
+    <div style="flex:none;height:32px"></div>
+    <div class="toptabs" title="ios/PrayerApp/AppTab.swift"><span aria-hidden="true"><svg><use href="#i-side"/></svg></span><span>Home</span><span>Cards</span><span>Prayers</span><span>Tags</span><span class="on">Settings</span></div>
+    <div class="nav"><span class="back" aria-hidden="true"><svg width="20" height="20"><use href="#i-back"/></svg></span><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+    <div class="scroll"><div class="form">
+      <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+      <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+      <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+      <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+      <h3 class="hdr">Earlier data found</h3>
+      <div class="group">
+        <div class="kept"><p class="date">Dec 20, 2026 at 8:14 AM [draft]</p><p class="counts">12 cards, 48 prayers [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Dec 3, 2026 at 7:02 PM [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Nov 28, 2026 at 6:45 AM [draft]</p><p class="counts">9 cards, 31 prayers [draft]</p><button type="button">Get Back</button></div>
+      </div>
+      <p class="ftr">Older data kept on this device. Getting it back replaces your current data.</p>
+    </div></div>
+  </div>
+  <div class="alert" role="alertdialog" aria-labelledby="t4">
+    <div class="tx"><h3 id="t4">Get Back This Data?</h3><p>The data from Dec 20, 2026 at 8:14 AM will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</p></div>
+    <div class="acts"><button type="button">Cancel</button><button type="button" class="get">Get Back</button></div>
+  </div>
+</div>
+<figcaption>iPad landscape 1376 by 1032 pt</figcaption>
+</figure>
+
+<figure>
+<div class="f duo">
+  <div class="page dimmed">
+    <div class="cols">
+      <div class="col lead">
+        <h3 class="large" title="ios/PrayerApp/AppTab.swift">Settings</h3>
+        <div class="scroll"><div class="list">
+          <div class="group">
+            <div class="srow"><span class="tile" aria-hidden="true"><svg><use href="#i-gear"/></svg></span><span title="ios/PrayerApp/Settings/SettingsView.swift">App Settings</span><svg class="chev" aria-hidden="true"><use href="#i-next"/></svg></div>
+          </div>
+          <div class="group">
+            <div class="srow"><span class="tile" aria-hidden="true"><svg><use href="#i-folder"/></svg></span><span title="ios/PrayerApp/Settings/SettingsView.swift">Collections</span><svg class="chev" aria-hidden="true"><use href="#i-next"/></svg></div>
+            <div class="srow chosen" aria-current="page"><span class="tile" aria-hidden="true"><svg><use href="#i-sync"/></svg></span><span title="ios/PrayerApp/Settings/SettingsView.swift">Backup &amp; Restore</span><svg class="chev" aria-hidden="true"><use href="#i-next"/></svg></div>
+          </div>
+          <div class="group">
+            <div class="srow"><span class="tile" aria-hidden="true">?</span><span title="ios/PrayerApp/Settings/SettingsView.swift">Help</span><svg class="chev" aria-hidden="true"><use href="#i-next"/></svg></div>
+            <div class="srow"><span class="tile" aria-hidden="true">i</span><span title="ios/PrayerApp/Settings/SettingsView.swift">About</span><svg class="chev" aria-hidden="true"><use href="#i-next"/></svg></div>
+          </div>
+        </div></div>
+      </div>
+      <div class="col trail">
+        <div class="nav"><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+        <div class="scroll"><div class="form">
+          <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+          <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+          <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+          <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+          <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+          <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+          <h3 class="hdr">Earlier data found</h3>
+          <div class="group">
+            <div class="kept"><p class="date">Dec 20, 2026 at 8:14 AM [draft]</p><p class="counts">12 cards, 48 prayers [draft]</p><button type="button">Get Back</button></div>
+            <div class="kept"><p class="date">Dec 3, 2026 at 7:02 PM [draft]</p><button type="button">Get Back</button></div>
+            <div class="kept"><p class="date">Nov 28, 2026 at 6:45 AM [draft]</p><p class="counts">9 cards, 31 prayers [draft]</p><button type="button">Get Back</button></div>
+          </div>
+          <p class="ftr">Older data kept on this device. Getting it back replaces your current data.</p>
+        </div></div>
+      </div>
+    </div>
+    <div class="rail"><div class="pill" title="ios/PrayerApp/AppTab.swift">
+      <span class="item" role="img" aria-label="Home"><svg aria-hidden="true"><use href="#i-home"/></svg></span>
+      <span class="item" role="img" aria-label="Cards"><svg aria-hidden="true"><use href="#i-cards"/></svg></span>
+      <span class="item" role="img" aria-label="Prayers"><svg aria-hidden="true"><use href="#i-list"/></svg></span>
+      <span class="item" role="img" aria-label="Tags"><svg aria-hidden="true"><use href="#i-tag"/></svg></span>
+      <span class="item on" role="img" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></span>
+    </div></div>
+  </div>
+  <div class="alert" role="alertdialog" aria-labelledby="t5">
+    <div class="tx"><h3 id="t5">Get Back This Data?</h3><p>The data from Dec 20, 2026 at 8:14 AM will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</p></div>
+    <div class="acts"><button type="button">Cancel</button><button type="button" class="get">Get Back</button></div>
+  </div>
+</div>
+<figcaption>iPhone Duo open 951 by 669 pt (the alert sits on the trailing side of the fold, so it does not cross it)</figcaption>
+</figure>
+
+</div>
+<p class="note">After Get Back, the system's Face ID or PIN check appears only when the app is locked and the current data or a kept file holds a Locked or Hidden card or collection. When nothing is protected, nothing is asked. Cancelling the check changes nothing. [draft]</p>
+<p class="note">Get Back is drawn in the project's red rule color. On the device, the system draws its own destructive button color. [draft]</p>
+</section>
+
+<section>
+<h2>Empty state: does not apply, the alert opens only from a row</h2>
+<div class="set">
+<figure>
+<div class="f phone">
+  <div class="page">
+    <div class="status"></div>
+    <div class="nav"><span class="back" aria-hidden="true"><svg width="20" height="20"><use href="#i-back"/></svg></span><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+    <div class="scroll"><div class="form">
+      <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+      <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+      <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+      <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+    </div></div>
+    <div class="tabbar" title="ios/PrayerApp/AppTab.swift"><span class="tab"><svg aria-hidden="true"><use href="#i-home"/></svg>Home</span><span class="tab"><svg aria-hidden="true"><use href="#i-cards"/></svg>Cards</span><span class="tab"><svg aria-hidden="true"><use href="#i-list"/></svg>Prayers</span><span class="tab"><svg aria-hidden="true"><use href="#i-tag"/></svg>Tags</span><span class="tab on"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</span></div>
+  </div>
+</div>
+<figcaption>No row, so no alert</figcaption>
+</figure>
+</div>
+</section>
+
+<section>
+<h2>Loading state: the Restoring overlay follows Get Back</h2>
+<div class="set">
+<figure>
+<div class="f phone">
+  <div class="spin" role="status">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4v7M31.3 8.7l-5 5M36 20h-7M31.3 31.3l-5-5M20 36v-7M8.7 31.3l5-5M4 20h7M8.7 8.7l5 5"/></svg>
+    <span title="ios/PrayerApp/Backup/RestoreOverlay.swift">Restoring…</span>
+  </div>
+</div>
+<figcaption>Restoring overlay</figcaption>
+</figure>
+</div>
+</section>
+
+<section>
+<h2>Error state: a cancelled or failed owner check</h2>
+<div class="set">
+<figure>
+<div class="f phone">
+  <div class="page">
+    <div class="status"></div>
+    <div class="nav"><span class="back" aria-hidden="true"><svg width="20" height="20"><use href="#i-back"/></svg></span><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup &amp; Restore</span></div>
+    <div class="scroll"><div class="form">
+      <h3 class="hdr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Backup</h3>
+      <div class="group"><div class="row"><button type="button"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg><span title="ios/PrayerApp/Backup/BackupRestoreView.swift">Back Up Now</span></button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/BackupRestoreView.swift">Export your prayer data to a file you can restore on another device.</p>
+      <h3 class="hdr" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore</h3>
+      <div class="group"><div class="row"><button type="button" class="destructive" title="ios/PrayerApp/Backup/RestoreSection.swift">Restore from Backup…</button></div></div>
+      <p class="ftr" title="ios/PrayerApp/Backup/RestoreSection.swift">Replace all current data with a previously exported backup. This cannot be undone.</p>
+      <h3 class="hdr">Earlier data found</h3>
+      <div class="group">
+        <div class="kept"><p class="date">Dec 20, 2026 at 8:14 AM [draft]</p><p class="counts">12 cards, 48 prayers [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Dec 3, 2026 at 7:02 PM [draft]</p><button type="button">Get Back</button></div>
+        <div class="kept"><p class="date">Nov 28, 2026 at 6:45 AM [draft]</p><p class="counts">9 cards, 31 prayers [draft]</p><button type="button">Get Back</button></div>
+      </div>
+      <p class="ftr">Older data kept on this device. Getting it back replaces your current data.</p>
+    </div></div>
+    <div class="tabbar" title="ios/PrayerApp/AppTab.swift"><span class="tab"><svg aria-hidden="true"><use href="#i-home"/></svg>Home</span><span class="tab"><svg aria-hidden="true"><use href="#i-cards"/></svg>Cards</span><span class="tab"><svg aria-hidden="true"><use href="#i-list"/></svg>Prayers</span><span class="tab"><svg aria-hidden="true"><use href="#i-tag"/></svg>Tags</span><span class="tab on"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</span></div>
+  </div>
+</div>
+<figcaption>Back on the page, nothing changed, no alert</figcaption>
+</figure>
+</div>
+</section>
+
+<section>
+<h2>Disabled state: neither button is ever disabled</h2>
+<div class="set">
+<figure>
+  <div class="alert solo" role="alertdialog" aria-labelledby="t6">
+    <div class="tx"><h3 id="t6">Get Back This Data?</h3><p>The data from Dec 20, 2026 at 8:14 AM will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</p></div>
+    <div class="acts"><button type="button">Cancel</button><button type="button" class="get">Get Back</button></div>
+  </div>
+<figcaption>Both buttons enabled</figcaption>
+</figure>
+</div>
+</section>
+
+</body>
+</html>

@@ -100,9 +100,10 @@ struct TagsView: View {
 
     private var twoColumns: some View {
         let columns = TagsColumns.pick(fold: layout.fold)
+        let barRoom = FoldLayout.barRoom(horizontalSizeClass: horizontalSizeClass, fold: layout.fold)
         return NavigationSplitView(columnVisibility: .constant(.doubleColumn)) {
             tagsColumn(selection: chosenSelection)
-                .foldMargin(.trailing, columns.foldMargin)
+                .leadingFoldColumn(margin: columns.foldMargin, barRoom: barRoom)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(columns.leadingWidth)
         } detail: {

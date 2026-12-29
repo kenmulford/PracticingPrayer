@@ -89,13 +89,16 @@ struct CardsSplitTests {
     }
 
     // The fold is 40 pt around x 475, and the system's margin is 16 pt, so 4 pt more keeps 20 pt from its middle.
-    // Half folded, the system adds 20 pt of its own, and the column takes it back.
-    @Test(arguments: [(false, 4.0), (true, -16.0)])
-    func `Held wide, the columns meet in the middle of the fold`(isHalfFolded: Bool, margin: CGFloat) {
+    // Half folded, the system adds 20 pt of its own: the trailing column takes it back from its content, and the
+    // leading column from its navigation controller.
+    @Test(arguments: [(false, 4.0, 0.0), (true, -16.0, 20.0)])
+    func `Held wide, the columns meet in the middle of the fold`(
+        isHalfFolded: Bool, margin: CGFloat, barRoom: CGFloat
+    ) {
         let fold = FoldLayout.Fold(
             frame: CGRect(x: 455, y: 0, width: 40, height: 669), isHalfFolded: isHalfFolded)
         let split = CardsSplit.pick(horizontalSizeClass: .regular, fold: fold)
-        #expect(split == CardsSplit(hasTwoColumns: true, leadingWidth: 475, foldMargin: margin))
+        #expect(split == CardsSplit(hasTwoColumns: true, leadingWidth: 475, foldMargin: margin, barRoom: barRoom))
     }
 
     @Test func `Flat and held tall, the collections column is 280 pt`() {

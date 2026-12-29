@@ -132,6 +132,11 @@ struct PrayersView: View {
         FoldLayout.isBesideFold(horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold)
     }
 
+    // Read here, because a split view's column has a compact width of its own.
+    private var barRoom: CGFloat {
+        FoldLayout.barRoom(horizontalSizeClass: horizontalSizeClass, fold: geometry?.fold)
+    }
+
     var body: some View {
         // A container of its own, so the sheets and tasks stay while the layout is swapped.
         ZStack {
@@ -213,7 +218,7 @@ struct PrayersView: View {
             preferredCompactColumn: $compactColumn
         ) {
             listColumn
-                .foldMargin(.trailing, split.foldMargin)
+                .leadingFoldColumn(margin: split.foldMargin, barRoom: barRoom)
                 .toolbar(removing: split.leadingWidth == nil ? nil : .sidebarToggle)
                 .navigationSplitViewColumnWidth(
                     min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
@@ -468,7 +473,8 @@ struct PrayersView: View {
     private func reload() {
         load = Result {
             try store.prayers(
-                segment: segment, search: searchText, tagIds: selectedTagIds, isSessionUnlocked: isSessionUnlocked)
+                segment: segment, search: searchText, tagIds: selectedTagIds, isSessionUnlocked: isSessionUnlocked,
+                includingArchivedCards: false)
         }
     }
 

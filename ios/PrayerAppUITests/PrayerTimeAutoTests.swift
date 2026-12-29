@@ -15,7 +15,8 @@ final class PrayerTimeAutoTests: XCTestCase {
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
         app.launchArguments = ["-prayerSession", "-prayerSessionAuto", "-ResetTips"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 20), "Session did not open")
+        let title = app.descendants(matching: .any)["PrayerSession_Title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "Session did not open")
         return app
     }
 

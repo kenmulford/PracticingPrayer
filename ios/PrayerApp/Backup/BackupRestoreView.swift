@@ -4,6 +4,20 @@ struct BackupRestoreView: View {
     // Held by the Settings root, which also presents what they ask for, so a fold drops nothing.
     let flow: BackupExportFlow?
     let restore: RestoreFlow?
+    var getBack: GetBackFlow?
+
+    private static let firstKeptRow: Int64 = 3
+
+    private var keptRows: [Int64] {
+        (getBack?.files ?? []).indices.map { Self.firstKeptRow + Int64($0) }
+    }
+
+    private var isRunning: Bool {
+        (flow?.isBusy ?? true) || (restore?.isBusy ?? true) || (getBack?.isBusy ?? true)
+    }
+
+    // A get-back reads every kept file before the overlay covers the page.
+    private var isGettingBack: Bool { getBack?.isBusy ?? false }
 
     var body: some View {
         Form {
@@ -12,7 +26,7 @@ struct BackupRestoreView: View {
                     guard let flow else { return }
                     Task { await flow.backUpNow() }
                 }
-                .disabled(flow?.isBusy ?? true)
+                .disabled((flow?.isBusy ?? true) || isGettingBack)
                 .overlay {
                     if flow?.phase == .exporting { ProgressView() }
                 }
@@ -27,9 +41,12 @@ struct BackupRestoreView: View {
                 Text("Export your prayer data to a file you can restore on another device.")
                     .foregroundStyle(.secondaryText)
             }
-            RestoreSection(flow: restore)
+            RestoreSection(flow: restore, isDisabled: isGettingBack)
+            GetBackSection(flow: getBack, isDisabled: isRunning, firstRow: Self.firstKeptRow)
         }
-        .keepsScroll("backup", rows: [1, 2])
+        .keepsScroll("backup", rows: [1, 2] + keptRows)
+        // The flow can arrive after the page appears.
+        .task(id: getBack.map(ObjectIdentifier.init)) { await getBack?.load() }
         .frame(maxWidth: 700)
         .pageColor()
         .navigationTitle(Text("Backup & Restore"))

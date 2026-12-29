@@ -66,6 +66,29 @@ extension [PrayerListItem] {
         let byId = Dictionary(map { ($0.record.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byId[$0] }
     }
+
+    /// The items by collection in the order of `list`, then card title, then prayer title. A card that no section
+    /// lists counts as Loose Cards.
+    public func arranged(by list: CardList) -> [PrayerListItem] {
+        // Loose Cards leads the list, and has no section when it holds no card, so its place is 0 by number.
+        var places: [Int64: Int] = [:]
+        for (index, section) in list.sections.enumerated() where section.boxId != 0 {
+            for item in section.cards { places[item.card.id] = index + 1 }
+        }
+        return sorted { a, b in
+            let first = places[a.record.prayerCardId] ?? 0
+            let second = places[b.record.prayerCardId] ?? 0
+            if first != second { return first < second }
+            // Not the list's own order within a section, which puts favorites first.
+            switch a.cardTitle.localizedCaseInsensitiveCompare(b.cardTitle) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: break
+            }
+            if a.record.prayerCardId != b.record.prayerCardId { return a.record.prayerCardId < b.record.prayerCardId }
+            return PrayerStore.precedesOnCard(a.record, b.record)
+        }
+    }
 }
 
 public struct PrayerStore: Sendable {
@@ -160,9 +183,10 @@ public struct PrayerStore: Sendable {
         }
     }
 
+    /// Pass `includingArchivedCards` as true only to reach a prayer a person can open from Archived Cards.
     public func prayers(
         segment: PrayerSegment, search: String = "", tagIds: Set<Int64> = [],
-        isSessionUnlocked: Bool
+        isSessionUnlocked: Bool, includingArchivedCards: Bool
     ) throws -> [PrayerListItem] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         var blocked: Set<Int64> = []
@@ -172,7 +196,7 @@ public struct PrayerStore: Sendable {
             }
             blocked = ProtectionPolicy.blockedCardIds(cards: cards, boxes: boxes, isSessionUnlocked: false)
         }
-        return try loadItems().filter { item in
+        return try loadItems(includingArchivedCards: includingArchivedCards).filter { item in
             if blocked.contains(item.record.prayerCardId) { return false }
             switch segment {
             case .active where item.record.isAnswered, .answered where !item.record.isAnswered:
@@ -188,7 +212,7 @@ public struct PrayerStore: Sendable {
     }
 
     public func prayers(cardId: Int64) throws -> [PrayerListItem] {
-        try loadItems().filter { $0.record.prayerCardId == cardId }
+        try loadItems(includingArchivedCards: true).filter { $0.record.prayerCardId == cardId }
     }
 
     private func validate(_ draft: PrayerDraft) throws {
@@ -220,10 +244,18 @@ public struct PrayerStore: Sendable {
         }
     }
 
-    private func loadItems() throws -> [PrayerListItem] {
+    private func loadItems(includingArchivedCards: Bool) throws -> [PrayerListItem] {
         let (records, titles, tagRows) = try database.dbQueue.read { db in
             (
-                try PrayerRequestRecord.fetchAll(db),
+                try PrayerRequestRecord.fetchAll(
+                    db,
+                    sql: """
+                        SELECT * FROM PrayerRequest
+                        WHERE ? OR PrayerCardId NOT IN (
+                            SELECT PrayerCard.Id FROM PrayerCard JOIN CardBox ON CardBox.Id = PrayerCard.BoxId
+                            WHERE CardBox.SystemKey = 'archived')
+                        """,
+                    arguments: [includingArchivedCards]),
                 try Row.fetchAll(db, sql: "SELECT Id, Title FROM PrayerCard"),
                 try Row.fetchAll(
                     db,

@@ -10,7 +10,7 @@ nonisolated struct HomeRead: Sendable {
         metrics = try database.homeMetrics(
             now: now, overdueDayThreshold: overdueDayThreshold, isSessionUnlocked: isSessionUnlocked)
         active = try PrayerStore(database: database)
-            .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked)
+            .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: false)
     }
 }
 
@@ -48,7 +48,8 @@ nonisolated struct HomeTrailingCard: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The rows keep the order of each card's full list.
+    /// The rows keep the order of each card's full list, except It's Been a While, whose rows run longest wait
+    /// first while its list is grouped by collection and card.
     static func pick(metrics: HomeMetrics, active: [PrayerListItem], limit: Int) -> [HomeTrailingCard] {
         let overdue = active.items(withIds: metrics.overdue.map(\.id))
         let first = (overdue.isEmpty ? active : overdue).map {

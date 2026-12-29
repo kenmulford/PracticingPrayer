@@ -18,12 +18,30 @@ struct CardMove {
     let select: (Int64) -> Void
 }
 
+/// A Merge choice.
+struct CardMerge {
+    /// In the order they were selected.
+    let cards: [PrayerCardRecord]
+    /// Runs while the sheet is still up, with the new card's id.
+    let merged: (Int64) -> Void
+}
+
 enum DetailEditorRequest: Identifiable {
     case editPrayer(Int64)
     case addPrayer(cardId: Int64, card: PrayerCardRecord?)
     case editCard(cardId: Int64, card: PrayerCardRecord?)
     case editTag(tagId: Int64, tag: PrayerTagRecord?)
     case moveCards(CardMove)
+    case mergeCards(CardMerge)
+
+    /// Whether this sheet names a card picked from a list that a lock may not leave on screen.
+    func namesCard(hiddenBy content: ProtectedContent) -> Bool {
+        switch self {
+        case .moveCards(let move): move.cardId.map(content.hidesCard) ?? false
+        case .mergeCards(let merge): merge.cards.contains { content.hidesCard($0.id) }
+        case .editPrayer, .addPrayer, .editCard, .editTag: false
+        }
+    }
 
     var id: String {
         switch self {
@@ -32,6 +50,7 @@ enum DetailEditorRequest: Identifiable {
         case .editCard(let id, _): "editCard \(id)"
         case .editTag(let id, _): "editTag \(id)"
         case .moveCards: "moveCards"
+        case .mergeCards: "mergeCards"
         }
     }
 
@@ -40,7 +59,7 @@ enum DetailEditorRequest: Identifiable {
         case .editPrayer(let id): .prayer(id)
         case .addPrayer(let id, _), .editCard(let id, _): .card(id)
         case .editTag(let id, _): .tag(id)
-        case .moveCards: .list
+        case .moveCards, .mergeCards: .list
         }
     }
 }
@@ -104,9 +123,7 @@ private struct DetailEditorSheetsModifier: ViewModifier {
             .foldSheet(item: $presenter.request, onDismiss: presenter.editorDismissed) { editor($0) }
             .onChange(of: services.confidential.relockCount) {
                 presenter.sessionLocked()
-                if case .moveCards(let move) = presenter.request, let id = move.cardId,
-                    ProtectedContent(services).hidesCard(id)
-                {
+                if presenter.request?.namesCard(hiddenBy: ProtectedContent(services)) == true {
                     presenter.request = nil
                 }
             }
@@ -139,6 +156,10 @@ private struct DetailEditorSheetsModifier: ViewModifier {
                 collections: CardRowActionsHost<EmptyView>.moveTargets(
                     services.database, isSessionUnlocked: services.confidential.isUnlocked),
                 currentBoxId: move.currentBoxId, select: move.select)
+        case .mergeCards(let merge):
+            MergeCardsSheet(
+                merge: merge, database: services.database, preferences: services.preferences,
+                reconcile: { services.reconcileReminders() })
         }
     }
 }

@@ -46,15 +46,12 @@ struct CardRow: View {
         .accessibilityInputLabels(inputLabels)
     }
 
-    var inputLabels: [String] { [item.isMasked ? String(localized: "Protected") : item.card.title] }
+    var inputLabels: [String] { [item.isMasked ? ProtectedCardName.inputLabel : item.card.title] }
 
     @ViewBuilder
     private var name: some View {
         if item.isMasked {
-            Image(systemName: "lock.fill")
-                .secondaryRowStyle()
-                .accessibilityHidden(true)
-            Text("Protected")
+            ProtectedCardName()
         } else {
             Text(verbatim: item.card.title)
         }
@@ -73,10 +70,24 @@ struct CardRow: View {
     }
 
     private var accessibilityText: String {
-        var parts = [item.isMasked ? String(localized: "Protected, locked") : item.card.title]
+        var parts = [item.isMasked ? ProtectedCardName.voiceOverLabel : item.card.title]
         if isHidden { parts.append(String(localized: "Hidden")) }
         if item.card.isFavorite { parts.append(String(localized: "Favorite")) }
         if count > 0 { parts.append(String(localized: "\(count) active prayers")) }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// What a masked card shows for its name. The symbol and the word are siblings, so the row's stack lays them out.
+struct ProtectedCardName: View {
+    static var voiceOverLabel: String { String(localized: "Protected, locked") }
+    static var inputLabel: String { String(localized: "Protected") }
+
+    var body: some View {
+        Image(systemName: "lock.fill")
+            .secondaryRowStyle()
+            .accessibilityHidden(true)
+        Text("Protected")
+            .foregroundStyle(Color.primary)
     }
 }

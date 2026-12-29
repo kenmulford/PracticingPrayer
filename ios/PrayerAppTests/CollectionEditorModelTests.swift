@@ -22,12 +22,6 @@ private func withDatabase(_ body: (PrayerDatabase) async throws -> Void) async t
     try await body(database)
 }
 
-private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -> Int64 {
-    let id = try store.create(name: name, now: .now).id
-    try store.setProtection(id: id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: false)
-    return id
-}
-
 @MainActor
 @Suite struct CollectionEditorModelTests {
     @Test func canSaveNeedsTrimmedNameUpToFifty() async throws {
@@ -77,7 +71,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
 
     @Test func saveDuplicateKeepsValuesAndSetsAlert() async throws {
         try await withDatabase { database in
-            _ = try CollectionStore(database: database).create(name: "Family", now: .now)
+            _ = try makeCollection("Family", .unprotected, in: database)
             let model = CollectionEditorModel(database: database, collection: nil)
             model.name = "Family"
             #expect(!model.save(reconcile: {}))
@@ -90,7 +84,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
     func `Save while locked with a Hidden name sets no alert`(editing: Bool) async throws {
         try await withDatabase { database in
             let store = CollectionStore(database: database)
-            let hidden = try hiddenCollection(store, "Family")
+            let hidden = try makeCollection("Family", .hidden, in: database)
             let box = editing ? try store.create(name: "Home", now: .now) : nil
             let model = CollectionEditorModel(database: database, collection: box)
             model.name = "Family"
@@ -105,7 +99,7 @@ private func hiddenCollection(_ store: CollectionStore, _ name: String) throws -
     @Test func `Save while unlocked with a Hidden name sets the duplicate alert`() async throws {
         try await withDatabase { database in
             let store = CollectionStore(database: database)
-            _ = try hiddenCollection(store, "Family")
+            _ = try makeCollection("Family", .hidden, in: database)
             let before = try store.collections()
             let model = CollectionEditorModel(database: database, collection: nil)
             model.name = "Family"

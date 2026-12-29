@@ -7,7 +7,7 @@ import UIKit
 struct PassphraseSheetTests {
     // A curly quote or a long dash changes the passphrase's UTF-8 bytes, so the derived key.
     @Test(arguments: [PassphraseSheet.Use.protectBackup, .enterPassphrase])
-    func shownFieldKeepsTypedQuotesAndDashes(use: PassphraseSheet.Use) async throws {
+    func `The shown field keeps typed quotes and dashes`(use: PassphraseSheet.Use) async throws {
         try await expectPlainPunctuation(in: PassphraseSheet(use: use, onConfirm: { _ in }, onClose: {}))
     }
 

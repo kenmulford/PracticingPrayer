@@ -16,11 +16,16 @@ extension XCUIApplication {
         descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     }
 
-    /// Opens a collection from the Collections screen by tapping its row, found by the start of its label.
-    func openCollection(_ name: String) {
-        let row = descendants(matching: .any)
+    /// A collection's row on the Collections screen, found by the start of its label.
+    func collectionRow(_ name: String) -> XCUIElement {
+        descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'Collections_Row_' AND label BEGINSWITH %@", name))
             .firstMatch
+    }
+
+    /// Opens a collection from the Collections screen by tapping its row.
+    func openCollection(_ name: String) {
+        let row = collectionRow(name)
         showCollections(for: row)
         XCTAssertTrue(row.exists, "collection row \(name) missing")
         row.tap()
@@ -83,6 +88,35 @@ extension XCUIApplication {
         XCTAssertNotEqual(window.frame.size, before, "the hinge did not change the display")
         // The new layout settles after the window has its size, and an early read would see the old one.
         Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// Half folds a flat Duo and opens it again, and checks that the large title and the first row stay put.
+    @MainActor
+    func assertHalfFoldingKeeps(
+        heading: XCUIElement, row: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let flatHeading = heading.frame
+        let flatRow = row.frame
+        // An inline title is about 20 pt tall.
+        XCTAssertGreaterThan(flatHeading.height, 30, "the title is not large flat", file: file, line: line)
+
+        // Flat and half folded share one window size, so `setHinge` can't move between them.
+        for angle in [2.0, CGFloat.pi] {
+            XCUIDevice.shared.hinge?.angle = angle
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertEqual(
+                heading.frame.height, flatHeading.height, accuracy: 1, "the title changed at \(angle)",
+                file: file, line: line)
+            XCTAssertEqual(
+                heading.frame.minY, flatHeading.minY, accuracy: 1, "the title moved at \(angle)",
+                file: file, line: line)
+            XCTAssertEqual(
+                row.frame.minY, flatRow.minY, accuracy: 1, "the first row moved at \(angle)",
+                file: file, line: line)
+            XCTAssertEqual(
+                row.frame.maxX, flatRow.maxX, accuracy: 1, "the column edge moved at \(angle)",
+                file: file, line: line)
+        }
     }
 
     /// Frames of every collection view on screen. Take this before tapping a menu button, then pass it to

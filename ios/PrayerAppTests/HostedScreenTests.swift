@@ -2,7 +2,6 @@ import PrayerKit
 import SwiftUI
 import Testing
 import UIKit
-import Vision
 @testable import PrayerApp
 
 /// A protected card and a plain one, each with one prayer, all under one tag.
@@ -48,7 +47,8 @@ private func seed(at path: String, preferences: AppPreferences) throws -> Seeded
 
 @MainActor
 private func withServices(
-    preparing prepare: (AppPreferences) -> Void = { _ in },
+    preparing prepare: (AppPreferences) -> Void = { _ in }, authStub: String = "success",
+    inboundShare: InboundShareHandler = .shared,
     _ body: (AppServices, Seeded) async throws -> Void
 ) async throws {
     let path = FileManager.default.temporaryDirectory
@@ -62,8 +62,8 @@ private func withServices(
     prepare(preferences)
     let seeded = try seed(at: path, preferences: preferences)
     // The services read the stub once, so it is set for no longer than that.
-    setenv("CONFIDENTIAL_AUTH_STUB", "success", 1)
-    let services = AppServices(preferences: preferences, databasePath: path)
+    setenv("CONFIDENTIAL_AUTH_STUB", authStub, 1)
+    let services = AppServices(preferences: preferences, databasePath: path, inboundShare: inboundShare)
     unsetenv("CONFIDENTIAL_AUTH_STUB")
     await services.open()
     try #require(services.phase == .open)
@@ -206,14 +206,6 @@ private struct Hosted {
         sheet.map { views(UITextView.self, in: $0.view).contains { $0.text.contains(text) } } ?? false
     }
 
-    /// The words drawn in the window.
-    func words() throws -> String {
-        let request = VNRecognizeTextRequest()
-        request.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: try #require(snapshot(window).cgImage)).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
-    }
-
     func close() {
         window.rootViewController?.dismiss(animated: false)
         window.isHidden = true
@@ -225,6 +217,11 @@ private struct Hosted {
 
     var navigationControllers: [UINavigationController] {
         window.rootViewController.map { controllers(under: $0).compactMap { $0 as? UINavigationController } } ?? []
+    }
+
+    /// How many pages the stack on screen holds, its root included.
+    var shownStackDepth: Int? {
+        navigationControllers.first { $0.topViewController?.viewIfLoaded?.window != nil }?.viewControllers.count
     }
 
     /// The titles of every page still held by a stack, covered ones included.
@@ -300,6 +297,19 @@ private struct TagsHost: View {
     var body: some View { TagsView(path: $path.routes) }
 }
 
+@MainActor @Observable
+private final class Phase {
+    var value = ScenePhase.active
+}
+
+/// The shell told its scene phase, which a hosting controller is never given.
+private struct ShellHost: View {
+    let tap: NotificationTapHandler
+    var phase = Phase()
+
+    var body: some View { AppShell(tapHandler: tap).environment(\.scenePhase, phase.value) }
+}
+
 private struct HomeHost: View {
     @Bindable var path: Path<HomeRoute>
 
@@ -351,6 +361,9 @@ private struct ChooseHost: View {
         }
     }
 }
+
+/// Who writes the App Group hand-off file while the app is open.
+enum HandOff: CaseIterable, Sendable { case shortcut, shareExtension }
 
 enum KeptEditor: CaseIterable, Sendable {
     case newPrayer, editPrayer, newCard, editCard, newCollection, editCollection, newTag, editTag, quickAdd
@@ -891,7 +904,9 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             try await lock(services, hosted)
 
             #expect(hosted.shownTitles.contains(title) == (title != "Collections"))
-            if title == "Collections" { #expect(try !hosted.words().contains("Quiet")) }
+            if title == "Collections" {
+                #expect(try !words(in: snapshot(hosted.window), hosted.window.bounds).contains("Quiet"))
+            }
         }
     }
 
@@ -899,7 +914,11 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
     func `A tapped reminder's offer waits for a Prayer Time session or a sheet to close`(isSession: Bool)
         async throws
     {
-        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+        // Off, so the active shell raises no system permission alert on the simulator.
+        try await withServices(preparing: {
+            $0.onboardingComplete = true
+            $0.allowNotifications = false
+        }) { services, seeded in
             _ = try PrayerStore(database: services.database).create(
                 PrayerDraft(
                     prayerCardId: seeded.card, title: "Due",
@@ -907,14 +926,14 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
                 now: .now.addingTimeInterval(-2 * 86_400))
             // Its own handler, so the test host's shell takes nothing from it.
             let tap = NotificationTapHandler()
-            let hosted = try Hosted(AppShell(tapHandler: tap), services: services, isCompact: true)
+            let hosted = try Hosted(ShellHost(tap: tap), services: services, isCompact: true)
             defer { hosted.close() }
             try await hosted.settle()
             try await hosted.settle()
             if isSession {
                 let items = try PrayerStore(database: services.database)
-                    .prayers(segment: .active, isSessionUnlocked: false)
-                services.prayerSession = PrayerSession(items: items, database: services.database)
+                    .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)
+                services.prayerSession = try PrayerSession(items: items, database: services.database)
             } else {
                 hosted.window.rootViewController?.present(UIViewController(), animated: false)
             }
@@ -938,6 +957,86 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
 
             #expect(!tap.hasPendingTap)
             #expect((hosted.sheet as? UIAlertController)?.title == "Prayer Time")
+        }
+    }
+
+    @Test func `A tapped protected reminder opens its prayer on Home over the page there, and a lock closes it`()
+        async throws
+    {
+        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+            let tap = NotificationTapHandler()
+            let hosted = try Hosted(ShellHost(tap: tap), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            try #require(try await hosted.tapRow(opening: "Unanswered") != nil)
+            let below = try #require(hosted.shownStackDepth)
+            try await hosted.showTab(2)
+
+            // The second tap finds the page already on top.
+            for _ in 0..<2 {
+                tap.tapped("\(seeded.protectedPrayer)")
+                for _ in 0..<3 { try await hosted.settle() }
+            }
+
+            #expect(services.confidential.isUnlocked)
+            #expect(hosted.selectedTabIndex == 0)
+            #expect(hosted.sheet == nil)
+            #expect(hosted.shownStackDepth == below + 1)
+            // "Started" is on a prayer's page and on no list.
+            #expect(try words(in: snapshot(hosted.window), hosted.window.bounds).contains("Started"))
+            #expect(try words(in: snapshot(hosted.window), hosted.window.bounds).contains(protectedPrayerTitle))
+
+            try await lock(services, hosted)
+
+            #expect(hosted.shownStackDepth == below)
+            #expect(hosted.shownTitles.contains("Unanswered"))
+        }
+    }
+
+    @Test func `A tapped reminder asks to unlock only once the app is active`() async throws {
+        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+            let tap = NotificationTapHandler()
+            let phase = Phase()
+            phase.value = .inactive
+            let hosted = try Hosted(ShellHost(tap: tap, phase: phase), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+
+            tap.tapped("\(seeded.protectedPrayer)")
+            for _ in 0..<2 { try await hosted.settle() }
+
+            #expect(tap.hasPendingTap)
+            #expect(!services.confidential.isUnlocked)
+
+            phase.value = .active
+            for _ in 0..<3 { try await hosted.settle() }
+
+            #expect(!tap.hasPendingTap)
+            #expect(services.confidential.isUnlocked)
+            #expect(hosted.shownStackDepth == 2)
+        }
+    }
+
+    @Test func `A cancelled unlock from a tapped reminder changes no tab and opens no page`() async throws {
+        try await withServices(preparing: { $0.onboardingComplete = true }, authStub: "cancel") { services, seeded in
+            let tap = NotificationTapHandler()
+            let hosted = try Hosted(ShellHost(tap: tap), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            try await hosted.showTab(2)
+            let titles = hosted.titles
+
+            tap.tapped("\(seeded.protectedPrayer)")
+            for _ in 0..<3 { try await hosted.settle() }
+
+            #expect(!tap.hasPendingTap)
+            #expect(!services.confidential.isUnlocked)
+            #expect(hosted.selectedTabIndex == 2)
+            #expect(hosted.sheet == nil)
+            #expect(hosted.titles == titles)
         }
     }
 
@@ -1056,12 +1155,12 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             let hosted = try Hosted(picker, services: services, isCompact: true)
             defer { hosted.close() }
             try await hosted.settle()
-            try #require(try hosted.words().contains(protectedTitle))
+            try #require(try words(in: snapshot(hosted.window), hosted.window.bounds).contains(protectedTitle))
 
             try await lock(services, hosted)
 
-            #expect(try !hosted.words().contains(protectedTitle))
-            #expect(try hosted.words().contains(plainTitle))
+            #expect(try !words(in: snapshot(hosted.window), hosted.window.bounds).contains(protectedTitle))
+            #expect(try words(in: snapshot(hosted.window), hosted.window.bounds).contains(plainTitle))
         }
     }
 
@@ -1080,6 +1179,76 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
 
             try await lock(services, hosted)
 
+            #expect(hosted.sheet == nil)
+        }
+    }
+
+    /// The whole shell, already active, reading hand-off files from a folder of its own.
+    private func withHandOffShell(_ body: (Hosted, AppServices, URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HostedScreenTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Its own handler, so the test host's shell takes nothing from it.
+        try await withServices(preparing: { $0.onboardingComplete = true }, inboundShare: InboundShareHandler()) {
+            services, _ in
+            let shell = AppShell(pendingImports: PendingImportReader(containerURL: { folder }))
+                .environment(\.scenePhase, .active)
+            let hosted = try Hosted(shell, services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            try await body(hosted, services, folder)
+        }
+    }
+
+    private func handOff(_ text: String, by route: HandOff, to folder: URL, _ services: AppServices) async throws {
+        switch route {
+        case .shortcut:
+            let intent = ImportTextIntent(
+                writer: AppGroupWriter(containerURL: { folder }), handler: services.inboundShare)
+            intent.sharedText = text
+            _ = try await intent.perform()
+        case .shareExtension:
+            try #require(PendingImportWriter(containerURL: folder).write(text))
+            services.inboundShare.handle(PendingImportWriter.hostURL)
+        }
+    }
+
+    /// The prayers of each queued import.
+    private func queuedPrayers(_ services: AppServices) -> [[String]] {
+        services.inboundShare.queue.map { item in
+            guard case .payload(.card(_, let prayers)) = item.content else { return [] }
+            return prayers.map(\.title)
+        }
+    }
+
+    @Test(arguments: HandOff.allCases)
+    func `Text handed off while the app is active shows one import sheet`(route: HandOff) async throws {
+        try await withHandOffShell { hosted, services, folder in
+            try #require(hosted.sheet == nil)
+
+            try await handOff("Pray for Ann", by: route, to: folder, services)
+            try await hosted.settle()
+
+            #expect(queuedPrayers(services) == [["Pray for Ann"]])
+            #expect(hosted.sheet != nil)
+
+            try await handOff("Pray for Ann", by: route, to: folder, services)
+            try await hosted.settle()
+            #expect(queuedPrayers(services) == [["Pray for Ann"]])
+
+            try await handOff("Pray for Ben", by: route, to: folder, services)
+            try await hosted.settle()
+            #expect(queuedPrayers(services) == [["Pray for Ann"], ["Pray for Ben"]])
+
+            services.inboundShare.dismissHead()
+            try await hosted.settle()
+            try await hosted.settle()
+            #expect(hosted.sheet != nil)
+
+            services.inboundShare.dismissHead()
+            try await hosted.settle()
             #expect(hosted.sheet == nil)
         }
     }

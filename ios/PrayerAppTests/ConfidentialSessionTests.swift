@@ -3,25 +3,10 @@ import Testing
 @testable import PrayerApp
 
 @MainActor
-private final class CountingAuthenticator: DeviceOwnerAuthenticating {
-    let outcome: DeviceOwnerAuthOutcome
-    private(set) var calls = 0
-
-    init(_ outcome: DeviceOwnerAuthOutcome) {
-        self.outcome = outcome
-    }
-
-    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome {
-        calls += 1
-        try? await Task.sleep(for: .milliseconds(50))
-        return outcome
-    }
-}
-
-@MainActor
 @Suite struct ConfidentialSessionTests {
     @Test func concurrentCallsShareOneAuthentication() async {
-        let authenticator = CountingAuthenticator(.success)
+        // Slow enough that the second call starts while the first still waits.
+        let authenticator = CountingAuthenticator(.success, delay: .milliseconds(50))
         let session = ConfidentialSession(authenticator: authenticator)
         async let first = session.authenticate(reason: "Open protected card")
         async let second = session.authenticate(reason: "Open protected card")

@@ -56,7 +56,8 @@ final class OnboardingCoordinator {
     private(set) var stage: OnboardingStage
     private(set) var run: Int
     private(set) var tips: TipGroup
-    /// A share link opened the app; the welcome and tour stay out of the way without touching saved progress.
+    /// A share link opened the app; the welcome and tour stay out of the way, until a replay asks for them,
+    /// without touching saved progress.
     private(set) var isDeepLinkSession = false
 
     var showsWelcome: Bool { stage == .welcome && !isDeepLinkSession }
@@ -89,6 +90,7 @@ final class OnboardingCoordinator {
     }
 
     func replay() {
+        isDeepLinkSession = false
         run += 1
         defaults.set(run, forKey: Self.tourRunKey)
         tips = Self.makeTips(run: run)

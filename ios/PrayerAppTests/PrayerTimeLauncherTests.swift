@@ -61,7 +61,8 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
 
     @Test func allScopeMatchesActiveUnlockedQuery() throws {
         try withLauncher { launcher, database, _ in
-            let expected = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: false)
+            let expected = try PrayerStore(database: database)
+                .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)
             #expect(try launcher.items(for: .all) == expected)
             #expect(!expected.isEmpty)
         }
@@ -84,12 +85,12 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
     @Test func `Choose Cards and By Collection order cards by name and then prayers by title`() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
-            let box = try CollectionStore(database: database).create(name: "Order collection", now: now)
-            let zulu = try cards.create(CardDraft(title: "zulu order", boxId: box.id), now: now)
-            let mike = try cards.create(CardDraft(title: "Mike order", boxId: box.id), now: now)
-            let alpha = try cards.create(CardDraft(title: "alpha order", boxId: box.id), now: now)
+            let box = try makeCollection("Order collection", .unprotected, in: database)
+            let zulu = try cards.create(CardDraft(title: "zulu order", boxId: box), now: now)
+            let mike = try cards.create(CardDraft(title: "Mike order", boxId: box), now: now)
+            let alpha = try cards.create(CardDraft(title: "alpha order", boxId: box), now: now)
             let locked = try cards.create(
-                CardDraft(title: "bravo order", boxId: box.id, protectionMode: .lockedVisible), now: now)
+                CardDraft(title: "bravo order", boxId: box, protectionMode: .lockedVisible), now: now)
             let loose = try cards.create(CardDraft(title: "november order"), now: now)
             try cards.setFavorite(id: zulu.id, true, now: now)
             for card in [zulu, mike, alpha, locked, loose] {
@@ -107,9 +108,9 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
 
             #expect(try titles(chosen) == pairs(["alpha", "Mike", "november", "zulu"]))
             #expect(try titles(chosen, isSessionUnlocked: true) == pairs(["alpha", "bravo", "Mike", "november", "zulu"]))
-            #expect(try titles(.collection(box.id)) == pairs(["alpha", "Mike", "zulu"]))
+            #expect(try titles(.collection(box)) == pairs(["alpha", "Mike", "zulu"]))
             #expect(
-                try titles(.collection(box.id), isSessionUnlocked: true) == pairs(["alpha", "bravo", "Mike", "zulu"]))
+                try titles(.collection(box), isSessionUnlocked: true) == pairs(["alpha", "bravo", "Mike", "zulu"]))
         }
     }
 
@@ -142,15 +143,14 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
     @Test func collectionOptionsListOnlyCollectionsWithEligibleCards() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
-            let collections = CollectionStore(database: database)
-            let empty = try collections.create(name: "Empty options", now: now)
-            let full = try collections.create(name: "Full options", now: now)
-            let card = try cards.create(CardDraft(title: "In full", boxId: full.id), now: now)
+            let empty = try makeCollection("Empty options", .unprotected, in: database)
+            let full = try makeCollection("Full options", .unprotected, in: database)
+            let card = try cards.create(CardDraft(title: "In full", boxId: full), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p2"), now: now)
             let options = try launcher.collectionOptions()
-            #expect(!options.contains { $0.id == empty.id })
-            #expect(options.first { $0.id == full.id }?.activeCount == 2)
+            #expect(!options.contains { $0.id == empty })
+            #expect(options.first { $0.id == full }?.activeCount == 2)
         }
     }
 
@@ -158,20 +158,20 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let collections = CollectionStore(database: database)
-            let box = try collections.create(name: "Locked markLocked", now: now)
-            let card = try cards.create(CardDraft(title: "Secret markLocked", boxId: box.id), now: now)
+            let box = try makeCollection("Locked markLocked", .unprotected, in: database)
+            let card = try cards.create(CardDraft(title: "Secret markLocked", boxId: box), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p2"), now: now)
             try collections.setProtection(
-                id: box.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
-            let locked = try launcher.collectionOptions().first { $0.id == box.id }
+                id: box, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
+            let locked = try launcher.collectionOptions().first { $0.id == box }
             #expect(locked?.isLocked == true)
             #expect(locked?.activeCount == 0)
-            let unlocked = try launcher.collectionOptions(isSessionUnlocked: true).first { $0.id == box.id }
+            let unlocked = try launcher.collectionOptions(isSessionUnlocked: true).first { $0.id == box }
             #expect(unlocked?.isLocked == false)
             #expect(unlocked?.activeCount == 2)
-            #expect(try launcher.items(for: .collection(box.id)).isEmpty)
-            #expect(try launcher.items(for: .collection(box.id), isSessionUnlocked: true).count == 2)
+            #expect(try launcher.items(for: .collection(box)).isEmpty)
+            #expect(try launcher.items(for: .collection(box), isSessionUnlocked: true).count == 2)
         }
     }
 
@@ -179,13 +179,13 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let collections = CollectionStore(database: database)
-            let box = try collections.create(name: "Hidden omitHidden", now: now)
-            let card = try cards.create(CardDraft(title: "Secret omitHidden", boxId: box.id), now: now)
+            let box = try makeCollection("Hidden omitHidden", .unprotected, in: database)
+            let card = try cards.create(CardDraft(title: "Secret omitHidden", boxId: box), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
             try collections.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
-            #expect(!(try launcher.collectionOptions()).contains { $0.id == box.id })
-            let unlocked = try launcher.collectionOptions(isSessionUnlocked: true).first { $0.id == box.id }
+                id: box, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
+            #expect(!(try launcher.collectionOptions()).contains { $0.id == box })
+            let unlocked = try launcher.collectionOptions(isSessionUnlocked: true).first { $0.id == box }
             #expect(unlocked?.activeCount == 1)
             #expect(unlocked?.isLocked == false)
         }
@@ -194,28 +194,28 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
     @Test func collectionOptionsCountOnlyUnmaskedPrayersWhileLocked() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
-            let box = try CollectionStore(database: database).create(name: "Mixed countUnmasked", now: now)
-            let open = try cards.create(CardDraft(title: "Open countUnmasked", boxId: box.id), now: now)
+            let box = try makeCollection("Mixed countUnmasked", .unprotected, in: database)
+            let open = try cards.create(CardDraft(title: "Open countUnmasked", boxId: box), now: now)
             let secret = try cards.create(
-                CardDraft(title: "Secret countUnmasked", boxId: box.id, protectionMode: .lockedVisible), now: now)
+                CardDraft(title: "Secret countUnmasked", boxId: box, protectionMode: .lockedVisible), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: open.id, title: "o1"), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: open.id, title: "o2"), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: secret.id, title: "s1"), now: now)
-            let locked = try launcher.collectionOptions().first { $0.id == box.id }
+            let locked = try launcher.collectionOptions().first { $0.id == box }
             #expect(locked?.activeCount == 2)
             #expect(locked?.isLocked == false)
-            #expect(try launcher.collectionOptions(isSessionUnlocked: true).first { $0.id == box.id }?.activeCount == 3)
+            #expect(try launcher.collectionOptions(isSessionUnlocked: true).first { $0.id == box }?.activeCount == 3)
         }
     }
 
     @Test func collectionOptionsIgnoreHiddenCardsWhileLocked() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
-            let box = try CollectionStore(database: database).create(name: "Hidden ignoreHidden", now: now)
+            let box = try makeCollection("Hidden ignoreHidden", .unprotected, in: database)
             let card = try cards.create(
-                CardDraft(title: "Secret ignoreHidden", boxId: box.id, protectionMode: .hidden), now: now)
+                CardDraft(title: "Secret ignoreHidden", boxId: box, protectionMode: .hidden), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
-            #expect(!(try launcher.collectionOptions()).contains { $0.id == box.id })
+            #expect(!(try launcher.collectionOptions()).contains { $0.id == box })
         }
     }
 
@@ -223,14 +223,14 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let collections = CollectionStore(database: database)
-            let box = try collections.create(name: "Hidden holdsLocked", now: now)
+            let box = try makeCollection("Hidden holdsLocked", .unprotected, in: database)
             let card = try cards.create(
-                CardDraft(title: "Secret holdsLocked", boxId: box.id, protectionMode: .lockedVisible), now: now)
+                CardDraft(title: "Secret holdsLocked", boxId: box, protectionMode: .lockedVisible), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
             try collections.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
-            #expect(!(try launcher.collectionOptions()).contains { $0.id == box.id })
-            #expect(try launcher.collectionOptions(isSessionUnlocked: true).contains { $0.id == box.id })
+                id: box, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
+            #expect(!(try launcher.collectionOptions()).contains { $0.id == box })
+            #expect(try launcher.collectionOptions(isSessionUnlocked: true).contains { $0.id == box })
         }
     }
 
@@ -238,13 +238,13 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let collections = CollectionStore(database: database)
-            let box = try collections.create(name: "Locked noActive", now: now)
-            let card = try cards.create(CardDraft(title: "Secret noActive", boxId: box.id), now: now)
+            let box = try makeCollection("Locked noActive", .unprotected, in: database)
+            let card = try cards.create(CardDraft(title: "Secret noActive", boxId: box), now: now)
             let prayer = try store.create(PrayerDraft(prayerCardId: card.id, title: "done"), now: now)
             try store.markAnswered(id: prayer, now: now)
             try collections.setProtection(
-                id: box.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
-            let locked = try launcher.collectionOptions().first { $0.id == box.id }
+                id: box, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
+            let locked = try launcher.collectionOptions().first { $0.id == box }
             #expect(locked?.isLocked == true)
             #expect(locked?.activeCount == 0)
         }
@@ -253,12 +253,12 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
     @Test func collectionScopeReturnsItsActivePrayers() throws {
         try withLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
-            let collection = try CollectionStore(database: database).create(name: "Scope collection", now: now)
-            let card = try cards.create(CardDraft(title: "In scope", boxId: collection.id), now: now)
+            let collection = try makeCollection("Scope collection", .unprotected, in: database)
+            let card = try cards.create(CardDraft(title: "In scope", boxId: collection), now: now)
             let p1 = try store.create(PrayerDraft(prayerCardId: card.id, title: "p1"), now: now)
             let p2 = try store.create(PrayerDraft(prayerCardId: card.id, title: "p2"), now: now)
             try store.markAnswered(id: p2, now: now)
-            #expect(ids(try launcher.items(for: .collection(collection.id))) == [p1])
+            #expect(ids(try launcher.items(for: .collection(collection))) == [p1])
         }
     }
 
@@ -308,7 +308,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let whileLocked = try launcher.tagOptions()
             #expect(whileLocked.first { $0.id == shared.id }?.activeCount == 1)
             #expect(!whileLocked.contains { $0.id == lockedOnly.id })
-            #expect(whileLocked.first { $0.id == archivedOnly.id }?.activeCount == 1)
+            #expect(!whileLocked.contains { $0.id == archivedOnly.id })
             #expect(whileLocked.first { $0.id == uncolored.id }?.color == UserColorStore.defaultPaletteHexValues[0])
             let unlocked = try launcher.tagOptions(isSessionUnlocked: true)
             #expect(unlocked.first { $0.id == shared.id }?.activeCount == 2)
@@ -341,6 +341,8 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             try store.markAnswered(id: p2, now: now)
             let found = try launcher.items(for: .prayers([p3, p2, p1])).map(\.record.id)
             #expect(found == [p3, p1])
+            #expect(try launcher.items(for: .overdue([p3, p2, p1])).map(\.record.id) == [p3, p1])
+            #expect(try !launcher.holdsMaskedUserCard(reachedBy: .overdue([p3])))
         }
     }
 
@@ -365,6 +367,19 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let items = try store.prayers(cardId: card.id)
             #expect(PrayerTimeScope.activePrayers(in: items) == .prayers([live]))
             #expect(PrayerTimeScope.activePrayers(in: items.filter { $0.record.isAnswered }) == nil)
+        }
+    }
+
+    @Test func `By Tags leaves out an archived card and Pray on one of its prayers keeps it`() throws {
+        try withLauncher { launcher, database, cards in
+            let store = PrayerStore(database: database)
+            let tag = try TagStore(database: database).createTag(name: "Archived scope", color: "#FF0000", now: now)
+            let archived = try cards.create(CardDraft(title: "Archived tagScope"), now: now)
+            let prayer = try store.create(
+                PrayerDraft(prayerCardId: archived.id, title: "x", tagIds: [tag.id]), now: now)
+            try cards.archive(id: archived.id, now: now, ownerVerified: false)
+            #expect(try launcher.items(for: .tags([tag.id])).isEmpty)
+            #expect(ids(try launcher.items(for: .prayers([prayer]))) == [prayer])
         }
     }
 
@@ -395,7 +410,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             .create(CardDraft(title: "Secret allScope", protectionMode: .lockedVisible), now: now)
         let prayer = try PrayerStore(database: database)
             .create(PrayerDraft(prayerCardId: card.id, title: "secret"), now: now)
-        let authenticator = CountingOwnerAuthenticator(.success)
+        let authenticator = CountingAuthenticator(.success)
         let session = ConfidentialSession(authenticator: authenticator)
         let launcher = PrayerTimeLauncher(database: database)
         #expect(ids(try await launcher.items(for: .all, session: session)).contains(prayer))
@@ -418,24 +433,24 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
         let preferences = AppPreferences(defaults: UserDefaults(suiteName: "PrayerTimeLauncherTests-\(UUID().uuidString)")!)
         let collections = CollectionStore(database: database)
-        let box = try collections.create(name: "Locked startNoActive", now: now)
+        let box = try makeCollection("Locked startNoActive", .unprotected, in: database)
         let card = try CardMutations(database: database, preferences: preferences)
-            .create(CardDraft(title: "Secret startNoActive", boxId: box.id), now: now)
+            .create(CardDraft(title: "Secret startNoActive", boxId: box), now: now)
         let store = PrayerStore(database: database)
         let prayer = try store.create(PrayerDraft(prayerCardId: card.id, title: "done"), now: now)
         try store.markAnswered(id: prayer, now: now)
         try collections.setProtection(
-            id: box.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
+            id: box, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
         let launcher = PrayerTimeLauncher(database: database)
 
-        let allowing = CountingOwnerAuthenticator(.success)
+        let allowing = CountingAuthenticator(.success)
         await #expect(throws: PrayerTimeLauncherError.noActivePrayers) {
-            try await launcher.items(for: .collection(box.id), session: ConfidentialSession(authenticator: allowing))
+            try await launcher.items(for: .collection(box), session: ConfidentialSession(authenticator: allowing))
         }
         #expect(allowing.calls == 1)
 
-        let failing = CountingOwnerAuthenticator(.failed)
-        let items = try await launcher.items(for: .collection(box.id), session: ConfidentialSession(authenticator: failing))
+        let failing = CountingAuthenticator(.failed)
+        let items = try await launcher.items(for: .collection(box), session: ConfidentialSession(authenticator: failing))
         #expect(items.isEmpty)
         #expect(failing.calls == 1)
     }
@@ -450,16 +465,16 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
         let preferences = AppPreferences(defaults: UserDefaults(suiteName: "PrayerTimeLauncherTests-\(UUID().uuidString)")!)
         let collections = CollectionStore(database: database)
-        let box = try collections.create(name: "Locked startProtected", now: now)
+        let box = try makeCollection("Locked startProtected", .unprotected, in: database)
         let card = try CardMutations(database: database, preferences: preferences)
-            .create(CardDraft(title: "Secret startProtected", boxId: box.id), now: now)
+            .create(CardDraft(title: "Secret startProtected", boxId: box), now: now)
         let prayer = try PrayerStore(database: database)
             .create(PrayerDraft(prayerCardId: card.id, title: "secret"), now: now)
         try collections.setProtection(
-            id: box.id, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
-        let authenticator = CountingOwnerAuthenticator(.success)
+            id: box, protectAllCards: true, mode: .lockedVisible, now: now, ownerVerified: true)
+        let authenticator = CountingAuthenticator(.success)
         let session = ConfidentialSession(authenticator: authenticator)
-        let items = try await PrayerTimeLauncher(database: database).items(for: .collection(box.id), session: session)
+        let items = try await PrayerTimeLauncher(database: database).items(for: .collection(box), session: session)
         #expect(ids(items) == [prayer])
         #expect(authenticator.calls == 1)
     }
@@ -472,7 +487,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             try store.markAnswered(id: done, now: now)
             let open = try cards.create(CardDraft(title: "Open allLockedAnswered"), now: now)
             let openPrayer = try store.create(PrayerDraft(prayerCardId: open.id, title: "open"), now: now)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .all, session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items).contains(openPrayer))
             #expect(authenticator.calls == 1)
@@ -482,13 +497,13 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
     @Test func lockedAllStartIgnoresHiddenCollection() async throws {
         try await withAsyncLauncher { launcher, database, cards in
             let collections = CollectionStore(database: database)
-            let box = try collections.create(name: "Hidden allHidden", now: now)
-            let card = try cards.create(CardDraft(title: "Secret allHidden", boxId: box.id), now: now)
+            let box = try makeCollection("Hidden allHidden", .unprotected, in: database)
+            let card = try cards.create(CardDraft(title: "Secret allHidden", boxId: box), now: now)
             let hidden = try PrayerStore(database: database)
                 .create(PrayerDraft(prayerCardId: card.id, title: "hidden"), now: now)
             try collections.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
-            let authenticator = CountingOwnerAuthenticator(.success)
+                id: box, protectAllCards: true, mode: .hidden, now: now, ownerVerified: true)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .all, session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == ids(try launcher.items(for: .all)))
             #expect(!ids(items).contains(hidden))
@@ -496,7 +511,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
     }
 
-    @Test func lockedTagsStartPromptsForLockedArchivedCard() async throws {
+    @Test func `By Tags asks nothing for a locked archived card`() async throws {
         try await withAsyncLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let tag = try TagStore(database: database).createTag(name: "tagsArchived", color: "#FF0000", now: now)
@@ -506,10 +521,10 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let done = try store.create(PrayerDraft(prayerCardId: locked.id, title: "done", tagIds: [tag.id]), now: now)
             try store.markAnswered(id: done, now: now)
             try cards.archive(id: locked.id, now: now, ownerVerified: false)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .tags([tag.id]), session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == [openPrayer])
-            #expect(authenticator.calls == 1)
+            #expect(authenticator.calls == 0)
         }
     }
 
@@ -519,12 +534,12 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let card = try cards.create(CardDraft(title: "Secret cardsMasked", protectionMode: .lockedVisible), now: now)
             let done = try store.create(PrayerDraft(prayerCardId: card.id, title: "done"), now: now)
             try store.markAnswered(id: done, now: now)
-            let allowing = CountingOwnerAuthenticator(.success)
+            let allowing = CountingAuthenticator(.success)
             await #expect(throws: PrayerTimeLauncherError.noActivePrayers) {
                 try await launcher.items(for: .cards([card.id]), session: ConfidentialSession(authenticator: allowing))
             }
             #expect(allowing.calls == 1)
-            let failing = CountingOwnerAuthenticator(.failed)
+            let failing = CountingAuthenticator(.failed)
             let items = try await launcher.items(for: .cards([card.id]), session: ConfidentialSession(authenticator: failing))
             #expect(items.isEmpty)
             #expect(failing.calls == 1)
@@ -536,25 +551,10 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let card = try cards.create(CardDraft(title: "Open cardsUnmasked"), now: now)
             let prayer = try PrayerStore(database: database)
                 .create(PrayerDraft(prayerCardId: card.id, title: "p"), now: now)
-            let authenticator = CountingOwnerAuthenticator(.success)
+            let authenticator = CountingAuthenticator(.success)
             let items = try await launcher.items(for: .cards([card.id]), session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == [prayer])
             #expect(authenticator.calls == 0)
         }
-    }
-}
-
-@MainActor
-private final class CountingOwnerAuthenticator: DeviceOwnerAuthenticating {
-    var outcome: DeviceOwnerAuthOutcome
-    private(set) var calls = 0
-
-    init(_ outcome: DeviceOwnerAuthOutcome) {
-        self.outcome = outcome
-    }
-
-    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome {
-        calls += 1
-        return outcome
     }
 }

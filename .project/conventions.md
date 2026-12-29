@@ -79,3 +79,7 @@ How the native app draws a destructive button in a form or list.
 ## Android stored names under test
 How the Android app names what it stores on the device or registers with the system.
 > An Android class that owns a SharedPreferences file or a system ID takes its name as a parameter that defaults to the real one, so a test uses its own and leaves the app's alone (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/confidential/PinRecord.kt`).
+
+## String catalog order
+How a new text entry goes into the native app's string catalog.
+> A new entry goes in Finder order (`localizedStandardCompare`: case ignored, numbers by value) and in Xcode's spacing (`"key" : {`), because Xcode rewrites a catalog that differs when the project is opened and leaves uncommitted changes behind (`ios/PrayerApp/Localizable.xcstrings`). This prints `true` from the repo root when both hold: `swift -e 'import Foundation; let d = FileManager.default.contents(atPath: "ios/PrayerApp/Localizable.xcstrings")!; print(try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: d), options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) == d)'`

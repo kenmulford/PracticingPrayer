@@ -50,6 +50,37 @@ private func run(_ database: PrayerDatabase, _ sql: String) throws {
     try database.dbQueue.write { try $0.execute(sql: sql) }
 }
 
+private struct Contents: Equatable {
+    var cards: [PrayerCardRecord]
+    var prayers: [PrayerRequestRecord]
+    var tags: [PrayerCardTagRecord]
+    var history: [PrayerInteractionRecord]
+}
+
+private func contents(_ database: PrayerDatabase) throws -> Contents {
+    try database.dbQueue.read { db in
+        try Contents(
+            cards: PrayerCardRecord.fetchAll(db, sql: "SELECT * FROM PrayerCard ORDER BY Id"),
+            prayers: PrayerRequestRecord.fetchAll(db, sql: "SELECT * FROM PrayerRequest ORDER BY Id"),
+            tags: PrayerCardTagRecord.fetchAll(db, sql: "SELECT * FROM PrayerCardTag ORDER BY Id"),
+            history: PrayerInteractionRecord.fetchAll(db, sql: "SELECT * FROM PrayerInteraction ORDER BY Id"))
+    }
+}
+
+private func addEmptyCard(
+    _ mutations: CardMutations, _ title: String = "Empty", boxId: Int64 = 0,
+    mode: CardProtectionMode = .unprotected
+) throws -> Int64 {
+    try mutations.create(
+        CardDraft(title: title, boxId: boxId, protectionMode: mode),
+        now: Date(timeIntervalSince1970: 1_700_000_000)
+    ).id
+}
+
+private func effectiveMode(_ database: PrayerDatabase, _ id: Int64) throws -> CardProtectionMode? {
+    try database.effectiveProtectionMode(ofCard: id)
+}
+
 private func addBox(
     _ database: PrayerDatabase, _ id: Int64, protecting mode: CardProtectionMode = .unprotected
 ) throws {
@@ -444,6 +475,245 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
             #expect(try !mutations.unarchiveLowersProtection(id: 2))
             try mutations.unarchive(id: 2, now: now, ownerVerified: false)
             #expect(try card(database, 2).boxId == 10)
+        }
+    }
+
+    @Test func `A merge moves every prayer to one new card and deletes the originals`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10, IsFavorite = 0 WHERE Id IN (2, 3)")
+            // Two prayers of one title, one with every field a move could drop.
+            try run(
+                database,
+                "UPDATE PrayerRequest SET Title = 'Same', Details = 'Kept', CanNotify = 1, NotifyHour = 7, NotifyMinute = 30, IsImported = 1 WHERE Id IN (5, 7)"
+            )
+            try run(
+                database,
+                "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt) SELECT 0, Id, 5, CreatedAt FROM PrayerTag LIMIT 1"
+            )
+            let before = try contents(database)
+
+            let id = try mutations.merge([3, 2], title: "Worship Team", now: now)
+
+            let after = try contents(database)
+            let merged = try card(database, id)
+            #expect(merged.title == "Worship Team")
+            #expect(merged.boxId == 10)
+            #expect(merged.preArchiveBoxId == nil)
+            #expect(merged.protectionMode == .unprotected)
+            #expect(!merged.isFavorite)
+            #expect(merged.createdAtTicks == now.ticks)
+            #expect(after.cards.map(\.id) == before.cards.map(\.id).filter { ![2, 3].contains($0) } + [id])
+            let expected = before.prayers.map { prayer in
+                var moved = prayer
+                if [2, 3].contains(prayer.prayerCardId) {
+                    moved.prayerCardId = id
+                    moved.updatedAtTicks = now.ticks
+                }
+                return moved
+            }
+            #expect(after.prayers == expected)
+            #expect(after.prayers.filter { $0.prayerCardId == id }.count == 3)
+            #expect(after.prayers.contains { $0.prayerCardId == id && $0.isAnswered })
+            #expect(after.tags == before.tags)
+            #expect(after.history == before.history)
+        }
+    }
+
+    @Test func `Cards with no prayers merge into one with none`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let first = try addEmptyCard(mutations)
+            let second = try addEmptyCard(mutations)
+            let prayers = try contents(database).prayers
+
+            let id = try mutations.merge([first, second], title: "Both", now: now)
+
+            #expect(try count(database, "PrayerCard", where: "Id IN (\(first), \(second))") == 0)
+            #expect(try count(database, "PrayerRequest", where: "PrayerCardId = \(id)") == 0)
+            #expect(try contents(database).prayers == prayers)
+        }
+    }
+
+    // Card 3 is a favorite in the fixture and card 2 is not.
+    @Test(arguments: [([Int64(2), 3], true), ([3, 2], true), ([2], false)])
+    func `A merged card is a favorite if any original was`(cards: [Int64], isFavorite: Bool) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let others = cards.count > 1 ? cards : cards + [try addEmptyCard(mutations)]
+            let id = try mutations.merge(others, title: "Merged", now: now)
+            #expect(try card(database, id).isFavorite == isFavorite)
+        }
+    }
+
+    // The second argument is the stored collection of the first selected card: none, a deleted one, or a real one.
+    @Test(arguments: [("NULL", Int64(11)), ("99", 11), ("0", 11), ("10", 10)])
+    func `An archived merge stays archived and unarchives to the first collection a card has`(
+        stash: String, destination: Int64
+    ) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10)
+            try addBox(database, 11)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = \(stash) WHERE Id = 2")
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 11 WHERE Id = 3")
+
+            let id = try mutations.merge([2, 3], title: "Archived", now: now)
+
+            #expect(try card(database, id).boxId == 2)
+            #expect(try card(database, id).preArchiveBoxId == destination)
+            try mutations.unarchive(id: id, now: now, ownerVerified: false)
+            #expect(try card(database, id).boxId == destination)
+        }
+    }
+
+    @Test func `A merge refuses the Quick Add card`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let before = try contents(database)
+            #expect(throws: CardMutationError.systemCard(4)) { try mutations.merge([2, 4], title: "X", now: now) }
+            #expect(throws: CardMutationError.systemCard(4)) { try mutations.mergePlan([4, 2]) }
+            #expect(try contents(database) == before)
+        }
+    }
+
+    @Test func `A merge of a missing card changes nothing`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let before = try contents(database)
+            #expect(throws: CardMutationError.cardNotFound(999)) {
+                try mutations.merge([2, 3, 999], title: "X", now: now)
+            }
+            #expect(try contents(database) == before)
+        }
+    }
+
+    @Test func `A merge needs a name`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let before = try contents(database)
+            #expect(throws: CardMutationError.emptyTitle) { try mutations.merge([2, 3], title: " \n", now: now) }
+            #expect(try contents(database) == before)
+        }
+    }
+
+    @Test(arguments: [[], [Int64(2)], [2, 2]])
+    func `A merge needs two cards`(cards: [Int64]) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let before = try contents(database)
+            #expect(throws: CardMutationError.tooFewCards) { try mutations.merge(cards, title: "X", now: now) }
+            #expect(try contents(database) == before)
+        }
+    }
+
+    // The second card fails to delete, after the prayers have moved and the first card is gone.
+    @Test func `A merge that fails part way changes nothing`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try run(
+                database,
+                "CREATE TRIGGER pk_fail BEFORE DELETE ON PrayerCard WHEN OLD.Id = 3 BEGIN SELECT RAISE(ABORT, 'fail'); END"
+            )
+            let before = try contents(database)
+            #expect(throws: DatabaseError.self) { try mutations.merge([2, 3], title: "X", now: now) }
+            #expect(try contents(database) == before)
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.unprotected, .lockedVisible, .hidden])
+    func `A merge of cards with no protection of their own follows the collection`(mode: CardProtectionMode) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: mode)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id IN (2, 3)")
+            #expect(try mutations.mergePlan([2, 3]).addedProtection == nil)
+            let id = try mutations.merge([2, 3], title: "Merged", now: now)
+            #expect(try card(database, id).protectionMode == .unprotected)
+            #expect(try effectiveMode(database, id) == mode)
+        }
+    }
+
+    @Test(arguments: [
+        (CardProtectionMode.lockedVisible, CardProtectionMode.unprotected, CardProtectionMode.lockedVisible),
+        (.unprotected, .hidden, .hidden), (.lockedVisible, .hidden, .hidden), (.hidden, .lockedVisible, .hidden),
+    ])
+    func `A merge takes the strongest protection of its cards`(
+        first: CardProtectionMode, second: CardProtectionMode, strongest: CardProtectionMode
+    ) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try run(database, "UPDATE PrayerCard SET ProtectionMode = \(first.rawValue) WHERE Id = 2")
+            try run(database, "UPDATE PrayerCard SET ProtectionMode = \(second.rawValue) WHERE Id = 3")
+            // The line shows only when a card whose prayers were open joins the protected one.
+            let added: CardProtectionMode? = first == .unprotected || second == .unprotected ? strongest : nil
+
+            #expect(try mutations.mergePlan([2, 3]).addedProtection == added)
+            let id = try mutations.merge([2, 3], title: "Merged", now: now)
+
+            #expect(try card(database, id).protectionMode == strongest)
+        }
+    }
+
+    @Test func `A card's own Locked in a Hidden collection merges to Hidden`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 10 WHERE Id IN (2, 3)")
+            try run(database, "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 3")
+
+            #expect(try mutations.mergePlan([2, 3]).addedProtection == nil)
+            let id = try mutations.merge([2, 3], title: "Merged", now: now)
+
+            #expect(try card(database, id).protectionMode == .hidden)
+            #expect(try effectiveMode(database, id) == .hidden)
+        }
+    }
+
+    @Test func `A card with no prayers adds no protection to name`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try run(database, "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+            let empty = try addEmptyCard(mutations)
+            let plan = try mutations.mergePlan([2, empty])
+            #expect(plan.protectionMode == .lockedVisible)
+            #expect(plan.addedProtection == nil)
+        }
+    }
+
+    @Test func `An archived merge keeps the protection a card would have after unarchiving`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10)
+            try addBox(database, 11, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 2")
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 11 WHERE Id = 3")
+
+            #expect(try mutations.mergePlan([2, 3]).addedProtection == .hidden)
+            let id = try mutations.merge([2, 3], title: "Merged", now: now)
+
+            #expect(try card(database, id).protectionMode == .hidden)
+            #expect(try effectiveMode(database, id) == .hidden)
+            try mutations.unarchive(id: id, now: now, ownerVerified: false)
+            #expect(try card(database, id).boxId == 10)
+            #expect(try effectiveMode(database, id) == .hidden)
+        }
+    }
+
+    @Test func `An archived merge that unarchives to the protected collection adds no protection of its own`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try addBox(database, 10)
+            try addBox(database, 11, protecting: .hidden)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 2")
+            try run(database, "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 11 WHERE Id = 3")
+
+            #expect(try mutations.mergePlan([3, 2]).addedProtection == nil)
+            let id = try mutations.merge([3, 2], title: "Merged", now: now)
+
+            #expect(try card(database, id).protectionMode == .unprotected)
+            try mutations.unarchive(id: id, now: now, ownerVerified: false)
+            #expect(try effectiveMode(database, id) == .hidden)
+        }
+    }
+
+    @Test func `A merge in a protected Archived collection stays protected after unarchiving`() throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            try protectArchived(database, .lockedVisible)
+            try run(database, "UPDATE PrayerCard SET BoxId = 2 WHERE Id IN (2, 3)")
+
+            #expect(try mutations.mergePlan([2, 3]).addedProtection == nil)
+            let id = try mutations.merge([2, 3], title: "Merged", now: now)
+
+            #expect(try card(database, id).protectionMode == .lockedVisible)
+            try mutations.unarchive(id: id, now: now, ownerVerified: false)
+            #expect(try effectiveMode(database, id) == .lockedVisible)
         }
     }
 
