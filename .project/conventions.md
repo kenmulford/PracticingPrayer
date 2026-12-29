@@ -79,3 +79,7 @@ How the native app draws a destructive button in a form or list.
 ## Android stored names under test
 How the Android app names what it stores on the device or registers with the system.
 > An Android class that owns a SharedPreferences file or a system ID takes its name as a parameter that defaults to the real one, so a test uses its own and leaves the app's alone (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/confidential/PinRecord.kt`).
+
+## Kotlin enum entries
+How the Android code names enum entries and maps them to stored values.
+> Kotlin enum entries are PascalCase, and a stored or wire string is mapped by a property instead of by the entry name (`OnboardingStage.persistedStep` in `android/prayerkit/src/main/kotlin/com/multithreadedllc/prayercards/prayerkit/onboarding/OnboardingCoordinator.kt`).

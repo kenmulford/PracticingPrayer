@@ -33,7 +33,7 @@ class OnboardingCoordinatorTests {
     }
 
     private fun assertShowsNothing(coordinator: OnboardingCoordinator) {
-        assertEquals(OnboardingStage.complete, coordinator.stage)
+        assertEquals(OnboardingStage.Complete, coordinator.stage)
         assertFalse(coordinator.showsWelcome)
         assertNull(coordinator.state.value.activeTip)
         assertEquals(emptyList<String>(), store.writtenKeys)
@@ -42,7 +42,7 @@ class OnboardingCoordinatorTests {
     @Test
     fun firstLaunchStartsAtWelcome() {
         val coordinator = make()
-        assertStage(coordinator, OnboardingStage.welcome, "Welcome", activeTip = null)
+        assertStage(coordinator, OnboardingStage.Welcome, "Welcome", activeTip = null)
         assertTrue(coordinator.showsWelcome)
         assertEquals(mapOf<String, Any>("OnboardingStep" to "Welcome"), store.values)
     }
@@ -50,22 +50,22 @@ class OnboardingCoordinatorTests {
     @Test
     fun legacyStepsReadAsPrayerTime() {
         for (legacy in listOf("PrayerTime", "PrayerTimeActive", "ShareIntro", "SharePrayer")) {
-            assertStage(make(step = legacy), OnboardingStage.prayerTime, "PrayerTimeHighlight", OnboardingStage.prayerTime)
+            assertStage(make(step = legacy), OnboardingStage.PrayerTime, "PrayerTimeHighlight", OnboardingStage.PrayerTime)
         }
     }
 
     @Test
     fun nameStepsResume() {
-        assertStage(make(step = "NameCard"), OnboardingStage.addCard, "CreateCard", OnboardingStage.addCard)
-        assertStage(make(step = "NameRequest"), OnboardingStage.addPrayer, "AddRequest", OnboardingStage.addPrayer)
+        assertStage(make(step = "NameCard"), OnboardingStage.AddCard, "CreateCard", OnboardingStage.AddCard)
+        assertStage(make(step = "NameRequest"), OnboardingStage.AddPrayer, "AddRequest", OnboardingStage.AddPrayer)
     }
 
     @Test
     fun everyOtherUnfinishedStepResumesAndStoresItsStage() {
-        val welcome = Triple(OnboardingStage.welcome, "Welcome", null)
-        val addCard = Triple(OnboardingStage.addCard, "CreateCard", OnboardingStage.addCard)
-        val addPrayer = Triple(OnboardingStage.addPrayer, "AddRequest", OnboardingStage.addPrayer)
-        val prayerTime = Triple(OnboardingStage.prayerTime, "PrayerTimeHighlight", OnboardingStage.prayerTime)
+        val welcome = Triple(OnboardingStage.Welcome, "Welcome", null)
+        val addCard = Triple(OnboardingStage.AddCard, "CreateCard", OnboardingStage.AddCard)
+        val addPrayer = Triple(OnboardingStage.AddPrayer, "AddRequest", OnboardingStage.AddPrayer)
+        val prayerTime = Triple(OnboardingStage.PrayerTime, "PrayerTimeHighlight", OnboardingStage.PrayerTime)
         val expected = mapOf(
             "None" to welcome,
             "Welcome" to welcome,
@@ -101,14 +101,14 @@ class OnboardingCoordinatorTests {
     fun tourAdvancesInOrder() {
         val coordinator = make()
         coordinator.getStarted()
-        assertStage(coordinator, OnboardingStage.addCard, "CreateCard", OnboardingStage.addCard)
-        coordinator.advance(OnboardingStage.addCard)
-        assertStage(coordinator, OnboardingStage.addPrayer, "AddRequest", OnboardingStage.addPrayer)
-        coordinator.advance(OnboardingStage.addPrayer)
-        assertStage(coordinator, OnboardingStage.prayerTime, "PrayerTimeHighlight", OnboardingStage.prayerTime)
+        assertStage(coordinator, OnboardingStage.AddCard, "CreateCard", OnboardingStage.AddCard)
+        coordinator.advance(OnboardingStage.AddCard)
+        assertStage(coordinator, OnboardingStage.AddPrayer, "AddRequest", OnboardingStage.AddPrayer)
+        coordinator.advance(OnboardingStage.AddPrayer)
+        assertStage(coordinator, OnboardingStage.PrayerTime, "PrayerTimeHighlight", OnboardingStage.PrayerTime)
         assertNull(store.values["OnboardingComplete"])
-        coordinator.advance(OnboardingStage.prayerTime)
-        assertStage(coordinator, OnboardingStage.complete, "Complete", activeTip = null)
+        coordinator.advance(OnboardingStage.PrayerTime)
+        assertStage(coordinator, OnboardingStage.Complete, "Complete", activeTip = null)
         assertEquals(true, store.values["OnboardingComplete"])
     }
 
@@ -116,9 +116,9 @@ class OnboardingCoordinatorTests {
     fun staleAdvanceIsNoOp() {
         val coordinator = make(step = "AddRequest")
         store.writtenKeys.clear()
-        coordinator.advance(OnboardingStage.addCard)
+        coordinator.advance(OnboardingStage.AddCard)
         coordinator.getStarted()
-        assertStage(coordinator, OnboardingStage.addPrayer, "AddRequest", OnboardingStage.addPrayer)
+        assertStage(coordinator, OnboardingStage.AddPrayer, "AddRequest", OnboardingStage.AddPrayer)
         assertEquals(emptyList<String>(), store.writtenKeys)
     }
 
@@ -127,7 +127,7 @@ class OnboardingCoordinatorTests {
         for (step in listOf("Welcome", "CreateCard", "AddRequest", "PrayerTimeHighlight")) {
             val coordinator = make(step = step)
             coordinator.skip()
-            assertStage(coordinator, OnboardingStage.complete, "Complete", activeTip = null)
+            assertStage(coordinator, OnboardingStage.Complete, "Complete", activeTip = null)
             assertEquals(true, store.values["OnboardingComplete"])
         }
     }
@@ -138,7 +138,7 @@ class OnboardingCoordinatorTests {
             val coordinator = make(step = step, complete = step == "Complete")
             store.writtenKeys.clear()
             coordinator.replay()
-            assertStage(coordinator, OnboardingStage.welcome, "Welcome", activeTip = null)
+            assertStage(coordinator, OnboardingStage.Welcome, "Welcome", activeTip = null)
             assertTrue(coordinator.showsWelcome)
             assertEquals(false, store.values["OnboardingComplete"])
             assertEquals(listOf("OnboardingComplete", "OnboardingStep"), store.writtenKeys)
@@ -150,7 +150,7 @@ class OnboardingCoordinatorTests {
         val coordinator = make()
         store.writtenKeys.clear()
         coordinator.markDeepLinkSession()
-        assertEquals(OnboardingState(OnboardingStage.welcome, isDeepLinkSession = true), coordinator.state.value)
+        assertEquals(OnboardingState(OnboardingStage.Welcome, isDeepLinkSession = true), coordinator.state.value)
         assertTrue(coordinator.isDeepLinkSession)
         assertFalse(coordinator.showsWelcome)
         assertEquals(emptyList<String>(), store.writtenKeys)
@@ -173,13 +173,13 @@ class OnboardingCoordinatorTests {
         val coordinator = make()
         coordinator.markDeepLinkSession()
         coordinator.getStarted()
-        assertStage(coordinator, OnboardingStage.addCard, "CreateCard", activeTip = null)
-        coordinator.advance(OnboardingStage.addCard)
-        assertStage(coordinator, OnboardingStage.addPrayer, "AddRequest", activeTip = null)
+        assertStage(coordinator, OnboardingStage.AddCard, "CreateCard", activeTip = null)
+        coordinator.advance(OnboardingStage.AddCard)
+        assertStage(coordinator, OnboardingStage.AddPrayer, "AddRequest", activeTip = null)
         coordinator.skip()
-        assertStage(coordinator, OnboardingStage.complete, "Complete", activeTip = null)
+        assertStage(coordinator, OnboardingStage.Complete, "Complete", activeTip = null)
         coordinator.replay()
-        assertStage(coordinator, OnboardingStage.welcome, "Welcome", activeTip = null)
+        assertStage(coordinator, OnboardingStage.Welcome, "Welcome", activeTip = null)
         assertTrue(coordinator.isDeepLinkSession)
         assertFalse(coordinator.showsWelcome)
         assertFalse(OnboardingCoordinator(AppPreferences(store)).isDeepLinkSession)

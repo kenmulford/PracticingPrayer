@@ -7,35 +7,35 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class OnboardingStage {
-    welcome, addCard, addPrayer, prayerTime, complete;
+    Welcome, AddCard, AddPrayer, PrayerTime, Complete;
 
     val persistedStep: String
         get() = when (this) {
-            welcome -> "Welcome"
-            addCard -> "CreateCard"
-            addPrayer -> "AddRequest"
-            prayerTime -> "PrayerTimeHighlight"
-            complete -> "Complete"
+            Welcome -> "Welcome"
+            AddCard -> "CreateCard"
+            AddPrayer -> "AddRequest"
+            PrayerTime -> "PrayerTimeHighlight"
+            Complete -> "Complete"
         }
 
     val next: OnboardingStage
         get() = when (this) {
-            welcome -> addCard
-            addCard -> addPrayer
-            addPrayer -> prayerTime
-            prayerTime, complete -> complete
+            Welcome -> AddCard
+            AddCard -> AddPrayer
+            AddPrayer -> PrayerTime
+            PrayerTime, Complete -> Complete
         }
 
     companion object {
         // Legacy 1.7.2 steps (PrayerTime, ShareIntro, ...) and unknown values fall to the nearest live stage.
         fun from(step: String, isComplete: Boolean): OnboardingStage {
-            if (isComplete) return complete
+            if (isComplete) return Complete
             return when (step) {
-                "Complete" -> complete
-                "CreateCard", "NameCard" -> addCard
-                "AddRequest", "NameRequest" -> addPrayer
-                "None", "Welcome" -> welcome
-                else -> prayerTime
+                "Complete" -> Complete
+                "CreateCard", "NameCard" -> AddCard
+                "AddRequest", "NameRequest" -> AddPrayer
+                "None", "Welcome" -> Welcome
+                else -> PrayerTime
             }
         }
     }
@@ -43,13 +43,13 @@ enum class OnboardingStage {
 
 data class OnboardingState(val stage: OnboardingStage, val isDeepLinkSession: Boolean) {
     val showsWelcome: Boolean
-        get() = stage == OnboardingStage.welcome && !isDeepLinkSession
+        get() = stage == OnboardingStage.Welcome && !isDeepLinkSession
 
     val activeTip: OnboardingStage?
         get() = when (stage) {
-            OnboardingStage.addCard, OnboardingStage.addPrayer, OnboardingStage.prayerTime ->
+            OnboardingStage.AddCard, OnboardingStage.AddPrayer, OnboardingStage.PrayerTime ->
                 stage.takeUnless { isDeepLinkSession }
-            OnboardingStage.welcome, OnboardingStage.complete -> null
+            OnboardingStage.Welcome, OnboardingStage.Complete -> null
         }
 }
 
@@ -70,19 +70,19 @@ class OnboardingCoordinator(
 
     init {
         val initial = if (isSuppressed) {
-            OnboardingStage.complete
+            OnboardingStage.Complete
         } else {
             OnboardingStage.from(preferences.onboardingStep, preferences.onboardingComplete).also {
-                if (it != OnboardingStage.complete) preferences.onboardingStep = it.persistedStep
+                if (it != OnboardingStage.Complete) preferences.onboardingStep = it.persistedStep
             }
         }
         mutableState = MutableStateFlow(OnboardingState(initial, isDeepLinkSession = false))
         state = mutableState.asStateFlow()
     }
 
-    fun getStarted() = advance(OnboardingStage.welcome)
+    fun getStarted() = advance(OnboardingStage.Welcome)
 
-    fun skip() = set(OnboardingStage.complete)
+    fun skip() = set(OnboardingStage.Complete)
 
     fun advance(from: OnboardingStage) {
         if (stage != from) return
@@ -91,7 +91,7 @@ class OnboardingCoordinator(
 
     fun replay() {
         preferences.onboardingComplete = false
-        set(OnboardingStage.welcome)
+        set(OnboardingStage.Welcome)
     }
 
     fun markDeepLinkSession() = mutableState.update { it.copy(isDeepLinkSession = true) }
@@ -99,6 +99,6 @@ class OnboardingCoordinator(
     private fun set(stage: OnboardingStage) {
         mutableState.update { it.copy(stage = stage) }
         preferences.onboardingStep = stage.persistedStep
-        if (stage == OnboardingStage.complete) preferences.onboardingComplete = true
+        if (stage == OnboardingStage.Complete) preferences.onboardingComplete = true
     }
 }
