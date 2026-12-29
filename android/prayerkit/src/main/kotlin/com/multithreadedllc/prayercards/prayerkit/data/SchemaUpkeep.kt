@@ -10,11 +10,6 @@ import java.util.logging.Logger
 private const val TICKS_PER_SECOND = 10_000_000L
 private const val TICKS_PER_DAY = 864_000_000_000L
 
-private val seedColorHexes = listOf(
-    "#B84040", "#B35A20", "#7A4020", "#1E7870",
-    "#2E5A9A", "#663C8C", "#8C3860", "#505050",
-)
-
 // sqlite-net's `ALTER TABLE ADD COLUMN` left NULL on rows that predate a column, and it read NULL as false/0.
 private val nullDefaults = listOf(
     "CardBox" to listOf("IsSystem", "SortOrder", "ProtectAllCards", "CardProtectionMode"),
@@ -260,7 +255,7 @@ object SchemaUpkeep {
     }
 
     private fun backfillDefaultColors(db: SQLiteConnection) {
-        for (hex in seedColorHexes) {
+        for (hex in UserColorStore.defaultPaletteHexValues) {
             db.execute("UPDATE UserColor SET IsDefault = 1 WHERE UPPER(HexValue) = ?", listOf(hex.uppercase()))
         }
     }
