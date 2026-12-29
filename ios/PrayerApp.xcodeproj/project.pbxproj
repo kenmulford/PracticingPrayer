@@ -71,11 +71,29 @@
 			);
 			target = AA0000000000000000000021 /* PrayerAppTests */;
 		};
+		AA0000000000000004290012 /* Exceptions for "PrayerApp" folder in "ShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				HighPriorityAnnouncement.swift,
+			);
+			target = AA0000000000000004290008 /* ShareExtension */;
+		};
+		AA0000000000000004290013 /* Exceptions for "PrayerApp" folder in "PrayerAppTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				HighPriorityAnnouncement.swift,
+			);
+			target = AA0000000000000000000021 /* PrayerAppTests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		AA000000000000000000000F /* PrayerApp */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000000000000004290012 /* Exceptions for "PrayerApp" folder in "ShareExtension" target */,
+				AA0000000000000004290013 /* Exceptions for "PrayerApp" folder in "PrayerAppTests" target */,
+			);
 			path = PrayerApp;
 			sourceTree = "<group>";
 		};

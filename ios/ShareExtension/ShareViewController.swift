@@ -68,10 +68,8 @@ final class ShareViewController: UIViewController {
         guard written else {
             // Completing the request dismisses the sheet, so a failed save stays open until `close()`.
             status.failed = true
-            var message = AttributedString(String(localized: "Couldn't save. Try again."))
             // Focus can move as the close button appears, which cuts off a default-priority message.
-            message.accessibilitySpeechAnnouncementPriority = .high
-            AccessibilityNotification.Announcement(message).post()
+            HighPriorityAnnouncement.post(String(localized: "Couldn't save. Try again."))
             return
         }
         requestContext?.completeRequest(returningItems: []) { [weak self] _ in
