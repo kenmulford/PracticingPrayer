@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Practicing Prayer</string>
+    <string name="reminder_channel_name">Prayer Reminders</string>
+    <string name="reminder_channel_description">Scheduled prayer reminder notifications</string>
 </resources>
