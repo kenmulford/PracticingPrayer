@@ -75,3 +75,7 @@ How the native app draws the placeholder of a text field.
 ## Destructive buttons on a page
 How the native app draws a destructive button in a form or list.
 > A destructive button in a form or list page keeps the destructive role and draws its `Text` label in `.errorRed`, because the system red is too faint in light (`ios/PrayerApp/Backup/PassphraseSheet.swift`).
+
+## Android stored names under test
+How the Android app names what it stores on the device or registers with the system.
+> An Android class that owns a SharedPreferences file or a system ID takes its name as a parameter that defaults to the real one, so a test uses its own and leaves the app's alone (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/confidential/PinRecord.kt`).

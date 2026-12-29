@@ -2,12 +2,13 @@
 
 This file is committed and public. Machine-local, personal instructions (cross-machine handoffs, vault routing) live in `CLAUDE.local.md`, which is gitignored and loaded automatically alongside this file.
 
-## Two apps
+## Apps
 
 | Tree | App | Ships |
 |---|---|---|
-| `PrayerApp/` | .NET MAUI, all platforms in 1.7.x | Android from 2.0.0 on |
+| `PrayerApp/` | .NET MAUI, all platforms in 1.7.x | The 1.7.x app, removed after 2.0.0 is live on Play |
 | `ios/` | Native SwiftUI, with domain logic in `ios/PrayerKit` | iPhone and iPad from 2.0.0 on (epic #441) |
+| `android/` | Native Kotlin and Jetpack Compose, with domain logic in `android/prayerkit` | Android from 2.0.0 on |
 
 The `prayer-app-*` skills, `ARCHITECTURE.md` and `.project/design-system.md` describe the MAUI app. For `ios/`, follow `.project/conventions.md#File & folder layout` and `.project/design-philosophy.md#Layering & boundaries`, and copy the nearest existing screen.
 
@@ -20,8 +21,9 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 - **Branch from the right base:**
   - `feature/*`, `fix/*`, `release/*` → branch from `dev`
   - `hotfix/*` → branch from `master`
+  - Android 2.0.0 work → branch from `android-2.0-refactor`, not `dev`, and open its pull requests into `android-2.0-refactor`
 - **One concern per branch.** If a new concern surfaces mid-branch, branch separately off the appropriate base.
-- **PR flow:** push the branch → `gh pr create --base <dev|master> --fill` → wait for CI green → `gh pr merge --squash --delete-branch`.
+- **PR flow:** push the branch → `gh pr create --base <dev|master|android-2.0-refactor> --fill` → wait for CI green → `gh pr merge --squash --delete-branch`.
 - **Closing issues:** `dev` is the default branch, so `Closes #N` in a PR auto-closes the issue when it merges into `dev`.
 - **Dependabot** opens PRs against `dev`, the default branch. Version updates are configured in `.github/dependabot.yml`.
 - **`release/*` and `hotfix/*` merge twice:** into `master` (then tag the release) **and** back into `dev`, so the fix isn't lost in the next release. Agents open these pull requests and stop. The maintainer merges into `master`, tags and publishes the GitHub Release, because publishing one ships to the stores (`.github/workflows/release.yml`).
@@ -32,7 +34,7 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 
 - Read the file you're changing plus its direct callers/callees before editing.
 - New behavior lands with tests; pure refactors are fine under existing green coverage.
-- Before opening a PR, run the tests of the app the change touches. For epic #441 and any other change under `ios/`, run `swift test --package-path ios/PrayerKit` and no .NET tests, because they cover only the Android app. For a change to `PrayerApp/` or the shared `contracts/`, run `bash scripts/unit-tests.sh`, which runs the .NET suite and then the Swift suite.
+- Before opening a PR, run the tests of the app the change touches. For epic #441 and any other change under `ios/`, run `swift test --package-path ios/PrayerKit` and no .NET tests, because they cover only the MAUI Android app. For a change under `android/`, run `bash android/scripts/unit-tests.sh`. For a change to `PrayerApp/` or the shared `contracts/`, run `bash scripts/unit-tests.sh`, which runs the .NET, Swift and Android suites.
 - After a change in `ios/PrayerApp`, also run the app tests on `Test iPad`: `xcodebuild test -project ios/PrayerApp.xcodeproj -scheme PrayerApp -destination 'platform=iOS Simulator,name=Test iPad' -only-testing:PrayerAppTests`. The UI tests (`PrayerAppUITests`) run once at the end of the epic.
 - Architecture and naming conventions: [ARCHITECTURE.md](ARCHITECTURE.md).
 - Domain knowledge lives in **project skills** under [`.claude/skills/`](.claude/skills/) (`prayer-app-*`: database, viewmodels, views, services, navigation, theming, accessibility, ui-testing, unit-testing, platform, models). They auto-discover in Claude Code — consult the relevant one before working in that area.
@@ -68,7 +70,7 @@ This repo uses [milestone-suite](https://github.com/kenmulford/milestone-suite).
 
 - `/milestone-driver:solve-milestone <number or exact title>` builds a milestone in the order of its Wave list and merges one pull request into the `integrationBranch` of `driver.json`. `/milestone-driver:solve-issue <n>` does the same for one issue.
 - The gates run `unitTestCmd`, and `e2eTestCmd` when an issue has the `ui` label.
-- Only the `milestone-driver:implementer` agent edits `PrayerApp/**`, `PrayerApp.Tests/**`, `PrayerApp.UITests/**` and `ios/**`. The plugin's hook blocks the main session, so dispatch the implementer.
+- Only the `milestone-driver:implementer` agent edits `PrayerApp/**`, `PrayerApp.Tests/**`, `PrayerApp.UITests/**`, `ios/**` and `android/**`. The plugin's hook blocks the main session, so dispatch the implementer.
 - An issue the driver can't build is parked with a question. Decisions listed in `.project/design-philosophy.md#One-way doors` stop and ask.
 
-Non-negotiables: the Android app is MAUI .NET 10 + Community Toolkit on Android API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.
+Non-negotiables: the Android app is native Kotlin and Jetpack Compose under `android/` on Android API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.

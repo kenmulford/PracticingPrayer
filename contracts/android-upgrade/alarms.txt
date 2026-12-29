@@ -1,0 +1,105 @@
+    RTC_WAKEUP #24: Alarm{c28f514 type 0 origWhen 1798633799999 whenElapsed 63026539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2026-12-30 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+17h28m4s294ms app_standby=-12s138ms device_idle=-- battery_saver=-12s138ms
+      whenElapsed=+17h28m4s294ms maxWhenElapsed=+18h28m4s294ms
+      operation=PendingIntent{994a1bd: PendingIntentRecord{2bea3b2 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #25: Alarm{eb81f03 type 0 origWhen 1798633799999 whenElapsed 63026539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2026-12-30 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+17h28m4s294ms app_standby=-12s78ms device_idle=-- battery_saver=-12s78ms
+      whenElapsed=+17h28m4s294ms maxWhenElapsed=+18h28m4s294ms
+      operation=PendingIntent{d2a4e80: PendingIntentRecord{5ee9cb9 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #42: Alarm{a6f48fe type 0 origWhen 1800016199999 whenElapsed 1445426540 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-01-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+16d17h28m4s295ms app_standby=-12s59ms device_idle=-- battery_saver=-12s59ms
+      whenElapsed=+16d17h28m4s295ms maxWhenElapsed=+16d18h28m4s295ms
+      operation=PendingIntent{c13a85f: PendingIntentRecord{a25d2ac com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #43: Alarm{5534b75 type 0 origWhen 1801139399999 whenElapsed 2568626539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-01-28 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+29d17h28m4s294ms app_standby=-11s987ms device_idle=-- battery_saver=-11s987ms
+      whenElapsed=+29d17h28m4s294ms maxWhenElapsed=+29d18h28m4s294ms
+      operation=PendingIntent{6f2f70a: PendingIntentRecord{8746b7b com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #44: Alarm{e736d98 type 0 origWhen 1801139400000 whenElapsed 2568626541 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-01-28 07:30:00.000 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+29d17h28m4s296ms app_standby=-12s160ms device_idle=-- battery_saver=-12s160ms
+      whenElapsed=+29d17h28m4s296ms maxWhenElapsed=+29d18h28m4s296ms
+      operation=PendingIntent{e1a29f1: PendingIntentRecord{b5179d6 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #45: Alarm{6544457 type 0 origWhen 1802694599999 whenElapsed 4123826539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-02-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+47d17h28m4s294ms app_standby=-12s55ms device_idle=-- battery_saver=-12s55ms
+      whenElapsed=+47d17h28m4s294ms maxWhenElapsed=+47d18h28m4s294ms
+      operation=PendingIntent{fdcb44: PendingIntentRecord{a96742d com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #46: Alarm{1435d62 type 0 origWhen 1805110199999 whenElapsed 6539426540 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-03-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+75d16h28m4s295ms app_standby=-12s52ms device_idle=-- battery_saver=-12s52ms
+      whenElapsed=+75d16h28m4s295ms maxWhenElapsed=+75d17h28m4s295ms
+      operation=PendingIntent{beecef3: PendingIntentRecord{aae57b0 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #47: Alarm{d132629 type 0 origWhen 1807788599999 whenElapsed 9217826539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-04-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+106d16h28m4s294ms app_standby=-12s50ms device_idle=-- battery_saver=-12s50ms
+      whenElapsed=+106d16h28m4s294ms maxWhenElapsed=+106d17h28m4s294ms
+      operation=PendingIntent{37dedae: PendingIntentRecord{d9d674f com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #48: Alarm{7993edc type 0 origWhen 1810380599999 whenElapsed 11809826539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-05-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+136d16h28m4s294ms app_standby=-12s44ms device_idle=-- battery_saver=-12s44ms
+      whenElapsed=+136d16h28m4s294ms maxWhenElapsed=+136d17h28m4s294ms
+      operation=PendingIntent{78efbe5: PendingIntentRecord{bf36ba com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #49: Alarm{1f3296b type 0 origWhen 1813058999999 whenElapsed 14488226539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-06-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+167d16h28m4s294ms app_standby=-12s40ms device_idle=-- battery_saver=-12s40ms
+      whenElapsed=+167d16h28m4s294ms maxWhenElapsed=+167d17h28m4s294ms
+      operation=PendingIntent{ee96cc8: PendingIntentRecord{3387161 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #50: Alarm{39a0486 type 0 origWhen 1815650999999 whenElapsed 17080226540 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-07-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+197d16h28m4s295ms app_standby=-12s35ms device_idle=-- battery_saver=-12s35ms
+      whenElapsed=+197d16h28m4s295ms maxWhenElapsed=+197d17h28m4s295ms
+      operation=PendingIntent{b98f147: PendingIntentRecord{d8c8d74 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #51: Alarm{3a9c29d type 0 origWhen 1818329399999 whenElapsed 19758626540 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-08-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+228d16h28m4s295ms app_standby=-12s27ms device_idle=-- battery_saver=-12s27ms
+      whenElapsed=+228d16h28m4s295ms maxWhenElapsed=+228d17h28m4s295ms
+      operation=PendingIntent{b01e312: PendingIntentRecord{4e95ae3 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #52: Alarm{f9f0ce0 type 0 origWhen 1821007799999 whenElapsed 22437026539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-09-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+259d16h28m4s294ms app_standby=-12s22ms device_idle=-- battery_saver=-12s22ms
+      whenElapsed=+259d16h28m4s294ms maxWhenElapsed=+259d17h28m4s294ms
+      operation=PendingIntent{1e4eb99: PendingIntentRecord{f971e5e com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #53: Alarm{94cc23f type 0 origWhen 1823599799999 whenElapsed 25029026540 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-10-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+289d16h28m4s295ms app_standby=-12s17ms device_idle=-- battery_saver=-12s17ms
+      whenElapsed=+289d16h28m4s295ms maxWhenElapsed=+289d17h28m4s295ms
+      operation=PendingIntent{498170c: PendingIntentRecord{b0fa855 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+    RTC_WAKEUP #54: Alarm{1b2c26a type 0 origWhen 1826281799999 whenElapsed 27711026539 com.multithreadedllc.prayercards}
+      tag=*walarm*:com.multithreadedllc.prayercards/plugin.LocalNotification.ScheduledAlarmReceiver
+      type=RTC_WAKEUP origWhen=2027-11-15 07:29:59.999 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+320d17h28m4s294ms app_standby=-12s12ms device_idle=-- battery_saver=-12s12ms
+      whenElapsed=+320d17h28m4s294ms maxWhenElapsed=+320d18h28m4s294ms
+      operation=PendingIntent{855435b: PendingIntentRecord{a3597f8 com.multithreadedllc.prayercards broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]

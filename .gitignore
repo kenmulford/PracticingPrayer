@@ -402,6 +402,15 @@ ios/PrayerKit/.build/
 !ios/**/Backup/
 !contracts/backup/
 !docs/designs/backup-*/
+# Android: the Debug/, Release/ and Backup*/ rules above also match source sets and
+# the backup package, so re-include them, then ignore Gradle output and local settings.
+!android/**/[Dd]ebug/
+!android/**/[Rr]elease/
+!android/**/[Bb]ackup/
+/android/local.properties
+/android/.gradle/
+/android/.kotlin/
+android/**/build/
 /.superpowers
 /screenshots
 

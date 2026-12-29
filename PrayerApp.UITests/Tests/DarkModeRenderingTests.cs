@@ -98,7 +98,7 @@ public class DarkModeRenderingTests
                 // Notification permission prompt may appear on first toggle-on. The app
                 // uses autoGrantPermissions=true in Appium options, but defensively tap
                 // Allow if the system prompt slipped through.
-                DismissPermissionPromptIfPresent(driver);
+                driver.AllowSystemPermissionIfAsked();
             }
 
             // 3) Cold launch: force-stop, then re-activate.
@@ -195,30 +195,6 @@ public class DarkModeRenderingTests
         catch (WebDriverException)
         {
             return false;
-        }
-    }
-
-    /// <summary>
-    /// If a notification-permission prompt is visible (the runtime POST_NOTIFICATIONS
-    /// dialog on Android 13+), accept it. No-op otherwise.
-    /// </summary>
-    private static void DismissPermissionPromptIfPresent(AppiumDriver driver)
-    {
-        try
-        {
-            driver.Manage().Timeouts().ImplicitWait = TestConfig.ShortTimeout;
-            var allow = driver.FindElements(By.XPath(
-                "//*[@text='Allow' or @text='ALLOW' or @resource-id='com.android.permissioncontroller:id/permission_allow_button']"));
-            if (allow.Count > 0)
-            {
-                allow[0].Click();
-                Thread.Sleep(TestConfig.DelayAfterDismiss);
-            }
-        }
-        catch (WebDriverException) { /* prompt not shown */ }
-        finally
-        {
-            driver.Manage().Timeouts().ImplicitWait = TestConfig.DefaultTimeout;
         }
     }
 

@@ -26,6 +26,15 @@ One approved choice per purpose, so a redundant alternative is easy to spot.
 | Logging | Microsoft.Extensions.Logging.Debug 10.0.5 | Debug-output logger only |
 | Unit testing | xUnit 2.9.2 (VSTest runner) + NSubstitute 5.3.0 | Parallelization disabled (shared static `_dbService`) |
 | Local database (native iOS, PrayerKit) | GRDB.swift 7.11.1 | Opens the existing SQLite file unchanged from Swift, with records and migrations; MIT license, open source; the approved database library (sqlite-net) is .NET only and cannot be called from Swift; approved in the 2.0.0 plan, epic #441, Persistence decision (GRDB over the existing SQLite file), 2026-10-28. |
+| Language and UI toolkit (native Android) | Kotlin 2.5.0, Jetpack Compose through Compose BOM 2026.06.01 (`ui` 1.11.4, `material3` 1.4.0), `androidx.activity:activity-compose` 1.13.1 | Native Android. Apache 2.0. Compose 1.12 needs compileSdk 37. Decisions D1 to D19 named in these rows are in `docs/plans/2.0.0-android-native-brief.md#Decisions` (D1) |
+| Navigation (native Android) | `androidx.navigation3:navigation3-runtime` and `navigation3-ui` 1.2.2 | Native Android. Apache 2.0 (D2) |
+| Adaptive layout (native Android) | `androidx.compose.material3.adaptive:adaptive`, `adaptive-layout` and `adaptive-navigation` 1.2.0, `material3-adaptive-navigation-suite` 1.4.0 (Compose BOM), `androidx.window:window` 1.5.1 | Native Android. Apache 2.0. `adaptive-navigation3` is not pinned, because its only stable release, 1.3.0, needs compileSdk 37 (D3) |
+| Local database (native Android, prayerkit) | `androidx.sqlite:sqlite` and `sqlite-bundled` 2.7.1 | Native Android. Apache 2.0. Hand-written SQL over the MAUI file as it is (D4) |
+| Biometric auth (native Android) | `androidx.biometric:biometric` 1.1.0 | Native Android. Apache 2.0. 1.4.0 needs compileSdk 36.1 (D7) |
+| Reading the 1.7.2 PIN (native Android) | `androidx.security:security-crypto` 1.1.0 | Native Android. Apache 2.0. Deprecated, and used only to read the file MAUI wrote (D8) |
+| JSON and coroutines (native Android) | `kotlinx-serialization-json` 1.13.0, `kotlinx-coroutines-core` and `kotlinx-coroutines-android` 1.11.0 | Native Android. Apache 2.0 (D9) |
+| Java APIs on Android 7 (native Android) | `com.android.tools:desugar_jdk_libs` 2.1.5 | Native Android. GPL 2.0 with the Classpath Exception. Core library desugaring for API 24 (D10) |
+| Testing (native Android) | JUnit 4.13.2, `kotlinx-coroutines-test` 1.11.0, `androidx.test` `core`, `runner` and `rules` 1.7.0, `androidx.test.ext:junit` 1.3.0, Compose `ui-test-junit4`, `ui-test-junit4-accessibility` and `ui-test-manifest` 1.11.4 (Compose BOM) | Native Android. JUnit is EPL 1.0, the rest Apache 2.0 (D19) |
 
 ## Adding a dependency (the gate)
 A new dependency is a PAUSE, not an autonomous call. Record what it buys, its license / OSS status, and why nothing approved suffices; a human approves before it's added.

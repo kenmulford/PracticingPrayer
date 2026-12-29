@@ -95,6 +95,9 @@ public static class TestConfig
     /// <summary>Staging path on Android used when pushing a seed DB (writable by adb).</summary>
     public const string AndroidTmpSeedPath = "/data/local/tmp/prayer_app_seed.db";
 
+    /// <summary>Staging path on Android used when pushing a seeded settings file (writable by adb).</summary>
+    public const string AndroidTmpPrefsSeedPath = "/data/local/tmp/prayer_prefs_seed.xml";
+
     /// <summary>UiAutomator2 instrumentation server package Appium installs on the device.
     /// Uninstalling it (with <see cref="UiAutomator2ServerTestPackage"/>) forces Appium to
     /// redeploy fresh instrumentation on the next session — the #191/#192 wedge recovery.

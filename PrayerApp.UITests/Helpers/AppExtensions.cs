@@ -163,6 +163,27 @@ public static class AppExtensions
         }
     }
 
+    /// <summary>
+    /// Taps Allow on Android's runtime permission dialog when it shows, and does nothing otherwise.
+    /// <see cref="IsAlertPresent"/> matches only the app's own dialogs, not this one.
+    /// </summary>
+    public static void AllowSystemPermissionIfAsked(this AppiumDriver driver)
+    {
+        try
+        {
+            driver.Manage().Timeouts().ImplicitWait = TestConfig.ShortTimeout;
+            var allow = driver.FindElements(By.XPath(
+                "//*[@text='Allow' or @text='ALLOW' or @resource-id='com.android.permissioncontroller:id/permission_allow_button']"));
+            if (allow.Count > 0)
+            {
+                allow[0].Click();
+                Thread.Sleep(TestConfig.DelayAfterDismiss);
+            }
+        }
+        catch (WebDriverException) { /* prompt not shown */ }
+        finally { driver.Manage().Timeouts().ImplicitWait = TestConfig.DefaultTimeout; }
+    }
+
     /// <summary>Wait for an element to disappear from the screen.</summary>
     public static void WaitForElementGone(this AppiumDriver driver, string automationId,
         int timeoutSeconds = 10)

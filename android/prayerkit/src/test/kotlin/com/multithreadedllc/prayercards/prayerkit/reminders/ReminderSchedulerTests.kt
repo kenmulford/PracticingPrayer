@@ -1,0 +1,446 @@
+package com.multithreadedllc.prayercards.prayerkit.reminders
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.MapStore
+import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
+import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import java.io.File
+import java.io.IOException
+import java.lang.reflect.Modifier
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val FRESH = "fresh-install.db"
+private const val LONG_UPGRADED = "long-upgraded.db"
+private const val NATIVE_WRITTEN = "native-written.db"
+private const val MIGRATED = "NativeRemindersMigrated"
+
+private val zone = ZoneId.of("America/New_York")
+
+private fun date(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0): LocalDateTime =
+    LocalDateTime.of(year, month, day, hour, minute)
+
+private fun instant(local: LocalDateTime): Instant = local.atZone(zone).toInstant()
+
+private val noon = instant(date(2025, 3, 1, 12))
+
+private fun request(prayerId: Long, fireAt: LocalDateTime) = ReminderRequest(prayerId, instant(fireAt))
+
+private class FakeReminderCenter : ReminderCenter {
+    val calls = mutableListOf<String>()
+    val legacy = mutableSetOf<String>()
+    val pending = mutableListOf<ReminderRequest>()
+    val refusedIds = mutableSetOf<Long>()
+    var legacyFailure: Exception? = null
+    var duringRemoveLegacy: () -> Unit = {}
+
+    override fun removeLegacyRequests() {
+        calls += "removeLegacyRequests"
+        duringRemoveLegacy()
+        legacyFailure?.let { throw it }
+        legacy.clear()
+    }
+
+    override fun removeAllPendingRequests() {
+        calls += "removeAllPendingRequests"
+        pending.clear()
+    }
+
+    override fun add(request: ReminderRequest) {
+        calls += "add ${request.prayerId}"
+        check(request.prayerId !in refusedIds) { "Refused the reminder for Heal" }
+        pending += request
+    }
+}
+
+private class Rig(val file: File, val database: PrayerDatabase) {
+    val store = MapStore()
+    val preferences = AppPreferences(store)
+    val center = FakeReminderCenter()
+    val messages = mutableListOf<String>()
+
+    fun scheduler(zoneId: ZoneId = zone) =
+        ReminderScheduler(database, preferences, center, zoneId) { messages += it }
+
+    fun reconcile(now: Instant = noon) = scheduler().reconcile(now)
+
+    fun pendingRequests(now: Instant = noon) = scheduler().pendingRequests(now)
+
+    fun execute(sql: String) = database.read { it.execSQL(sql) }
+
+    /** A notifying, unanswered prayer created on 2025-01-01, and its ID. */
+    fun insertPrayer(
+        cardId: Long = 1,
+        frequency: PrayerFrequency = PrayerFrequency.Daily,
+        hour: Int? = 9,
+        minute: Int? = 0,
+        dayOfMonth: Int? = null,
+        notifyDate: LocalDateTime? = null,
+    ): Long = database.read { connection ->
+        connection.execSQL(
+            """
+            INSERT INTO PrayerRequest (PrayerCardId, Title, CanNotify, PrayerFrequency, NotifyHour,
+                NotifyMinute, NotifyDayOfMonth, NotifyDate, IsAnswered, CreatedAt, UpdatedAt)
+            VALUES ($cardId, 'Heal', 1, ${frequency.rawValue}, ${hour ?: "NULL"}, ${minute ?: "NULL"},
+                ${dayOfMonth ?: "NULL"}, ${notifyDate?.ticks ?: "NULL"}, 0,
+                ${date(2025, 1, 1).ticks}, ${date(2025, 1, 1).ticks})
+            """,
+        )
+        connection.long("SELECT last_insert_rowid()")
+    }
+
+    fun prayerRow(id: Long): List<String?> = database.read { connection ->
+        connection.prepare("SELECT * FROM PrayerRequest WHERE Id = $id").use { row ->
+            check(row.step())
+            (0 until row.getColumnCount()).map { if (row.isNull(it)) null else row.getText(it) }
+        }
+    }
+
+    private fun SQLiteConnection.long(sql: String): Long = prepare(sql).use {
+        it.step()
+        it.getLong(0)
+    }
+}
+
+class ReminderSchedulerTests {
+    private fun withCopy(file: String, body: Rig.() -> Unit) = withContractCopy(file) { copy ->
+        PrayerDatabase(copy.path).use { Rig(copy, it).body() }
+    }
+
+    @Test
+    fun `Pending identifiers include the added reminders`() = withCopy(FRESH) {
+        val id = insertPrayer(frequency = PrayerFrequency.Monthly, dayOfMonth = 31)
+        val now = instant(date(2026, 10, 28))
+        val derived = pendingRequests(now)
+        reconcile(now)
+        assertEquals(listOf(request(id, date(2026, 10, 31, 9))), derived)
+        assertEquals(derived, center.pending)
+    }
+
+    @Test
+    fun `A rejected reminder is logged and the others are still scheduled`() = withCopy(FRESH) {
+        val first = insertPrayer(hour = 13)
+        val refused = insertPrayer(hour = 14)
+        val last = insertPrayer(hour = 15)
+        center.refusedIds += refused
+        reconcile()
+        assertEquals(listOf(first, last), center.pending.map { it.prayerId })
+        assertEquals(listOf("Scheduling prayer $refused failed: IllegalStateException"), messages)
+    }
+
+    @Test
+    fun `Notifications off leaves no reminder and no pending identifier`() = withCopy(FRESH) {
+        insertPrayer()
+        store.values["AllowNotifications"] = false
+        center.pending += ReminderRequest(99, noon)
+        // A plan with notifications off reads nothing, so it needs no table.
+        execute("DROP TABLE PrayerRequest")
+        reconcile()
+        assertEquals(listOf("removeLegacyRequests", "removeAllPendingRequests"), center.calls)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(emptyList<ReminderRequest>(), pendingRequests())
+    }
+
+    @Test
+    fun `Answered or silenced day 31 prayer gets nothing`() {
+        for (setup in listOf("IsAnswered = 1", "CanNotify = 0")) {
+            withCopy(FRESH) {
+                insertPrayer(frequency = PrayerFrequency.Monthly, dayOfMonth = 31)
+                execute("UPDATE PrayerRequest SET $setup")
+                reconcile()
+                assertEquals(setup, emptyList<ReminderRequest>(), center.pending)
+                assertEquals(setup, emptyList<ReminderRequest>(), pendingRequests())
+            }
+        }
+    }
+
+    @Test
+    fun reconcileOnLongUpgradedSchedulesMonthly7() = withCopy(LONG_UPGRADED) {
+        reconcile()
+        assertEquals(listOf(request(7, date(2025, 4, 1, 9))), center.pending)
+    }
+
+    @Test
+    fun pendingIdentifiersMatchReconcileWithoutSideEffects() = withCopy(LONG_UPGRADED) {
+        insertPrayer(hour = 20)
+        insertPrayer(hour = 13)
+        val before = file.readBytes()
+        val derived = pendingRequests()
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(emptyList<String>(), store.writtenKeys)
+        assertArrayEquals(before, file.readBytes())
+
+        reconcile()
+        assertEquals(derived, center.pending)
+        assertEquals(3, derived.size)
+    }
+
+    @Test
+    fun reconcileTwiceYieldsIdenticalPendingSet() = withCopy(LONG_UPGRADED) {
+        reconcile()
+        val first = center.pending.toList()
+        reconcile()
+        assertEquals(first, center.pending)
+        assertEquals(1, first.size)
+    }
+
+    @Test
+    fun reconcileWipesLegacyPendingFirst() = withCopy(LONG_UPGRADED) {
+        center.legacy += "legacy"
+        reconcile()
+        assertEquals(emptySet<String>(), center.legacy)
+        assertEquals(
+            listOf("removeLegacyRequests", "removeAllPendingRequests", "add 7"),
+            center.calls,
+        )
+    }
+
+    @Test
+    fun firstLaunchWipeRunsWhenNotificationsDisallowed() = withCopy(LONG_UPGRADED) {
+        store.values["AllowNotifications"] = false
+        center.legacy += "legacy"
+        reconcile()
+        assertEquals(emptySet<String>(), center.legacy)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertTrue(preferences.nativeRemindersMigrated)
+    }
+
+    @Test
+    fun oneFailureDoesNotStopOthers() = withCopy(FRESH) {
+        val first = insertPrayer()
+        val second = insertPrayer()
+        center.refusedIds += first
+        reconcile()
+        assertEquals(listOf(second), center.pending.map { it.prayerId })
+    }
+
+    @Test
+    fun missingTimeUsesPreferenceDefault() = withCopy(FRESH) {
+        store.values["DefaultNotifyHour"] = 6
+        store.values["DefaultNotifyMinute"] = 45
+        val neither = insertPrayer(hour = null, minute = null)
+        val noHour = insertPrayer(hour = null, minute = 15)
+        val noMinute = insertPrayer(hour = 20, minute = null)
+        reconcile()
+        assertEquals(
+            listOf(
+                request(noMinute, date(2025, 3, 1, 20, 45)),
+                request(noHour, date(2025, 3, 2, 6, 15)),
+                request(neither, date(2025, 3, 2, 6, 45)),
+            ),
+            center.pending,
+        )
+    }
+
+    @Test
+    fun requestsAreAddedSoonestFirstThenByPrayerId() = withCopy(FRESH) {
+        val later = insertPrayer(hour = 15)
+        val soon = insertPrayer(hour = 13)
+        val alsoSoon = insertPrayer(hour = 13)
+        execute("UPDATE PrayerRequest SET Id = 100 WHERE Id = $soon")
+        reconcile()
+        assertEquals(
+            listOf("add $alsoSoon", "add 100", "add $later"),
+            center.calls.filter { it.startsWith("add") },
+        )
+    }
+
+    @Test
+    fun aPassedOneTimeReminderGetsNoRequest() = withCopy(FRESH) {
+        insertPrayer(frequency = PrayerFrequency.OneTime, notifyDate = date(2025, 2, 1))
+        val ahead = insertPrayer(frequency = PrayerFrequency.OneTime, notifyDate = date(2025, 4, 1))
+        reconcile()
+        assertEquals(listOf(request(ahead, date(2025, 4, 1, 9))), center.pending)
+    }
+
+    @Test
+    fun aLockedOrHiddenCardGetsItsRequest() {
+        for (mode in listOf(1, 2)) {
+            withCopy(FRESH) {
+                val id = insertPrayer()
+                execute("UPDATE PrayerCard SET ProtectionMode = $mode WHERE Id = 1")
+                reconcile()
+                assertEquals("mode $mode", listOf(id), center.pending.map { it.prayerId })
+            }
+        }
+    }
+
+    @Test
+    fun anArchivedCardGetsNoRequestUntilItIsUnarchived() = withCopy(LONG_UPGRADED) {
+        store.values["ArchivedFolderId"] = 2
+        val elsewhere = insertPrayer(cardId = 1)
+        val settings = prayerRow(7)
+
+        execute("UPDATE PrayerCard SET BoxId = 2 WHERE Id = 3")
+        reconcile()
+        assertEquals(listOf(elsewhere), center.pending.map { it.prayerId })
+        assertEquals(center.pending, pendingRequests())
+        assertEquals(settings, prayerRow(7))
+
+        execute("UPDATE PrayerCard SET BoxId = 1 WHERE Id = 3")
+        reconcile()
+        assertEquals(listOf(elsewhere, 7L), center.pending.map { it.prayerId })
+        assertEquals(settings, prayerRow(7))
+    }
+
+    @Test
+    fun withNoArchivedCollectionACardInBoxZeroIsPlanned() = withCopy(FRESH) {
+        val id = insertPrayer()
+        execute("UPDATE PrayerCard SET BoxId = 0")
+        assertEquals(listOf(id), pendingRequests().map { it.prayerId })
+    }
+
+    @Test
+    fun aPrayerWhoseCardRowIsMissingGetsItsRequest() = withCopy(FRESH) {
+        store.values["ArchivedFolderId"] = 2
+        val id = insertPrayer(cardId = 99)
+        reconcile()
+        assertEquals(listOf(id), center.pending.map { it.prayerId })
+    }
+
+    @Test
+    fun noPrayerToPlanRemovesThePendingRequestsAndAddsNone() = withCopy(FRESH) {
+        center.pending += ReminderRequest(99, noon)
+        reconcile()
+        assertEquals(listOf("removeLegacyRequests", "removeAllPendingRequests"), center.calls)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(emptyList<ReminderRequest>(), pendingRequests())
+    }
+
+    @Test
+    fun moreThan64RemindersAllGetARequest() = withCopy(FRESH) {
+        val ids = List(70) { insertPrayer() }
+        reconcile()
+        assertEquals(ids, center.pending.map { it.prayerId })
+    }
+
+    @Test
+    fun theLegacyCleanupIsSkippedOnceTheFlagIsSet() = withCopy(LONG_UPGRADED) {
+        store.values[MIGRATED] = true
+        reconcile()
+        assertEquals(listOf("removeAllPendingRequests", "add 7"), center.calls)
+        assertEquals(emptyList<String>(), store.writtenKeys)
+    }
+
+    @Test
+    fun theFlagIsSetOnlyAfterTheLegacyCleanupReturns() = withCopy(FRESH) {
+        var flagDuringCleanup: Boolean? = null
+        center.duringRemoveLegacy = { flagDuringCleanup = preferences.nativeRemindersMigrated }
+        reconcile()
+        assertEquals(false, flagDuringCleanup)
+        assertTrue(preferences.nativeRemindersMigrated)
+    }
+
+    @Test
+    fun aFailedLegacyCleanupIsLoggedAndRunsAgain() = withCopy(LONG_UPGRADED) {
+        center.legacyFailure = IOException("Heal is still pending")
+        reconcile()
+        assertEquals(false, preferences.nativeRemindersMigrated)
+        assertEquals(listOf(7L), center.pending.map { it.prayerId })
+        assertEquals(listOf("Clearing the 1.7.2 reminders failed: IOException"), messages)
+
+        center.legacyFailure = null
+        center.calls.clear()
+        reconcile()
+        assertEquals("removeLegacyRequests", center.calls.first())
+        assertTrue(preferences.nativeRemindersMigrated)
+    }
+
+    @Test
+    fun aPrayerWhoseFireTimeCannotBeComputedIsLoggedAndTheOthersArePlanned() = withCopy(FRESH) {
+        // At noon on the last day java.time holds, 09:00 has no next day and 13:00 is still ahead.
+        val last = LocalDateTime.of(LocalDate.MAX, date(2025, 1, 1, 12).toLocalTime())
+        val failing = insertPrayer(hour = 9)
+        val planned = insertPrayer(hour = 13)
+        scheduler(ZoneOffset.UTC).reconcile(last.toInstant(ZoneOffset.UTC))
+        assertEquals(listOf(planned), center.pending.map { it.prayerId })
+        assertEquals(listOf("Scheduling prayer $failing failed: DateTimeException"), messages)
+    }
+
+    @Test
+    fun aFailedDatabaseReadThrowsBeforeAnyNativeRequestChanges() {
+        val damage = listOf(
+            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
+            "ALTER TABLE PrayerCard RENAME COLUMN BoxId TO Renamed",
+        )
+        for (sql in damage) {
+            withCopy(LONG_UPGRADED) {
+                store.values[MIGRATED] = true
+                store.values["ArchivedFolderId"] = 2
+                center.pending += ReminderRequest(99, noon)
+                execute(sql)
+                val expected =
+                    if ("PrayerFrequency" in sql) RecordDecodingError::class.java else RuntimeException::class.java
+                assertThrows(sql, expected) { reconcile() }
+                assertThrows(sql, expected) { pendingRequests() }
+                assertEquals(sql, emptyList<String>(), center.calls)
+                assertEquals(sql, listOf(ReminderRequest(99, noon)), center.pending)
+            }
+        }
+    }
+
+    // 1.6.0 to 1.6.2 made no NotifyDate column.
+    @Test
+    fun aDatabaseWithoutNotifyDateStillPlansItsReminders() = withCopy(LONG_UPGRADED) {
+        execute("ALTER TABLE PrayerRequest DROP COLUMN NotifyDate")
+        reconcile()
+        assertEquals(listOf(request(7, date(2025, 4, 1, 9))), center.pending)
+    }
+
+    @Test
+    fun anUnreadableAnsweredOrSilencedPrayerDoesNotStopTheOthers() {
+        for (setup in listOf("IsAnswered = 1", "CanNotify = 0")) {
+            withCopy(FRESH) {
+                val unreadable = insertPrayer()
+                val other = insertPrayer()
+                execute("UPDATE PrayerRequest SET $setup, PrayerFrequency = 9 WHERE Id = $unreadable")
+                reconcile()
+                assertEquals(setup, listOf(other), center.pending.map { it.prayerId })
+            }
+        }
+    }
+
+    @Test
+    fun aFailedFirstReadLeavesTheLegacyRemindersForTheNextRebuild() = withCopy(LONG_UPGRADED) {
+        center.legacy += "legacy"
+        execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
+        assertThrows(RecordDecodingError::class.java) { reconcile() }
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(setOf("legacy"), center.legacy)
+        assertEquals(false, preferences.nativeRemindersMigrated)
+    }
+
+    @Test
+    fun reconcileWritesTheMigratedFlagAndNothingElse() {
+        for (file in listOf(FRESH, LONG_UPGRADED, NATIVE_WRITTEN)) {
+            withCopy(file) {
+                reconcile()
+                reconcile()
+                assertEquals(file, listOf(MIGRATED), store.writtenKeys)
+                assertArrayEquals(file, contractDb(file).readBytes(), this.file.readBytes())
+            }
+        }
+    }
+
+    @Test
+    fun aRequestHoldsThePrayerIdAndFireTimeOnly() {
+        val fields = ReminderRequest::class.java.declaredFields
+            .filterNot { Modifier.isStatic(it.modifiers) }
+            .map { it.name }
+        assertEquals(setOf("prayerId", "fireAt"), fields.toSet())
+    }
+}
