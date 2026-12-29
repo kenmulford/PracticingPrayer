@@ -38,7 +38,7 @@ private func newEditor(
 }
 
 private func allPrayers(_ database: PrayerDatabase) throws -> [PrayerListItem] {
-    try PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: true)
+    try PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true)
 }
 
 private func daysAgo(_ days: Int) throws -> Date {

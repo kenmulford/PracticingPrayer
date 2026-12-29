@@ -34,6 +34,7 @@ struct SettingsView: View {
     @State private var expandedQuestions: Set<Int64> = []
     @State private var backup: BackupExportFlow?
     @State private var restore: RestoreFlow?
+    @State private var getBack: GetBackFlow?
     @State private var collectionEditor: CollectionsView.EditorTarget?
     @State private var collectionToDelete: CardBoxRecord?
     @State private var collectionsRevision = 0
@@ -70,9 +71,11 @@ struct SettingsView: View {
         .task {
             if backup == nil { backup = BackupExportFlow(database: services.database) }
             if restore == nil { restore = RestoreFlow(services: services) }
+            if getBack == nil { getBack = GetBackFlow(services: services) }
         }
         .backupPresentation(backup)
         .restorePresentation(restore)
+        .getBackPresentation(getBack)
         .foldSheet(item: $collectionEditor, onDismiss: reloadCollections) { target in
             CollectionEditorView(database: services.database, collection: target.record, onFinish: {})
         }
@@ -136,7 +139,7 @@ struct SettingsView: View {
         case .collections:
             CollectionsView(editor: $collectionEditor, deleteTarget: $collectionToDelete, revision: $collectionsRevision)
         case .backup:
-            BackupRestoreView(flow: backup, restore: restore)
+            BackupRestoreView(flow: backup, restore: restore, getBack: getBack)
         }
     }
 

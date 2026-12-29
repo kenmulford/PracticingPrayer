@@ -35,26 +35,23 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         let store = PrayerStore(database: database)
         switch scope {
         case .all:
-            let active = try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked)
-            let archived = try archivedCardIds(isSessionUnlocked: isSessionUnlocked)
-            return active.filter { !archived.contains($0.record.prayerCardId) }
+            return try store.prayers(
+                segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: false)
         case .tags(let ids):
-            return try store.prayers(segment: .active, tagIds: ids, isSessionUnlocked: isSessionUnlocked)
+            return try store.prayers(
+                segment: .active, tagIds: ids, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: false)
         case .cards(let ids):
             let list = try database.cardList(filter: CardListFilter(searchText: ""), isSessionUnlocked: isSessionUnlocked)
             let cards = list.sections.flatMap(\.cards).filter { ids.contains($0.card.id) && !$0.isMasked }
             return try activePrayers(of: cards, store: store, isSessionUnlocked: isSessionUnlocked)
-        case .prayers(let ids):
-            return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked).items(withIds: ids)
+        case .prayers(let ids), .overdue(let ids):
+            return try store.prayers(
+                segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: true
+            ).items(withIds: ids)
         case .collection(let id):
             let cards = try eligibleCards(search: "", isSessionUnlocked: isSessionUnlocked).filter { $0.boxId == id }.flatMap(\.cards)
             return try activePrayers(of: cards, store: store, isSessionUnlocked: isSessionUnlocked)
         }
-    }
-
-    private func archivedCardIds(isSessionUnlocked: Bool) throws -> Set<Int64> {
-        let list = try database.cardList(filter: CardListFilter(searchText: ""), isSessionUnlocked: isSessionUnlocked)
-        return Set(list.sections.filter { $0.box?.systemKey == "archived" }.flatMap { $0.cards.map(\.card.id) })
     }
 
     func eligibleCards(search: String, isSessionUnlocked: Bool = false) throws -> [PrayerTimeSection] {
@@ -103,13 +100,10 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         let inReach: (CardSection) -> Bool
         let wanted: (CardListItem) -> Bool
         switch scope {
-        case .prayers: return false
+        case .prayers, .overdue: return false
         case .collection(let id): return try holdsMaskedUserCard(inCollection: id)
-        case .all:
+        case .all, .tags:
             inReach = { $0.box?.systemKey != "archived" }
-            wanted = { _ in true }
-        case .tags:
-            inReach = { _ in true }
             wanted = { _ in true }
         case .cards(let ids):
             inReach = { _ in true }
@@ -126,7 +120,7 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         of cards: [CardListItem], store: PrayerStore, isSessionUnlocked: Bool
     ) throws -> [PrayerListItem] {
         let ids = Set(cards.map(\.card.id))
-        return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked)
+        return try store.prayers(segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: true)
             .filter { ids.contains($0.record.prayerCardId) }
     }
 }
@@ -201,7 +195,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
         Task {
             do {
                 let items = try await launcher.items(for: scope, session: services.confidential)
-                services.prayerSession = PrayerSession(
+                services.prayerSession = try PrayerSession(
                     items: items, database: services.database, reconcile: { services.reconcileReminders() })
             } catch {
                 errorMessage = error.localizedDescription
@@ -292,8 +286,10 @@ private struct PrayerTimeStartModifier: ViewModifier {
             do {
                 let items = try await PrayerTimeLauncher(database: services.database)
                     .items(for: scope, session: services.confidential)
-                services.prayerSession = PrayerSession(
-                    items: items, database: services.database, reconcile: { services.reconcileReminders() })
+                let keepsOrder = if case .overdue = scope { true } else { false }
+                services.prayerSession = try PrayerSession(
+                    items: items, database: services.database, keepsOrder: keepsOrder,
+                    reconcile: { services.reconcileReminders() })
             } catch {
                 errorMessage = error.localizedDescription
             }

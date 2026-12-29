@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 
 final class PrayerSessionUITests: XCTestCase {
@@ -8,39 +9,61 @@ final class PrayerSessionUITests: XCTestCase {
         super.tearDown()
     }
 
-    private func launch(arguments: [String] = []) throws -> XCUIApplication {
+    // The session takes three prayers, so a second one on the first card leaves it two cards, and a third leaves it
+    // that one card.
+    private func launch(
+        arguments: [String] = [], addingToFirstCard titles: [String] = ["Fixture Prayer 1b"]
+    ) throws -> XCUIApplication {
         let copy = try copyFixtureDatabase()
         fixtureCopy = copy
-        // The session takes three prayers, so a second one on the first card leaves it two cards.
-        let secondPrayer =
-            "INSERT INTO PrayerRequest (PrayerCardId, Title, Details, CanNotify, PrayerFrequency, IsAnswered, AnsweredAt, "
-            + "CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported) "
-            + "SELECT PrayerCardId, 'Fixture Prayer 1b', Details, CanNotify, PrayerFrequency, 0, AnsweredAt, CreatedAt, "
-            + "UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported "
-            + "FROM PrayerRequest WHERE Id = 5"
-        runSQL([secondPrayer], at: copy.path)
+        runSQL(
+            titles.map { title in
+                "INSERT INTO PrayerRequest (PrayerCardId, Title, Details, CanNotify, PrayerFrequency, IsAnswered, "
+                    + "AnsweredAt, CreatedAt, UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, "
+                    + "NotifyDate, IsImported) "
+                    + "SELECT PrayerCardId, '\(title)', Details, CanNotify, PrayerFrequency, 0, AnsweredAt, CreatedAt, "
+                    + "UpdatedAt, NotifyHour, NotifyMinute, NotifyDayOfWeek, NotifyDayOfMonth, NotifyDate, IsImported "
+                    + "FROM PrayerRequest WHERE Id = 5"
+            },
+            at: copy.path)
         let app = XCUIApplication()
         app.launchEnvironment["PRAYER_DB_PATH"] = copy.path
         app.launchArguments = ["-prayerSession", "-ResetTips"] + arguments
         app.launch()
-        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 20), "Session did not open")
+        XCTAssertTrue(sessionTitle(app).waitForExistence(timeout: 20), "Session did not open")
         return app
     }
 
-    func testNextAndPreviousUpdateTitle() throws {
+    /// The collection name, a button or plain text by how many cards the session has.
+    private func sessionTitle(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["PrayerSession_Title"].firstMatch
+    }
+
+    private func shownName(_ name: String, _ app: XCUIApplication) -> XCUIElement {
+        app.otherElements["PrayerSession_Card"].staticTexts[name]
+    }
+
+    private func assertShows(
+        _ name: String, _ app: XCUIApplication, _ state: String = "", file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(
+            shownName(name, app).waitForExistence(timeout: 5), "\(state): \(name) is not on screen", file: file,
+            line: line)
+    }
+
+    func testNextAndPreviousChangeTheCard() throws {
         let app = try launch()
-        let title = app.staticTexts["PrayerSession_Title"]
-        XCTAssertEqual(title.label, "Card 1 of 2")
+        assertShows("Fixture Card 1", app)
         app.buttons["Next"].tap()
-        XCTAssertEqual(title.label, "Card 2 of 2")
+        assertShows("Fixture Card 2", app)
         app.buttons["Previous"].tap()
-        XCTAssertEqual(title.label, "Card 1 of 2")
+        assertShows("Fixture Card 1", app)
     }
 
     func testSwipeMovesToTheNextCardAndBack() throws {
         // Held upright, card 1's two prayers share a face. A phone held wide has room for one.
         let app = try launch(arguments: ["-PrayerTimeLandscape", "NO"])
-        let title = app.staticTexts["PrayerSession_Title"]
         let card = app.otherElements["PrayerSession_Card"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         // The card beside the one on screen is drawn too, and its name may not be read. Home, behind the
@@ -50,45 +73,99 @@ final class PrayerSessionUITests: XCTestCase {
         }
         XCTAssertEqual(extra("Fixture Card 1", over: "Fixture Card 2"), 1)
         card.swipeLeft()
-        XCTAssertEqual(title.label, "Card 2 of 2")
+        assertShows("Fixture Card 2", app)
         XCTAssertEqual(extra("Fixture Card 2", over: "Fixture Card 1"), 1)
         card.swipeRight()
-        XCTAssertEqual(title.label, "Card 1 of 2")
+        assertShows("Fixture Card 1", app)
         XCTAssertEqual(extra("Fixture Card 1", over: "Fixture Card 2"), 1)
     }
 
-    func testCircleMarksAndUnmarksOnTheSameCard() throws {
+    func testMoreMenuMarksAnsweredAndActiveOnTheSameCard() throws {
         let app = try launch()
-        let title = app.staticTexts["PrayerSession_Title"]
-        let active = app.buttons["Mark Answered, Fixture Prayer 1"]
-        let answered = app.buttons["Answered, Fixture Prayer 1"]
-        XCTAssertTrue(active.waitForExistence(timeout: 5))
-        active.tap()
+        let more = app.buttons["More, Fixture Prayer 1"]
+        let answered = app.otherElements["PrayerSession_Card"].staticTexts["Answered"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertFalse(answered.exists)
+        more.tap()
+        app.buttons["Mark Answered"].tap()
         XCTAssertTrue(answered.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Card 1 of 2")
-        answered.tap()
-        XCTAssertTrue(active.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Card 1 of 2")
+        assertShows("Fixture Card 1", app)
+        more.tap()
+        app.buttons["Mark Active"].tap()
+        XCTAssertTrue(answered.waitForNonExistence(timeout: 5))
+        assertShows("Fixture Card 1", app)
+    }
+
+    private let cardOfThree = ["Fixture Prayer 1", "Fixture Prayer 1b", "Fixture Prayer 1c"]
+
+    /// Held upright, so the three prayers share a face.
+    private func launchCardOfThree() throws -> XCUIApplication {
+        let app = try launch(
+            arguments: ["-PrayerTimeLandscape", "NO"], addingToFirstCard: Array(cardOfThree.dropFirst()))
+        for title in cardOfThree {
+            XCTAssertTrue(app.switches["I Prayed, \(title)"].waitForExistence(timeout: 5), title)
+        }
+        return app
+    }
+
+    /// How many times each prayer of the card of three has been recorded.
+    private func recordedCounts() throws -> [Int] {
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(try XCTUnwrap(fixtureCopy).path, &handle), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        return cardOfThree.map { title in
+            let query = "SELECT COUNT(*) FROM PrayerInteraction "
+                + "WHERE PrayerId = (SELECT Id FROM PrayerRequest WHERE Title = '\(title)')"
+            var statement: OpaquePointer?
+            XCTAssertEqual(sqlite3_prepare_v2(handle, query, -1, &statement, nil), SQLITE_OK)
+            defer { sqlite3_finalize(statement) }
+            XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+            return Int(sqlite3_column_int(statement, 0))
+        }
+    }
+
+    func testNextRecordsOnlyTheCheckedPrayer() throws {
+        let app = try launchCardOfThree()
+        let before = try recordedCounts()
+        let checkbox = app.switches["I Prayed, Fixture Prayer 1b"]
+        let line = app.otherElements["PrayerSession_Card"].staticTexts["Only checked prayers will count as prayed."]
+        XCTAssertFalse(line.exists)
+        checkbox.tap()
+        XCTAssertEqual(checkbox.value as? String, "1")
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertEqual(try recordedCounts(), before, "a check records nothing")
+
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.staticTexts["You've prayed through all your cards"].waitForExistence(timeout: 5))
+        XCTAssertEqual(try recordedCounts(), [before[0], before[1] + 1, before[2]])
+    }
+
+    func testNextWithNothingCheckedRecordsEveryPrayer() throws {
+        let app = try launchCardOfThree()
+        let before = try recordedCounts()
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.staticTexts["You've prayed through all your cards"].waitForExistence(timeout: 5))
+        XCTAssertEqual(try recordedCounts(), before.map { $0 + 1 })
     }
 
     func testCompletionDoneDismisses() throws {
         let app = try launch()
-        let title = app.staticTexts["PrayerSession_Title"]
+        let title = sessionTitle(app)
         let completion = app.staticTexts["You've prayed through all your cards"]
         // A card can take more than one face, so the number of taps depends on the screen.
         for _ in 0..<3 where !completion.exists { app.buttons["Next"].tap() }
         XCTAssertTrue(completion.waitForExistence(timeout: 5))
-        XCTAssertFalse(title.exists, "Completion shows no count")
+        XCTAssertFalse(title.exists, "Completion shows no collection name")
         XCTAssertFalse(app.buttons["Next"].exists, "Completion shows no bottom bar")
         XCTAssertTrue(app.buttons["Close"].exists)
 
         completion.swipeRight()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Card 2 of 2")
+        assertShows("Fixture Card 2", app)
         app.buttons["Next"].tap()
         XCTAssertTrue(completion.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
     }
 
     func testFailedRecordingKeepsTheCardUntilTryAgainOrContinue() throws {
@@ -98,18 +175,16 @@ final class PrayerSessionUITests: XCTestCase {
         let failWrites = "CREATE TRIGGER FailPrayed BEFORE INSERT ON PrayerInteraction "
             + "BEGIN SELECT RAISE(ABORT, 'write failed'); END"
         runSQL([failWrites], at: database)
-        let title = app.staticTexts["PrayerSession_Title"]
         let alert = app.alerts["Couldn't Record Prayer"]
         app.buttons["Next"].tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Try Again"].tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "A second failure shows the alert again")
-        XCTAssertEqual(title.label, "Card 1 of 2")
 
         runSQL(["DROP TRIGGER FailPrayed"], at: database)
         alert.buttons["Try Again"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Card 2 of 2")
+        assertShows("Fixture Card 2", app)
         XCTAssertTrue(app.buttons["Resume"].exists, "A failure leaves auto-advance paused")
 
         runSQL([failWrites], at: database)
@@ -132,20 +207,24 @@ final class PrayerSessionUITests: XCTestCase {
         }
         // Two minutes, so no countdown ends between the moves.
         let app = try launch(arguments: ["-prayerSessionAuto", "-AutoModeIntervalSeconds", "120"])
-        let title = app.staticTexts["PrayerSession_Title"]
+        let title = sessionTitle(app)
         let next = app.buttons["Next"]
-        for _ in 0..<2 where title.label != "Card 2 of 2" { next.tap() }
-        XCTAssertEqual(title.label, "Card 2 of 2")
-        let circle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark Answered, '")).firstMatch
-        XCTAssertTrue(circle.waitForExistence(timeout: 5))
-        let marked = app.buttons[circle.label.replacingOccurrences(of: "Mark Answered, ", with: "Answered, ")]
-        circle.tap()
+        for _ in 0..<2 where !shownName("Fixture Card 2", app).exists { next.tap() }
+        assertShows("Fixture Card 2", app)
+        let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More, '")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        let checkbox = app.switches[more.label.replacingOccurrences(of: "More, ", with: "I Prayed, ")]
+        checkbox.tap()
+        more.tap()
+        app.buttons["Mark Answered"].tap()
 
         let pauseResume = app.buttons["PrayerSession_PauseResume"]
         let card = app.otherElements["PrayerSession_Card"]
+        let marked = card.staticTexts["Answered"]
         func expectKept(_ state: String, _ button: String = "Pause") {
             XCTAssertTrue(marked.waitForExistence(timeout: 10), "\(state): the mark")
-            XCTAssertEqual(title.label, "Card 2 of 2", state)
+            XCTAssertEqual(checkbox.value as? String, "1", "\(state): the checkbox")
+            assertShows("Fixture Card 2", app, state)
             XCTAssertEqual(pauseResume.label, button, state)
         }
         // Flat and half folded share one window size, and so can't be told apart by it.
@@ -167,7 +246,7 @@ final class PrayerSessionUITests: XCTestCase {
         // of one short of.
         XCTAssertLessThanOrEqual(card.frame.maxX, middle - 20 + 1 / 3, "the card crosses the fold")
         XCTAssertGreaterThanOrEqual(card.frame.minX, 0, "the card runs off the leading edge")
-        XCTAssertLessThanOrEqual(title.frame.maxX, middle - 20, "the count crosses the fold")
+        XCTAssertLessThanOrEqual(title.frame.maxX, middle - 20, "the collection name crosses the fold")
 
         settle { XCUIDevice.shared.orientation = .landscapeLeft }
         expectKept("half folded, held tall")
@@ -203,7 +282,7 @@ final class PrayerSessionUITests: XCTestCase {
         leaveAndReturn(app)
         expectWide(false, app, "back, having left it upright")
         app.buttons["Close"].tap()
-        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sessionTitle(app).waitForNonExistence(timeout: 5))
         expectWide(false, app, "closed")
 
         // Closed while still wide, with the phone upright.
@@ -248,7 +327,7 @@ final class PrayerSessionUITests: XCTestCase {
         let all = app.buttons["All Prayers"].firstMatch
         XCTAssertTrue(all.waitForExistence(timeout: 10), "All Prayers missing")
         all.tap()
-        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 10), "Session did not open")
+        XCTAssertTrue(sessionTitle(app).waitForExistence(timeout: 10), "Session did not open")
     }
 
     @MainActor
@@ -274,6 +353,6 @@ final class PrayerSessionUITests: XCTestCase {
     func testCloseDismisses() throws {
         let app = try launch()
         app.buttons["Close"].tap()
-        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sessionTitle(app).waitForNonExistence(timeout: 5))
     }
 }

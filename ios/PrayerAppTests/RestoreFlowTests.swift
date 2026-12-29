@@ -6,17 +6,17 @@ import Testing
 
 @testable import PrayerApp
 
-private let repoRoot = URL(fileURLWithPath: #filePath)
+let repoRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 private let passphrase = "correct horse battery"
 private let mauiBackup = repoRoot.appendingPathComponent("contracts/backup/maui-made.pcrd")
 
-private nonisolated func setImmutable(_ immutable: Bool, _ path: String) throws {
+nonisolated func setImmutable(_ immutable: Bool, _ path: String) throws {
     try FileManager.default.setAttributes([.immutable: immutable], ofItemAtPath: path)
 }
 
 /// Lets a test change what the open step does for the first open after it is armed.
-private nonisolated final class OpenScript: Sendable {
+nonisolated final class OpenScript: Sendable {
     private struct State {
         var armed: (@Sendable (String) throws -> Void)?
         var opens = 0
@@ -216,6 +216,16 @@ private struct Harness {
             == "Your data wasn't changed. Free up some storage, then try again.")
         #expect(harness.services.restoreCompletion == nil)
         #expect(harness.flow.failure == nil)
+    }
+
+    // A get-back started meanwhile would share the restore copy.
+    @Test func `A restore is busy while its file is read`() async throws {
+        let harness = try await Harness()
+        let picked = Task { await harness.flow.picked(.success(mauiBackup)) }
+        await Task.yield()
+
+        #expect(harness.flow.isBusy)
+        await picked.value
     }
 
     @Test func `Restoring covers the prepare step`() async throws {

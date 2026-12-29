@@ -2,8 +2,10 @@ import SwiftUI
 
 struct RestoreSection: View {
     let flow: RestoreFlow?
+    /// While a get-back runs, which writes the same restore copy.
+    var isDisabled = false
 
-    private var isUnavailable: Bool { flow?.isBusy ?? true }
+    private var isUnavailable: Bool { isDisabled || (flow?.isBusy ?? true) }
 
     var body: some View {
         Section {

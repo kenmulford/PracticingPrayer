@@ -122,19 +122,15 @@ struct CardPickerView: View {
                 }
             }
         }
-        .accessibilityLabel(item.isMasked ? String(localized: "Protected, locked") : item.card.title)
-        .accessibilityInputLabels([item.isMasked ? String(localized: "Protected") : item.card.title])
+        .accessibilityLabel(item.isMasked ? ProtectedCardName.voiceOverLabel : item.card.title)
+        .accessibilityInputLabels([item.isMasked ? ProtectedCardName.inputLabel : item.card.title])
         .accessibilityAddTraits(item.card.id == selectedCardId ? .isSelected : [])
     }
 
     @ViewBuilder
     private func name(_ item: CardListItem) -> some View {
         if item.isMasked {
-            Image(systemName: "lock.fill")
-                .secondaryRowStyle()
-                .accessibilityHidden(true)
-            Text("Protected")
-                .foregroundStyle(Color.primary)
+            ProtectedCardName()
         } else {
             Text(item.card.title)
                 .foregroundStyle(Color.primary)
@@ -168,8 +164,7 @@ struct CardPickerView: View {
         of item: CardListItem, in database: PrayerDatabase, session: ConfidentialSession
     ) async throws -> String? {
         guard await session.authenticate(reason: "Open protected card") else { return nil }
-        let title = try database.cardList(isSessionUnlocked: true).sections.flatMap(\.cards)
-            .first { $0.card.id == item.card.id }?.card.title
+        let title = try database.storedCard(id: item.card.id)?.title
         // The app can have locked again while the authentication was finishing.
         return session.isUnlocked ? title : nil
     }

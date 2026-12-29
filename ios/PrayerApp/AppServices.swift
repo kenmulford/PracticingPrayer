@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import PrayerKit
 
 protocol ReminderReconciling {
@@ -40,21 +41,23 @@ final class ReminderReconciler: ReminderReconciling {
 final class AppServices {
     enum Phase: Equatable { case opening, open, restoring, failed }
     enum RestoreFailure: Equatable {
-        case general, insufficientStorage
+        case general, insufficientStorage, damagedEarlierData
 
         var message: LocalizedStringResource {
             switch self {
             case .general: "Your data wasn't changed. Restart the app and try again."
             case .insufficientStorage: "Your data wasn't changed. Free up some storage, then try again."
+            case .damagedEarlierData: "This earlier data is damaged and can't be opened. Your data wasn't changed."
             }
         }
     }
 
     enum RestoreCompletion: Equatable {
-        case everything, protectedCardsLeftOut, protectedCardsNotAdded
+        case everything, protectedCardsLeftOut, protectedCardsNotAdded, earlierData
 
         var message: LocalizedStringResource {
             switch self {
+            case .earlierData: "Your earlier data is back. The data it replaced is listed in Backup & Restore."
             case .everything: "Everything in this backup was restored."
             case .protectedCardsLeftOut:
                 "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase."
@@ -95,6 +98,8 @@ final class AppServices {
     }
     /// Every other prompt waits for this, so none covers or replaces the result alert.
     var isShowingRestoreResult: Bool { restoreFailure != nil || restoreCompletion != nil }
+
+    private nonisolated static let backupLog = Logger(subsystem: "com.multithreadedllc.prayercards", category: "Backup")
 
     @ObservationIgnored private var openedDatabase: PrayerDatabase?
     @ObservationIgnored let databasePath: String
@@ -231,16 +236,69 @@ final class AppServices {
         phase = .open
     }
 
+    /// The one order a restore and a get-back follow. The copy is built and checked before anything closes, so a
+    /// failure there leaves the current data open and untouched. `invalid` reports a source that fails those checks.
+    func replaceData(
+        logName: String, keepingCurrent: Bool = false,
+        freeSpace: @escaping @Sendable (URL) -> Int64?, announce: () -> Void,
+        prepare: @escaping @Sendable (_ databaseURL: URL, _ availableBytes: Int64) throws -> (URL, RestoreCompletion),
+        invalid: () -> Void
+    ) async {
+        beginRestore()
+        announce()
+        let databaseURL = URL(fileURLWithPath: databasePath)
+        let copyURL: URL
+        let preparedCompletion: RestoreCompletion
+        do {
+            (copyURL, preparedCompletion) = try await Task.detached {
+                // Free space that can't be read counts as none, so the current data is never put at risk.
+                try prepare(databaseURL, freeSpace(databaseURL.deletingLastPathComponent()) ?? 0)
+            }.value
+        } catch {
+            Self.backupLog.error(
+                "\(logName, privacy: .public) stopped before the swap: \(error.localizedDescription, privacy: .public)")
+            endRestoreBeforeSwap()
+            switch error {
+            case BackupArchiveError.invalidBackup: invalid()
+            case BackupArchiveError.insufficientStorage: restoreFailure = .insufficientStorage
+            default: restoreFailure = .general
+            }
+            return
+        }
+        var completion: RestoreCompletion?
+        do {
+            try await replaceDatabase(with: copyURL, keepingCurrent: keepingCurrent)
+            completion = preparedCompletion
+        } catch is CloseFailure {
+            // Nothing closed or moved, so there is nothing to reset.
+            restoreFailure = .general
+            return
+        } catch {
+            Self.backupLog.error(
+                "\(logName, privacy: .public) failed in the swap: \(error.localizedDescription, privacy: .public)")
+            restoreFailure = .general
+        }
+        // The swap closed the old connection even when it threw. The tabs are rebuilt from here because a
+        // view callback never runs when the work finishes before the view it hangs on appears.
+        didReplaceDatabase()
+        // No await since the reopen, so no waiting prompt can present ahead of the result.
+        restoreCompletion = completion
+        if phase == .open {
+            reconcileReminders()
+        }
+    }
+
     /// Closes the live database and swaps the prepared copy in, keeping the old file until the copy has opened.
+    /// Then it removes that file, or keeps it under a kept name when `keepingCurrent`.
     /// Holds `.restoring` for the swap (the shell keeps its tabs and the restore overlay mounted, while every
     /// `.open` gate pauses) and never leaves `.opening`, so nothing queries the closed connection.
-    func replaceDatabase(with preparedURL: URL) async throws {
+    func replaceDatabase(with preparedURL: URL, keepingCurrent: Bool = false) async throws {
         phase = .restoring
         let closing = openedDatabase
         let path = databasePath
         let openStep = openStep
         let replacement = await Task.detached {
-            Self.replace(closing, at: path, with: preparedURL, open: openStep)
+            Self.replace(closing, at: path, with: preparedURL, keepingCurrent: keepingCurrent, open: openStep)
         }.value
         switch replacement {
         case .closeFailed:
@@ -257,7 +315,7 @@ final class AppServices {
     }
 
     private nonisolated static func replace(
-        _ closing: PrayerDatabase?, at path: String, with preparedURL: URL, open: OpenStep
+        _ closing: PrayerDatabase?, at path: String, with preparedURL: URL, keepingCurrent: Bool, open: OpenStep
     ) -> Replacement {
         do {
             try closing?.close()
@@ -269,7 +327,11 @@ final class AppServices {
             let swap = try BackupArchive.swapIn(preparedURL: preparedURL, databaseURL: URL(fileURLWithPath: path))
             do {
                 let (database, archivedBoxId) = try open(path)
-                BackupArchive.finish(swap)
+                if keepingCurrent {
+                    BackupArchive.finishKeeping(swap)
+                } else {
+                    BackupArchive.finish(swap)
+                }
                 return .opened(database, archivedBoxId: archivedBoxId, failure: nil)
             } catch {
                 try BackupArchive.putBack(swap)

@@ -78,7 +78,7 @@ private func boxId(of cardId: Int64, in database: PrayerDatabase) throws -> Int6
                 _ = actions(in: harness).archive([2, 3], ownerVerified: true, reconcile: reconcile)
             }
             #expect(archives == 1)
-            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+            #expect(harness.pendingBodies.isEmpty)
         }
     }
 

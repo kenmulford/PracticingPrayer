@@ -149,6 +149,14 @@ private struct Unreadable: Error {}
         #expect(try InboundShareHandler.readCapped(shareDirectory.appendingPathComponent("oversize.prayercard")).count <= ShareCodec.maxFileBytes)
     }
 
+    @Test func `The share extension's link raises the hand-off count and queues nothing`() {
+        let handler = InboundShareHandler()
+        handler.handle(PendingImportWriter.hostURL)
+        #expect(handler.handOffCount == 1)
+        #expect(handler.queue.isEmpty)
+        #expect(!handler.isDeepLinkSession)
+    }
+
     @Test func suggestedTitleTravelsWithThePayload() {
         let handler = InboundShareHandler()
         handler.enqueue(.card(title: "Imported May 3", requests: []), cardTitle: "Imported May 3")

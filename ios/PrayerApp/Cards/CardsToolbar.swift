@@ -6,10 +6,12 @@ struct CardsSelectState {
     let canSelect: Bool
     let hasSelection: Bool
     let hasMutable: Bool
+    let canMerge: Bool
     let isWorking: Bool
     let start: () -> Void
     let done: () -> Void
     let moveTo: () -> Void
+    let merge: () -> Void
     let archive: () -> Void
     let delete: () -> Void
 }
@@ -143,6 +145,8 @@ struct CollectionCardsToolbar: ToolbarContent {
     private var bulkButtons: some View {
         Button("Move To…", action: select.moveTo)
             .disabled(!select.hasSelection || select.isWorking)
+        Button("Merge…", action: select.merge)
+            .disabled(!select.canMerge || select.isWorking)
         Button("Archive", action: select.archive)
             .disabled(!select.hasMutable || select.isWorking)
         Button("Delete", role: .destructive, action: select.delete)

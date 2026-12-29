@@ -76,8 +76,9 @@ private func withAgedDatabase(upkeep: Bool, _ body: (PrayerDatabase) throws -> V
 
             let list = try database.cardList(isSessionUnlocked: unlocked)
             #expect(list.totalMatchCount == 2)
-            #expect(try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: unlocked).count == 2)
-            #expect(try PrayerStore(database: database).prayers(segment: .answered, isSessionUnlocked: unlocked).isEmpty)
+            let store = PrayerStore(database: database)
+            #expect(try store.prayers(segment: .active, isSessionUnlocked: unlocked, includingArchivedCards: false).count == 2)
+            #expect(try store.prayers(segment: .answered, isSessionUnlocked: unlocked, includingArchivedCards: false).isEmpty)
             #expect(try TagStore(database: database).tags(isSessionUnlocked: unlocked).count == 1)
         }
 

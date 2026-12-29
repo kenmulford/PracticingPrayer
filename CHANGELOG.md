@@ -44,6 +44,29 @@ Release notes for Practicing Prayer, newest first.
 - #615 Install the native app over 1.7.2 in `upgrade-gate.sh` and assert that nothing is lost
 - #616 List what 1.6.0 to 1.7.1 stored differently from 1.7.2 and test each difference
 
+## 2.0.1 iOS
+
+**Theme:** Fixes and additions to the native iPhone and iPad app after 2.0.0. Every change is under `ios/`, and Android is unchanged.
+
+- #492 Name the passphrase field test like the other Swift Testing tests
+- #493 Seed test collections with the shared makeCollection helper
+- #496 Coherence: Quick Add's locked title rule, and test names from milestone 34
+- #526 Give people a way to get back a database that recovery kept
+- #527 Keep the share sheet open long enough to read a failed save
+- #528 Start the tour again after a share link was opened
+- #529 Mark Recently Notified by the day the reminder fires
+- #531 Show the import sheet when Save to Prayer runs with the app open
+- #551 Ask to unlock when a protected prayer's reminder is tapped
+- #579 Keep a weekly reminder without a stored weekday on one weekday
+- #592 Line up the search field with the rows on a half folded Duo
+- #593 Reuse the shared helpers that Review Fixes repeats
+- #755 Go to any card in Prayer Time by its collection
+- #756 Add an "I Prayed" checkbox in Prayer Time and keep Mark Answered apart from it
+- #757 Organize the It's Been a While list by collection and card, with last prayed dates and Pray
+- #758 Show archived cards' prayers only in Archived Cards, and stop their reminders
+- #759 Merge several cards into one
+- #766 Draw the "I Prayed" checkbox as praying hands
+
 ## v2.0.0 - Native iPhone and iPad app
 
 **Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over the previous version and keeps the person's data. Android stays on the .NET MAUI app.

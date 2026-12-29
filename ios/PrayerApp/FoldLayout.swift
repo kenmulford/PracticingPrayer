@@ -41,6 +41,13 @@ nonisolated struct FoldLayout: Equatable, Sendable {
         horizontalSizeClass == .regular && fold?.runsTopToBottom == true
     }
 
+    /// What a split's leading column takes back from its navigation controller through `FoldBarRoom`.
+    static func barRoom(horizontalSizeClass: UserInterfaceSizeClass?, fold: Fold?) -> CGFloat {
+        guard isBesideFold(horizontalSizeClass: horizontalSizeClass, fold: fold), let fold, fold.isHalfFolded
+        else { return 0 }
+        return fold.frame.width / 2
+    }
+
     /// `wasBesideFold` is nil on the first reading of the window, which is a launch and not an unfold. A half folded
     /// unfold shows its columns right as they are, and a rebuild there has left the page's search, which the system
     /// moves beside the tabs, stuck open over the page with the tab bar collapsed.

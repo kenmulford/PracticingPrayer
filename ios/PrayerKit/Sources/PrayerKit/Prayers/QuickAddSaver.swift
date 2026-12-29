@@ -34,7 +34,6 @@ public struct QuickAddResult: Sendable, Equatable {
 public struct QuickAddSystemCard: Sendable, Equatable {
     public let card: PrayerCardRecord
     public let box: CardBoxRecord?
-    public var effectiveMode: CardProtectionMode { ProtectionPolicy.effectiveMode(of: card, box: box) }
 }
 
 public struct QuickAddSaver: Sendable {
