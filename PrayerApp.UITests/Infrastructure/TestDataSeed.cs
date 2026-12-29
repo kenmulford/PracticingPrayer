@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Xml.Linq;
 using PrayerApp.Models;
 using PrayerApp.Services;
 
@@ -97,6 +98,7 @@ internal static class TestDataSeed
         {
             await BuildSeedDbAsync(tempPath);
             await PushSeedToDeviceAsync(tempPath);
+            if (IsUpgradeGate) await SeedUpgradeGatePreferencesAsync();
         }
         finally
         {
@@ -302,7 +304,7 @@ internal static class TestDataSeed
         await saveAndNewCol.SaveAsync();
     }
 
-    // The shared suite must not see a PIN card, reminders, or non-default settings, so these run only for ios/scripts/upgrade-gate.sh.
+    // The shared suite must not see a PIN card, reminders, or non-default settings, so these run only for the upgrade-gate.sh scripts.
     private static bool IsUpgradeGate => Environment.GetEnvironmentVariable("UPGRADE_GATE") == "1";
 
     private static async Task SeedUpgradeGateContentAsync()
@@ -342,25 +344,77 @@ internal static class TestDataSeed
     }
 
     // Keys and types mirror the MAUI Preferences the native AppPreferences reads (OnboardingComplete is set the same way in PreSeedOnboardingCompleteAsync).
+    // Each type is also the element name Android's SharedPreferences XML stores it under.
+    internal static readonly (string Key, string Type, string Value)[] UpgradeGateSettings =
+    [
+        ("AutoModeIntervalSeconds", "int", "45"),
+        ("OverdueDayThreshold", "int", "14"),
+        ("DefaultNotifyHour", "int", "7"),
+        ("DefaultNotifyMinute", "int", "30"),
+        ("CollectionsBannerDismissed", "boolean", "true"),
+        ("PrayerTimeLandscape", "boolean", "false"),
+        ("ShareHandoffPrompted", "boolean", "true"),
+        ("OnboardingComplete", "boolean", "true"),
+        ("OnboardingStep", "string", "Complete"),
+    ];
+
     private static async Task SeedUpgradeGatePreferencesAsync()
     {
+        if (TestConfig.IsAndroid)
+        {
+            await SeedUpgradeGateSharedPreferencesAsync();
+            return;
+        }
+
         var udid = TestConfig.IOSUdid;
         var bundleId = TestConfig.IOSBundleId;
-        foreach (var setting in new[]
+        foreach (var (key, type, value) in UpgradeGateSettings)
         {
-            "AutoModeIntervalSeconds -int 45",
-            "OverdueDayThreshold -int 14",
-            "DefaultNotifyHour -int 7",
-            "DefaultNotifyMinute -int 30",
-            "CollectionsBannerDismissed -bool YES",
-            "PrayerTimeLandscape -bool NO",
-            "ShareHandoffPrompted -bool YES",
-            "OnboardingComplete -bool YES",
-            "OnboardingStep -string Complete",
-        })
-        {
-            await RunSimctlAsync($"spawn {udid} defaults write {bundleId} {setting}");
+            var argument = type switch
+            {
+                "int" => $"-int {value}",
+                "boolean" => value == "true" ? "-bool YES" : "-bool NO",
+                _ => $"-string {value}",
+            };
+            await RunSimctlAsync($"spawn {udid} defaults write {bundleId} {key} {argument}");
         }
+    }
+
+    // Runs after PushSeedToDeviceAsync has force-stopped the app, because a running app writes its cached preferences back over the file.
+    private static async Task SeedUpgradeGateSharedPreferencesAsync()
+    {
+        var pkg = TestConfig.AndroidPackage;
+        var prefs = $"shared_prefs/{pkg}_preferences.xml";
+        const string stagePath = "/data/local/tmp/prayer_prefs_seed.xml";
+
+        var existing = await RunAdbCaptureAsync($"shell run-as {pkg} cat {prefs}");
+        string tempPath = Path.Combine(Path.GetTempPath(), $"prayer_prefs_{Guid.NewGuid():N}.xml");
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, MergeSharedPreferences(existing, UpgradeGateSettings));
+            await RunAdbAsync($"push \"{tempPath}\" {stagePath}");
+            await RunAdbAsync($"shell run-as {pkg} cp {stagePath} {prefs}");
+            await RunAdbAsync($"shell rm -f {stagePath}", allowFailure: true);
+        }
+        finally
+        {
+            TryDelete(tempPath);
+        }
+    }
+
+    // SharedPreferences holds a string as the element's text and every other type in its value attribute.
+    internal static string MergeSharedPreferences(
+        string xml, IEnumerable<(string Key, string Type, string Value)> settings)
+    {
+        var document = XDocument.Parse(xml);
+        var map = document.Root!;
+        foreach (var (key, type, value) in settings)
+        {
+            map.Elements().Where(e => (string?)e.Attribute("name") == key).Remove();
+            object content = type == "string" ? value : new XAttribute("value", value);
+            map.Add(new XElement(type, new XAttribute("name", key), content));
+        }
+        return document.ToString();
     }
 
     private static async Task SeedCardWithPrayersAsync(int boxId, string cardTitle,
@@ -460,6 +514,14 @@ internal static class TestDataSeed
     {
         _ = await RunProcessAsync("adb", arguments, allowFailure,
             notFoundHint: "Is Android SDK platform-tools on PATH?");
+    }
+
+    /// <summary>Runs an adb command and returns stdout. Throws on non-zero exit.</summary>
+    private static async Task<string> RunAdbCaptureAsync(string arguments)
+    {
+        var (stdout, _) = await RunProcessAsync("adb", arguments,
+            allowFailure: false, notFoundHint: "Is Android SDK platform-tools on PATH?");
+        return stdout;
     }
 
     /// <summary>Runs an xcrun simctl command. Throws on non-zero exit unless allowFailure is true.</summary>
