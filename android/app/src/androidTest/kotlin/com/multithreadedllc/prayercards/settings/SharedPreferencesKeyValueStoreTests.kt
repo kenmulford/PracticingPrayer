@@ -89,6 +89,47 @@ class SharedPreferencesKeyValueStoreTests {
     }
 
     @Test
+    fun everySettingIsStoredWithTheTypeMauiStored() {
+        val name = "SharedPreferencesKeyValueStoreTests.typedWrites"
+        val file = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            val p = AppPreferences(SharedPreferencesKeyValueStore(file))
+            p.autoModeIntervalSeconds = 45
+            p.overdueDayThreshold = 14
+            p.onboardingComplete = true
+            p.onboardingStep = "Complete"
+            p.defaultNotifyHour = 7
+            p.defaultNotifyMinute = 15
+            p.allowNotifications = false
+            p.collectionsBannerDismissed = true
+            p.prayerTimeLandscape = false
+            p.archivedFolderId = 12
+            p.expandedSectionIds = "1,2"
+            p.expandedCardIds = "3,7"
+            p.shareHandoffPrompted = true
+            p.nativeRemindersMigrated = true
+
+            // Each fallback differs from the written value, so a missing write fails.
+            assertEquals(45, file.getInt("AutoModeIntervalSeconds", -1))
+            assertEquals(14, file.getInt("OverdueDayThreshold", -1))
+            assertEquals(true, file.getBoolean("OnboardingComplete", false))
+            assertEquals("Complete", file.getString("OnboardingStep", null))
+            assertEquals(7, file.getInt("DefaultNotifyHour", -1))
+            assertEquals(15, file.getInt("DefaultNotifyMinute", -1))
+            assertEquals(false, file.getBoolean("AllowNotifications", true))
+            assertEquals(true, file.getBoolean("CollectionsBannerDismissed", false))
+            assertEquals(false, file.getBoolean("PrayerTimeLandscape", true))
+            assertEquals(12, file.getInt("ArchivedFolderId", -1))
+            assertEquals("1,2", file.getString("ExpandedSectionIds", null))
+            assertEquals("3,7", file.getString("ExpandedCardIds", null))
+            assertEquals(true, file.getBoolean("ShareHandoffPrompted", false))
+            assertEquals(true, file.getBoolean("NativeRemindersMigrated", false))
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
+
+    @Test
     fun nativeRemindersMigratedIsStoredAsABooleanBesideTheOtherKeys() {
         val name = "SharedPreferencesKeyValueStoreTests.flag"
         val file = context.getSharedPreferences(name, Context.MODE_PRIVATE)

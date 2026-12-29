@@ -12,6 +12,14 @@ class SharedPreferencesKeyValueStore(private val preferences: SharedPreferences)
         preferences.edit().putBoolean(key, value).apply()
     }
 
+    override fun putInt(key: String, value: Int) {
+        preferences.edit().putInt(key, value).apply()
+    }
+
+    override fun putString(key: String, value: String) {
+        preferences.edit().putString(key, value).apply()
+    }
+
     companion object {
         /** The default SharedPreferences file, where MAUI 1.7.2 kept the settings. */
         fun defaultFile(context: Context) = SharedPreferencesKeyValueStore(

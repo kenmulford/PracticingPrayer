@@ -6,4 +6,8 @@ interface KeyValueStore {
     fun get(key: String): Any?
 
     fun putBoolean(key: String, value: Boolean)
+
+    fun putInt(key: String, value: Int)
+
+    fun putString(key: String, value: String)
 }

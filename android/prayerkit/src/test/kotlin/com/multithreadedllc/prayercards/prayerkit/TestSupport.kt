@@ -28,7 +28,13 @@ internal class MapStore : KeyValueStore {
         return values[key]
     }
 
-    override fun putBoolean(key: String, value: Boolean) {
+    override fun putBoolean(key: String, value: Boolean) = put(key, value)
+
+    override fun putInt(key: String, value: Int) = put(key, value)
+
+    override fun putString(key: String, value: String) = put(key, value)
+
+    private fun put(key: String, value: Any) {
         writtenKeys += key
         values[key] = value
     }
