@@ -1,7 +1,7 @@
 import PrayerKit
 import SwiftUI
 
-/// The card's size for the space between the bars, and whether its text and circles are the larger ones.
+/// The card's size for the space between the bars, and whether its text and controls are the larger ones.
 nonisolated struct IndexCardStackSize: Equatable, Sendable {
     let card: CGSize
     let isLarge: Bool
@@ -191,6 +191,12 @@ private struct IndexCardFace: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
+            // One prayer can't be partly checked, so its card keeps the whole height.
+            if !isPreview && face.items.count > 1 {
+                IndexCardCheckedLine(
+                    size: size, isShown: session.showsCheckedLine(for: face),
+                    isHiddenFromAccessibility: isHiddenFromAccessibility, focus: focus, faceId: face.id)
+            }
         }
         // The scrolling text stays off the card's bottom border.
         .padding(.bottom, 1)
@@ -279,47 +285,134 @@ private struct IndexCardPrayer: View {
     let line: CGFloat
     let isSwiping: Bool
     var isPreview = false
+    /// The ruler's copy, which holds room for the answered mark so that marking a prayer moves nothing.
+    var isMeasured = false
     var focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?
 
     var body: some View {
-        let isAnswered = session.isAnswered(item)
-        // The circle takes one line of the layout, and its touch area reaches below it.
         let touch = max(size.circleSide, line)
-        HStack(alignment: .top, spacing: 4) {
-            if !isPreview {
-                Button {
-                    session.toggleAnswered(item)
-                } label: {
-                    Image(systemName: isAnswered ? "checkmark.circle.fill" : "circle")
-                        .font(.title2.scaled(by: size.textScale))
-                        .frame(height: line)
-                        .frame(minWidth: size.circleSide)
-                        .frame(height: touch, alignment: .top)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                // A swipe that starts on the circle must not also mark the prayer.
-                .disabled(isSwiping)
-                .padding(.bottom, line - touch)
-                .accessibilityLabel(PrayerSession.circleLabel(item.record.title, isAnswered: isAnswered))
-                .prayerCardFocus(focus, equals: .circle(prayer: item.record.id))
+        // Whole lines, so the checkbox sits on a rule and starts below the More button's area.
+        let titleRoom = (touch / line).rounded(.up) * line
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 4) {
+                text
+                    .frame(maxWidth: .infinity, minHeight: isPreview ? nil : titleRoom, alignment: .topLeading)
+                if !isPreview { moreMenu(touch: touch) }
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(item.record.title)
-                    .font(.title2.weight(.semibold).scaled(by: size.textScale))
-                    .prayerCardFocus(focus, equals: .title(prayer: item.record.id))
-                if let details = item.record.details, !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(details)
-                        .font(.body.scaled(by: size.textScale))
-                        .foregroundStyle(.secondaryText)
-                        .prayerCardFocus(focus, equals: .details(prayer: item.record.id))
-                }
-            }
-            .lineHeight(.exact(points: line))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The box takes one line of the layout, and its touch area reaches below it.
+            if !isPreview { checkbox.padding(.bottom, line - touch) }
         }
-        // Without its circle the text starts under the card's name.
-        .padding(.leading, isPreview ? 14 : 0)
+        .padding(.leading, 14)
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(item.record.title)
+                .font(.title2.weight(.semibold).scaled(by: size.textScale))
+                .prayerCardFocus(focus, equals: .title(prayer: item.record.id))
+            if isMeasured || session.isAnswered(item) { answeredMark }
+            if let details = item.record.details, !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(details)
+                    .font(.body.scaled(by: size.textScale))
+                    .foregroundStyle(.secondaryText)
+                    .prayerCardFocus(focus, equals: .details(prayer: item.record.id))
+            }
+        }
+        .lineHeight(.exact(points: line))
+    }
+
+    private var answeredMark: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .accessibilityHidden(true)
+            Text("Answered")
+                .accessibilityLabel(Text(verbatim: ""), isEnabled: isMeasured)
+                .prayerCardFocus(focus, equals: .answeredMark(prayer: item.record.id))
+        }
+        .font(.body.scaled(by: size.textScale))
+        .foregroundStyle(.secondaryText)
+    }
+
+    private func moreMenu(touch: CGFloat) -> some View {
+        Menu {
+            if session.isAnswered(item) {
+                Button("Mark Active", systemImage: "arrow.uturn.backward") { session.toggleAnswered(item) }
+            } else {
+                Button("Mark Answered", systemImage: "checkmark.circle") { session.toggleAnswered(item) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.title2.scaled(by: size.textScale))
+                .frame(height: line)
+                .frame(minWidth: size.circleSide)
+                .frame(height: touch, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        // A swipe that starts on the button must not also open its menu.
+        .disabled(isSwiping)
+        .accessibilityLabel(PrayerSession.moreLabel(item.record.title))
+        .prayerCardFocus(focus, equals: .more(prayer: item.record.id))
+    }
+
+    private var checkbox: some View {
+        let isChecked = Bindable(session)[isChecked: item.record.id]
+        return Toggle("I Prayed", isOn: isChecked)
+            .toggleStyle(IndexCardCheckboxStyle(size: size, line: line))
+            // A swipe that starts on the box must not also check it.
+            .disabled(isSwiping)
+            // The style draws a button, so VoiceOver takes the name and the checked state from a system toggle.
+            .accessibilityRepresentation {
+                Toggle(PrayerSession.checkboxLabel(item.record.title), isOn: isChecked)
+            }
+            .prayerCardFocus(focus, equals: .checkbox(prayer: item.record.id))
+    }
+}
+
+/// A square box before its words, because the round check means answered in the rest of the app.
+private struct IndexCardCheckboxStyle: ToggleStyle {
+    let size: IndexCardStackSize
+    let line: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .font(.title2.scaled(by: size.textScale))
+                configuration.label
+                    .font(.body.scaled(by: size.textScale))
+                    .lineHeight(.exact(points: line))
+            }
+            .frame(minWidth: size.circleSide, minHeight: max(size.circleSide, line), alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+    }
+}
+
+/// The line at the bottom of a card while only some of its prayers are checked. Its room stays without it.
+private struct IndexCardCheckedLine: View {
+    let size: IndexCardStackSize
+    var isShown = false
+    var isHiddenFromAccessibility = false
+    var focus: AccessibilityFocusState<PrayerCardFocus?>.Binding?
+    var faceId: Int64 = 0
+
+    var body: some View {
+        Text("Only checked prayers will count as prayed.")
+            .font(.subheadline.scaled(by: size.textScale))
+            .foregroundStyle(.secondaryText)
+            // Outside the card's scroll view, so hiding alone leaves its words in the hierarchy.
+            .accessibilityLabel(Text(verbatim: ""), isEnabled: !isShown || isHiddenFromAccessibility)
+            .accessibilityHidden(!isShown)
+            .prayerCardFocus(focus, equals: .checkedLine(face: faceId))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(isShown ? 1 : 0)
     }
 }
 
@@ -344,12 +437,16 @@ struct IndexCardRuler: View {
                     }
             }
             ForEach(session.items, id: \.record.id) { item in
-                IndexCardPrayer(session: session, item: item, size: size, line: line, isSwiping: false)
+                IndexCardPrayer(session: session, item: item, size: size, line: line, isSwiping: false, isMeasured: true)
                     .indexCardColumn()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         measurements.prayerHeights[item.record.id] = $0
                     }
             }
+            IndexCardCheckedLine(size: size, isHiddenFromAccessibility: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    measurements.checkedLineHeight = $0
+                }
         }
         .frame(width: size.card.width)
         .fixedSize(horizontal: false, vertical: true)

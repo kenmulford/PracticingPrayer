@@ -984,8 +984,8 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             #expect(hosted.sheet == nil)
             #expect(hosted.shownStackDepth == below + 1)
             // "Started" is on a prayer's page and on no list.
-            #expect(try hosted.words().contains("Started"))
-            #expect(try hosted.words().contains(protectedPrayerTitle))
+            #expect(try words(in: snapshot(hosted.window), hosted.window.bounds).contains("Started"))
+            #expect(try words(in: snapshot(hosted.window), hosted.window.bounds).contains(protectedPrayerTitle))
 
             try await lock(services, hosted)
 

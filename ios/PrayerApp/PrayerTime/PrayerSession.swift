@@ -7,9 +7,12 @@ import SwiftUI
 nonisolated enum PrayerCardFocus: Hashable, Sendable {
     case name(face: Int64)
     case faceNumber(face: Int64)
-    case circle(prayer: Int64)
     case title(prayer: Int64)
     case details(prayer: Int64)
+    case checkbox(prayer: Int64)
+    case more(prayer: Int64)
+    case answeredMark(prayer: Int64)
+    case checkedLine(face: Int64)
     case completionTitle
     case previous, pauseResume, next, done
 }
@@ -49,6 +52,8 @@ final class PrayerSession: Identifiable {
         /// The name with the face number beside it, which can wrap a long name.
         var numberedNameHeights: [Int64: CGFloat] = [:]
         var prayerHeights: [Int64: CGFloat] = [:]
+        /// The line about checked prayers at the bottom of a card.
+        var checkedLineHeight: CGFloat = 0
     }
 
     /// One of the session's cards, as the sheet of cards lists it.
@@ -78,6 +83,7 @@ final class PrayerSession: Identifiable {
     /// Counts moves to another face. The countdown restarts on these and on no other change of `faceIndex`.
     private(set) var moves = 0
     private(set) var answeredIds: Set<Int64>
+    private var checkedIds: Set<Int64> = []
     var errorMessage: String?
     /// Apart from `errorMessage`, so neither alert overwrites the other's text.
     private(set) var recordingFailure: String?
@@ -172,7 +178,9 @@ final class PrayerSession: Identifiable {
         guard let face else { return .completionTitle }
         switch held {
         case .previous, .pauseResume, .next: return nil
-        case .name, .faceNumber, .circle, .title, .details, .completionTitle, .done: return .name(face: face.id)
+        case .name, .faceNumber, .title, .details, .checkbox, .more, .answeredMark, .checkedLine, .completionTitle,
+             .done:
+            return .name(face: face.id)
         }
     }
 
@@ -235,8 +243,30 @@ final class PrayerSession: Identifiable {
         answeredIds.contains(item.record.id)
     }
 
-    static func circleLabel(_ title: String, isAnswered: Bool) -> String {
-        isAnswered ? String(localized: "Answered, \(title)") : String(localized: "Mark Answered, \(title)")
+    /// A prayer's "I Prayed" box. Held by prayer id, so a new face split keeps it.
+    subscript(isChecked id: Int64) -> Bool {
+        get { checkedIds.contains(id) }
+        set {
+            if newValue {
+                checkedIds.insert(id)
+            } else {
+                checkedIds.remove(id)
+            }
+        }
+    }
+
+    /// With none or all of a face checked, moving on records all of it, so there is nothing to say.
+    func showsCheckedLine(for face: Face) -> Bool {
+        let checked = face.items.count { checkedIds.contains($0.record.id) }
+        return checked > 0 && checked < face.items.count
+    }
+
+    static func checkboxLabel(_ title: String) -> String {
+        String(localized: "I Prayed, \(title)")
+    }
+
+    static func moreLabel(_ title: String) -> String {
+        String(localized: "More, \(title)")
     }
 
     /// Fills faces with whole prayers in order. A prayer taller than a face has one to itself, which scrolls.
@@ -272,10 +302,12 @@ final class PrayerSession: Identifiable {
             guard heights.count == prayers.count, let name = measurements.nameHeights[cardId],
                   let numberedName = measurements.numberedNameHeights[cardId]
             else { return }
+            // The checked line's room is kept whether or not it shows, so checking a box moves nothing.
             func split(under nameHeight: CGFloat) -> [Range<Int>] {
                 Self.faceRanges(
                     prayerHeights: heights, spacing: measurements.spacing,
-                    available: measurements.faceSize.height - nameHeight - measurements.spacing,
+                    available: measurements.faceSize.height - nameHeight - measurements.spacing
+                        - measurements.checkedLineHeight,
                     isAccessibilitySize: measurements.isAccessibilitySize)
             }
             var ranges = split(under: name)
@@ -325,7 +357,9 @@ final class PrayerSession: Identifiable {
 
     private func leaveFace(for card: Int?) {
         guard let face else { return }
-        let ids = face.items.map(\.record.id)
+        let shown = face.items.map(\.record.id)
+        let checked = shown.filter(checkedIds.contains)
+        let ids = checked.isEmpty ? shown : checked
         do {
             try recordPrayed(ids)
         } catch {
@@ -377,7 +411,7 @@ final class PrayerSession: Identifiable {
             answeredIds.insert(id)
             announcement = String(localized: "\(item.record.title) marked as answered")
         }
-        AccessibilityNotification.Announcement(announcement).post()
+        announce(announcement)
     }
 
     private func move(by step: Int) {

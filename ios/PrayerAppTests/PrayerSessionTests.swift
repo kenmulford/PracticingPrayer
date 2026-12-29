@@ -401,7 +401,159 @@ private struct SessionCover: View {
         }
     }
 
-    @Test func `A circle marks its prayer answered and then active, on the same face`() async throws {
+    @Test func `A box checked and then cleared leaves Next recording every prayer`() async throws {
+        try await withSession(titles: ["clearA", "clearB"]) { session, database, ids in
+            session[isChecked: ids[0]] = true
+            #expect(session[isChecked: ids[0]])
+            session[isChecked: ids[0]] = false
+            #expect(!session[isChecked: ids[0]])
+            session.next()
+            try #expect(recorded(ids, in: database) == [1, 1])
+        }
+    }
+
+    @Test func `With some checked, Next records only those and the rest stay Recently Notified`() async throws {
+        try await withSession(cards: [["someA", "someB", "someC"], ["someD"]]) { session, database, ids in
+            try tagRecentlyNotified(ids, in: database)
+            #expect(!session[isChecked: ids[0]])
+            session[isChecked: ids[0]] = true
+            session[isChecked: ids[2]] = true
+            try #expect(recorded(ids, in: database) == [0, 0, 0, 0])
+            #expect(session.moves == 0)
+
+            session.next()
+            try #expect(recorded(ids, in: database) == [1, 0, 1, 0])
+            try #expect(isRecentlyNotified(ids, in: database) == [false, true, false, true])
+            #expect(session.faceIndex == 1)
+        }
+    }
+
+    @Test func `With all checked, Next records every prayer on the face`() async throws {
+        try await withSession(titles: ["allA", "allB"]) { session, database, ids in
+            for id in ids { session[isChecked: id] = true }
+            session.next()
+            try #expect(recorded(ids, in: database) == [1, 1])
+        }
+    }
+
+    @Test func `A box is kept after Previous, and clearing it then leaves the record`() async throws {
+        try await withSession(cards: [["heldA", "heldB"], ["heldC"]]) { session, database, ids in
+            session[isChecked: ids[0]] = true
+            session.next()
+            session.previous()
+            #expect(session[isChecked: ids[0]])
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+
+            session[isChecked: ids[0]] = false
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+        }
+    }
+
+    @Test func `Try Again writes the checked prayers the failed write tried`() async throws {
+        try await withSession(titles: ["retryA", "retryB", "retryC"]) { session, database, ids in
+            session[isChecked: ids[1]] = true
+            try failPrayedWrites(for: [ids[1]], in: database)
+            session.next()
+            #expect(session.showsRecordingFailure)
+
+            try allowPrayedWrites(in: database)
+            session.showsRecordingFailure = false
+            session.next()
+            try #expect(recorded(ids, in: database) == [0, 1, 0])
+            #expect(session.isComplete)
+        }
+    }
+
+    @Test func `Continue Without Recording writes nothing and keeps the boxes`() async throws {
+        try await withSession(cards: [["keptA", "keptB"], ["keptC"]]) { session, database, ids in
+            session[isChecked: ids[0]] = true
+            try failPrayedWrites(for: ids, in: database)
+            session.next()
+            session.showsRecordingFailure = false
+            session.continueWithoutRecording()
+            try #expect(recorded(ids, in: database) == [0, 0, 0])
+
+            session.previous()
+            #expect(session[isChecked: ids[0]])
+            #expect(!session[isChecked: ids[1]])
+        }
+    }
+
+    @Test func `After a new face split the rule applies to the face then shown`() async throws {
+        try await withSession(titles: ["splitA", "splitB", "splitC"]) { session, database, ids in
+            session[isChecked: ids[0]] = true
+            session.regroup(measured(session, faceHeight: 270))
+            try #require(faceTitles(session) == [["splitA", "splitB"], ["splitC"]])
+            #expect(session[isChecked: ids[0]])
+
+            session.next()
+            session.next()
+            try #expect(recorded(ids, in: database) == [1, 0, 1])
+        }
+    }
+
+    @Test func `The line shows only while some but not all prayers on a face are checked`() async throws {
+        try await withSession(cards: [["lineA", "lineB"], ["lineC", "lineD"]]) { session, _, ids in
+            let first = session.faces[0]
+            #expect(!session.showsCheckedLine(for: first))
+            session[isChecked: ids[0]] = true
+            #expect(session.showsCheckedLine(for: first))
+            #expect(!session.showsCheckedLine(for: session.faces[1]))
+            session[isChecked: ids[1]] = true
+            #expect(!session.showsCheckedLine(for: first))
+            session[isChecked: ids[0]] = false
+            #expect(session.showsCheckedLine(for: first))
+        }
+    }
+
+    @Test func `The face split keeps room for the line about checked prayers`() async throws {
+        try await withSession(titles: ["roomA", "roomB"]) { session, _, _ in
+            var measurements = measured(session, faceHeight: 270)
+            session.regroup(measurements)
+            try #require(faceTitles(session) == [["roomA", "roomB"]])
+
+            measurements.checkedLineHeight = 30
+            session.regroup(measurements)
+            #expect(faceTitles(session) == [["roomA"], ["roomB"]])
+        }
+    }
+
+    @Test func `Marking answered and checking I Prayed change apart from each other`() async throws {
+        try await withSession(titles: ["apartA", "apartB"]) { session, database, ids in
+            session.toggleAnswered(session.items[0])
+            #expect(!session[isChecked: ids[0]])
+
+            session[isChecked: ids[1]] = true
+            #expect(!session.isAnswered(session.items[1]))
+            try #expect(!isStoredAnswered(ids[1], in: database))
+
+            session.toggleAnswered(session.items[1])
+            session.toggleAnswered(session.items[1])
+            #expect(session[isChecked: ids[1]])
+        }
+    }
+
+    @Test func `An answered prayer is recorded by the same rule as the others on its face`() async throws {
+        try await withSession(cards: [["ruleA", "ruleB"], ["ruleC", "ruleD"]]) { session, database, ids in
+            session.toggleAnswered(session.items[0])
+            session.next()
+            session.toggleAnswered(session.items[2])
+            session[isChecked: ids[3]] = true
+            session.next()
+            try #expect(recorded(ids, in: database) == [1, 1, 0, 1])
+        }
+    }
+
+    @Test func `Going to another card records only the checked prayers, and the card left is not prayed`() async throws {
+        try await withSession(cards: [["goA", "goB"], ["goC"]]) { session, database, ids in
+            session[isChecked: ids[0]] = true
+            session.goToCard(1)
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+            #expect(!session.isPrayed(card: 0))
+        }
+    }
+
+    @Test func `Mark Answered and then Mark Active change the prayer on the same face`() async throws {
         var reconciled = 0
         try await withSession(cards: [["tapA", "tapB"]], reconcile: { reconciled += 1 }) { session, database, ids in
             let item = session.items[1]
@@ -579,22 +731,24 @@ private struct SessionCover: View {
         }
     }
 
-    @Test func `A move passes the position to be announced, and a mark or a new face split passes nothing`() async throws {
-        try await withSession(cards: [["tellA"], ["tellB", "tellC"]]) { source, _, _ in
+    @Test func `A mark passes its change to be announced and a move the position, and nothing else does`() async throws {
+        try await withSession(cards: [["tellA"], ["tellB", "tellC"]]) { source, _, ids in
             let spoken = RecordedAnnouncements()
             let session = try #require(try PrayerSession(
                 items: source.items, recordPrayed: { _ in }, markAnswered: { _ in }, markActive: { _ in },
                 announce: spoken.record))
             session.regroup(measured(session, faceHeight: 170))
-            session.toggleAnswered(session.items[0])
-            session.toggleAnswered(session.items[0])
+            session[isChecked: ids[1]] = true
             #expect(spoken.messages == [])
+            session.toggleAnswered(session.items[0])
+            session.toggleAnswered(session.items[0])
+            #expect(spoken.messages == ["tellA marked as answered", "tellA marked as active"])
 
             session.next()
             session.next()
             session.next()
             session.previous()
-            #expect(spoken.messages == [
+            #expect(spoken.messages.dropFirst(2) == [
                 "Card 2 of 2. Card tellB. 1 of 2", "Card 2 of 2. Card tellB. 2 of 2", "Prayer session complete",
                 "Card 2 of 2. Card tellB. 2 of 2",
             ])
@@ -605,8 +759,9 @@ private struct SessionCover: View {
         try await withSession(cards: [["focusA", "focusB"]]) { session, _, ids in
             session.regroup(measured(session, faceHeight: 170))
             let card: [PrayerCardFocus] = [
-                .name(face: ids[0]), .faceNumber(face: ids[0]), .circle(prayer: ids[0]), .title(prayer: ids[0]),
-                .details(prayer: ids[0]),
+                .name(face: ids[0]), .faceNumber(face: ids[0]), .title(prayer: ids[0]), .details(prayer: ids[0]),
+                .checkbox(prayer: ids[0]), .more(prayer: ids[0]), .answeredMark(prayer: ids[0]),
+                .checkedLine(face: ids[0]),
             ]
             let barButtons: [PrayerCardFocus] = [.previous, .pauseResume, .next]
 
@@ -860,9 +1015,9 @@ private struct SessionCover: View {
         }
     }
 
-    @Test func `A circle's label names its prayer and state`() {
-        #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: false) == "Mark Answered, Peace for Eli")
-        #expect(PrayerSession.circleLabel("Peace for Eli", isAnswered: true) == "Answered, Peace for Eli")
+    @Test func `The checkbox and the More button name their prayer`() {
+        #expect(PrayerSession.checkboxLabel("Peace for Eli") == "I Prayed, Peace for Eli")
+        #expect(PrayerSession.moreLabel("Peace for Eli") == "More, Peace for Eli")
     }
 
     @Test func autoIntervalNormalizes() {
@@ -956,6 +1111,29 @@ private struct SessionCover: View {
 
             #expect(window.rootViewController?.presentedViewController == nil)
             try #expect(recorded(ids, in: database) == [0, 0])
+        }
+    }
+
+    @Test func `Checking boxes and marking a full face leave the measured faces as they are`() async throws {
+        try await withSession(cards: [titles]) { session, _, _ in
+            let window = try showSession(session)
+            defer { closeSession(window) }
+            try await settle()
+            let faces = session.faces
+            let full = try #require(faces.first?.items)
+            try #require(faces.count > 1 && full.count > 1)
+
+            for item in full.dropLast() { session[isChecked: item.record.id] = true }
+            try await settle()
+            #expect(session.faces == faces)
+
+            for item in full { session.toggleAnswered(item) }
+            try await settle()
+            #expect(session.faces == faces)
+
+            for item in full { session.toggleAnswered(item) }
+            try await settle()
+            #expect(session.faces == faces)
         }
     }
 
