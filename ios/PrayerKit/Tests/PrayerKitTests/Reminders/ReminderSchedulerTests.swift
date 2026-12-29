@@ -542,4 +542,119 @@ private func scheduler(
         let body = try await scheduledBody()
         #expect(body == "Prayer 1")
     }
+
+    private func isTagged(_ r: PrayerRequestRecord, now: Date, lastPrayed: Date? = nil) throws -> Bool {
+        try ReminderTrigger.recentlyNotifiedIds(
+            [r], defaultHour: 9, defaultMinute: 0, now: now, calendar: calendar,
+            lastPrayedTicks: lastPrayed.map { [r.id: $0.ticks] } ?? [:]) == [r.id]
+    }
+
+    // The default creation day, 2026-09-01, is a Tuesday.
+    @Test(arguments: [
+        (dayOfWeek: 4, now: date(2026, 9, 10, 10), tagged: true),
+        (dayOfWeek: 4, now: date(2026, 9, 11, 9), tagged: true),
+        (dayOfWeek: 4, now: date(2026, 9, 11, 9, 1), tagged: false),
+        (dayOfWeek: 4, now: date(2026, 9, 10, 8), tagged: false),
+        (dayOfWeek: 4, now: date(2026, 9, 8, 10), tagged: false),
+        (dayOfWeek: 0, now: date(2026, 9, 13, 10), tagged: true),
+        (dayOfWeek: 6, now: date(2026, 9, 12, 10), tagged: true),
+    ])
+    func `Weekly prayer is recently notified after its chosen weekday`(dayOfWeek: Int, now: Date, tagged: Bool) throws {
+        #expect(try isTagged(record(frequency: .weekly, dayOfWeek: dayOfWeek), now: now) == tagged)
+    }
+
+    @Test(arguments: [
+        (day: 15, now: date(2026, 9, 15, 10), tagged: true),
+        (day: 15, now: date(2026, 10, 1, 10), tagged: false),
+        (day: 15, now: date(2026, 10, 15, 8), tagged: false),
+        (day: 31, now: date(2026, 9, 30, 10), tagged: true),
+        (day: 31, now: date(2026, 10, 1, 10), tagged: false),
+        (day: 31, now: date(2027, 3, 1, 8), tagged: true),
+        (day: 30, now: date(2028, 2, 29, 10), tagged: true),
+    ])
+    func `Monthly prayer is recently notified after its chosen day`(day: Int, now: Date, tagged: Bool) throws {
+        #expect(try isTagged(record(frequency: .monthly, dayOfMonth: day), now: now) == tagged)
+    }
+
+    @Test(arguments: [
+        (frequency: PrayerFrequency.weekly, fireDay: date(2026, 9, 3, 10)),
+        (frequency: .monthly, fireDay: date(2026, 9, 15, 10)),
+    ])
+    func `Chosen-day prayer is not recently notified before that day first comes`(
+        frequency: PrayerFrequency, fireDay: Date
+    ) throws {
+        let earlier = record(frequency: frequency, dayOfWeek: 4, dayOfMonth: 15)
+        #expect(try !isTagged(earlier, now: date(2026, 9, 1, 10)))
+        let afterThatDaysFire = record(frequency: frequency, dayOfWeek: 4, dayOfMonth: 15, createdAt: fireDay)
+        #expect(try !isTagged(afterThatDaysFire, now: fireDay.addingTimeInterval(3600)))
+    }
+
+    @Test(arguments: [
+        (frequency: PrayerFrequency.weekly, now: date(2026, 9, 10, 12)),
+        (frequency: .monthly, now: date(2026, 9, 15, 12)),
+    ])
+    func `Chosen-day prayer is not recently notified once prayed, answered or switched off`(
+        frequency: PrayerFrequency, now: Date
+    ) throws {
+        let r = record(frequency: frequency, dayOfWeek: 4, dayOfMonth: 15)
+        #expect(try isTagged(r, now: now, lastPrayed: now.addingTimeInterval(-4 * 3600)))
+        #expect(try !isTagged(r, now: now, lastPrayed: now.addingTimeInterval(-2 * 3600)))
+        let answered = record(frequency: frequency, answered: true, dayOfWeek: 4, dayOfMonth: 15)
+        #expect(try !isTagged(answered, now: now))
+        let off = record(canNotify: false, frequency: frequency, dayOfWeek: 4, dayOfMonth: 15)
+        #expect(try !isTagged(off, now: now))
+    }
+
+    @Test(arguments: [nil, -1, 7] as [Int?])
+    func `Weekly prayer with no chosen weekday counts from its first fire`(dayOfWeek: Int?) throws {
+        let r = record(frequency: .weekly, dayOfWeek: dayOfWeek)
+        #expect(try isTagged(r, now: date(2026, 9, 8, 10)))
+        #expect(try !isTagged(r, now: date(2026, 9, 10, 10)))
+    }
+
+    @Test(arguments: [nil, -1, 0, 32] as [Int?])
+    func `Monthly prayer with no chosen day counts from its first fire`(dayOfMonth: Int?) throws {
+        let r = record(frequency: .monthly, dayOfMonth: dayOfMonth)
+        #expect(try isTagged(r, now: date(2026, 10, 1, 10)))
+        #expect(try !isTagged(r, now: date(2026, 10, 15, 10)))
+    }
+
+    @Test(arguments: [
+        (frequency: PrayerFrequency.oneTime, now: date(2026, 9, 1, 10), tagged: true),
+        (frequency: .oneTime, now: date(2026, 9, 15, 10), tagged: false),
+        (frequency: .daily, now: date(2026, 9, 10, 10), tagged: true),
+        (frequency: .yearly, now: date(2027, 9, 1, 10), tagged: true),
+        (frequency: .yearly, now: date(2026, 9, 15, 10), tagged: false),
+    ])
+    func `One-time, daily and yearly prayers ignore a chosen day`(
+        frequency: PrayerFrequency, now: Date, tagged: Bool
+    ) throws {
+        #expect(try isTagged(record(frequency: frequency, dayOfWeek: 4, dayOfMonth: 15), now: now) == tagged)
+    }
+
+    @Test(arguments: [true, false])
+    func `A rebuild tags saved chosen-day reminders by the day they fire`(allowNotifications: Bool) async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                preferences.allowNotifications = allowNotifications
+                try insertNotifying(database, count: 2)
+                let ids = try await database.dbQueue.read { try Int64.fetchAll($0, sql: "SELECT Id FROM PrayerRequest ORDER BY Id") }
+                try await database.dbQueue.write {
+                    try $0.execute(
+                        sql: "UPDATE PrayerRequest SET PrayerFrequency = ?, NotifyDayOfWeek = 5 WHERE Id = ?",
+                        arguments: [PrayerFrequency.weekly.rawValue, ids[0]])
+                    try $0.execute(sql: monthlyOnDay(31) + " WHERE Id = ?", arguments: [ids[1]])
+                }
+                let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
+                let s = scheduler(database, preferences, FakeReminderCenter())
+
+                // Both were created on Wednesday 2025-01-01. 2025-02-28 is a Friday and February's last day.
+                try await s.reconcile(now: date(2025, 2, 26, 12))
+                #expect(try tagRows(database, tag: tag).isEmpty)
+
+                try await s.reconcile(now: date(2025, 2, 28, 12))
+                #expect(try tagRows(database, tag: tag) == ids)
+            }
+        }
+    }
 }

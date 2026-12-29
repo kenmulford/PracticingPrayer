@@ -69,7 +69,9 @@ public enum ReminderTrigger {
         case .weekly:
             return mostRecentByInterval(firstFire: firstFire, days: 7, now: now, calendar: calendar)
         case .monthly:
-            return mostRecentMonthly(firstFire: firstFire, now: now, hour: hour, minute: minute, calendar: calendar)
+            let day = calendar.component(.day, from: firstFire)
+            return mostRecentMonthly(day: day, now: now, hour: hour, minute: minute, calendar: calendar)
+                .flatMap { $0 >= firstFire ? $0 : nil }
         case .yearly:
             return mostRecentByInterval(firstFire: firstFire, days: 365, now: now, calendar: calendar)
         case .oneTime:
@@ -190,6 +192,13 @@ public enum ReminderTrigger {
                 now.timeIntervalSince(fire) <= recentWindow && lastPrayedTicks[record.id].map { $0 < fire.ticks } ?? true
             }
 
+            if let fire = chosenDayFire(record, hour: hour, minute: minute, now: now, calendar: calendar) {
+                if fire >= createdAt && isStillDue(fire) {
+                    result.append(record.id)
+                }
+                continue
+            }
+
             if let ticks = record.notifyDateTicks,
                 record.prayerFrequency == .oneTime || record.prayerFrequency == .yearly
             {
@@ -223,6 +232,32 @@ public enum ReminderTrigger {
         return result
     }
 
+    /// The latest fire at or before `now` of a weekly or monthly reminder, by the day `requests` schedules it for.
+    /// Nil without a chosen day in range.
+    private static func chosenDayFire(
+        _ record: PrayerRequestRecord, hour: Int, minute: Int, now: Date, calendar: Calendar
+    ) -> Date? {
+        switch record.prayerFrequency {
+        case .weekly:
+            guard let day = record.notifyDayOfWeek, (0...6).contains(day) else { return nil }
+            return mostRecentWeekly(weekday: day + 1, now: now, hour: hour, minute: minute, calendar: calendar)
+        case .monthly:
+            guard let day = record.notifyDayOfMonth, (1...31).contains(day) else { return nil }
+            return mostRecentMonthly(day: day, now: now, hour: hour, minute: minute, calendar: calendar)
+        case .daily, .yearly, .oneTime:
+            return nil
+        }
+    }
+
+    private static func mostRecentWeekly(weekday: Int, now: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
+        let daysBack = (calendar.component(.weekday, from: now) - weekday + 7) % 7
+        let day = addDays(-daysBack, to: now, calendar: calendar)
+        let fire = atTime(day, hour: hour, minute: minute, calendar: calendar)
+        return fire <= now
+            ? fire
+            : atTime(addDays(-7, to: day, calendar: calendar), hour: hour, minute: minute, calendar: calendar)
+    }
+
     private static func atTime(_ day: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
         calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }
@@ -249,8 +284,8 @@ public enum ReminderTrigger {
         return candidate > now ? addDays(-days, to: candidate, calendar: calendar) : candidate
     }
 
-    private static func mostRecentMonthly(firstFire: Date, now: Date, hour: Int, minute: Int, calendar: Calendar) -> Date? {
-        let dayOfMonth = calendar.component(.day, from: firstFire)
+    /// A month that lacks `dayOfMonth` fires on its last day.
+    private static func mostRecentMonthly(day dayOfMonth: Int, now: Date, hour: Int, minute: Int, calendar: Calendar) -> Date? {
         for offset in [0, -1] {
             guard let shifted = calendar.date(byAdding: .month, value: offset, to: now) else { continue }
             let year = calendar.component(.year, from: shifted)
@@ -258,7 +293,7 @@ public enum ReminderTrigger {
             let day = min(dayOfMonth, daysInMonth(year: year, month: month, calendar: calendar))
             guard let fire = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
             else { continue }
-            if fire >= firstFire && fire <= now { return fire }
+            if fire <= now { return fire }
         }
         return nil
     }
