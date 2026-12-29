@@ -149,4 +149,50 @@ private func model(
             #expect(kept.addedProtection == nil)
         }
     }
+
+    @Test func `An open original gives its place to the merged card`() async throws {
+        try await withReminders { harness in
+            let id = try #require(
+                try model(harness, [2, 3], rebuilds: Rebuilds(), announced: RecordedAnnouncements()).merge())
+
+            let next = CardsView.selectionAfterMerge(
+                .card(id: 3), originals: [2, 3], into: id, isSessionUnlocked: false,
+                content: ProtectedContent(database: harness.database))
+
+            #expect(next == .some(.card(id: id)))
+        }
+    }
+
+    @Test(arguments: [nil, CardsRoute.card(id: 1)])
+    func `A merge leaves alone what is not one of its originals`(selection: CardsRoute?) async throws {
+        try await withReminders { harness in
+            let id = try #require(
+                try model(harness, [2, 3], rebuilds: Rebuilds(), announced: RecordedAnnouncements()).merge())
+
+            let next = CardsView.selectionAfterMerge(
+                selection, originals: [2, 3], into: id, isSessionUnlocked: false,
+                content: ProtectedContent(database: harness.database))
+
+            #expect(next == nil)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A protected merged card opens only while cards are unlocked`(isUnlocked: Bool) async throws {
+        try await withReminders { harness in
+            try await harness.database.dbQueue.write { db in
+                try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+            }
+            let id = try #require(
+                try model(harness, [2, 3], rebuilds: Rebuilds(), announced: RecordedAnnouncements()).merge())
+
+            // The open original is the unprotected one.
+            let next = CardsView.selectionAfterMerge(
+                .card(id: 3), originals: [2, 3], into: id, isSessionUnlocked: isUnlocked,
+                content: ProtectedContent(database: harness.database))
+
+            // `.some(.none)` closes the original and opens nothing.
+            #expect(next == .some(isUnlocked ? .card(id: id) : nil))
+        }
+    }
 }

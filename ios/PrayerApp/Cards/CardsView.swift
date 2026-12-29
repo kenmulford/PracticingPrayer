@@ -764,12 +764,25 @@ struct CardsView: View {
 
     // An original left open beside the list or below the fold gives its place to the card it went into.
     private func showMerged(_ originals: Set<Int64>, into cardId: Int64) {
-        guard case .card(let open) = selection, originals.contains(open) else { return }
+        guard
+            let next = Self.selectionAfterMerge(
+                selection, originals: originals, into: cardId, isSessionUnlocked: isSessionUnlocked,
+                content: ProtectedContent(services))
+        else { return }
         place.personTapped()
         path = []
+        selection = next
+    }
+
+    /// The outer nil leaves the open page alone, and an inner nil closes it and opens nothing.
+    static func selectionAfterMerge(
+        _ selection: CardsRoute?, originals: Set<Int64>, into cardId: Int64, isSessionUnlocked: Bool,
+        content: ProtectedContent
+    ) -> CardsRoute?? {
+        guard case .card(let open) = selection, originals.contains(open) else { return nil }
         // While cards are locked a protected card stays shut until the person asks for it and passes the owner check.
-        let staysShut = !services.confidential.isUnlocked && ProtectedContent(services).hidesCard(cardId)
-        selection = staysShut ? nil : .card(id: cardId)
+        let staysShut = !isSessionUnlocked && content.hidesCard(cardId)
+        return .some(staysShut ? nil : .card(id: cardId))
     }
 
     // A delete can take the open card with it, and a pushed prayer page with that card.
