@@ -385,16 +385,13 @@ internal static class TestDataSeed
     {
         var pkg = TestConfig.AndroidPackage;
         var prefs = $"shared_prefs/{pkg}_preferences.xml";
-        const string stagePath = "/data/local/tmp/prayer_prefs_seed.xml";
 
         var existing = await RunAdbCaptureAsync($"shell run-as {pkg} cat {prefs}");
         string tempPath = Path.Combine(Path.GetTempPath(), $"prayer_prefs_{Guid.NewGuid():N}.xml");
         try
         {
             await File.WriteAllTextAsync(tempPath, MergeSharedPreferences(existing, UpgradeGateSettings));
-            await RunAdbAsync($"push \"{tempPath}\" {stagePath}");
-            await RunAdbAsync($"shell run-as {pkg} cp {stagePath} {prefs}");
-            await RunAdbAsync($"shell rm -f {stagePath}", allowFailure: true);
+            await CopyIntoAppDataAsync(tempPath, TestConfig.AndroidTmpPrefsSeedPath, prefs);
         }
         finally
         {
@@ -457,23 +454,24 @@ internal static class TestDataSeed
         //     into the freshly seeded DB on next app launch
 
         var pkg = TestConfig.AndroidPackage;
-        var stagePath = TestConfig.AndroidTmpSeedPath;
         var appDb = TestConfig.AndroidAppDbRelativePath;
 
         await RunAdbAsync($"shell am force-stop {pkg}");
 
-        // Clean any pre-existing tmp seed
-        await RunAdbAsync($"shell rm -f {stagePath}", allowFailure: true);
-
-        await RunAdbAsync($"push \"{localPath}\" {stagePath}");
-
-        await RunAdbAsync($"shell run-as {pkg} cp {stagePath} {appDb}");
+        await CopyIntoAppDataAsync(localPath, TestConfig.AndroidTmpSeedPath, appDb);
 
         // Remove stale WAL/SHM sidecars — if they linger from a prior run, SQLite
         // will replay them on top of our seed and the baseline is no longer clean.
         await RunAdbAsync($"shell run-as {pkg} rm -f {appDb}-wal {appDb}-shm",
             allowFailure: true);
+    }
 
+    // adb cannot write into the app's data folder, so the file is staged where it can and copied in as the app.
+    private static async Task CopyIntoAppDataAsync(string localPath, string stagePath, string appPath)
+    {
+        await RunAdbAsync($"shell rm -f {stagePath}", allowFailure: true);
+        await RunAdbAsync($"push \"{localPath}\" {stagePath}");
+        await RunAdbAsync($"shell run-as {TestConfig.AndroidPackage} cp {stagePath} {appPath}");
         await RunAdbAsync($"shell rm -f {stagePath}", allowFailure: true);
     }
 

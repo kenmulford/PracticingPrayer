@@ -1,4 +1,3 @@
-using OpenQA.Selenium;
 using PrayerApp.UITests.Helpers;
 using PrayerApp.UITests.Infrastructure;
 using Xunit;
@@ -56,7 +55,7 @@ public class UpgradeGateSeedTests
         driver.EnsureOnTab("Settings", _setup);
         driver.WaitAndTap("Settings_Row_AppSettings");
         // 1.7.2 sets the switch from the preference as the page appears, which can already raise Android's dialog over it.
-        if (TestConfig.IsAndroid) AllowSystemPermissionIfAsked(driver);
+        if (TestConfig.IsAndroid) driver.AllowSystemPermissionIfAsked();
         driver.WaitForElement("AppSettings_Switch_Notifications", timeoutSeconds: 10);
         var toggle = driver.FindByAutomationId("AppSettings_Switch_Notifications");
         if (IsSwitchOn(toggle))
@@ -68,7 +67,7 @@ public class UpgradeGateSeedTests
 
         if (TestConfig.IsAndroid)
         {
-            AllowSystemPermissionIfAsked(driver);
+            driver.AllowSystemPermissionIfAsked();
             Assert.True(IsSwitchOn(driver.WaitForElement("AppSettings_Switch_Notifications")),
                 "Allow Notifications does not read checked");
             return;
@@ -90,20 +89,6 @@ public class UpgradeGateSeedTests
     private static bool IsSwitchOn(OpenQA.Selenium.Appium.AppiumElement toggle) => TestConfig.IsAndroid
         ? toggle.GetDomAttribute("checked") == "true"
         : toggle.GetAttribute("value") == "1";
-
-    // IsAlertPresent matches only the app's own dialogs, not the system's permission dialog.
-    private static void AllowSystemPermissionIfAsked(OpenQA.Selenium.Appium.AppiumDriver driver)
-    {
-        driver.Manage().Timeouts().ImplicitWait = TestConfig.ShortTimeout;
-        try
-        {
-            var allow = driver.FindElements(By.Id("com.android.permissioncontroller:id/permission_allow_button"));
-            if (allow.Count == 0) return;
-            allow[0].Click();
-            Thread.Sleep(TestConfig.DelayAfterDismiss);
-        }
-        finally { driver.Manage().Timeouts().ImplicitWait = TestConfig.DefaultTimeout; }
-    }
 
     // The simulator shows the system "Enter iPad Passcode" sheet for the biometric attempt before the
     // app falls back to its PIN prompt. The sheet is outside the app's accessibility tree, so its close

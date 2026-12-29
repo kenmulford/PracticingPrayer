@@ -10,16 +10,7 @@ case "$SELF" in
   *) DIR="." ;;
 esac
 ANDROID_DIR="$(cd "$DIR/.." && pwd)"
-
-# This Mac's SDK and JDK. A value already set, as on a CI runner, wins.
-if [ -z "${ANDROID_HOME:-}" ] && [ -d "$HOME/Library/Developer/Android/sdk" ]; then
-  export ANDROID_HOME="$HOME/Library/Developer/Android/sdk"
-fi
-if [ -z "${JAVA_HOME:-}" ] && [ -d "$HOME/Library/Developer/Android/jdk" ]; then
-  export JAVA_HOME="$HOME/Library/Developer/Android/jdk"
-fi
-ADB="${ANDROID_HOME:+$ANDROID_HOME/platform-tools/}adb"
-EMULATOR="${ANDROID_HOME:+$ANDROID_HOME/emulator/}emulator"
+. "$DIR/common.sh"
 
 APP_ID="com.multithreadedllc.prayercards"
 BOOT_SECONDS=300
@@ -51,26 +42,6 @@ for target in "${TARGETS[@]}"; do
 done
 [ "$missing" -eq 0 ] || exit 1
 
-# Only emulator-NNNN serials are read, so a physical device is never addressed.
-serial_of() {
-  local serial name
-  for serial in $("$ADB" devices | awk '$1 ~ /^emulator-[0-9]+$/ { print $1 }'); do
-    name="$("$ADB" -s "$serial" emu avd name 2>/dev/null | tr -d '\r' | head -n 1)"
-    if [ "$name" = "$1" ]; then
-      echo "$serial"
-      return 0
-    fi
-  done
-  return 1
-}
-
-booted() {
-  [ "$("$ADB" -s "$1" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
-}
-
-SERIAL=""
-STARTED_PID=""
-
 # Sets SERIAL to the booted emulator of a virtual device, starting one when none runs.
 boot() {
   local avd="$1" deadline
@@ -78,9 +49,7 @@ boot() {
   if [ -z "$SERIAL" ]; then
     echo "ui-tests.sh: booting $avd (log: $LOG_DIR/$avd.log)"
     mkdir -p "$LOG_DIR"
-    # No snapshot, because one saved while a "System UI isn't responding" dialog is up restores it on every start.
-    "$EMULATOR" -avd "$avd" -no-snapshot >"$LOG_DIR/$avd.log" 2>&1 &
-    STARTED_PID=$!
+    start_emulator "$avd" "$LOG_DIR/$avd.log"
   fi
   deadline=$((SECONDS + BOOT_SECONDS))
   while [ "$SECONDS" -lt "$deadline" ]; do
@@ -96,21 +65,6 @@ boot() {
   return 1
 }
 
-shutdown_started() {
-  [ -n "$STARTED_PID" ] || return 0
-  # A dead process means the emulator found by name is someone else's.
-  if kill -0 "$STARTED_PID" 2>/dev/null; then
-    if [ -n "$SERIAL" ] && "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1; then
-      for _ in $(seq 1 60); do
-        kill -0 "$STARTED_PID" 2>/dev/null || break
-        sleep 1
-      done
-    fi
-    kill "$STARTED_PID" 2>/dev/null
-  fi
-  wait "$STARTED_PID" 2>/dev/null
-  STARTED_PID=""
-}
 trap shutdown_started EXIT
 trap 'exit 130' INT TERM
 

@@ -49,13 +49,7 @@ SETTINGS=(
   "OnboardingStep string Complete"
 )
 
-# This Mac's SDK and JDK. A value already set wins.
-if [ -z "${ANDROID_HOME:-}" ] && [ -d "$HOME/Library/Developer/Android/sdk" ]; then
-  export ANDROID_HOME="$HOME/Library/Developer/Android/sdk"
-fi
-if [ -z "${JAVA_HOME:-}" ] && [ -d "$HOME/Library/Developer/Android/jdk" ]; then
-  export JAVA_HOME="$HOME/Library/Developer/Android/jdk"
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # global.json pins an SDK that a newer dotnet on PATH refuses, so a per-user install wins.
 if [ -x "$HOME/.dotnet/dotnet" ]; then
   export DOTNET_ROOT="$HOME/.dotnet"
@@ -82,8 +76,6 @@ report_failures() {
 }
 
 [ -n "${ANDROID_HOME:-}" ] || fail "ANDROID_HOME is not set and no SDK is at $HOME/Library/Developer/Android/sdk"
-ADB="$ANDROID_HOME/platform-tools/adb"
-EMULATOR="$ANDROID_HOME/emulator/emulator"
 # The seed test calls adb by name.
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
@@ -98,36 +90,17 @@ fi
 # Resolved because the MAUI resizetizer fails when the project path goes through the /var symlink.
 TMP="$(realpath "$(mktemp -d)")"
 WORKTREE="$TMP/pp-$OLD_VERSION"
-SERIAL=""
-EMULATOR_PID=""
 
 : >"$GATE_LOG"
 exec > >(tee -a "$GATE_LOG") 2>&1
 echo "log and findings: $GATE_DIR"
-
-shutdown_emulator() {
-  if kill -0 "$EMULATOR_PID" 2>/dev/null; then
-    if [ -n "$SERIAL" ]; then
-      "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
-    fi
-    local waited=0
-    while kill -0 "$EMULATOR_PID" 2>/dev/null && [ "$waited" -lt 60 ]; do
-      sleep 1
-      waited=$((waited + 1))
-    done
-    kill "$EMULATOR_PID" 2>/dev/null || true
-  fi
-  wait "$EMULATOR_PID" 2>/dev/null || true
-}
 
 cleanup() {
   local code=$?
   if [ "$code" != 0 ] && [ -n "$STEP_NAME" ]; then
     printf 'upgrade-gate: FAIL at step %s: %s\n' "$STEP_NUMBER" "$STEP_NAME"
   fi
-  if [ -n "$EMULATOR_PID" ]; then
-    shutdown_emulator
-  fi
+  shutdown_started
   if [ -d "$WORKTREE" ]; then
     git -C "$ROOT" worktree remove --force "$WORKTREE" || echo "upgrade-gate: could not remove the worktree $WORKTREE"
   fi
@@ -153,28 +126,12 @@ device_serials() {
   "$ADB" devices | awk 'listed && NF { print $1 } /^List of devices/ { listed = 1 }'
 }
 
-avd_name() {
-  case "$1" in
-    emulator-*) "$ADB" -s "$1" emu avd name 2>/dev/null | tr -d '\r' | head -n 1 || true ;;
-  esac
-}
-
-find_emulator() {
-  local serial
-  for serial in $(device_serials); do
-    if [ "$(avd_name "$serial")" = "$AVD" ]; then
-      echo "$serial"
-      return 0
-    fi
-  done
-}
-
-booted() {
-  if [ -n "$EMULATOR_PID" ] && ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+emulator_ready() {
+  if [ -n "$STARTED_PID" ] && ! kill -0 "$STARTED_PID" 2>/dev/null; then
     fail "the $AVD emulator exited while booting (log: $GATE_DIR/emulator.log)"
   fi
-  [ -n "$SERIAL" ] || SERIAL="$(find_emulator)"
-  [ -n "$SERIAL" ] && [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
+  [ -n "$SERIAL" ] || SERIAL="$(serial_of "$AVD")"
+  [ -n "$SERIAL" ] && booted "$SERIAL"
 }
 
 run_as() {
@@ -353,13 +310,11 @@ APK_VERSION="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<<"$BADGIN
 [ "$APK_VERSION" = "$OLD_VERSION" ] || fail "the APK at $OLD_APK is version '${APK_VERSION:-unreadable}', expected $OLD_VERSION"
 
 step "emulator"
-SERIAL="$(find_emulator)"
+SERIAL="$(serial_of "$AVD")"
 if [ -z "$SERIAL" ]; then
-  # No snapshot, because one saved while a "System UI isn't responding" dialog is up restores it on every start.
-  "$EMULATOR" -avd "$AVD" -no-snapshot >"$GATE_DIR/emulator.log" 2>&1 &
-  EMULATOR_PID=$!
+  start_emulator "$AVD" "$GATE_DIR/emulator.log"
 fi
-wait_for "the $AVD emulator to boot" "$BOOT_SECONDS" booted
+wait_for "the $AVD emulator to boot" "$BOOT_SECONDS" emulator_ready
 export ANDROID_SERIAL="$SERIAL"
 
 step "install $OLD_VERSION"
