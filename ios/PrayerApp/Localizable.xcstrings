@@ -224,6 +224,9 @@
     "All" : {
 
     },
+    "All of their prayers move to this new card, including answered ones. The original cards are deleted. This can't be undone." : {
+
+    },
     "All Prayed For" : {
 
     },
@@ -343,6 +346,9 @@
 
     },
     "Can I filter Prayer Time by tags?" : {
+
+    },
+    "Can I merge cards?" : {
 
     },
     "Can I move a prayer to a different card?" : {
@@ -472,6 +478,9 @@
 
     },
     "Couldn't Mark Answered" : {
+
+    },
+    "Couldn't Merge Cards" : {
 
     },
     "Couldn't reach Practicing Prayer's storage. Reinstall the app to fix sharing." : {
@@ -842,6 +851,66 @@
     },
     "Mark Answered, %@" : {
 
+    },
+    "Merge" : {
+
+    },
+    "Merge %lld Cards" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Merge %lld Card"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Merge %lld Cards"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Merge…" : {
+
+    },
+    "Merged %lld cards into %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@cards@ into %2$@"
+          },
+          "substitutions" : {
+            "cards" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Merged %arg card"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Merged %arg cards"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Monthly" : {
 
@@ -1328,6 +1397,12 @@
     "The data from %@ will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too." : {
 
     },
+    "The new card will be Hidden." : {
+
+    },
+    "The new card will be Locked." : {
+
+    },
     "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase." : {
 
     },
@@ -1529,6 +1604,9 @@
 
     },
     "Yes. On the \"Home\" tab, tap \"Prayer Time\" and choose \"By Tags…\". Select one or more tags, then tap the checkmark, \"Start\". \"By Tags…\" appears once at least one unanswered prayer has a tag." : {
+
+    },
+    "Yes. Open a collection on the \"Cards\" tab, tap \"Select Cards\", which is under \"More\" in your own collections, select two or more cards, then tap \"Merge…\". Enter a \"Name\", then tap the checkmark, \"Merge\". Their prayers move to the new card and the original cards are deleted, which can't be undone." : {
 
     },
     "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"." : {

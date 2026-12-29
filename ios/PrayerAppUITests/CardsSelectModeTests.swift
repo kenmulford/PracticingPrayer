@@ -88,7 +88,7 @@ final class CardsSelectModeTests: XCTestCase {
         let app = launch(database: database, arguments: standardArguments())
         waitForList(app, row: "SelectTitle")
         XCTAssertTrue(app.navigationBars["None Selected"].waitForExistence(timeout: 5))
-        for label in ["Move To…", "Archive", "Delete"] {
+        for label in ["Move To…", "Merge…", "Archive", "Delete"] {
             XCTAssertTrue(button(app, label).waitForExistence(timeout: 5), "\(label) missing")
             XCTAssertFalse(button(app, label).isEnabled, "\(label) should start disabled")
         }
@@ -96,6 +96,36 @@ final class CardsSelectModeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["1 Selected"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["SelectTitle"].exists, "a selecting tap must not push the detail")
         XCTAssertTrue(button(app, "Delete").isEnabled)
+        XCTAssertFalse(button(app, "Merge…").isEnabled, "a merge needs two cards")
+    }
+
+    func testMergeMakesOneCardWithBothPrayers() throws {
+        let database = try prepareDatabase([
+            insertCard("SelectMerge One"), insertCard("SelectMerge Two"),
+            insertRequest(for: "SelectMerge One", "Merge Request One"),
+            insertRequest(for: "SelectMerge Two", "Merge Request Two"),
+        ])
+        let app = launch(database: database, arguments: standardArguments())
+        waitForList(app, row: "SelectMerge One")
+        tap(app, row: "SelectMerge One")
+        tap(app, row: "SelectMerge Two")
+        button(app, "Merge…").tap()
+        XCTAssertTrue(app.navigationBars["Merge 2 Cards"].waitForExistence(timeout: 5))
+        let field = app.textFields["MergeCards_Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "SelectMerge One")
+        field.tap()
+        let current = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        field.typeText("SelectMerged")
+        button(app, "Merge").tap()
+
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(app, labelStartingWith: "SelectMerge One").waitForNonExistence(timeout: 10))
+        XCTAssertFalse(element(app, labelStartingWith: "SelectMerge Two").exists)
+        tap(app, row: "SelectMerged")
+        XCTAssertTrue(element(app, labelStartingWith: "Merge Request One").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, labelStartingWith: "Merge Request Two").exists)
     }
 
     func testMoveToMovesAllAndEnds() throws {

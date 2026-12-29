@@ -24,6 +24,8 @@ private let catalogURL = URL(fileURLWithPath: #filePath)
          "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap the checkmark, \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later."),
         ("Can I move a prayer to a different card?",
          "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"."),
+        ("Can I merge cards?",
+         "Yes. Open a collection on the \"Cards\" tab, tap \"Select Cards\", which is under \"More\" in your own collections, select two or more cards, then tap \"Merge…\". Enter a \"Name\", then tap the checkmark, \"Merge\". Their prayers move to the new card and the original cards are deleted, which can't be undone."),
         ("Can I filter Prayer Time by tags?",
          "Yes. On the \"Home\" tab, tap \"Prayer Time\" and choose \"By Tags…\". Select one or more tags, then tap the checkmark, \"Start\". \"By Tags…\" appears once at least one unanswered prayer has a tag."),
         ("How do I set up prayer reminders?",

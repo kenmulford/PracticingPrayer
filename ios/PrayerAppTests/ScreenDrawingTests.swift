@@ -265,8 +265,9 @@ private struct CollectionPage: View {
         NavigationStack {
             CollectionCardsView(
                 boxId: box, selection: .constant(selection), isSelecting: .constant(isSelecting),
-                selectedIds: .constant(selectedIds), revision: 0, onTap: {}, addCard: {}, onChange: {},
-                onRemoved: { _ in }, onEdit: { _ in }, onDelete: { _ in })
+                selectedIds: .constant(selectedIds), selectionOrder: .constant(Array(selectedIds)), revision: 0,
+                onTap: {}, addCard: {}, onChange: {}, onRemoved: { _ in }, onMerged: { _, _ in },
+                onEdit: { _ in }, onDelete: { _ in })
         }
         .detailEditorSheets()
     }

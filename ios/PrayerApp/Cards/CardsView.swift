@@ -116,6 +116,7 @@ struct CardsView: View {
     @State private var isOpenedFromResults = false
     @State private var isSelecting = false
     @State private var selectedIds: Set<Int64> = []
+    @State private var selectionOrder: [Int64] = []
     @State private var newCard: NewCard?
     @State private var load: Result<CardList, any Error>?
     @State private var tags: [PrayerTagRecord] = []
@@ -254,6 +255,7 @@ struct CardsView: View {
             if collectionSelection == nil {
                 isSelecting = false
                 selectedIds = []
+                selectionOrder = []
             }
         }
         .onChange(of: isSessionUnlocked) {
@@ -613,9 +615,9 @@ struct CardsView: View {
             if let id = collectionSelection {
                 CollectionCardsView(
                     boxId: id, selection: cardSelection, isSelecting: $isSelecting,
-                    selectedIds: $selectedIds, revision: listRevision, onTap: { place.personTapped() },
-                    addCard: { addCard(toBox: id) }, onChange: reload, onRemoved: deselect,
-                    onEdit: editCollection, onDelete: deleteCollection,
+                    selectedIds: $selectedIds, selectionOrder: $selectionOrder, revision: listRevision,
+                    onTap: { place.personTapped() }, addCard: { addCard(toBox: id) }, onChange: reload,
+                    onRemoved: deselect, onMerged: showMerged, onEdit: editCollection, onDelete: deleteCollection,
                     // Three columns are built only for a regular width with no fold.
                     hasLargeTitle: split?.hasTwoColumns == false)
             } else {
@@ -758,6 +760,16 @@ struct CardsView: View {
         place.personTapped()
         selection = nil
         path = []
+    }
+
+    // An original left open beside the list or below the fold gives its place to the card it went into.
+    private func showMerged(_ originals: Set<Int64>, into cardId: Int64) {
+        guard case .card(let open) = selection, originals.contains(open) else { return }
+        place.personTapped()
+        path = []
+        // While cards are locked a protected card stays shut until the person asks for it and passes the owner check.
+        let staysShut = !services.confidential.isUnlocked && ProtectedContent(services).hidesCard(cardId)
+        selection = staysShut ? nil : .card(id: cardId)
     }
 
     // A delete can take the open card with it, and a pushed prayer page with that card.

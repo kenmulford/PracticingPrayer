@@ -32,6 +32,11 @@ struct FaqItem: Identifiable {
             answer: "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"."
         ),
         FaqItem(
+            id: 14,
+            question: "Can I merge cards?",
+            answer: "Yes. Open a collection on the \"Cards\" tab, tap \"Select Cards\", which is under \"More\" in your own collections, select two or more cards, then tap \"Merge…\". Enter a \"Name\", then tap the checkmark, \"Merge\". Their prayers move to the new card and the original cards are deleted, which can't be undone."
+        ),
+        FaqItem(
             id: 6,
             question: "What does the star icon do?",
             answer: "The star marks a card as a favorite. Open a collection on the \"Cards\" tab, then swipe a card to the right, or touch and hold it, and choose \"Favorite\". Choose \"Unfavorite\" the same way to remove the star. Favorite cards sort to the top of their collection."
