@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "master", "dev", "feature/**", "fix/**", "release/**", "hotfix/**" ]
   pull_request:
-    branches: [ "master", "dev" ]
+    branches: [ "master", "dev", "android-2.0-refactor" ]
   workflow_dispatch:
 
 jobs:
@@ -22,18 +22,22 @@ jobs:
         run: |
           dotnet=true
           swift=true
+          android=true
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             files=$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")
             if [ -n "$files" ]; then
               swift=false
               dotnet=false
+              android=false
               if echo "$files" | grep -qE '^(ios|contracts)/'; then swift=true; fi
-              if echo "$files" | grep -qvE '^ios/'; then dotnet=true; fi
+              if echo "$files" | grep -qvE '^(ios|android)/'; then dotnet=true; fi
+              if echo "$files" | grep -qE '^(android|contracts)/'; then android=true; fi
             fi
           fi
           echo "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
           echo "swift=$swift" >> "$GITHUB_OUTPUT"
-          echo "dotnet=$dotnet swift=$swift"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "dotnet=$dotnet swift=$swift android=$android"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -73,18 +77,86 @@ jobs:
         with:
           fetch-depth: 0   # Directory.Build.props stamps ApplicationVersion from `git rev-list --count HEAD`
 
+      - name: Detect changed trees
+        id: changes
+        run: |
+          dotnet=true
+          swift=true
+          android=true
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            files=$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")
+            if [ -n "$files" ]; then
+              swift=false
+              dotnet=false
+              android=false
+              if echo "$files" | grep -qE '^(ios|contracts)/'; then swift=true; fi
+              if echo "$files" | grep -qvE '^(ios|android)/'; then dotnet=true; fi
+              if echo "$files" | grep -qE '^(android|contracts)/'; then android=true; fi
+            fi
+          fi
+          echo "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
+          echo "swift=$swift" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "dotnet=$dotnet swift=$swift android=$android"
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
+        if: steps.changes.outputs.dotnet == 'true'
         with:
           global-json-file: global.json
 
       - name: Install MAUI Android workload
         run: dotnet workload restore PrayerApp/PrayerApp.csproj
+        if: steps.changes.outputs.dotnet == 'true'
 
       # Builds the Android head on Linux — catches app build/restore breaks (e.g. the
-      # iOS workload leaking into the Android restore) on every push/PR, not just at release.
+      # iOS workload leaking into the Android restore) on every push, and on every pull request
+      # that changes a file outside `ios/` and `android/`, not just at release.
       - name: Build Android head
         run: dotnet build PrayerApp/PrayerApp.csproj -f net10.0-android -c Release
+        if: steps.changes.outputs.dotnet == 'true'
+
+  android-test:
+    name: Android Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the version code counts commits and fails on a shallow clone
+
+      - name: Detect changed trees
+        id: changes
+        run: |
+          dotnet=true
+          swift=true
+          android=true
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            files=$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")
+            if [ -n "$files" ]; then
+              swift=false
+              dotnet=false
+              android=false
+              if echo "$files" | grep -qE '^(ios|contracts)/'; then swift=true; fi
+              if echo "$files" | grep -qvE '^(ios|android)/'; then dotnet=true; fi
+              if echo "$files" | grep -qE '^(android|contracts)/'; then android=true; fi
+            fi
+          fi
+          echo "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
+          echo "swift=$swift" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "dotnet=$dotnet swift=$swift android=$android"
+
+      - name: Set up JDK
+        if: steps.changes.outputs.android == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Run Android tests
+        if: steps.changes.outputs.android == 'true'
+        run: bash android/scripts/unit-tests.sh
 
   swift-test:
     name: Swift Tests
@@ -100,18 +172,22 @@ jobs:
         run: |
           dotnet=true
           swift=true
+          android=true
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             files=$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")
             if [ -n "$files" ]; then
               swift=false
               dotnet=false
+              android=false
               if echo "$files" | grep -qE '^(ios|contracts)/'; then swift=true; fi
-              if echo "$files" | grep -qvE '^ios/'; then dotnet=true; fi
+              if echo "$files" | grep -qvE '^(ios|android)/'; then dotnet=true; fi
+              if echo "$files" | grep -qE '^(android|contracts)/'; then android=true; fi
             fi
           fi
           echo "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
           echo "swift=$swift" >> "$GITHUB_OUTPUT"
-          echo "dotnet=$dotnet swift=$swift"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "dotnet=$dotnet swift=$swift android=$android"
 
       - name: Select Xcode
         if: steps.changes.outputs.swift == 'true'
