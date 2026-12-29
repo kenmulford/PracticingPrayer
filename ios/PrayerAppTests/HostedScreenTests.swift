@@ -918,7 +918,7 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
             if isSession {
                 let items = try PrayerStore(database: services.database)
                     .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)
-                services.prayerSession = PrayerSession(items: items, database: services.database)
+                services.prayerSession = try PrayerSession(items: items, database: services.database)
             } else {
                 hosted.window.rootViewController?.present(UIViewController(), animated: false)
             }

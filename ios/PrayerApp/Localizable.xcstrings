@@ -372,9 +372,6 @@
     "Card" : {
 
     },
-    "Card %lld of %lld" : {
-
-    },
     "Card %lld of %lld. %@" : {
 
     },
@@ -1256,6 +1253,9 @@
     "Show passphrase" : {
 
     },
+    "Shows your cards by collection" : {
+
+    },
     "Skip Tour" : {
 
     },
@@ -1292,7 +1292,7 @@
     "Take the Tour Again" : {
 
     },
-    "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. The position, as in Card 2 of 6, counts cards. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. To keep it in portrait, turn off \"Landscape Mode\" in \"App Settings\" on the \"Settings\" tab." : {
+    "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. Tap the collection name at the top to see your cards by collection and go to any of them. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. To keep it in portrait, turn off \"Landscape Mode\" in \"App Settings\" on the \"Settings\" tab." : {
 
     },
     "Tap \"Quick Add\" on the \"Home\" tab to save a prayer without picking a card first. \"Existing Card\" is already chosen with your \"Quick Add\" card, so enter a \"Title\" and tap the checkmark, \"Save\". To use a different card, tap \"Card\" and choose one, or choose \"New Card\". You can move the prayer later." : {
@@ -1554,6 +1554,9 @@
       }
     },
     "You've prayed through all your cards" : {
+
+    },
+    "You've reached the end of your cards" : {
 
     },
     "Your data wasn't changed. Free up some storage, then try again." : {

@@ -145,6 +145,35 @@ final class PrayerTimeScopeTests: XCTestCase {
         XCTAssertTrue(sessionTitle(app).waitForExistence(timeout: 20))
     }
 
+    func testGoingToACardFromTheSheetStaysInItsCollection() throws {
+        let test = "testGoingToACardFromTheSheetStaysInItsCollection"
+        // The card names interleave across the two collections, so a session ordered by name alone would
+        // follow Bravo with Charlie.
+        let cards = [("Alpha", "A"), ("Bravo", "B"), ("Charlie", "A"), ("Delta", "B")]
+        var statements = [insertCollection("A Collection \(test)"), insertCollection("B Collection \(test)")]
+        for (name, collection) in cards {
+            statements.append(insertCard("\(name) \(test)", box: "\(collection) Collection \(test)"))
+            statements.append(insertRequest(for: "\(name) \(test)", "\(name) Prayer \(test)"))
+        }
+        // The fixture's own prayers, after the inserts that copy from one of them.
+        statements.append("UPDATE PrayerRequest SET IsAnswered = 1 WHERE Id <= 7")
+
+        let app = try launch(statements)
+        chooseScope(app, "All Prayers")
+        let title = sessionTitle(app)
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        title.tap()
+        let bravo = app.buttons["Bravo \(test)"].firstMatch
+        XCTAssertTrue(bravo.waitForExistence(timeout: 10), "Bravo is not listed")
+        bravo.tap()
+
+        let card = app.otherElements["PrayerSession_Card"]
+        XCTAssertTrue(card.staticTexts["Bravo \(test)"].waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "B Collection \(test)")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(card.staticTexts["Delta \(test)"].waitForExistence(timeout: 5))
+    }
+
     func testCancelSheetStartsNoSession() throws {
         let app = try launch()
         chooseScope(app, "Choose Cards…")

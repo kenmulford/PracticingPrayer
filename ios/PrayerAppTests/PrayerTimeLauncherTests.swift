@@ -342,6 +342,8 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             try store.markAnswered(id: p2, now: now)
             let found = try launcher.items(for: .prayers([p3, p2, p1])).map(\.record.id)
             #expect(found == [p3, p1])
+            #expect(try launcher.items(for: .overdue([p3, p2, p1])).map(\.record.id) == [p3, p1])
+            #expect(try !launcher.holdsMaskedUserCard(reachedBy: .overdue([p3])))
         }
     }
 

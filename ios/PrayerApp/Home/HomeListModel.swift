@@ -50,7 +50,11 @@ final class HomeListModel {
 
     var isEmpty: Bool { sections?.allSatisfy { $0.items.isEmpty } ?? true }
 
-    var prayScope: PrayerTimeScope? { .activePrayers(in: (sections ?? []).flatMap(\.items)) }
+    var prayScope: PrayerTimeScope? {
+        let listed = PrayerTimeScope.activePrayers(in: (sections ?? []).flatMap(\.items))
+        guard scope == .overdue, case .prayers(let ids) = listed else { return listed }
+        return .overdue(ids)
+    }
 
     func load() {
         do {

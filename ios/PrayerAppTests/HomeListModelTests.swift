@@ -90,7 +90,7 @@ private func ids(_ model: HomeListModel) -> [Int64] {
             #expect(sections.map { $0.collection?.name } == ["Small Group", "Family", nil, "Loose Cards"])
             let listed = [zion, able, third, fourth, fifth, sixth]
             #expect(ids(model) == listed)
-            #expect(model.prayScope == .prayers(listed))
+            #expect(model.prayScope == .overdue(listed))
         }
     }
 

@@ -44,7 +44,7 @@ nonisolated struct PrayerTimeLauncher: Sendable {
             let list = try database.cardList(filter: CardListFilter(searchText: ""), isSessionUnlocked: isSessionUnlocked)
             let cards = list.sections.flatMap(\.cards).filter { ids.contains($0.card.id) && !$0.isMasked }
             return try activePrayers(of: cards, store: store, isSessionUnlocked: isSessionUnlocked)
-        case .prayers(let ids):
+        case .prayers(let ids), .overdue(let ids):
             return try store.prayers(
                 segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: true
             ).items(withIds: ids)
@@ -100,7 +100,7 @@ nonisolated struct PrayerTimeLauncher: Sendable {
         let inReach: (CardSection) -> Bool
         let wanted: (CardListItem) -> Bool
         switch scope {
-        case .prayers: return false
+        case .prayers, .overdue: return false
         case .collection(let id): return try holdsMaskedUserCard(inCollection: id)
         case .all, .tags:
             inReach = { $0.box?.systemKey != "archived" }
@@ -195,7 +195,7 @@ private struct PrayerTimeLauncherModifier: ViewModifier {
         Task {
             do {
                 let items = try await launcher.items(for: scope, session: services.confidential)
-                services.prayerSession = PrayerSession(
+                services.prayerSession = try PrayerSession(
                     items: items, database: services.database, reconcile: { services.reconcileReminders() })
             } catch {
                 errorMessage = error.localizedDescription
@@ -286,8 +286,10 @@ private struct PrayerTimeStartModifier: ViewModifier {
             do {
                 let items = try await PrayerTimeLauncher(database: services.database)
                     .items(for: scope, session: services.confidential)
-                services.prayerSession = PrayerSession(
-                    items: items, database: services.database, reconcile: { services.reconcileReminders() })
+                let keepsOrder = if case .overdue = scope { true } else { false }
+                services.prayerSession = try PrayerSession(
+                    items: items, database: services.database, keepsOrder: keepsOrder,
+                    reconcile: { services.reconcileReminders() })
             } catch {
                 errorMessage = error.localizedDescription
             }

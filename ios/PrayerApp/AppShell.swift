@@ -12,6 +12,7 @@ struct AppShell: View {
     @State private var settingsPath: [SettingsRoute] = []
     @State private var showsPrayerTimeAlert = false
     @State private var notifiedPrayers: [PrayerListItem] = []
+    @State private var startFailure: String?
     @State private var coverWindow = PrivacyCoverWindow()
     @State private var isCovered = false
     @State private var windowProbe = UIView()
@@ -112,7 +113,7 @@ struct AppShell: View {
             if ProcessInfo.processInfo.arguments.contains(PrayerSession.debugArgument), services.phase == .open {
                 let items = (try? PrayerStore(database: services.database)
                     .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)) ?? []
-                services.prayerSession = PrayerSession(items: Array(items.prefix(3)), database: services.database)
+                services.prayerSession = try? PrayerSession(items: Array(items.prefix(3)), database: services.database)
             }
             #endif
         }
@@ -145,11 +146,21 @@ struct AppShell: View {
         .alert("Prayer Time", isPresented: $showsPrayerTimeAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Pray Now") {
-                services.prayerSession = PrayerSession(
-                    items: notifiedPrayers, database: services.database, reconcile: { services.reconcileReminders() })
+                do {
+                    services.prayerSession = try PrayerSession(
+                        items: notifiedPrayers, database: services.database,
+                        reconcile: { services.reconcileReminders() })
+                } catch {
+                    startFailure = error.localizedDescription
+                }
             }
         } message: {
             Text("Would you like to pray for your recently notified prayers now?")
+        }
+        .alert("Couldn't Start Prayer Time", isPresented: startFailureBinding) {
+            Button("OK") {}
+        } message: {
+            Text(startFailure ?? "")
         }
         .alert(
             "Restore Failed", isPresented: Bindable(services).showsRestoreFailure,
@@ -232,9 +243,13 @@ struct AppShell: View {
 
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
-        services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
+        services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert && startFailure == nil
             && !tapHandler.holdsImports
             && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
+    }
+
+    private var startFailureBinding: Binding<Bool> {
+        Binding(get: { startFailure != nil }, set: { if !$0 { startFailure = nil } })
     }
 
     private var importSheetBinding: Binding<InboundShareHandler.Item?> {

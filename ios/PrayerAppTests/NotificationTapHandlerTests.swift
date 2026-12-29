@@ -224,7 +224,7 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
             let b = try store.create(PrayerDraft(prayerCardId: other.id, title: "clearB", tagIds: [tagId]), now: .now)
             let items = NotificationTapHandler.recentlyNotifiedPrayers(database: database)
                 .filter { [a, b].contains($0.record.id) }
-            let session = try #require(PrayerSession(items: items, database: database))
+            let session = try #require(try PrayerSession(items: items, database: database))
             let first = items[0].record.id
             let second = items[1].record.id
             session.next()

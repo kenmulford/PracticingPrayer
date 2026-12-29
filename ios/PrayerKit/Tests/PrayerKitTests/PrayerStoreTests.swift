@@ -308,4 +308,41 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
             try #expect(ids(store.prayers(cardId: 2)) == [5, 6])
         }
     }
+
+    @Test func `Arranged items run by collection, then card name, then prayer title`() throws {
+        try withCopy("fresh-install.db") { database in
+            let store = PrayerStore(database: database)
+            let preferences = AppPreferences(
+                defaults: try #require(UserDefaults(suiteName: "PrayerStoreTests-\(UUID().uuidString)")))
+            let mutations = CardMutations(database: database, preferences: preferences)
+            let collections = CollectionStore(database: database)
+            let zoo = try collections.create(name: "zoo", now: now)
+            let ark = try collections.create(name: "Ark", now: now)
+            func card(_ title: String, in boxId: Int64 = 0) throws -> Int64 {
+                try mutations.create(CardDraft(title: title, boxId: boxId), now: now).id
+            }
+            func prayer(_ title: String, on cardId: Int64) throws -> Int64 {
+                try store.create(PrayerDraft(prayerCardId: cardId, title: title), now: now)
+            }
+            let abe = try prayer("a", on: try card("Abe", in: zoo.id))
+            let mike = try prayer("a", on: try card("mike", in: ark.id))
+            let ben = try prayer("a", on: try card("Ben", in: ark.id))
+            let firstSam = try card("Sam", in: ark.id)
+            let secondSam = try card("Sam", in: ark.id)
+            // Sorted by card name and prayer title alone, the two Sams would interleave.
+            let firstD = try prayer("d", on: firstSam)
+            let secondA = try prayer("a", on: secondSam)
+            let firstB = try prayer("b", on: firstSam)
+            let secondC = try prayer("c", on: secondSam)
+            let zed = try prayer("a", on: try card("Zed"))
+            let list = try database.cardList(isSessionUnlocked: true)
+            // Made after the list was read, so no section lists it.
+            let unlisted = try prayer("a", on: try card("Nan", in: zoo.id))
+
+            let items = try store.prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: true)
+
+            #expect(ids(items.arranged(by: list))
+                == [unlisted, zed, ben, mike, firstB, firstD, secondA, secondC, abe])
+        }
+    }
 }

@@ -66,6 +66,29 @@ extension [PrayerListItem] {
         let byId = Dictionary(map { ($0.record.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byId[$0] }
     }
+
+    /// The items by collection in the order of `list`, then card title, then prayer title. A card that no section
+    /// lists counts as Loose Cards.
+    public func arranged(by list: CardList) -> [PrayerListItem] {
+        // Loose Cards leads the list, and has no section when it holds no card, so its place is 0 by number.
+        var places: [Int64: Int] = [:]
+        for (index, section) in list.sections.enumerated() where section.boxId != 0 {
+            for item in section.cards { places[item.card.id] = index + 1 }
+        }
+        return sorted { a, b in
+            let first = places[a.record.prayerCardId] ?? 0
+            let second = places[b.record.prayerCardId] ?? 0
+            if first != second { return first < second }
+            // Not the list's own order within a section, which puts favorites first.
+            switch a.cardTitle.localizedCaseInsensitiveCompare(b.cardTitle) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: break
+            }
+            if a.record.prayerCardId != b.record.prayerCardId { return a.record.prayerCardId < b.record.prayerCardId }
+            return PrayerStore.precedesOnCard(a.record, b.record)
+        }
+    }
 }
 
 public struct PrayerStore: Sendable {

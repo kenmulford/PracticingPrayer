@@ -34,11 +34,60 @@ private func addPrayers(_ titles: [String], card: Int64, to database: PrayerData
 }
 
 @MainActor
-private func addCard(_ title: String, prayers: [String], to database: PrayerDatabase) throws -> [PrayerListItem] {
+private func addCard(
+    _ title: String, prayers: [String], boxId: Int64 = 0, to database: PrayerDatabase
+) throws -> [PrayerListItem] {
     let preferences = AppPreferences(defaults: UserDefaults(suiteName: "PrayerSessionTests-\(UUID().uuidString)")!)
     let card = try CardMutations(database: database, preferences: preferences)
-        .create(CardDraft(title: title), now: .now)
+        .create(CardDraft(title: title, boxId: boxId), now: .now)
     return try addPrayers(prayers, card: card.id, to: database)
+}
+
+/// A card to make, in the collection of this name or, with none, in Loose Cards.
+private struct CardSpec {
+    let title: String
+    var collection: String?
+    var prayers: [String]
+
+    init(_ title: String, in collection: String? = nil, prayers: [String]? = nil) {
+        self.title = title
+        self.collection = collection
+        self.prayers = prayers ?? ["\(title) prayer"]
+    }
+}
+
+/// The cards' prayers, card by card in the order given.
+@MainActor
+private func addCards(_ cards: [CardSpec], to database: PrayerDatabase) throws -> [PrayerListItem] {
+    let collections = CollectionStore(database: database)
+    var boxIds: [String: Int64] = [:]
+    return try cards.flatMap { card in
+        var boxId: Int64 = 0
+        if let name = card.collection {
+            boxId = try boxIds[name] ?? collections.create(name: name, now: .now).id
+            boxIds[name] = boxId
+        }
+        return try addCard(card.title, prayers: card.prayers, boxId: boxId, to: database)
+    }
+}
+
+/// A session over cards in collections, started as the app starts one.
+@MainActor
+private func withSession(
+    over cards: [CardSpec], keepsOrder: Bool = false,
+    _ body: (PrayerSession, PrayerDatabase) async throws -> Void
+) async throws {
+    try await withDatabase { database in
+        let items = try addCards(cards, to: database)
+        let session = try #require(try PrayerSession(items: items, database: database, keepsOrder: keepsOrder))
+        try await body(session, database)
+    }
+}
+
+/// The names of the session's cards, in the order it runs them.
+@MainActor
+private func cardTitles(_ session: PrayerSession) -> [String] {
+    session.cards.map { $0[0].cardTitle }
 }
 
 /// A session over one card for each group of titles, in that order.
@@ -49,7 +98,7 @@ func withSession(
 ) async throws {
     try await withDatabase { database in
         let items = try cards.flatMap { try addCard("Card \($0[0])", prayers: $0, to: database) }
-        let session = try #require(PrayerSession(items: items, database: database, reconcile: reconcile))
+        let session = try #require(try PrayerSession(items: items, database: database, reconcile: reconcile))
         try await body(session, database, items.map(\.record.id))
     }
 }
@@ -62,7 +111,7 @@ private func withSession(
 ) async throws {
     try await withDatabase { database in
         let items = try addPrayers(titles, card: 2, to: database)
-        let session = try #require(PrayerSession(items: items, database: database))
+        let session = try #require(try PrayerSession(items: items, database: database))
         try await body(session, database, items.map(\.record.id))
     }
 }
@@ -181,21 +230,22 @@ private struct SessionCover: View {
             let store = PrayerStore(database: database)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "holdsProtectedSecret"), now: .now)
             let items = try store.prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: true)
-            let mixed = try #require(PrayerSession(items: items, database: database))
+            let mixed = try #require(try PrayerSession(items: items, database: database))
             #expect(mixed.holdsProtectedPrayers(database: database))
         }
     }
 
     @Test func emptyListIsNil() async throws {
         try await withSession(titles: ["emptyListIsNil"]) { _, database, _ in
-            #expect(PrayerSession(items: [], database: database) == nil)
+            let none = try PrayerSession(items: [], database: database)
+            #expect(none == nil)
         }
     }
 
     @Test func `Cards follow their first appearance and keep their prayers in session order`() async throws {
         try await withSession(cards: [["orderA1", "orderA2"], ["orderB1"]]) { session, database, _ in
             let interleaved = [session.items[0], session.items[2], session.items[1]]
-            let mixed = try #require(PrayerSession(items: interleaved, database: database))
+            let mixed = try #require(try PrayerSession(items: interleaved, database: database, keepsOrder: true))
             #expect(faceTitles(mixed) == [["orderA1", "orderA2"], ["orderB1"]])
             #expect(mixed.faces.map(\.cardIndex) == [0, 1])
             #expect(mixed.cardCount == 2)
@@ -210,7 +260,7 @@ private struct SessionCover: View {
                 item.cardTitle = "Sarah"
                 return item
             }
-            let same = try #require(PrayerSession(items: named, database: database))
+            let same = try #require(try PrayerSession(items: named, database: database))
             #expect(faceTitles(same) == [["sameA"], ["sameB"]])
             #expect(same.cardCount == 2)
         }
@@ -383,7 +433,7 @@ private struct SessionCover: View {
         try await withSession(titles: ["startA"]) { session, database, _ in
             var item = session.items[0]
             item.record.isAnswered = true
-            let answered = try #require(PrayerSession(items: [item], database: database))
+            let answered = try #require(try PrayerSession(items: [item], database: database))
             #expect(answered.isAnswered(item))
             answered.toggleAnswered(item)
             #expect(!answered.isAnswered(item))
@@ -396,7 +446,7 @@ private struct SessionCover: View {
             var items = source.items
             items[0].record.isAnswered = isAnswered
             var reconciled = 0
-            let session = try #require(PrayerSession(
+            let session = try #require(try PrayerSession(
                 items: items, recordPrayed: { _ in }, markAnswered: { _ in throw WriteFailure() },
                 markActive: { _ in throw WriteFailure() }, reconcile: { reconciled += 1 }))
             session.toggleAnswered(items[0])
@@ -411,7 +461,7 @@ private struct SessionCover: View {
         try await withSession(titles: ["writeA", "writeB"]) { source, _, ids in
             var tried: [[Int64]] = []
             let spoken = RecordedAnnouncements()
-            let session = try #require(PrayerSession(
+            let session = try #require(try PrayerSession(
                 items: source.items,
                 recordPrayed: {
                     tried.append($0)
@@ -532,7 +582,7 @@ private struct SessionCover: View {
     @Test func `A move passes the position to be announced, and a mark or a new face split passes nothing`() async throws {
         try await withSession(cards: [["tellA"], ["tellB", "tellC"]]) { source, _, _ in
             let spoken = RecordedAnnouncements()
-            let session = try #require(PrayerSession(
+            let session = try #require(try PrayerSession(
                 items: source.items, recordPrayed: { _ in }, markAnswered: { _ in }, markActive: { _ in },
                 announce: spoken.record))
             session.regroup(measured(session, faceHeight: 170))
@@ -577,17 +627,197 @@ private struct SessionCover: View {
         }
     }
 
-    @Test func `The count names the card, holds across its faces and leaves on completion`() async throws {
-        try await withSession(cards: [["countA", "countB"], ["countC"]]) { session, _, _ in
+    @Test func `The title names the current card's collection across its faces, and leaves on completion`() async throws {
+        let cards = [CardSpec("Amy", prayers: ["titleA", "titleB"]), CardSpec("Bo", in: "Family title")]
+        try await withSession(over: cards) { session, _ in
             session.regroup(measured(session, faceHeight: 170))
-            try #require(faceTitles(session) == [["countA"], ["countB"], ["countC"]])
-            #expect(session.countText == "Card 1 of 2")
+            #expect(session.canChooseCard)
+            #expect(session.collectionName == "Loose Cards")
             session.next()
-            #expect(session.countText == "Card 1 of 2")
+            #expect(session.collectionName == "Loose Cards")
             session.next()
-            #expect(session.countText == "Card 2 of 2")
+            #expect(session.collectionName == "Family title")
             session.next()
-            #expect(session.countText == nil)
+            #expect(session.collectionName == nil)
+        }
+    }
+
+    @Test func `A session over one card names its collection and has no other card to choose`() async throws {
+        try await withSession(over: [CardSpec("Only", in: "Single title", prayers: ["onlyA", "onlyB"])]) { session, _ in
+            #expect(!session.canChooseCard)
+            #expect(session.collectionName == "Single title")
+        }
+    }
+
+    @Test func `A session runs by collection as the Cards tab orders them, then by card name`() async throws {
+        let cards = [
+            CardSpec("Dot", in: "zoo order"), CardSpec("Cara", in: "Ark order"), CardSpec("Bea"),
+            CardSpec("Abe", in: "zoo order", prayers: ["abeB", "abeA"]),
+        ]
+        try await withSession(over: cards) { session, _ in
+            #expect(cardTitles(session) == ["Bea", "Cara", "Abe", "Dot"])
+            #expect(faceTitles(session)[2] == ["abeA", "abeB"])
+            let runs = session.collectionRuns
+            #expect(runs.map { $0.collection?.name } == [nil, "Ark order", "zoo order"])
+            #expect(runs.map { $0.cards.map(\.title) } == [["Bea"], ["Cara"], ["Abe", "Dot"]])
+            #expect(runs.flatMap(\.cards).map(\.index) == [0, 1, 2, 3])
+        }
+    }
+
+    @Test func `A session that keeps its given order heads each run of cards with their collection`() async throws {
+        let cards = [
+            CardSpec("Dot", in: "zoo kept"), CardSpec("Cara", in: "Ark kept"), CardSpec("Bea"),
+            CardSpec("Abe", in: "zoo kept"),
+        ]
+        try await withSession(over: cards, keepsOrder: true) { session, _ in
+            #expect(cardTitles(session) == ["Dot", "Cara", "Bea", "Abe"])
+            let runs = session.collectionRuns
+            #expect(runs.map { $0.collection?.name } == ["zoo kept", "Ark kept", nil, "zoo kept"])
+            #expect(Set(runs.map(\.id)).count == 4)
+        }
+    }
+
+    @Test func `A session whose collections can't be read does not start`() async throws {
+        try await withDatabase { database in
+            let items = try addPrayers(["unreadA"], card: 2, to: database)
+            try database.close()
+            #expect(throws: (any Error).self) {
+                _ = try PrayerSession(items: items, database: database)
+            }
+        }
+    }
+
+    @Test func `Going forward to a card records the face left and none passed over`() async throws {
+        try await withSession(cards: [["goA1", "goA2"], ["goB"], ["goC"]]) { session, database, ids in
+            session.goToCard(2)
+            try #expect(recorded(ids, in: database) == [1, 1, 0, 0])
+            #expect(faceTitles(session)[session.faceIndex] == ["goC"])
+            #expect(session.moves == 1)
+        }
+    }
+
+    @Test func `Going to a card shows its first face, forward or back`() async throws {
+        try await withSession(cards: [["faceA1", "faceA2"], ["faceB1", "faceB2"]]) { session, database, ids in
+            session.regroup(measured(session, faceHeight: 170))
+            session.goToCard(1)
+            #expect(faceTitles(session)[session.faceIndex] == ["faceB1"])
+            session.next()
+            session.goToCard(0)
+            #expect(faceTitles(session)[session.faceIndex] == ["faceA1"])
+            try #expect(recorded(ids, in: database) == [1, 0, 1, 1])
+            session.regroup(measured(session, faceHeight: 600))
+            #expect(session.faceIndex == 0)
+        }
+    }
+
+    @Test func `Going to the current card stays on the face and records nothing`() async throws {
+        try await withSession(cards: [["stayA", "stayB"], ["stayC"]]) { session, database, ids in
+            session.regroup(measured(session, faceHeight: 170))
+            session.next()
+            session.goToCard(0)
+            #expect(session.faceIndex == 1)
+            #expect(session.moves == 1)
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+        }
+    }
+
+    @Test func `Going to a card announces it once, and focus goes to its name`() async throws {
+        try await withSession(cards: [["jumpA"], ["jumpB"], ["jumpC"]]) { source, _, ids in
+            let spoken = RecordedAnnouncements()
+            let session = try #require(try PrayerSession(
+                items: source.items, recordPrayed: { _ in }, markAnswered: { _ in }, markActive: { _ in },
+                announce: spoken.record))
+            session.goToCard(2)
+            #expect(spoken.messages == ["Card 3 of 3. Card jumpC"])
+            #expect(session.focus(afterMoveFrom: .name(face: ids[0])) == .name(face: ids[2]))
+        }
+    }
+
+    @Test func `A failed write on the way to a card goes there on Try Again, once the write works`() async throws {
+        try await withSession(cards: [["retryA"], ["retryB"], ["retryC"]]) { session, database, ids in
+            try failPrayedWrites(for: ids, in: database)
+            session.goToCard(2)
+            #expect(session.showsRecordingFailure)
+            #expect(session.faceIndex == 0)
+            #expect(session.moves == 0)
+
+            session.showsRecordingFailure = false
+            session.tryAgain()
+            #expect(session.showsRecordingFailure)
+            #expect(session.faceIndex == 0)
+
+            try allowPrayedWrites(in: database)
+            session.showsRecordingFailure = false
+            session.tryAgain()
+            #expect(session.faceIndex == 2)
+            #expect(session.moves == 1)
+            try #expect(recorded(ids, in: database) == [1, 0, 0])
+        }
+    }
+
+    @Test func `Continue Without Recording after a failed write goes to the chosen card`() async throws {
+        try await withSession(cards: [["pastA"], ["pastB"], ["pastC"]]) { session, database, ids in
+            try failPrayedWrites(for: ids, in: database)
+            session.goToCard(2)
+            session.showsRecordingFailure = false
+            session.continueWithoutRecording()
+            #expect(session.faceIndex == 2)
+            #expect(session.moves == 1)
+            try #expect(recorded(ids, in: database) == [0, 0, 0])
+        }
+    }
+
+    @Test func `A failed Next after a failed move to a card goes on to the next face`() async throws {
+        try await withSession(cards: [["thenA"], ["thenB"], ["thenC"]]) { session, database, ids in
+            try failPrayedWrites(for: ids, in: database)
+            session.goToCard(2)
+            session.showsRecordingFailure = false
+            session.next()
+            session.showsRecordingFailure = false
+            session.continueWithoutRecording()
+            #expect(session.faceIndex == 1)
+        }
+    }
+
+    @Test func `A card reads Prayed once all its prayers are recorded`() async throws {
+        try await withSession(cards: [["markA", "markB"], ["markC"]]) { session, database, ids in
+            session.regroup(measured(session, faceHeight: 170))
+            session.next()
+            #expect(!session.isPrayed(card: 0))
+            session.next()
+            #expect(session.isPrayed(card: 0))
+            #expect(!session.isPrayed(card: 1))
+
+            try failPrayedWrites(for: ids, in: database)
+            session.next()
+            session.showsRecordingFailure = false
+            session.continueWithoutRecording()
+            #expect(!session.isPrayed(card: 1))
+        }
+    }
+
+    @Test func `Completion after every card was shown says all were prayed through`() async throws {
+        try await withSession(cards: [["allA"], ["allB"]]) { session, _, _ in
+            session.next()
+            session.next()
+            #expect(session.completionMessage == "You've prayed through all your cards")
+        }
+    }
+
+    // The face beside the card half folded wide is read and never shown as the card.
+    @Test func `Completion with a card never shown says the end was reached, until it is shown`() async throws {
+        try await withSession(cards: [["endsA"], ["endsB"], ["endsC"]]) { session, _, _ in
+            #expect(session.nextFace != nil)
+            session.goToCard(2)
+            session.next()
+            #expect(session.isComplete)
+            #expect(session.completionMessage == "You've reached the end of your cards")
+
+            session.previous()
+            session.previous()
+            session.next()
+            session.next()
+            #expect(session.completionMessage == "You've prayed through all your cards")
         }
     }
 
@@ -612,7 +842,7 @@ private struct SessionCover: View {
             #expect(!session.canAutoAdvance)
 
             session.previous()
-            #expect(session.countText == "Card 2 of 2")
+            #expect(session.positionAnnouncement == "Card 2 of 2. Card goneB")
             #expect(session.barControls(isAuto: false) == [.previous, .next])
             #expect(session.canAutoAdvance)
         }

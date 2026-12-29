@@ -51,9 +51,28 @@ final class PrayerSession: Identifiable {
         var prayerHeights: [Int64: CGFloat] = [:]
     }
 
+    /// One of the session's cards, as the sheet of cards lists it.
+    nonisolated struct SessionCard: Identifiable, Equatable, Sendable {
+        let id: Int64
+        /// The card's place among the session's cards, from 0.
+        let index: Int
+        let title: String
+    }
+
+    /// Cards that follow one another in one collection. Nil is Loose Cards.
+    nonisolated struct CollectionRun: Identifiable, Equatable, Sendable {
+        let collection: CardBoxRecord?
+        var cards: [SessionCard]
+
+        // Not a card's id, which a list would scroll to in place of that card's row.
+        var id: [Int64] { [cards[0].id] }
+    }
+
     let items: [PrayerListItem]
     /// Cards in order of first appearance in the session, each with its prayers in session order.
     @ObservationIgnored let cards: [[PrayerListItem]]
+    /// Keyed by card id. A card with none is in Loose Cards.
+    @ObservationIgnored private let collections: [Int64: CardBoxRecord]
     private(set) var faces: [Face]
     private(set) var faceIndex = 0
     /// Counts moves to another face. The countdown restarts on these and on no other change of `faceIndex`.
@@ -78,6 +97,11 @@ final class PrayerSession: Identifiable {
     // The first prayer of the face the last move showed, or nil before any move. Every regrouping reads this
     // one: taken from the face on screen, a grow and then a shrink would go back to prayers already recorded.
     @ObservationIgnored private var movedToId: Int64?
+    private var recordedIds: Set<Int64> = []
+    /// The cards that have been the current face.
+    private var shownCards: Set<Int> = [0]
+    // The card a failed write was on the way to, or nil when it was on the way to the next face.
+    @ObservationIgnored private var failedCard: Int?
 
     var face: Face? { faces.indices.contains(faceIndex) ? faces[faceIndex] : nil }
     /// The face Next brings up. There is none on the last face.
@@ -87,9 +111,40 @@ final class PrayerSession: Identifiable {
     var cardCount: Int { cards.count }
     var canAutoAdvance: Bool { !isComplete }
 
-    /// The top bar's count of cards, which completion does not show.
-    var countText: String? {
-        face.map { String(localized: "Card \($0.cardIndex + 1) of \(cardCount)") }
+    /// The current card's collection, which completion does not show.
+    var collectionName: String? {
+        face.map { collection(ofCard: $0.cardIndex)?.name ?? String(localized: "Loose Cards") }
+    }
+
+    /// A session over one card has nowhere to go.
+    var canChooseCard: Bool { cardCount > 1 }
+
+    var collectionRuns: [CollectionRun] {
+        cards.enumerated().reduce(into: []) { runs, entry in
+            let (index, prayers) = entry
+            let card = SessionCard(id: prayers[0].record.prayerCardId, index: index, title: prayers[0].cardTitle)
+            let collection = collection(ofCard: index)
+            if let last = runs.indices.last, runs[last].collection?.id == collection?.id {
+                runs[last].cards.append(card)
+            } else {
+                runs.append(CollectionRun(collection: collection, cards: [card]))
+            }
+        }
+    }
+
+    /// True once every prayer on the card has been recorded in this session.
+    func isPrayed(card index: Int) -> Bool {
+        cards[index].allSatisfy { recordedIds.contains($0.record.id) }
+    }
+
+    var completionMessage: String {
+        shownCards.count < cards.count
+            ? String(localized: "You've reached the end of your cards")
+            : String(localized: "You've prayed through all your cards")
+    }
+
+    private func collection(ofCard index: Int) -> CardBoxRecord? {
+        collections[cards[index][0].record.prayerCardId]
     }
 
     enum BarControl: Equatable { case previous, pauseResume, next }
@@ -123,6 +178,7 @@ final class PrayerSession: Identifiable {
 
     init?(
         items: [PrayerListItem],
+        collections: [Int64: CardBoxRecord] = [:],
         recordPrayed: @escaping ([Int64]) throws -> Void,
         markAnswered: @escaping (Int64) throws -> Void,
         markActive: @escaping (Int64) throws -> Void,
@@ -137,6 +193,7 @@ final class PrayerSession: Identifiable {
         }
         self.items = items
         self.cards = cards
+        self.collections = collections
         faces = cards.enumerated().map { index, prayers in
             Face(cardIndex: index, cardTitle: prayers[0].cardTitle, number: 1, count: 1, items: prayers)
         }
@@ -148,14 +205,21 @@ final class PrayerSession: Identifiable {
         self.announce = announce
     }
 
+    /// Runs the items by collection, or in the order given with `keepsOrder`. Throws when the collections can't
+    /// be read.
     convenience init?(
-        items: [PrayerListItem], database: PrayerDatabase, now: @escaping () -> Date = { .now },
-        reconcile: @escaping () -> Void = {}
-    ) {
+        items: [PrayerListItem], database: PrayerDatabase, keepsOrder: Bool = false,
+        now: @escaping () -> Date = { .now }, reconcile: @escaping () -> Void = {}
+    ) throws {
+        let list = try database.cardList(isSessionUnlocked: true)
+        let collections = list.sections.flatMap { section in
+            section.box.map { box in section.cards.map { ($0.card.id, box) } } ?? []
+        }
         let recorder = PrayerInteractionRecorder(database: database)
         let store = PrayerStore(database: database)
         self.init(
-            items: items,
+            items: keepsOrder ? items : items.arranged(by: list),
+            collections: Dictionary(uniqueKeysWithValues: collections),
             recordPrayed: { try recorder.recordPrayed(prayerIds: $0, now: now()) },
             markAnswered: { try store.markAnswered(id: $0, now: now()) },
             markActive: { try store.markActive(id: $0, now: now()) },
@@ -238,20 +302,48 @@ final class PrayerSession: Identifiable {
     }
 
     func next() {
+        leaveFace(for: nil)
+    }
+
+    /// Goes to the first face of the card at `index`, recording the face left. The current card stays as it is.
+    func goToCard(_ index: Int) {
+        guard let face, index != face.cardIndex else { return }
+        leaveFace(for: index)
+    }
+
+    /// The failed move again, from the face then on screen.
+    func tryAgain() {
+        if let failedCard {
+            goToCard(failedCard)
+        } else {
+            next()
+        }
+    }
+
+    /// Makes the failed move without a write, so a write that keeps failing strands nobody.
+    func continueWithoutRecording() {
+        guard face != nil else { return }
+        move(by: step(to: failedCard))
+    }
+
+    private func leaveFace(for card: Int?) {
         guard let face else { return }
+        let ids = face.items.map(\.record.id)
         do {
-            try recordPrayed(face.items.map(\.record.id))
+            try recordPrayed(ids)
         } catch {
+            failedCard = card
             recordingFailure = error.localizedDescription
             return
         }
-        move(by: 1)
+        recordedIds.formUnion(ids)
+        move(by: step(to: card))
     }
 
-    /// Leaves the face without a write, so a write that keeps failing strands nobody.
-    func continueWithoutRecording() {
-        guard face != nil else { return }
-        move(by: 1)
+    // Nil is the next face.
+    private func step(to card: Int?) -> Int {
+        guard let card, let first = faces.firstIndex(where: { $0.cardIndex == card }) else { return 1 }
+        return first - faceIndex
     }
 
     /// A failure pauses a running auto-advance, so the timer makes no second try behind the alert.
@@ -294,6 +386,8 @@ final class PrayerSession: Identifiable {
     private func move(by step: Int) {
         faceIndex += step
         movedToId = face?.id
+        if let face { shownCards.insert(face.cardIndex) }
+        failedCard = nil
         moves += 1
         measuredAtEnd = false
         showsLastFace = false

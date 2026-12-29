@@ -22,7 +22,7 @@ Not chosen (Ken, 2026-12-25). Do not build this layout. Kept as the comparison f
 
 Chosen layout (Ken, 2026-12-25): one card per screen with all its prayers.
 
-440 by 956 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. Count "Card 2 of 6". Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. Three edges behind.
+440 by 956 pt. Top bar: X, collection name, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. Collection name "Family" with a down chevron, a button that opens the session's cards by collection. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. Three edges behind.
 
 ### iphone-portrait-layout-b-dark
 
@@ -34,7 +34,7 @@ Layout B in dark mode.
 
 A card whose prayers do not fit continues on a second face.
 
-440 by 956 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. Count "Card 3 of 6". Header "Small Group" with "1 of 2" beside it and three whole prayers. Two more are on face 2.
+440 by 956 pt. Top bar: X, collection name, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. Collection name "Church". Header "Small Group" with "1 of 2" beside it and three whole prayers. Two more are on face 2.
 
 ### iphone-portrait-answered-auto
 
@@ -46,61 +46,61 @@ One prayer answered while auto-advance runs.
 
 Largest accessibility text size: a face holds one prayer.
 
-440 by 956 pt at accessibility5. Count "Card 2 of 6", header "Sarah Mitchell" wrapping with "1 of 3". One prayer that scrolls inside the card. Nothing shrinks or truncates.
+440 by 956 pt at accessibility5. Collection name "Family", header "Sarah Mitchell" wrapping with "1 of 3". One prayer that scrolls inside the card. Nothing shrinks or truncates.
 
 ### iphone-portrait-completion
 
 End of the stack.
 
-440 by 956 pt. X and timer menu, no count and no bottom bar. Centered check symbol, the message and a full-width Done at the bottom.
+440 by 956 pt. X and timer menu, no collection name and no bottom bar. Centered check symbol, the message and a full-width Done at the bottom.
 
 ### iphone-landscape
 
 Layout B on iPhone in landscape, with Landscape Mode on.
 
-956 by 440 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. A prayer that does not fit goes to another face.
+956 by 440 pt. Top bar: X, collection name, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli. A prayer that does not fit goes to another face.
 
 ### ipad-portrait
 
 Layout B on iPad in portrait.
 
-1032 by 1376 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars, with text and controls about 1.45 times the phone size. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+1032 by 1376 pt. Top bar: X, collection name, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars, with text and controls about 1.45 times the phone size. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### ipad-landscape
 
 Layout B on iPad in landscape.
 
-1376 by 1032 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars, with the same larger text. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+1376 by 1032 pt. Top bar: X, collection name, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars, with the same larger text. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-closed-portrait
 
 Layout B on a closed Duo in portrait.
 
-466 by 678 pt. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. A card taller than wide fills the rest. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+466 by 678 pt. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The collection name stays at the top of the content. No bottom bar. A card taller than wide fills the rest. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-closed-landscape
 
 Layout B on a closed Duo turned during a session, with Landscape Mode on.
 
-678 by 466 pt. The system rail on the leading edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One card fills the rest. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+678 by 466 pt. The system rail on the leading edge holds symbols only: X, timer menu, previous, next (prominent). The collection name stays at the top of the content. No bottom bar. One card fills the rest. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-open-wide
 
 Layout B on an open Duo, wide.
 
-951 by 669 pt. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. One card fills the rest, centered across the fold. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+951 by 669 pt. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The collection name stays at the top of the content. No bottom bar. One card fills the rest, centered across the fold. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-open-tall
 
 Layout B on an open Duo, tall.
 
-669 by 951 pt. Top bar: X, count, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
+669 by 951 pt. Top bar: X, collection name, timer menu. Bottom bar: Previous leading, Next trailing and prominent, both labelled. One card fills the space between the bars. Card "Sarah Mitchell" with three prayers: Healing after knee surgery, Wisdom about the job offer, Peace for Eli.
 
 ### duo-half-folded-wide
 
 Half folded, fold down the middle: current card on one half, next card on the other.
 
-951 by 669 pt, fold at x 475 with a clear gutter. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The count stays at the top of the content. No bottom bar. The count sits over the leading half. Each card fills its half, both at the same height. Leading half: Sarah Mitchell, the current card. Trailing half, left of the rail: Small Group, "1 of 2", the next card, dimmed, with no circle controls.
+951 by 669 pt, fold at x 475 with a clear gutter. The system rail on the trailing edge holds symbols only: X, timer menu, previous, next (prominent). The collection name stays at the top of the content. No bottom bar. The collection name sits over the leading half. Each card fills its half, both at the same height. Leading half: Sarah Mitchell, the current card. Trailing half, left of the rail: Small Group, "1 of 2", the next card, dimmed, with no circle controls.
 
 ### duo-half-folded-tall
 
@@ -256,8 +256,8 @@ The frames fix layout and words, and the app's own pattern decides navigation.
 | Does an answered prayer still show when Previous brings its card back | Yes, checked and undoable, as `PrayerSession.answeredIds` keeps it today |
 | Does the prayer wording reach outside this screen | Yes, by blocker 11 of the release review, built in its own issue |
 | Does Landscape Mode govern an open Duo | No. An open Duo rotates freely, as it does today. A closed Duo rotates only during a session with the setting on (Ken, 2026-12-25) |
-| Order after grouping | Cards in order of first appearance in the session, prayers in their session order within a card |
-| Position text | Counts cards, as in "Card 2 of 6" (Ken, 2026-12-25). A card on several faces shows its face number beside its name |
+| Order after grouping | Cards by collection in the Cards tab's order, then by card name, and prayers by title within a card. It's Been a While keeps its list's order |
+| Position text | The current card's collection name, a button that opens the session's cards by collection. No card count shows on screen. A card on several faces shows its face number beside its name |
 | Going back | Swipe right or Previous steps back one face, and works from the completion screen |
 | Undoing an answer | Marks the prayer active again and reconciles reminders. Neither answering nor undoing moves the face or restarts the countdown |
 | Auto-advance on a scrolling face | Advances after the interval, as today |
@@ -273,4 +273,4 @@ The frames fix layout and words, and the app's own pattern decides navigation.
 | Screen | Old | New |
 |---|---|---|
 | iphone-portrait-completion | You've prayed through all your requests! | You've prayed through all your cards |
-| iphone-portrait-layout-b | 3 of 16 | Card 2 of 6 |
+| iphone-portrait-layout-b | 3 of 16 | The card's collection name, as in "Family" |

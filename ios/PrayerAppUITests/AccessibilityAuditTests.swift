@@ -258,7 +258,7 @@ final class AccessibilityAuditTests: XCTestCase {
     @MainActor
     func testPrayerTime() throws {
         let app = try launch(["-prayerSession"])
-        require(app.staticTexts["PrayerSession_Title"])
+        require(element(app, "PrayerSession_Title"))
         require(app.buttons["Mark Answered, \(prayer)"])
 
         let barLimit = "the bar's text stops growing at xLarge and shows in the large content viewer (barLabel)"
