@@ -5,6 +5,7 @@ package com.multithreadedllc.prayercards.confidential
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord as PrayerKitPinRecord
 import java.io.File
 
 /** The PIN record in the file MAUI SecureStorage wrote, so an upgraded install keeps its PIN. */
@@ -38,8 +39,8 @@ class PinRecord(private val context: Context, private val name: String = service
 
     companion object {
         /** MAUI SecureStorage's file name, which is also its master key alias. */
-        const val service = "com.multithreadedllc.prayercards.microsoft.maui.essentials.preferences"
-        const val account = "confidential_access_pin"
+        const val service = PrayerKitPinRecord.service
+        const val account = PrayerKitPinRecord.account
 
         private val keysets = listOf(
             "__androidx_security_crypto_encrypted_prefs_key_keyset__",
