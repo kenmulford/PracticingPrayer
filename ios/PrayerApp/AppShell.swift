@@ -16,9 +16,11 @@ struct AppShell: View {
     @State private var isCovered = false
     @State private var windowProbe = UIView()
     private let tapHandler: NotificationTapHandler
+    private let pendingImports: PendingImportReader
 
-    init(tapHandler: NotificationTapHandler = .shared) {
+    init(tapHandler: NotificationTapHandler = .shared, pendingImports: PendingImportReader = PendingImportReader()) {
         self.tapHandler = tapHandler
+        self.pendingImports = pendingImports
     }
 
     var body: some View {
@@ -170,10 +172,17 @@ struct AppShell: View {
             await requestNotificationPermissionIfNeeded()
         }
         .onChange(of: isReadyForPendingImport, initial: true) { _, ready in
-            if ready, let pending = PendingImport.pickUp() {
-                services.inboundShare.enqueue(pending.payload, cardTitle: pending.cardTitle)
-            }
+            if ready { pickUpPendingImport() }
         }
+        // Not ready leaves the file on disk, and turning ready picks it up.
+        .onChange(of: services.inboundShare.handOffCount) {
+            if isReadyForPendingImport { pickUpPendingImport() }
+        }
+    }
+
+    private func pickUpPendingImport() {
+        guard let pending = PendingImport.pickUp(reader: pendingImports) else { return }
+        services.inboundShare.enqueue(pending.payload, cardTitle: pending.cardTitle)
     }
 
     // This window, and any above it such as the PIN sheet's.

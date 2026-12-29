@@ -49,6 +49,7 @@ private func seed(at path: String, preferences: AppPreferences) throws -> Seeded
 @MainActor
 private func withServices(
     preparing prepare: (AppPreferences) -> Void = { _ in },
+    inboundShare: InboundShareHandler = .shared,
     _ body: (AppServices, Seeded) async throws -> Void
 ) async throws {
     let path = FileManager.default.temporaryDirectory
@@ -63,7 +64,7 @@ private func withServices(
     let seeded = try seed(at: path, preferences: preferences)
     // The services read the stub once, so it is set for no longer than that.
     setenv("CONFIDENTIAL_AUTH_STUB", "success", 1)
-    let services = AppServices(preferences: preferences, databasePath: path)
+    let services = AppServices(preferences: preferences, databasePath: path, inboundShare: inboundShare)
     unsetenv("CONFIDENTIAL_AUTH_STUB")
     await services.open()
     try #require(services.phase == .open)
@@ -351,6 +352,9 @@ private struct ChooseHost: View {
         }
     }
 }
+
+/// Who writes the App Group hand-off file while the app is open.
+enum HandOff: CaseIterable, Sendable { case shortcut, shareExtension }
 
 enum KeptEditor: CaseIterable, Sendable {
     case newPrayer, editPrayer, newCard, editCard, newCollection, editCollection, newTag, editTag, quickAdd
@@ -1080,6 +1084,76 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
 
             try await lock(services, hosted)
 
+            #expect(hosted.sheet == nil)
+        }
+    }
+
+    /// The whole shell, already active, reading hand-off files from a folder of its own.
+    private func withHandOffShell(_ body: (Hosted, AppServices, URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HostedScreenTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Its own handler, so the test host's shell takes nothing from it.
+        try await withServices(preparing: { $0.onboardingComplete = true }, inboundShare: InboundShareHandler()) {
+            services, _ in
+            let shell = AppShell(pendingImports: PendingImportReader(containerURL: { folder }))
+                .environment(\.scenePhase, .active)
+            let hosted = try Hosted(shell, services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            try await body(hosted, services, folder)
+        }
+    }
+
+    private func handOff(_ text: String, by route: HandOff, to folder: URL, _ services: AppServices) async throws {
+        switch route {
+        case .shortcut:
+            let intent = ImportTextIntent(
+                writer: AppGroupWriter(containerURL: { folder }), handler: services.inboundShare)
+            intent.sharedText = text
+            _ = try await intent.perform()
+        case .shareExtension:
+            try #require(PendingImportWriter(containerURL: folder).write(text))
+            services.inboundShare.handle(PendingImportWriter.hostURL)
+        }
+    }
+
+    /// The prayers of each queued import.
+    private func queuedPrayers(_ services: AppServices) -> [[String]] {
+        services.inboundShare.queue.map { item in
+            guard case .payload(.card(_, let prayers)) = item.content else { return [] }
+            return prayers.map(\.title)
+        }
+    }
+
+    @Test(arguments: HandOff.allCases)
+    func `Text handed off while the app is active shows one import sheet`(route: HandOff) async throws {
+        try await withHandOffShell { hosted, services, folder in
+            try #require(hosted.sheet == nil)
+
+            try await handOff("Pray for Ann", by: route, to: folder, services)
+            try await hosted.settle()
+
+            #expect(queuedPrayers(services) == [["Pray for Ann"]])
+            #expect(hosted.sheet != nil)
+
+            try await handOff("Pray for Ann", by: route, to: folder, services)
+            try await hosted.settle()
+            #expect(queuedPrayers(services) == [["Pray for Ann"]])
+
+            try await handOff("Pray for Ben", by: route, to: folder, services)
+            try await hosted.settle()
+            #expect(queuedPrayers(services) == [["Pray for Ann"], ["Pray for Ben"]])
+
+            services.inboundShare.dismissHead()
+            try await hosted.settle()
+            try await hosted.settle()
+            #expect(hosted.sheet != nil)
+
+            services.inboundShare.dismissHead()
+            try await hosted.settle()
             #expect(hosted.sheet == nil)
         }
     }
