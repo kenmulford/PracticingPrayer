@@ -1,12 +1,12 @@
 package com.multithreadedllc.prayercards.prayerkit.cards
 
-import androidx.sqlite.execSQL
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,14 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
-private fun <T> withDatabase(file: String, sql: List<String> = emptyList(), body: (PrayerDatabase) -> T): T =
-    withContractCopy(file) { copy ->
-        PrayerDatabase(copy.path).use { database ->
-            database.write { connection -> sql.forEach { connection.execSQL(it) } }
-            body(database)
-        }
-    }
 
 private fun list(
     file: String,

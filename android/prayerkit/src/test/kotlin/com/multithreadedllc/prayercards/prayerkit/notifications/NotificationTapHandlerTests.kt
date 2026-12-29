@@ -1,7 +1,10 @@
 package com.multithreadedllc.prayercards.prayerkit.notifications
 
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.FakeReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.MapStore
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.long
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
@@ -10,7 +13,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.FakeReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
@@ -50,7 +52,7 @@ private class Rig(private val file: File, val database: PrayerDatabase) {
     fun rebuild() = ReminderScheduler(database, preferences, FakeReminderCenter(), ZoneOffset.UTC)
         .reconcile(now.toInstant(ZoneOffset.UTC))
 
-    fun execute(sql: String) = database.read { it.execSQL(sql) }
+    fun execute(sql: String) = database.execute(sql)
 
     fun addPrayer(
         title: String,
@@ -68,12 +70,7 @@ private class Rig(private val file: File, val database: PrayerDatabase) {
 
     fun tagId(): Long = checkNotNull(tags.recentlyNotifiedTagId())
 
-    fun count(sql: String): Long = database.read { connection ->
-        connection.prepare(sql).use {
-            it.step()
-            it.getLong(0)
-        }
-    }
+    fun count(sql: String): Long = database.read { it.long(sql) }
 
     fun tagLinks(prayerId: Long): Long = count(
         "SELECT COUNT(*) FROM PrayerCardTag WHERE PrayerRequestId = $prayerId AND PrayerTagId = ${tagId()}",

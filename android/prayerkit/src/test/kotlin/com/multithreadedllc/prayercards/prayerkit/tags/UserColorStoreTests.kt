@@ -1,11 +1,11 @@
 package com.multithreadedllc.prayercards.prayerkit.tags
 
-import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.allTags
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.UserColorRecord
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
-import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -14,16 +14,9 @@ import org.junit.Test
 
 private val now: LocalDateTime = LocalDateTime.of(2027, 1, 15, 8, 30, 15)
 
-private fun withFreshCopy(body: (PrayerDatabase) -> Unit) =
-    withContractCopy("fresh-install.db") { copy -> PrayerDatabase(copy.path).use(body) }
-
-private fun PrayerDatabase.execute(vararg statements: String) = write { connection ->
-    statements.forEach { connection.execSQL(it) }
-}
+private fun withFreshCopy(body: (PrayerDatabase) -> Unit) = withDatabase("fresh-install.db", body = body)
 
 private fun PrayerDatabase.allColors() = read { UserColorRecord.fetchAll(it) }.sortedBy { it.id }
-
-private fun PrayerDatabase.allTags() = read { PrayerTagRecord.fetchAll(it) }.sortedBy { it.id }
 
 private fun PrayerDatabase.addTag(name: String, color: String) = execute(
     "INSERT INTO PrayerTag (Name, Color, IsSystem, CreatedAt, UpdatedAt) VALUES ('$name', '$color', 0, 1, 1)",

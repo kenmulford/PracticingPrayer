@@ -9,6 +9,8 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.holds
+import com.multithreadedllc.prayercards.prayerkit.insertPrayer
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

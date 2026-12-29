@@ -1,10 +1,17 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
 import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.backupFile
+import com.multithreadedllc.prayercards.prayerkit.cardTitles
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.keptNames
+import com.multithreadedllc.prayercards.prayerkit.legacySchema
+import com.multithreadedllc.prayercards.prayerkit.names
+import com.multithreadedllc.prayercards.prayerkit.rows
+import com.multithreadedllc.prayercards.prayerkit.texts
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
@@ -14,7 +21,6 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
-import com.multithreadedllc.prayercards.prayerkit.data.legacySchema
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import java.io.ByteArrayOutputStream
@@ -114,24 +120,6 @@ private fun protectedPayload(prayerId: Long = 900, title: String = "Protected ca
         ),
     )
 }
-
-internal fun execute(file: File, vararg sql: String) {
-    BundledSQLiteDriver().open(file.path).use { db -> sql.forEach(db::execSQL) }
-}
-
-private fun <T> rows(file: File, sql: String, read: (SQLiteStatement) -> T): List<T> =
-    BundledSQLiteDriver().open(file.path).use { db ->
-        db.prepare(sql).use { row -> buildList { while (row.step()) add(read(row)) } }
-    }
-
-internal fun texts(file: File, sql: String): List<String> = rows(file, sql) { it.getText(0) }
-
-internal fun names(directory: File): Set<String> = directory.list()!!.toSet()
-
-internal fun keptNames(directory: File): List<String> =
-    names(directory).filter { it.startsWith("prayer_app_kept_") && it.endsWith(".db") }
-
-private fun cardTitles(file: File): List<String> = texts(file, "SELECT Title FROM PrayerCard ORDER BY Id")
 
 private fun everyRow(file: File): List<List<List<String?>>> =
     BundledSQLiteDriver().open(file.path).use { db -> sevenTables.map { db.rows("SELECT * FROM $it ORDER BY Id") } }

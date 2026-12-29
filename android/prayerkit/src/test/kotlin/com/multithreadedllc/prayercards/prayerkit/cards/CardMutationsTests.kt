@@ -1,14 +1,14 @@
 package com.multithreadedllc.prayercards.prayerkit.cards
 
-import androidx.sqlite.execSQL
 import com.multithreadedllc.prayercards.prayerkit.MapStore
+import com.multithreadedllc.prayercards.prayerkit.card
+import com.multithreadedllc.prayercards.prayerkit.count
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.storedRows
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -35,28 +35,6 @@ private fun withCopy(
         preferences.archivedFolderId = archivedFolderId
         body(database, CardMutations(database, preferences))
     }
-}
-
-private fun PrayerDatabase.card(id: Long): PrayerCardRecord =
-    read { requireNotNull(PrayerCardRecord.fetch(it, id)) }
-
-private fun PrayerDatabase.count(table: String, clause: String = "1"): Int = read { connection ->
-    connection.prepare("SELECT COUNT(*) FROM $table WHERE $clause").use {
-        it.step()
-        it.getInt(0)
-    }
-}
-
-private fun PrayerDatabase.execute(vararg statements: String) = write { connection ->
-    statements.forEach { connection.execSQL(it) }
-}
-
-/** Every row that a card change can write, to show that a refused or failed call changed none. */
-private fun PrayerDatabase.storedRows(): List<Any> = read { connection ->
-    PrayerCardRecord.fetchAll(connection) +
-        PrayerRequestRecord.fetchAll(connection) +
-        PrayerCardTagRecord.fetchAll(connection) +
-        PrayerInteractionRecord.fetchAll(connection)
 }
 
 private fun PrayerDatabase.addBox(id: Long, protecting: CardProtectionMode = CardProtectionMode.Unprotected) {

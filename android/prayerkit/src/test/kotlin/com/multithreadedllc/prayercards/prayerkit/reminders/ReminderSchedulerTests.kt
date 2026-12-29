@@ -1,9 +1,15 @@
 package com.multithreadedllc.prayercards.prayerkit.reminders
 
-import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.FakeReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.MapStore
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.date
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.instant
+import com.multithreadedllc.prayercards.prayerkit.long
+import com.multithreadedllc.prayercards.prayerkit.rows
+import com.multithreadedllc.prayercards.prayerkit.zone
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
@@ -30,43 +36,9 @@ private const val LONG_UPGRADED = "long-upgraded.db"
 private const val NATIVE_WRITTEN = "native-written.db"
 private const val MIGRATED = "NativeRemindersMigrated"
 
-private val zone = ZoneId.of("America/New_York")
-
-private fun date(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0): LocalDateTime =
-    LocalDateTime.of(year, month, day, hour, minute)
-
-private fun instant(local: LocalDateTime): Instant = local.atZone(zone).toInstant()
-
 private val noon = instant(date(2025, 3, 1, 12))
 
 private fun request(prayerId: Long, fireAt: LocalDateTime) = ReminderRequest(prayerId, instant(fireAt))
-
-internal class FakeReminderCenter : ReminderCenter {
-    val calls = mutableListOf<String>()
-    val legacy = mutableSetOf<String>()
-    val pending = mutableListOf<ReminderRequest>()
-    val refusedIds = mutableSetOf<Long>()
-    var legacyFailure: Exception? = null
-    var duringRemoveLegacy: () -> Unit = {}
-
-    override fun removeLegacyRequests() {
-        calls += "removeLegacyRequests"
-        duringRemoveLegacy()
-        legacyFailure?.let { throw it }
-        legacy.clear()
-    }
-
-    override fun removeAllPendingRequests() {
-        calls += "removeAllPendingRequests"
-        pending.clear()
-    }
-
-    override fun add(request: ReminderRequest) {
-        calls += "add ${request.prayerId}"
-        check(request.prayerId !in refusedIds) { "Refused the reminder for Heal" }
-        pending += request
-    }
-}
 
 private class Rig(val file: File, val database: PrayerDatabase) {
     val store = MapStore()
@@ -81,7 +53,7 @@ private class Rig(val file: File, val database: PrayerDatabase) {
 
     fun pendingRequests(now: Instant = noon) = scheduler().pendingRequests(now)
 
-    fun execute(sql: String) = database.read { it.execSQL(sql) }
+    fun execute(sql: String) = database.execute(sql)
 
     /** A notifying, unanswered prayer created on 2025-01-01, and its ID. */
     fun insertPrayer(
@@ -104,12 +76,7 @@ private class Rig(val file: File, val database: PrayerDatabase) {
         connection.long("SELECT last_insert_rowid()")
     }
 
-    fun prayerRow(id: Long): List<String?> = database.read { connection ->
-        connection.prepare("SELECT * FROM PrayerRequest WHERE Id = $id").use { row ->
-            check(row.step())
-            (0 until row.getColumnCount()).map { if (row.isNull(it)) null else row.getText(it) }
-        }
-    }
+    fun prayerRow(id: Long): List<String?> = rows("SELECT * FROM PrayerRequest WHERE Id = $id").single()
 
     fun insertPrayed(prayerId: Long, at: LocalDateTime) = execute(
         "INSERT INTO PrayerInteraction (PrayerId, InteractionType, InteractionAt, CreatedAt, UpdatedAt) " +
@@ -126,20 +93,7 @@ private class Rig(val file: File, val database: PrayerDatabase) {
         rows("SELECT PrayerRequestId FROM PrayerCardTag WHERE PrayerTagId = $tagId ORDER BY PrayerRequestId")
             .map { it.single()!!.toLong() }
 
-    fun rows(sql: String): List<List<String?>> = database.read { connection ->
-        connection.prepare(sql).use { row ->
-            buildList {
-                while (row.step()) {
-                    add((0 until row.getColumnCount()).map { if (row.isNull(it)) null else row.getText(it) })
-                }
-            }
-        }
-    }
-
-    private fun SQLiteConnection.long(sql: String): Long = prepare(sql).use {
-        it.step()
-        it.getLong(0)
-    }
+    fun rows(sql: String): List<List<String?>> = database.read { it.rows(sql) }
 }
 
 class ReminderSchedulerTests {

@@ -2,7 +2,13 @@ package com.multithreadedllc.prayercards.prayerkit.backup
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.cardTitles
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.keptNames
+import com.multithreadedllc.prayercards.prayerkit.names
+import com.multithreadedllc.prayercards.prayerkit.rows
+import com.multithreadedllc.prayercards.prayerkit.texts
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import java.io.File
@@ -48,8 +54,6 @@ class LeftoverRecoveryTests {
             }
         }
     }
-
-    private fun cardTitles(file: File): List<String> = texts(file, "SELECT Title FROM PrayerCard ORDER BY Id")
 
     private fun kept(directory: File): List<File> = keptNames(directory).map { File(directory, it) }
 

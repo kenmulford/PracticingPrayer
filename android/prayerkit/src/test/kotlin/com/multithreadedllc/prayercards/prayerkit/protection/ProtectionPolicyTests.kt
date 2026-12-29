@@ -5,45 +5,25 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
-import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.box
+import com.multithreadedllc.prayercards.prayerkit.card
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode.Hidden
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode.LockedVisible
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode.Unprotected
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-internal fun card(id: Long = 1, protectionMode: CardProtectionMode?, boxId: Long? = null) = PrayerCardRecord(
-    id = id, title = "Card $id", canNotify = false, prayerFrequency = PrayerFrequency.Weekly,
-    isAnswered = false, isFavorite = false, isSystem = null, isImported = null,
-    protectionMode = protectionMode, boxId = boxId, preArchiveBoxId = null,
-    systemKey = null, createdAtTicks = 0, updatedAtTicks = 0,
-)
-
-internal fun box(id: Long = 10, protectAll: Boolean, mode: CardProtectionMode, isSystem: Boolean = false) =
-    CardBoxRecord(
-        id = id, name = "Box $id", isSystem = isSystem, systemKey = null, sortOrder = 1,
-        protectAllCards = protectAll, cardProtectionMode = mode, createdAtTicks = 0, updatedAtTicks = 0,
-    )
-
 private val bothSessionStates = listOf(true, false)
-
-private fun withDatabase(file: String, sql: List<String>, body: (PrayerDatabase) -> Unit) =
-    withContractCopy(file) { copy ->
-        PrayerDatabase(copy.path).use { database ->
-            database.write { connection -> sql.forEach { connection.execSQL(it) } }
-            body(database)
-        }
-    }
 
 private fun looseIds(list: CardList) = list.sections.firstOrNull { it.boxId == 0L }?.cards.orEmpty().map { it.card.id }
 

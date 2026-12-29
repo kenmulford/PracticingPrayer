@@ -3,6 +3,7 @@ package com.multithreadedllc.prayercards.prayerkit.data
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.text
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import java.io.File
 import org.junit.Assert.assertArrayEquals
@@ -28,12 +29,6 @@ class PrayerDatabaseTests {
             connection.close()
         }
     }
-
-    private fun SQLiteConnection.text(sql: String): String =
-        prepare(sql).use {
-            it.step()
-            it.getText(0)
-        }
 
     private fun makeFixture(file: File) = connect(file) {
         it.execSQL(

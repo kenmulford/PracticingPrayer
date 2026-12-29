@@ -1,16 +1,18 @@
 package com.multithreadedllc.prayercards.prayerkit.tags
 
 import androidx.sqlite.execSQL
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
+import com.multithreadedllc.prayercards.prayerkit.allLinks
+import com.multithreadedllc.prayercards.prayerkit.allTags
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.lastInsertedRowId
 import com.multithreadedllc.prayercards.prayerkit.data.sqliteResultCode
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.execute
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,18 +23,7 @@ private val now: LocalDateTime = LocalDateTime.of(2027, 1, 15, 8, 30, 15)
 
 private const val SQLITE_CONSTRAINT_TRIGGER = 1811
 
-private fun withCopy(file: String = "long-upgraded.db", body: (PrayerDatabase) -> Unit) =
-    withContractCopy(file) { copy -> PrayerDatabase(copy.path).use(body) }
-
-private fun PrayerDatabase.execute(vararg statements: String) = write { connection ->
-    statements.forEach { connection.execSQL(it) }
-}
-
 private fun PrayerDatabase.tag(id: Long): PrayerTagRecord? = read { PrayerTagRecord.fetch(it, id) }
-
-private fun PrayerDatabase.allTags() = read { PrayerTagRecord.fetchAll(it) }.sortedBy { it.id }
-
-private fun PrayerDatabase.allLinks() = read { PrayerCardTagRecord.fetchAll(it) }.sortedBy { it.id }
 
 private fun PrayerDatabase.link(tagId: Long, prayerId: Long) = execute(
     "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt) " +
@@ -47,7 +38,7 @@ private fun TagStore.count(id: Long, isSessionUnlocked: Boolean) =
 
 class TagStoreTests {
     @Test
-    fun listsSystemFirstThenByNameWithCounts() = withCopy { database ->
+    fun listsSystemFirstThenByNameWithCounts() = withDatabase{ database ->
         database.link(tagId = 1, prayerId = 1)
         database.link(tagId = 1, prayerId = 1)
 
@@ -62,7 +53,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun tagNamesSortWithNumbersInNumberOrderAfterTheSystemTags() = withCopy { database ->
+    fun tagNamesSortWithNumbersInNumberOrderAfterTheSystemTags() = withDatabase{ database ->
         database.execute("DELETE FROM PrayerTag")
         val store = TagStore(database)
         for (name in listOf("Week 10", "Week 2", "Apart")) store.createTag(name, "#505050", now)
@@ -74,7 +65,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun lockedCountsExcludeHiddenCardPrayers() = withCopy { database ->
+    fun lockedCountsExcludeHiddenCardPrayers() = withDatabase{ database ->
         database.link(tagId = 1, prayerId = 1)
         database.execute(
             "UPDATE PrayerCard SET ProtectionMode = 2 " +
@@ -90,7 +81,7 @@ class TagStoreTests {
     @Test
     fun `A tag's count matches the active prayers its page lists`() {
         for (isSessionUnlocked in listOf(false, true)) {
-            withCopy { database ->
+            withDatabase{ database ->
                 database.write { connection ->
                     connection.execSQL(
                         "INSERT INTO CardBox " +
@@ -144,7 +135,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun aPrayerOnAnArchivedCardCountsAgainOnceTheCardIsUnarchived() = withCopy { database ->
+    fun aPrayerOnAnArchivedCardCountsAgainOnceTheCardIsUnarchived() = withDatabase{ database ->
         database.link(tagId = 1, prayerId = 1)
         val cardId = "(SELECT PrayerCardId FROM PrayerRequest WHERE Id = 1)"
         database.execute(
@@ -162,7 +153,7 @@ class TagStoreTests {
     fun `A failed read of the tags throws`() {
         for (isSessionUnlocked in listOf(false, true)) {
             for (table in listOf("PrayerRequest", "PrayerTag")) {
-                withCopy { database ->
+                withDatabase{ database ->
                     database.execute("DROP TABLE $table")
 
                     assertThrows(table, RuntimeException::class.java) {
@@ -170,7 +161,7 @@ class TagStoreTests {
                     }
                 }
             }
-            withCopy { database ->
+            withDatabase{ database ->
                 database.execute("UPDATE PrayerRequest SET CreatedAt = 'abc' WHERE Id = 1")
 
                 assertThrows(RecordDecodingError::class.java) { TagStore(database).tags(isSessionUnlocked) }
@@ -179,14 +170,14 @@ class TagStoreTests {
     }
 
     @Test
-    fun emptyTableListsEmpty() = withCopy { database ->
+    fun emptyTableListsEmpty() = withDatabase{ database ->
         database.execute("DELETE FROM PrayerTag")
 
         assertEquals(emptyList<TagSummary>(), TagStore(database).tags(isSessionUnlocked = true))
     }
 
     @Test
-    fun createStoresTag() = withCopy("fresh-install.db") { database ->
+    fun createStoresTag() = withDatabase("fresh-install.db") { database ->
         val store = TagStore(database)
 
         val created = store.createTag("Hope", "#112233", now)
@@ -199,7 +190,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun renameAndRecolorUpdateFields() = withCopy { database ->
+    fun renameAndRecolorUpdateFields() = withDatabase{ database ->
         val store = TagStore(database)
         val before = database.tag(2)!!
 
@@ -214,7 +205,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun duplicateNameOnCreateThrows() = withCopy { database ->
+    fun duplicateNameOnCreateThrows() = withDatabase{ database ->
         val before = database.allTags()
 
         assertThrows(TagError.DuplicateName::class.java) { TagStore(database).createTag("Work", "#000000", now) }
@@ -223,7 +214,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun duplicateNameOnRenameThrows() = withCopy { database ->
+    fun duplicateNameOnRenameThrows() = withDatabase{ database ->
         val before = database.allTags()
 
         assertThrows(TagError.DuplicateName::class.java) { TagStore(database).renameTag(2, "Work", now) }
@@ -232,7 +223,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun aNameThatDiffersOnlyInCaseSaves() = withCopy { database ->
+    fun aNameThatDiffersOnlyInCaseSaves() = withDatabase{ database ->
         val store = TagStore(database)
 
         val created = store.createTag("WORK", "#000000", now)
@@ -243,7 +234,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun anyOtherDatabaseFailureIsRethrownUnchanged() = withCopy { database ->
+    fun anyOtherDatabaseFailureIsRethrownUnchanged() = withDatabase{ database ->
         val store = TagStore(database)
         val before = database.allTags()
 
@@ -259,7 +250,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun systemTagRenameAndDeleteThrow() = withCopy { database ->
+    fun systemTagRenameAndDeleteThrow() = withDatabase{ database ->
         val before = database.allTags()
         val links = database.allLinks()
         val store = TagStore(database)
@@ -272,7 +263,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun systemTagRecolorAllowed() = withCopy { database ->
+    fun systemTagRecolorAllowed() = withDatabase{ database ->
         TagStore(database).recolorTag(6, "#010203", now)
 
         assertEquals("#010203", database.tag(6)?.color)
@@ -280,7 +271,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun deleteRemovesTagAndAssignments() = withCopy { database ->
+    fun deleteRemovesTagAndAssignments() = withDatabase{ database ->
         database.link(tagId = 4, prayerId = 1)
         val otherLinks = database.allLinks().filter { it.prayerTagId != 4L }
 
@@ -291,7 +282,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun aDeleteThatFailsPartwayKeepsTheTagAndItsAssignments() = withCopy { database ->
+    fun aDeleteThatFailsPartwayKeepsTheTagAndItsAssignments() = withDatabase{ database ->
         database.link(tagId = 4, prayerId = 1)
         val tags = database.allTags()
         val links = database.allLinks()
@@ -304,7 +295,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun anIdThatNoTagHasChangesNothing() = withCopy { database ->
+    fun anIdThatNoTagHasChangesNothing() = withDatabase{ database ->
         database.link(tagId = 999, prayerId = 1)
         val tags = database.allTags()
         val links = database.allLinks()
@@ -319,7 +310,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun recentlyNotifiedTagIdMatchesTheNameInAnyCase() = withCopy { database ->
+    fun recentlyNotifiedTagIdMatchesTheNameInAnyCase() = withDatabase{ database ->
         val store = TagStore(database)
         assertEquals(6L, store.recentlyNotifiedTagId())
 
@@ -331,7 +322,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun removeRecentlyNotifiedDeletesOnlyThatPrayersLinkToThatTag() = withCopy { database ->
+    fun removeRecentlyNotifiedDeletesOnlyThatPrayersLinkToThatTag() = withDatabase{ database ->
         database.link(tagId = 6, prayerId = 1)
         database.link(tagId = 6, prayerId = 2)
         database.link(tagId = 1, prayerId = 1)
@@ -343,7 +334,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun removeRecentlyNotifiedDoesNothingWithoutTheTag() = withCopy { database ->
+    fun removeRecentlyNotifiedDoesNothingWithoutTheTag() = withDatabase{ database ->
         database.link(tagId = 6, prayerId = 1)
         database.execute("DELETE FROM PrayerTag WHERE Id = 6")
         val links = database.allLinks()
@@ -354,7 +345,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun seedAddsSystemTagOnceWhenAbsent() = withCopy("fresh-install.db") { database ->
+    fun seedAddsSystemTagOnceWhenAbsent() = withDatabase("fresh-install.db") { database ->
         database.execute("DELETE FROM PrayerTag")
         val store = TagStore(database)
 
@@ -369,7 +360,7 @@ class TagStoreTests {
     }
 
     @Test
-    fun seedAddsNoTagWhenOneHasTheNameInAnyCase() = withCopy("fresh-install.db") { database ->
+    fun seedAddsNoTagWhenOneHasTheNameInAnyCase() = withDatabase("fresh-install.db") { database ->
         database.execute("UPDATE PrayerTag SET Name = 'RECENTLY notified', IsSystem = 0")
         val before = database.allTags()
 

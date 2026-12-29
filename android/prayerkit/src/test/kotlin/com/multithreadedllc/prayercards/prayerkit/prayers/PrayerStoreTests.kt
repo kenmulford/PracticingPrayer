@@ -1,14 +1,15 @@
 package com.multithreadedllc.prayercards.prayerkit.prayers
 
-import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.count
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
-import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.storedRows
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -17,27 +18,6 @@ import org.junit.Test
 
 private val now: LocalDateTime = LocalDateTime.of(2027, 1, 15, 8, 30, 15)
 private val later: LocalDateTime = now.plusDays(3)
-
-private fun withCopy(file: String, body: (PrayerDatabase) -> Unit) =
-    withContractCopy(file) { copy -> PrayerDatabase(copy.path).use(body) }
-
-private fun PrayerDatabase.execute(vararg statements: String) = write { connection ->
-    statements.forEach { connection.execSQL(it) }
-}
-
-private fun PrayerDatabase.count(table: String, clause: String = "1"): Int = read { connection ->
-    connection.prepare("SELECT COUNT(*) FROM $table WHERE $clause").use {
-        it.step()
-        it.getInt(0)
-    }
-}
-
-/** Every row that the store writes, to show that a refused or failed call changed none. */
-private fun PrayerDatabase.storedRows(): List<Any> = read { connection ->
-    PrayerRequestRecord.fetchAll(connection) +
-        PrayerCardTagRecord.fetchAll(connection) +
-        PrayerInteractionRecord.fetchAll(connection)
-}
 
 private fun PrayerDatabase.tagLinks(prayerId: Long): List<PrayerCardTagRecord> = read { connection ->
     PrayerCardTagRecord.fetchAll(connection).filter { it.prayerRequestId == prayerId }.sortedBy { it.prayerTagId }
@@ -62,7 +42,7 @@ private val fullReminder = PrayerReminder(
 
 class PrayerStoreTests {
     @Test
-    fun createPersistsAndActiveReturnsIt() = withCopy("fresh-install.db") { database ->
+    fun createPersistsAndActiveReturnsIt() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
 
         val id = store.create(PrayerDraft(prayerCardId = 1, title = "Heal"), now = now)
@@ -73,7 +53,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun createStoresTheDraftAndTheDefaultsOfNoReminder() = withCopy("fresh-install.db") { database ->
+    fun createStoresTheDraftAndTheDefaultsOfNoReminder() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
 
         val id = store.create(
@@ -93,7 +73,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun editPersistsTitleDetailsCardAndTags() = withCopy("long-upgraded.db") { database ->
+    fun editPersistsTitleDetailsCardAndTags() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         store.update(5, PrayerDraft(prayerCardId = 3, title = "New", details = "Body", tagIds = listOf(4)), now = now)
@@ -106,7 +86,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun updateWithNoReminderLeavesEveryOtherColumnAsStored() = withCopy("fresh-install.db") { database ->
+    fun updateWithNoReminderLeavesEveryOtherColumnAsStored() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         for (isImported in listOf(true, false)) {
             val id = store.create(
@@ -125,7 +105,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun createWithReminderPersistsFields() = withCopy("fresh-install.db") { database ->
+    fun createWithReminderPersistsFields() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val reminder = PrayerReminder(
             canNotify = true, frequency = PrayerFrequency.Weekly, hour = 7, minute = 30, dayOfWeek = 3,
@@ -144,7 +124,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun createWithReminderWritesEveryValueItHolds() = withCopy("fresh-install.db") { database ->
+    fun createWithReminderWritesEveryValueItHolds() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
 
         val id = store.create(PrayerDraft(prayerCardId = 1, title = "Heal", reminder = fullReminder), now = now)
@@ -167,7 +147,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun updateWithReminderPersistsFields() = withCopy("long-upgraded.db") { database ->
+    fun updateWithReminderPersistsFields() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         val reminder = PrayerReminder(
             canNotify = true, frequency = PrayerFrequency.Monthly, hour = 20, minute = 5, dayOfMonth = 17,
@@ -184,7 +164,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun updateWithReminderKeepsTheDaysAndDateItDoesNotHold() = withCopy("fresh-install.db") { database ->
+    fun updateWithReminderKeepsTheDaysAndDateItDoesNotHold() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val id = store.create(PrayerDraft(prayerCardId = 1, title = "Heal", reminder = fullReminder), now = now)
         val stored = item(store, id).record
@@ -200,7 +180,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun titleAndDetailsAreSavedUntrimmed() = withCopy("fresh-install.db") { database ->
+    fun titleAndDetailsAreSavedUntrimmed() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val title = "\u00a0 Heal \n"
         val details = "  Body\t\n"
@@ -217,7 +197,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun tagLinksAreOneRowForEachDistinctTag() = withCopy("fresh-install.db") { database ->
+    fun tagLinksAreOneRowForEachDistinctTag() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val other = store.create(PrayerDraft(prayerCardId = 1, title = "Other", tagIds = listOf(1)), now = now)
         val otherLinks = database.tagLinks(other)
@@ -238,7 +218,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun markAnsweredStampsMidnightOfNow() = withCopy("long-upgraded.db") { database ->
+    fun markAnsweredStampsMidnightOfNow() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         store.markAnswered(5, now = now)
@@ -250,7 +230,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun markAnsweredExplicitDateOverrides() = withCopy("long-upgraded.db") { database ->
+    fun markAnsweredExplicitDateOverrides() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         store.markAnswered(5, answeredDate = now.minusDays(10), now = now)
@@ -260,7 +240,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun markActiveClearsAnsweredAt() = withCopy("long-upgraded.db") { database ->
+    fun markActiveClearsAnsweredAt() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         store.markAnswered(5, now = now)
 
@@ -273,7 +253,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun segmentsSplitAnswered() = withCopy("long-upgraded.db") { database ->
+    fun segmentsSplitAnswered() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         store.markAnswered(5, now = now)
@@ -285,14 +265,14 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun allSortsByCardTitleThenTitle() = withCopy("long-upgraded.db") { database ->
+    fun allSortsByCardTitleThenTitle() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         assertEquals(listOf<Long>(5, 6, 7, 1, 2, 3, 4), ids(store.list()))
     }
 
     @Test
-    fun sortIsCaseInsensitive() = withCopy("fresh-install.db") { database ->
+    fun sortIsCaseInsensitive() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         for (title in listOf("beta", "Alpha", "Charlie")) {
             store.create(PrayerDraft(prayerCardId = 1, title = title), now = now)
@@ -302,7 +282,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun sortIgnoresCardTitleCaseAndEndsOnTheId() = withCopy("fresh-install.db") { database ->
+    fun sortIgnoresCardTitleCaseAndEndsOnTheId() = withDatabase("fresh-install.db") { database ->
         database.execute(
             "INSERT INTO PrayerCard (Id, Title, CreatedAt, UpdatedAt) VALUES (100, 'alpha', 0, 0), (101, 'ALPHA', 0, 0)",
         )
@@ -316,7 +296,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun searchTrimsAndMatchesTitleOrCardTitle() = withCopy("long-upgraded.db") { database ->
+    fun searchTrimsAndMatchesTitleOrCardTitle() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         assertEquals(listOf(7L), ids(store.list(search = "  fixture card 2 ")))
@@ -326,7 +306,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun searchTreatsComposedAndDecomposedLettersAsEqual() = withCopy("fresh-install.db") { database ->
+    fun searchTreatsComposedAndDecomposedLettersAsEqual() = withDatabase("fresh-install.db") { database ->
         database.execute(
             "INSERT INTO PrayerCard (Id, Title, CreatedAt, UpdatedAt) VALUES (100, 'Ren\u00e9e', 0, 0)",
         )
@@ -339,7 +319,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun tagFilterIsOrAndComposes() = withCopy("fresh-install.db") { database ->
+    fun tagFilterIsOrAndComposes() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val a = store.create(PrayerDraft(prayerCardId = 1, title = "Aaa", tagIds = listOf(1)), now = now)
         val b = store.create(PrayerDraft(prayerCardId = 1, title = "Bbb", tagIds = listOf(2)), now = now)
@@ -351,7 +331,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun archivedCardPrayersShowOnlyWhenIncluded() = withCopy("long-upgraded.db") { database ->
+    fun archivedCardPrayersShowOnlyWhenIncluded() = withDatabase("long-upgraded.db") { database ->
         database.execute(
             "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt) " +
                 "VALUES (0, 1, 5, 0), (0, 1, 6, 0)",
@@ -377,7 +357,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun lockedSessionHidesCardsProtectedByThemselvesOrTheirCollection() = withCopy("long-upgraded.db") { database ->
+    fun lockedSessionHidesCardsProtectedByThemselvesOrTheirCollection() = withDatabase("long-upgraded.db") { database ->
         database.execute(
             "INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, " +
                 "UpdatedAt) VALUES (10, 'Locked box', 0, 1, 1, 1, 0, 0), (11, 'Hidden box', 0, 2, 1, 2, 0, 0)",
@@ -410,7 +390,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun isImportedSurvivesSaveEditQuery() = withCopy("fresh-install.db") { database ->
+    fun isImportedSurvivesSaveEditQuery() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val id = store.create(PrayerDraft(prayerCardId = 1, title = "Imp", isImported = true), now = now)
 
@@ -420,7 +400,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun emptyStoreReturnsEmpty() = withCopy("fresh-install.db") { database ->
+    fun emptyStoreReturnsEmpty() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
 
         for (segment in PrayerSegment.entries) {
@@ -430,7 +410,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun blankSearchAndEmptyTagsApplyNoFilter() = withCopy("long-upgraded.db") { database ->
+    fun blankSearchAndEmptyTagsApplyNoFilter() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         assertEquals(7, store.list(search = "   ").size)
@@ -438,7 +418,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun noMatchReturnsEmpty() = withCopy("long-upgraded.db") { database ->
+    fun noMatchReturnsEmpty() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         assertEquals(emptyList<PrayerListItem>(), store.list(search = "zzz"))
@@ -446,8 +426,9 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun createValidates() = withCopy("fresh-install.db") { database ->
+    fun createValidates() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
+        val before = database.storedRows()
 
         assertThrows(PrayerStoreError.EmptyTitle::class.java) {
             store.create(PrayerDraft(prayerCardId = 1, title = "   "), now = now)
@@ -456,11 +437,11 @@ class PrayerStoreTests {
             store.create(PrayerDraft(prayerCardId = 999, title = "X", tagIds = listOf(1)), now = now)
         }
         assertEquals(PrayerStoreError.CardNotFound(999), missing)
-        assertEquals(emptyList<Any>(), database.storedRows())
+        assertEquals(before, database.storedRows())
     }
 
     @Test
-    fun whiteSpaceTitleThrowsAndWritesNothing() = withCopy("long-upgraded.db") { database ->
+    fun whiteSpaceTitleThrowsAndWritesNothing() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         val before = database.storedRows()
 
@@ -474,12 +455,12 @@ class PrayerStoreTests {
 
     // The JVM's own predicate counts the information separators, which Unicode and Swift do not.
     @Test
-    fun aTitleOfInformationSeparatorsIsNotBlank() = withCopy("fresh-install.db") { database ->
+    fun aTitleOfInformationSeparatorsIsNotBlank(): Unit = withDatabase("fresh-install.db") { database ->
         PrayerStore(database).create(PrayerDraft(prayerCardId = 1, title = "\u001c\u001d\u001e\u001f"), now = now)
     }
 
     @Test
-    fun missingIdThrowsNotFound() = withCopy("long-upgraded.db") { database ->
+    fun missingIdThrowsNotFound() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         val before = database.storedRows()
         val calls = listOf<() -> Unit>(
@@ -498,7 +479,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun updateToAMissingCardThrowsAndWritesNothing() = withCopy("long-upgraded.db") { database ->
+    fun updateToAMissingCardThrowsAndWritesNothing() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         val before = database.storedRows()
 
@@ -511,7 +492,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun theFirstOfTwoWrongThingsIsReported() = withCopy("long-upgraded.db") { database ->
+    fun theFirstOfTwoWrongThingsIsReported(): Unit = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         val blank = PrayerDraft(prayerCardId = 999, title = " ")
 
@@ -523,7 +504,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun deleteRemovesPrayerInteractionsAndTags() = withCopy("long-upgraded.db") { database ->
+    fun deleteRemovesPrayerInteractionsAndTags() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         store.update(5, PrayerDraft(prayerCardId = 2, title = "T", tagIds = listOf(1)), now = now)
 
@@ -538,7 +519,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun writeFailureLeavesNoRow() = withCopy("fresh-install.db") { database ->
+    fun writeFailureLeavesNoRow() = withDatabase("fresh-install.db") { database ->
         database.execute(
             "CREATE TEMP TRIGGER force_fail BEFORE INSERT ON PrayerCardTag BEGIN SELECT RAISE(ABORT, 'forced'); END",
         )
@@ -551,7 +532,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun updateOrDeleteThatFailsPartwayChangesNoRow() = withCopy("long-upgraded.db") { database ->
+    fun updateOrDeleteThatFailsPartwayChangesNoRow() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
         store.update(5, PrayerDraft(prayerCardId = 2, title = "T", tagIds = listOf(1)), now = now)
         val before = database.storedRows()
@@ -569,14 +550,14 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun prayersByCard() = withCopy("long-upgraded.db") { database ->
+    fun prayersByCard() = withDatabase("long-upgraded.db") { database ->
         val store = PrayerStore(database)
 
         assertEquals(listOf(5L, 6L), ids(store.prayers(cardId = 2)))
     }
 
     @Test
-    fun prayersByCardTakesAProtectedOrArchivedCard() = withCopy("long-upgraded.db") { database ->
+    fun prayersByCardTakesAProtectedOrArchivedCard() = withDatabase("long-upgraded.db") { database ->
         database.execute("UPDATE PrayerCard SET ProtectionMode = 2, BoxId = 2 WHERE Id = 2")
         val store = PrayerStore(database)
 
@@ -584,7 +565,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun aPrayerWithNoCardRowHasAnEmptyCardTitle() = withCopy("long-upgraded.db") { database ->
+    fun aPrayerWithNoCardRowHasAnEmptyCardTitle() = withDatabase("long-upgraded.db") { database ->
         database.execute("DELETE FROM PrayerCard WHERE Id = 3")
         val store = PrayerStore(database)
 
@@ -596,7 +577,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun aRowThatDoesNotDecodeThrows() = withCopy("long-upgraded.db") { database ->
+    fun aRowThatDoesNotDecodeThrows(): Unit = withDatabase("long-upgraded.db") { database ->
         database.execute("UPDATE PrayerRequest SET PrayerFrequency = 42 WHERE Id = 7")
         val store = PrayerStore(database)
 
@@ -607,7 +588,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun aCardThatDoesNotDecodeThrowsWhileLocked() = withCopy("long-upgraded.db") { database ->
+    fun aCardThatDoesNotDecodeThrowsWhileLocked(): Unit = withDatabase("long-upgraded.db") { database ->
         database.execute("UPDATE PrayerCard SET ProtectionMode = 42 WHERE Id = 3")
         val store = PrayerStore(database)
 
@@ -615,7 +596,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun aDatabaseFailureThrows() = withCopy("long-upgraded.db") { database ->
+    fun aDatabaseFailureThrows(): Unit = withDatabase("long-upgraded.db") { database ->
         database.execute("DROP TABLE PrayerCardTag")
         val store = PrayerStore(database)
 
@@ -624,7 +605,7 @@ class PrayerStoreTests {
     }
 
     @Test
-    fun itemsWithIdsFollowsTheGivenOrder() = withCopy("long-upgraded.db") { database ->
+    fun itemsWithIdsFollowsTheGivenOrder() = withDatabase("long-upgraded.db") { database ->
         val items = PrayerStore(database).list()
 
         assertEquals(listOf<Long>(7, 1, 5), ids(items.items(withIds = listOf(7, 999, 1, 5))))

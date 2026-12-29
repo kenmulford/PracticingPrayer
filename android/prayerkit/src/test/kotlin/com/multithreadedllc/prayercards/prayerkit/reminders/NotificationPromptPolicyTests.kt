@@ -1,8 +1,6 @@
 package com.multithreadedllc.prayercards.prayerkit.reminders
 
-import androidx.sqlite.execSQL
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,12 +21,7 @@ class NotificationPromptPolicyTests {
 
     /** `long-upgraded.db` holds one active reminder, prayer 7 on card 3. */
     private fun hasReminderAfter(vararg setup: String): Boolean =
-        withContractCopy("long-upgraded.db") { copy ->
-            PrayerDatabase(copy.path).use { database ->
-                for (sql in setup) database.read { it.execSQL(sql) }
-                NotificationPromptPolicy.hasReminder(database)
-            }
-        }
+        withDatabase(sql = setup.toList()) { NotificationPromptPolicy.hasReminder(it) }
 
     @Test
     fun requestsWhenUndeterminedEnabledWithReminderAndClear() {

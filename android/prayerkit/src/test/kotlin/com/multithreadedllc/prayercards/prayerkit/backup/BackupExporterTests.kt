@@ -3,8 +3,14 @@ package com.multithreadedllc.prayercards.prayerkit.backup
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.TICKS
+import com.multithreadedllc.prayercards.prayerkit.backupFile
 import com.multithreadedllc.prayercards.prayerkit.contractDb
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.holds
+import com.multithreadedllc.prayercards.prayerkit.insertPrayer
+import com.multithreadedllc.prayercards.prayerkit.rows
+import com.multithreadedllc.prayercards.prayerkit.single
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -26,37 +32,11 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private const val TIMEOUT_MILLIS = 10_000L
-private const val TICKS = 638712864000000000L
-
-internal fun SQLiteConnection.rows(sql: String): List<List<String?>> = prepare(sql).use { row ->
-    buildList {
-        while (row.step()) add(List(row.getColumnCount()) { if (row.isNull(it)) null else row.getText(it) })
-    }
-}
-
-internal fun SQLiteConnection.single(sql: String): String? = rows(sql).single().single()
 
 private fun SQLiteConnection.everyRow(): Map<String, List<List<String?>>> =
     rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .map { it.single()!! }
         .associateWith { rows("SELECT * FROM $it ORDER BY rowid") }
-
-internal fun SQLiteConnection.insertPrayer(cardId: Long, title: String, details: String) {
-    prepare(
-        "INSERT INTO PrayerRequest (PrayerCardId, Title, Details, CanNotify, PrayerFrequency, IsAnswered, " +
-            "CreatedAt, UpdatedAt) VALUES (?, ?, ?, 0, 2, 0, $TICKS, $TICKS)",
-    ).use {
-        it.bindLong(1, cardId)
-        it.bindText(2, title)
-        it.bindText(3, details)
-        it.step()
-    }
-}
-
-internal fun ByteArray.holds(text: String): Boolean {
-    val needle = text.encodeToByteArray()
-    return (0..size - needle.size).any { start -> needle.indices.all { this[start + it] == needle[it] } }
-}
 
 private fun SQLiteConnection.protectCard(id: Long, mode: Int = 1) =
     execSQL("UPDATE PrayerCard SET ProtectionMode = $mode WHERE Id = $id")

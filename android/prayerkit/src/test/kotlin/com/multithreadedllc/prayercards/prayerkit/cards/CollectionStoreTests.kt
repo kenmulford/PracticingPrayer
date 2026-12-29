@@ -1,13 +1,12 @@
 package com.multithreadedllc.prayercards.prayerkit.cards
 
-import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.card
+import com.multithreadedllc.prayercards.prayerkit.count
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.storedRows
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.sqliteResultCode
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
@@ -36,30 +35,7 @@ private fun withCopy(file: String = "fresh-install.db", body: (PrayerDatabase, C
         PrayerDatabase(copy.path).use { database -> body(database, CollectionStore(database)) }
     }
 
-private fun PrayerDatabase.execute(vararg statements: String) = write { connection ->
-    statements.forEach { connection.execSQL(it) }
-}
-
-private fun PrayerDatabase.count(table: String, clause: String = "1"): Int = read { connection ->
-    connection.prepare("SELECT COUNT(*) FROM $table WHERE $clause").use {
-        it.step()
-        it.getInt(0)
-    }
-}
-
-private fun PrayerDatabase.card(id: Long): PrayerCardRecord =
-    read { requireNotNull(PrayerCardRecord.fetch(it, id)) }
-
 private fun PrayerDatabase.box(id: Long): CardBoxRecord? = read { CardBoxRecord.fetch(it, id) }
-
-/** Every row that a collection change can write, to show that a refused or failed call changed none. */
-private fun PrayerDatabase.storedRows(): List<Any> = read { connection ->
-    CardBoxRecord.fetchAll(connection) +
-        PrayerCardRecord.fetchAll(connection) +
-        PrayerRequestRecord.fetchAll(connection) +
-        PrayerCardTagRecord.fetchAll(connection) +
-        PrayerInteractionRecord.fetchAll(connection)
-}
 
 /** A tag link and an interaction for one prayer, as the app writes them. */
 private fun PrayerDatabase.addHistory(prayerId: Long) {

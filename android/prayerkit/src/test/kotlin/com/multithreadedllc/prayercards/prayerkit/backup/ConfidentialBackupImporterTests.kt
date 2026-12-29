@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.prayerkit.backup
 
 import com.multithreadedllc.prayercards.prayerkit.contractDb
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.single
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

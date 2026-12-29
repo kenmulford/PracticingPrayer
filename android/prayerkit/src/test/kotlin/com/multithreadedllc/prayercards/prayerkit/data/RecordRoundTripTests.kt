@@ -8,7 +8,9 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.text
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -132,9 +134,6 @@ private data class AllRecords(
     }
 }
 
-private fun <T> withDatabase(file: String, body: (PrayerDatabase) -> T): T =
-    withContractCopy(file) { copy -> PrayerDatabase(copy.path).use(body) }
-
 private fun PrayerDatabase.allRecords(): AllRecords = read { AllRecords.fetch(it) }
 
 private fun PrayerDatabase.allRawRows() = read { db -> tableNames.associateWith { db.rawRows(it) } }
@@ -145,12 +144,6 @@ private fun emptyAllTables(db: SQLiteConnection) {
     for (table in tableNames) db.execSQL("DELETE FROM $table")
     db.execSQL("DELETE FROM sqlite_sequence")
 }
-
-private fun SQLiteConnection.single(sql: String): String =
-    prepare(sql).use {
-        it.step()
-        it.getText(0)
-    }
 
 /** The columns each record maps, split by what a bad value in one of them throws. */
 private class Shape(
@@ -408,8 +401,8 @@ class RecordRoundTripTests {
                 PrayerDatabase(copy.path).use { database ->
                     val records = database.allRecords()
                     database.write { records.update(it) }
-                    assertEquals(file, "7", database.read { it.single("PRAGMA user_version") })
-                    assertEquals(file, "delete", database.read { it.single("PRAGMA journal_mode") })
+                    assertEquals(file, "7", database.read { it.text("PRAGMA user_version") })
+                    assertEquals(file, "delete", database.read { it.text("PRAGMA journal_mode") })
                 }
             }
         }

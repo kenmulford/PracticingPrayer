@@ -1,12 +1,12 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
+import com.multithreadedllc.prayercards.prayerkit.backupFile
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
@@ -16,9 +16,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-
-// Gradle runs a module's tests from the module's directory.
-internal fun backupFile(name: String) = File("../../contracts/backup", name)
 
 private fun passphrase(): String = backupFile("passphrase.txt").readText().trim()
 

@@ -1,6 +1,9 @@
 package com.multithreadedllc.prayercards.prayerkit.reminders
 
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.date
+import com.multithreadedllc.prayercards.prayerkit.instant
+import com.multithreadedllc.prayercards.prayerkit.zone
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TicksDate
 import com.multithreadedllc.prayercards.prayerkit.data.TicksDateError
@@ -9,19 +12,11 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.Month
-import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
-
-private val zone = ZoneId.of("America/New_York")
-
-private fun date(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0): LocalDateTime =
-    LocalDateTime.of(year, month, day, hour, minute)
-
-private fun instant(local: LocalDateTime): Instant = local.atZone(zone).toInstant()
 
 private fun record(
     id: Long = 1,

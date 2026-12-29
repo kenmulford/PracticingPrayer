@@ -5,9 +5,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.protection.box
-import com.multithreadedllc.prayercards.prayerkit.protection.card
+import com.multithreadedllc.prayercards.prayerkit.box
+import com.multithreadedllc.prayercards.prayerkit.card
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
+import com.multithreadedllc.prayercards.prayerkit.withDatabase
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,14 +18,6 @@ import org.junit.Test
 private const val PROTECTING_BOX =
     "INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, UpdatedAt) " +
         "VALUES (10, 'Vault', 0, 1, 1, 2, 638712864000000000, 638712864000000000)"
-
-private fun withDatabase(file: String, vararg sql: String, body: (PrayerDatabase) -> Unit) =
-    withContractCopy(file) { copy ->
-        PrayerDatabase(copy.path).use { database ->
-            database.write { connection -> sql.forEach { connection.execSQL(it) } }
-            body(database)
-        }
-    }
 
 private fun listAnswer(database: PrayerDatabase): Boolean {
     val (cards, boxes) = database.read { PrayerCardRecord.fetchAll(it) to CardBoxRecord.fetchAll(it) }
@@ -93,7 +86,7 @@ class PrivacyCoverPolicyTests {
 
     @Test
     fun databaseWithNoCardsHasNoProtectedCards() =
-        withDatabase("fresh-install.db", "DELETE FROM PrayerCard") { database ->
+        withDatabase("fresh-install.db", listOf("DELETE FROM PrayerCard")) { database ->
             assertFalse(PrivacyCoverPolicy.hasProtectedCards(database))
         }
 
@@ -107,7 +100,7 @@ class PrivacyCoverPolicyTests {
             listOf(PROTECTING_BOX, "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2") to true,
         )
         for ((sql, expected) in cases) {
-            withDatabase("long-upgraded.db", *sql.toTypedArray()) { database ->
+            withDatabase("long-upgraded.db", sql) { database ->
                 assertEquals("$sql", expected, listAnswer(database))
                 assertEquals("$sql", expected, PrivacyCoverPolicy.hasProtectedCards(database))
             }

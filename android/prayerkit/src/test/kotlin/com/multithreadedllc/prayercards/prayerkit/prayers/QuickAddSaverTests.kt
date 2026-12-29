@@ -1,14 +1,17 @@
 package com.multithreadedllc.prayercards.prayerkit.prayers
 
-import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.card
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutationError
+import com.multithreadedllc.prayercards.prayerkit.count
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
-import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.prayersOn
+import com.multithreadedllc.prayercards.prayerkit.storedRows
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
@@ -25,31 +28,6 @@ private fun withCopy(body: (PrayerDatabase, QuickAddSaver) -> Unit) =
     withContractCopy("long-upgraded.db") { copy ->
         PrayerDatabase(copy.path).use { body(it, QuickAddSaver(it)) }
     }
-
-private fun PrayerDatabase.execute(vararg statements: String) = write { connection ->
-    statements.forEach { connection.execSQL(it) }
-}
-
-private fun PrayerDatabase.count(table: String, clause: String = "1"): Int = read { connection ->
-    connection.prepare("SELECT COUNT(*) FROM $table WHERE $clause").use {
-        it.step()
-        it.getInt(0)
-    }
-}
-
-private fun PrayerDatabase.card(id: Long): PrayerCardRecord =
-    read { requireNotNull(PrayerCardRecord.fetch(it, id)) }
-
-private fun PrayerDatabase.prayersOn(cardId: Long): List<PrayerRequestRecord> = read { connection ->
-    PrayerRequestRecord.fetchAll(connection).filter { it.prayerCardId == cardId }.sortedBy { it.id }
-}
-
-/** Every row that a save can write, to show that a refused or failed save changed none. */
-private fun PrayerDatabase.storedRows(): List<Any> = read { connection ->
-    PrayerCardRecord.fetchAll(connection) +
-        PrayerRequestRecord.fetchAll(connection) +
-        PrayerCardTagRecord.fetchAll(connection)
-}
 
 private fun PrayerDatabase.failPrayerInserts(title: String) = execute(
     "CREATE TRIGGER boom BEFORE INSERT ON PrayerRequest WHEN NEW.Title = '$title' " +
