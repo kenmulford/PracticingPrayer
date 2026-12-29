@@ -22,24 +22,27 @@ class PinAttemptTracker(
 ) {
     fun state(): PinAttemptState = store.read()
 
-    /** When the lockout in [state] ends, or null when there is none or it has ended. */
+    /**
+     * When the lockout in [state] ends, or null when there is none or it has ended. Seconds since boot decide in the
+     * boot that armed it, the wall clock alone after a restart, so one armed on a fast clock then keeps its stored end.
+     */
     fun activeLockout(state: PinAttemptState): Instant? {
         val lockedUntil = state.lockedUntil ?: return null
         val current = now()
-        val wallEnd = lockedUntil.takeIf { current < it }
-        val seconds = state.lockSeconds ?: return wallEnd
-        val armed = state.armedMonotonic ?: return wallEnd
-        val armedBoot = state.armedBootCount ?: return wallEnd
-        val uptime = monotonic()
-        // A later boot's uptime can pass the armed reading, so the reading alone does not show a reboot.
-        if (armedBoot == bootCount() && uptime >= armed) {
-            val left = seconds - (uptime - armed)
+        val elapsed = secondsSinceArmed(state)
+        val seconds = state.lockSeconds
+        if (elapsed != null && seconds != null) {
+            val left = seconds - elapsed
             return if (left > 0) current.plusFractionalSeconds(left) else null
         }
-        // This whole boot came after the lockout was armed, so at most the rest of its length is owed.
-        // Without the cap, a clock that ran ahead when it was armed holds it for as long as it was wrong.
-        val latestEnd = current.plusFractionalSeconds(seconds - uptime)
-        return wallEnd?.let { minOf(it, latestEnd) }?.takeIf { current < it }
+        return lockedUntil.takeIf { current < it }
+    }
+
+    // A later boot's uptime can pass the armed reading, so the reading alone does not show a reboot.
+    private fun secondsSinceArmed(state: PinAttemptState): Double? {
+        val armed = state.armedMonotonic ?: return null
+        if (state.armedBootCount != bootCount()) return null
+        return (monotonic() - armed).takeIf { it >= 0 }
     }
 
     private fun Instant.plusFractionalSeconds(seconds: Double): Instant =

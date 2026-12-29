@@ -379,7 +379,7 @@ class PinAttemptTrackerTests {
     }
 
     @Test
-    fun rebootAfterTheClockRanAheadWaitsNoLongerThanTheLockout() {
+    fun rebootAfterTheClockRanAheadKeepsTheStoredEnd() {
         val clock = Clock()
         val trueTime = clock.current
         clock.current = trueTime.plusSeconds(31_536_000)
@@ -389,8 +389,10 @@ class PinAttemptTrackerTests {
         clock.uptime = 3.0
         clock.bootCount++
 
-        assertEquals(clock.current.plusSeconds(27), tracker.activeLockout(state))
+        assertEquals(state.lockedUntil, tracker.activeLockout(state))
         clock.advance(28)
+        assertEquals(state.lockedUntil, tracker.activeLockout(state))
+        clock.current = state.lockedUntil!!.plusSeconds(1)
         assertNull(tracker.activeLockout(state))
     }
 
