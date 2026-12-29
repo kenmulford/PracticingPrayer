@@ -313,11 +313,13 @@ object BackupArchive {
             upkeep(database)
             readEveryRow(database)
             val leftOut = !add(confidential, database)
-            foldLog(database)
+            // A write-ahead-log backup keeps its journal mode, so its log is folded into the main file.
+            // `read`, because a checkpoint cannot run inside a transaction.
+            database.read { it.truncateWriteAheadLog() }
             database.close()
             // The swap moves the main file alone.
             if (File(copyURL.path + "-wal").length() > 0) throw BackupArchiveError.InvalidBackup()
-            for (suffix in listOf("-wal", "-shm")) File(copyURL.path + suffix).delete()
+            ScrubbedDatabase.sideFiles(copyURL).forEach { it.delete() }
             return BackupPrepareResult(copyURL, leftOut)
         } catch (error: Throwable) {
             runCatching { copy?.close() }.onFailure(error::addSuppressed)
@@ -368,15 +370,6 @@ object BackupArchive {
         }
     }
 
-    // A write-ahead-log backup keeps its journal mode, so its log is folded into the main file.
-    // `read`, because a checkpoint cannot run inside a transaction.
-    private fun foldLog(database: PrayerDatabase) = database.read { db ->
-        db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").use { row ->
-            // The first column is not 0 when the checkpoint could not finish.
-            if (!row.step() || row.getLong(0) != 0L) throw BackupArchiveError.InvalidBackup()
-        }
-    }
-
     private fun isFullStorage(error: Throwable): Boolean =
         sqliteResultCode(error) == SQLITE_FULL ||
             (error is IOException && error.message?.contains("No space left on device") == true)
@@ -384,12 +377,13 @@ object BackupArchive {
     private fun prepareError(error: Throwable): Throwable = when {
         isFullStorage(error) -> BackupArchiveError.InsufficientStorage()
         sqliteResultCode(error) != null || error is RecordDecodingError ||
-            error is PrayerDatabaseError.NotADatabase -> BackupArchiveError.InvalidBackup()
+            error is PrayerDatabaseError.NotADatabase ||
+            error is BackupExporterError.CheckpointBusy -> BackupArchiveError.InvalidBackup()
         else -> error
     }
 
     private fun removeDatabaseFiles(file: File) {
-        for (suffix in listOf("", "-journal", "-wal", "-shm")) File(file.path + suffix).delete()
+        (listOf(file) + ScrubbedDatabase.sideFiles(file)).forEach { it.delete() }
     }
 
     internal fun entries(archiveFile: File): Map<String, ByteArray> =
