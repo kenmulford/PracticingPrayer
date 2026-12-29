@@ -25,7 +25,6 @@ dependencies {
     api(libs.androidx.sqlite.bundled)
 
     testImplementation(libs.junit)
-    testImplementation(libs.androidx.sqlite.bundled)
     testImplementation(libs.kotlinx.serialization.json)
 }
 
