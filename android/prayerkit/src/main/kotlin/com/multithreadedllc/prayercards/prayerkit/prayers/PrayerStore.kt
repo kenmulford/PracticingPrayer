@@ -172,12 +172,6 @@ class PrayerStore(private val database: PrayerDatabase) {
         if (draft.title.all { isWhiteSpace(it) }) throw PrayerStoreError.EmptyTitle()
     }
 
-    // Swift's white space takes in the no-break spaces, which `isWhitespace` leaves out.
-    private fun isWhiteSpace(character: Char): Boolean =
-        character.isWhitespace() || Character.isSpaceChar(character)
-
-    private fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
-
     private fun requireCard(id: Long, connection: SQLiteConnection) {
         // The row is not decoded, so a damaged card still takes its prayers.
         val exists = connection.prepare("SELECT 1 FROM PrayerCard WHERE Id = ?").use {
@@ -228,6 +222,12 @@ class PrayerStore(private val database: PrayerDatabase) {
 
     companion object {
         private val titleOrder = TextOrder.caseInsensitive()
+
+        // Swift's white space takes in the no-break spaces, which `isWhitespace` leaves out.
+        internal fun isWhiteSpace(character: Char): Boolean =
+            character.isWhitespace() || Character.isSpaceChar(character)
+
+        internal fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 
         private val onCardOrder: Comparator<PrayerRequestRecord> =
             compareBy<PrayerRequestRecord, String>(titleOrder) { it.title }.thenBy { it.id }

@@ -1,6 +1,10 @@
 package com.multithreadedllc.prayercards.prayerkit.protection
 
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode.Hidden
@@ -13,6 +17,8 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +36,21 @@ internal fun box(id: Long = 10, protectAll: Boolean, mode: CardProtectionMode, i
     )
 
 private val bothSessionStates = listOf(true, false)
+
+private fun withDatabase(file: String, sql: List<String>, body: (PrayerDatabase) -> Unit) =
+    withContractCopy(file) { copy ->
+        PrayerDatabase(copy.path).use { database ->
+            database.write { connection -> sql.forEach { connection.execSQL(it) } }
+            body(database)
+        }
+    }
+
+private fun looseIds(list: CardList) = list.sections.firstOrNull { it.boxId == 0L }?.cards.orEmpty().map { it.card.id }
+
+private val cardsProtected = listOf(
+    "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2",
+    "UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 3",
+)
 
 class ProtectionPolicyTests {
     @Test
@@ -192,6 +213,72 @@ class ProtectionPolicyTests {
             setOf(1L),
             ProtectionPolicy.blockedCardIds(cards, listOf(protecting, open), isSessionUnlocked = false),
         )
+    }
+
+    @Test
+    fun lockedListMasksLockedVisibleAndDropsHidden() = withDatabase("long-upgraded.db", cardsProtected) { database ->
+        val locked = database.cardList(isSessionUnlocked = false)
+
+        assertEquals(listOf(1L, 2L), looseIds(locked))
+        val items = locked.sections.first { it.boxId == 0L }.cards
+        val masked = items.first { it.card.id == 2L }
+        assertEquals("Protected", masked.card.title)
+        assertNull(masked.activePrayerCount)
+        assertTrue(masked.isMasked)
+        val open = items.first { it.card.id == 1L }
+        assertEquals(4, open.activePrayerCount)
+        assertFalse(open.isMasked)
+    }
+
+    @Test
+    fun unlockedListIsUnfiltered() = withDatabase("long-upgraded.db", cardsProtected) { database ->
+        val unlocked = database.cardList(isSessionUnlocked = true)
+
+        assertEquals(listOf(3L, 1L, 2L), looseIds(unlocked))
+        val items = unlocked.sections.first { it.boxId == 0L }.cards
+        assertTrue(items.none { it.isMasked })
+        assertTrue(items.none { it.card.title == "Protected" })
+    }
+
+    @Test
+    fun lockedSearchAndTagFilterExcludeProtected() = withDatabase("long-upgraded.db", cardsProtected) { database ->
+        val filter = CardListFilter(searchText = "fixture")
+
+        assertEquals(0, database.cardList(filter, isSessionUnlocked = false).totalMatchCount)
+        assertEquals(listOf(3L, 2L), looseIds(database.cardList(filter, isSessionUnlocked = true)))
+    }
+
+    @Test
+    fun boxCascadeHidesCardWhileLocked() {
+        val sql = listOf(
+            "INSERT INTO CardBox (Id, Name, IsSystem, SortOrder, ProtectAllCards, CardProtectionMode, CreatedAt, " +
+                "UpdatedAt) VALUES (10, 'Vault', 0, 1, 1, 2, 638712864000000000, 638712864000000000)",
+            "UPDATE PrayerCard SET BoxId = 10 WHERE Id = 2",
+        )
+
+        withDatabase("long-upgraded.db", sql) { database ->
+            fun vault(isSessionUnlocked: Boolean) =
+                database.cardList(isSessionUnlocked = isSessionUnlocked).sections.firstOrNull { it.boxId == 10L }
+
+            assertEquals(emptyList<CardListItem>(), vault(isSessionUnlocked = false)?.cards)
+            assertEquals(listOf(2L), vault(isSessionUnlocked = true)?.cards?.map { it.card.id })
+        }
+    }
+
+    @Test
+    fun emptyInputBothStates() = withDatabase("fresh-install.db", listOf("DELETE FROM PrayerCard")) { database ->
+        val locked = database.cardList(isSessionUnlocked = false)
+        val unlocked = database.cardList(isSessionUnlocked = true)
+
+        assertEquals(unlocked, locked)
+        assertEquals(0, locked.totalMatchCount)
+        val store = PrayerStore(database)
+        for (isSessionUnlocked in bothSessionStates) {
+            val prayers = store.prayers(
+                PrayerSegment.All, isSessionUnlocked = isSessionUnlocked, includesArchived = false,
+            )
+            assertTrue(prayers.isEmpty())
+        }
     }
 
     @Test
