@@ -137,12 +137,17 @@ private func scheduler(
         #expect(weekly.repeats)
     }
 
-    @Test func weeklyWithoutDayUsesNextOccurrence() throws {
-        // 2026-10-27 is a Tuesday; 09:00 has passed at 10:00, so the next occurrence is Wednesday.
-        let result = try #require(try request(record(frequency: .weekly, dayOfWeek: -1), now: date(2026, 10, 27, 10)))
-        #expect(result.dateComponents == DateComponents(hour: 9, minute: 0, weekday: 4))
-        let before = try #require(try request(record(frequency: .weekly, dayOfWeek: nil), now: date(2026, 10, 27, 8)))
-        #expect(before.dateComponents.weekday == 3)
+    // 2026-09-01 is a Tuesday, so a 09:00 reminder first fires that day when created before 09:00, else Wednesday.
+    @Test(arguments: [nil, -1, 7] as [Int?], [(hour: 8, weekday: 3), (hour: 9, weekday: 4), (hour: 20, weekday: 4)])
+    func `Weekly prayer with no chosen weekday is scheduled on the weekday of its first fire`(
+        dayOfWeek: Int?, created: (hour: Int, weekday: Int)
+    ) throws {
+        let r = record(frequency: .weekly, dayOfWeek: dayOfWeek, createdAt: date(2026, 9, 1, created.hour))
+        for now in [date(2026, 10, 27, 10), date(2026, 10, 29, 8)] {
+            let result = try #require(try request(r, now: now))
+            #expect(result.dateComponents == DateComponents(hour: 9, minute: 0, weekday: created.weekday))
+            #expect(result.repeats)
+        }
     }
 
     @Test func monthlyWithoutDayUsesCreatedAtDay() throws {

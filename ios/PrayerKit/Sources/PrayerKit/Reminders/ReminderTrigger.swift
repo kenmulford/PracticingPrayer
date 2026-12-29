@@ -31,6 +31,13 @@ public enum ReminderTrigger {
         return createdAt < sameDay ? sameDay : addDays(1, to: sameDay, calendar: calendar)
     }
 
+    /// The day of a weekly reminder with none stored, 0 (Sunday) to 6. It counts from the first fire and not from the
+    /// current day, because reminders are rebuilt at every launch.
+    public static func firstFireWeekday(createdAt: Date, hour: Int, minute: Int, calendar: Calendar) -> Int {
+        let fire = firstFireTime(createdAt: createdAt, hour: hour, minute: minute, calendar: calendar)
+        return calendar.component(.weekday, from: fire) - 1
+    }
+
     public static func oneTimeFire(
         notifyDate: Date?, createdAt: Date, hour: Int, minute: Int, calendar: Calendar
     ) -> Date {
@@ -95,15 +102,13 @@ public enum ReminderTrigger {
             components = DateComponents(hour: hour, minute: minute)
             repeats = true
         case .weekly:
-            let weekday: Int
-            if let day = record.notifyDayOfWeek, (0...6).contains(day) {
-                weekday = day + 1
+            let day: Int
+            if let stored = record.notifyDayOfWeek, (0...6).contains(stored) {
+                day = stored
             } else {
-                let today = atTime(now, hour: hour, minute: minute, calendar: calendar)
-                let next = today <= now ? addDays(1, to: today, calendar: calendar) : today
-                weekday = calendar.component(.weekday, from: next)
+                day = firstFireWeekday(createdAt: createdAt, hour: hour, minute: minute, calendar: calendar)
             }
-            components = DateComponents(hour: hour, minute: minute, weekday: weekday)
+            components = DateComponents(hour: hour, minute: minute, weekday: day + 1)
             repeats = true
         case .monthly:
             let configured = record.notifyDayOfMonth ?? 0

@@ -188,7 +188,13 @@ final class PrayerEditorModel {
         {
             reminderTime = time
         }
-        if let day = record.notifyDayOfWeek, (0...6).contains(day) { dayOfWeek = day }
+        if let day = record.notifyDayOfWeek, (0...6).contains(day) {
+            dayOfWeek = day
+        } else if record.prayerFrequency == .weekly, let createdAt = try? Date(ticks: record.createdAtTicks) {
+            dayOfWeek = ReminderTrigger.firstFireWeekday(
+                createdAt: createdAt, hour: record.notifyHour ?? preferences.defaultNotifyHour,
+                minute: record.notifyMinute ?? preferences.defaultNotifyMinute, calendar: calendar)
+        }
         if let day = record.notifyDayOfMonth, (1...31).contains(day) { dayOfMonth = day }
         if let ticks = record.notifyDateTicks, let stored = try? Date(ticks: ticks) {
             reminderDate = calendar.startOfDay(for: stored)
