@@ -30,6 +30,8 @@ private val otherColumns = listOf(
     "NotifyHour", "NotifyMinute", "NotifyDayOfWeek", "NotifyDayOfMonth", "IsImported",
 )
 
+private val castColumns = listOf("NotifyHour", "NotifyMinute")
+
 private fun <T> withCopy(file: String, body: (SQLiteConnection, File) -> T): T =
     withContractCopy(file) { copy -> BundledSQLiteDriver().open(copy.path).use { body(it, copy) } }
 
@@ -159,6 +161,8 @@ private class Shape(
     val optional: List<String>,
     val text: Set<String> = emptySet(),
     val optionalDates: List<String> = emptyList(),
+    /** Columns that take any storage type, as the integer SQLite casts it to. */
+    val cast: Set<String> = emptySet(),
 )
 
 private val shapes = listOf(
@@ -184,6 +188,7 @@ private val shapes = listOf(
         ),
         text = setOf("Title", "Details"),
         optionalDates = listOf("AnsweredAt", "NotifyDate"),
+        cast = setOf("NotifyHour", "NotifyMinute"),
     ),
     Shape(
         table = "PrayerTag",
@@ -538,6 +543,7 @@ class RecordRoundTripTests {
             for (column in shape.required + shape.optional) {
                 val expected = RecordDecodingError.InvalidValue(shape.table, column)
                 assertEquals(expected, shape.errorAfter("ALTER TABLE ${shape.table} RENAME COLUMN $column TO Renamed"))
+                if (column in shape.cast) continue
                 // A text column turns a number into text, so only a BLOB is another storage type there.
                 val values = if (column in shape.text) listOf("x'37373737'") else listOf("'secret 7777'", "1.5", "x'01'")
                 for (value in values) {
@@ -604,6 +610,23 @@ class RecordRoundTripTests {
         assertEquals(-3_000_000_000L, set.notifyMinute)
         assertEquals(null, unset.notifyDayOfWeek)
         assertEquals(null, unset.notifyDayOfMonth)
+    }
+
+    @Test
+    fun textInAReminderTimeReadsAsTheNumberSQLiteCastsItTo() {
+        val cases = listOf("'noon'" to 0L, "'12 noon'" to 12L, "1.5" to 1L, "x'39'" to 9L)
+        for (column in castColumns) {
+            for ((value, number) in cases) {
+                withCopy(LONG_UPGRADED) { db, _ ->
+                    db.dropConstraints()
+                    db.execSQL("UPDATE $TABLE SET $column = $value")
+                    for (record in db.records()) {
+                        val read = if (column == "NotifyHour") record.notifyHour else record.notifyMinute
+                        assertEquals("$column = $value", number, read)
+                    }
+                }
+            }
+        }
     }
 
     @Test
@@ -697,7 +720,7 @@ class RecordRoundTripTests {
     fun otherStorageTypeInAColumnThrows() {
         // A text column turns a number into text, so only a BLOB is another storage type there.
         val text = setOf("Title", "Details")
-        for (column in otherColumns) {
+        for (column in otherColumns - castColumns) {
             val values = if (column in text) listOf("x'01'") else listOf("'nine'", "1.5", "x'01'")
             for (value in values) {
                 withCopy(LONG_UPGRADED) { db, _ ->
@@ -738,7 +761,7 @@ class RecordRoundTripTests {
 
     @Test
     fun decodingErrorsHoldNoStoredValue() {
-        for (column in listOf("NotifyHour", "CreatedAt")) {
+        for (column in listOf("NotifyDayOfWeek", "CreatedAt")) {
             withCopy(LONG_UPGRADED) { db, _ ->
                 db.execSQL("UPDATE $TABLE SET $column = 'secret 7777'")
                 val trace = decodingError(db).stackTraceToString()

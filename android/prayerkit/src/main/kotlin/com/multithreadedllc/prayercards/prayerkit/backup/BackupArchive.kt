@@ -1,5 +1,17 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabaseError
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
+import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
+import com.multithreadedllc.prayercards.prayerkit.data.UserColorRecord
+import com.multithreadedllc.prayercards.prayerkit.data.sqliteResultCode
 import com.multithreadedllc.prayercards.prayerkit.sharing.Gzip
 import com.multithreadedllc.prayercards.prayerkit.sharing.GzipError
 import java.io.ByteArrayOutputStream
@@ -20,6 +32,8 @@ sealed class BackupArchiveError(message: String) : Exception(message) {
 
 class BackupInspection(val confidentialPayload: ByteArray?)
 
+data class BackupPrepareResult(val copyURL: File, val protectedCardsLeftOut: Boolean)
+
 /**
  * The `.pcrd` backup container, a ZIP archive shared with the MAUI and iOS apps. Every function
  * blocks, so call it off the main thread.
@@ -28,6 +42,9 @@ object BackupArchive {
     const val databaseEntry = "prayer_app.db"
     const val confidentialEntry = "confidential.enc"
     const val maxEntryBytes = 256 * 1024 * 1024
+
+    private const val RESTORE_NAME = "prayer_app_restore.db"
+    private const val SQLITE_FULL = 13
 
     /** Matches the MAUI name, `DateTime.Now.ToString("yyyy-MM-dd")`. */
     // `LocalDate.toString` is ISO-8601 whatever the default locale is.
@@ -79,6 +96,111 @@ object BackupArchive {
         val parsed = entries(archiveFile)
         if (databaseEntry !in parsed) throw BackupArchiveError.InvalidBackup()
         return BackupInspection(parsed[confidentialEntry])
+    }
+
+    /**
+     * Builds a checked and upgraded copy of the backup beside [databaseURL], which is only ever
+     * measured. On a throw the copy is removed.
+     */
+    fun prepare(
+        archiveURL: File,
+        databaseURL: File,
+        confidential: ConfidentialExportPayload? = null,
+        availableBytes: Long,
+        upkeep: (PrayerDatabase) -> Unit = ::prepareUpkeep,
+    ): BackupPrepareResult {
+        val copyURL = databaseURL.resolveSibling(RESTORE_NAME)
+        // Before the write: SQLite would replay a leftover journal into the new copy.
+        removeDatabaseFiles(copyURL)
+        val bytes = entries(archiveURL)[databaseEntry] ?: throw BackupArchiveError.InvalidBackup()
+
+        // The copy and the current data exist together during the swap. A missing file counts 0.
+        if (availableBytes < bytes.size + databaseURL.length()) throw BackupArchiveError.InsufficientStorage()
+
+        var copy: PrayerDatabase? = null
+        try {
+            copyURL.writeBytes(bytes)
+            val database = PrayerDatabase(copyURL.path).also { copy = it }
+            check(database)
+            upkeep(database)
+            readEveryRow(database)
+            val leftOut = !add(confidential, database)
+            foldLog(database)
+            database.close()
+            // The swap moves the main file alone.
+            if (File(copyURL.path + "-wal").length() > 0) throw BackupArchiveError.InvalidBackup()
+            for (suffix in listOf("-wal", "-shm")) File(copyURL.path + suffix).delete()
+            return BackupPrepareResult(copyURL, leftOut)
+        } catch (error: Throwable) {
+            runCatching { copy?.close() }.onFailure(error::addSuppressed)
+            removeDatabaseFiles(copyURL)
+            throw prepareError(error)
+        }
+    }
+
+    /** What launch runs on the database, except that a step which ran out of storage throws. */
+    internal fun prepareUpkeep(database: PrayerDatabase) {
+        var fullStorage: Exception? = null
+        SchemaUpkeep.runAtLaunch(
+            database,
+            failed = { if (fullStorage == null && isFullStorage(it)) fullStorage = it },
+            beforeSeeds = { fullStorage?.let { throw it } },
+        )
+    }
+
+    /** Runs before upkeep, which would create a missing table and hide that the data is gone. */
+    private fun check(database: PrayerDatabase) = database.read { db ->
+        fun texts(sql: String) = db.prepare(sql).use { row -> buildList { while (row.step()) add(row.getText(0)) } }
+
+        val sound = texts("PRAGMA integrity_check") == listOf("ok")
+        val tables = texts("SELECT name FROM sqlite_master WHERE type = 'table'")
+        val required = listOf(PrayerCardRecord.databaseTableName, PrayerRequestRecord.databaseTableName)
+        if (!sound || !required.all { name -> tables.any { it.equals(name, ignoreCase = true) } }) {
+            throw BackupArchiveError.InvalidBackup()
+        }
+    }
+
+    private fun readEveryRow(database: PrayerDatabase) = database.read { db ->
+        listOf(
+            PrayerCardRecord, PrayerRequestRecord, PrayerTagRecord, PrayerCardTagRecord,
+            PrayerInteractionRecord, UserColorRecord, CardBoxRecord,
+        ).forEach { it.fetchAll(db) }
+    }
+
+    /** False when the protected cards could not be added. */
+    private fun add(confidential: ConfidentialExportPayload?, database: PrayerDatabase): Boolean {
+        if (confidential == null) return true
+        return try {
+            ConfidentialBackupImporter.insert(confidential, database)
+            true
+        } catch (error: Exception) {
+            if (isFullStorage(error)) throw error
+            false
+        }
+    }
+
+    // A write-ahead-log backup keeps its journal mode, so its log is folded into the main file.
+    // `read`, because a checkpoint cannot run inside a transaction.
+    private fun foldLog(database: PrayerDatabase) = database.read { db ->
+        db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").use { row ->
+            // The first column is not 0 when the checkpoint could not finish.
+            if (!row.step() || row.getLong(0) != 0L) throw BackupArchiveError.InvalidBackup()
+        }
+    }
+
+    private fun isFullStorage(error: Throwable): Boolean =
+        sqliteResultCode(error) == SQLITE_FULL ||
+            (error is IOException && error.message?.contains("No space left on device") == true)
+
+    private fun prepareError(error: Throwable): Throwable = when {
+        isFullStorage(error) -> BackupArchiveError.InsufficientStorage()
+        sqliteResultCode(error) != null || error is RecordDecodingError ||
+            error is PrayerDatabaseError.NotADatabase -> BackupArchiveError.InvalidBackup()
+        else -> error
+    }
+
+    private fun removeDatabaseFiles(file: File) {
+        for (suffix in listOf("", "-journal", "-wal", "-shm")) File(file.path + suffix).delete()
     }
 
     internal fun entries(archiveFile: File): Map<String, ByteArray> =

@@ -1,6 +1,19 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
+import com.multithreadedllc.prayercards.prayerkit.data.legacySchema
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -13,7 +26,9 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -55,6 +70,75 @@ private fun assertInvalid(
     assertThrows(message, BackupArchiveError.InvalidBackup::class.java) {
         BackupArchive.entries(data, maxEntryBytes)
     }
+}
+
+private val copyNames = listOf("", "-journal", "-wal", "-shm").map { "prayer_app_restore.db$it" }
+private const val ORIGINAL_TITLE = "Original card"
+private val keptBackup = "kept".encodeToByteArray()
+private val sevenTables = listOf(
+    "PrayerCard", "PrayerRequest", "PrayerTag", "PrayerCardTag", "PrayerInteraction", "UserColor", "CardBox",
+)
+
+private class ForcedFailure : Exception()
+
+private fun protectedPayload(prayerId: Long = 900, title: String = "Protected card"): ConfidentialExportPayload {
+    val ticks = 638_000_000_000_000_000
+    return ConfidentialExportPayload(
+        cards = listOf(
+            PrayerCardRecord(
+                id = 900, title = title, canNotify = false, prayerFrequency = PrayerFrequency.Daily,
+                isAnswered = false, isFavorite = false, isSystem = false, isImported = false,
+                protectionMode = CardProtectionMode.LockedVisible, boxId = 0, preArchiveBoxId = null,
+                systemKey = null, createdAtTicks = ticks, updatedAtTicks = ticks,
+            ),
+        ),
+        prayers = listOf(
+            PrayerRequestRecord(
+                id = prayerId, prayerCardId = 900, title = "Protected prayer", details = null, canNotify = false,
+                prayerFrequency = PrayerFrequency.Daily, isAnswered = false, answeredAtTicks = null,
+                notifyHour = 9, notifyMinute = 0, notifyDayOfWeek = -1, notifyDayOfMonth = -1,
+                notifyDateTicks = null, isImported = false, createdAtTicks = ticks, updatedAtTicks = ticks,
+            ),
+        ),
+        interactions = listOf(
+            PrayerInteractionRecord(
+                id = 900, prayerId = prayerId, interactionType = "Prayed", interactionAtTicks = ticks,
+                createdAtTicks = ticks, updatedAtTicks = ticks,
+            ),
+        ),
+        tagJunctions = listOf(
+            PrayerCardTagRecord(
+                id = 900, prayerCardId = 0, prayerTagId = 1, prayerRequestId = prayerId, createdAtTicks = ticks,
+            ),
+        ),
+    )
+}
+
+private fun execute(file: File, vararg sql: String) {
+    BundledSQLiteDriver().open(file.path).use { db -> sql.forEach(db::execSQL) }
+}
+
+private fun <T> rows(file: File, sql: String, read: (SQLiteStatement) -> T): List<T> =
+    BundledSQLiteDriver().open(file.path).use { db ->
+        db.prepare(sql).use { row -> buildList { while (row.step()) add(read(row)) } }
+    }
+
+private fun texts(file: File, sql: String): List<String> = rows(file, sql) { it.getText(0) }
+
+private fun number(file: File, sql: String): Long = rows(file, sql) { it.getLong(0) }.single()
+
+private fun cardsAndPrayers(file: File): List<List<Pair<Long, String>>> =
+    listOf("PrayerCard", "PrayerRequest").map { table ->
+        rows(file, "SELECT Id, Title FROM $table ORDER BY Id") { it.getLong(0) to it.getText(1) }
+    }
+
+/** Stops the database from growing, so the next write that needs a new page fails with `SQLITE_FULL`. */
+private fun capPages(database: PrayerDatabase) = database.read { db ->
+    val pages = db.prepare("PRAGMA page_count").use {
+        it.step()
+        it.getLong(0)
+    }
+    db.execSQL("PRAGMA max_page_count = $pages")
 }
 
 class BackupArchiveTests {
@@ -513,6 +597,448 @@ class BackupArchiveTests {
             put16(commented, data.size - 2, length)
 
             assertArrayEquals("$length", sample, BackupArchive.entries(commented)["prayer_app.db"])
+        }
+    }
+
+    private fun prepare(
+        archive: File,
+        current: File,
+        confidential: ConfidentialExportPayload? = null,
+        availableBytes: Long = Long.MAX_VALUE,
+    ) = BackupArchive.prepare(archive, current, confidential, availableBytes)
+
+    private fun currentDatabase(directory: File = folder.root): File {
+        val current = contractDb("fresh-install.db").copyTo(File(directory, "prayer_app.db"))
+        execute(current, "UPDATE PrayerCard SET Title = '$ORIGINAL_TITLE'")
+        File(directory, "prayer_app_backup.tmp").writeBytes(keptBackup)
+        return current
+    }
+
+    /** A copy of the long-upgraded fixture, changed by [sql]. */
+    private fun source(vararg sql: String): File {
+        val source = contractDb("long-upgraded.db").copyTo(File.createTempFile("source", ".db", folder.root), true)
+        execute(source, *sql)
+        return source
+    }
+
+    private fun backup(database: ByteArray): File =
+        File.createTempFile("backup", ".pcrd", folder.root)
+            .apply { writeBytes(archiveOf("prayer_app.db" to database)) }
+
+    private fun backup(database: File): File = backup(database.readBytes())
+
+    private fun copyFiles(directory: File = folder.root): List<String> =
+        copyNames.filter { File(directory, it).exists() }
+
+    private fun expectUntouched(current: File, before: ByteArray) {
+        assertArrayEquals(before, current.readBytes())
+        assertEquals(listOf(ORIGINAL_TITLE), cardsAndPrayers(current)[0].map { it.second })
+        assertArrayEquals(keptBackup, File(current.parentFile, "prayer_app_backup.tmp").readBytes())
+    }
+
+    private inline fun <reified E : Throwable> expectFailure(
+        current: File,
+        message: String = "",
+        crossinline attempt: () -> Unit,
+    ): E {
+        val before = current.readBytes()
+        val error = assertThrows(message, E::class.java) { attempt() }
+        assertEquals(message, emptyList<String>(), copyFiles())
+        expectUntouched(current, before)
+        return error
+    }
+
+    private fun expectInvalid(current: File, archive: File, message: String = "") {
+        expectFailure<BackupArchiveError.InvalidBackup>(current, message) { prepare(archive, current) }
+    }
+
+    @Test
+    fun `Prepares a contract backup`() {
+        for (name in listOf("maui-made.pcrd", "native-made.pcrd", "long-upgraded.db")) {
+            val directory = folder.newFolder(name.replace('.', '-'))
+            val current = currentDatabase(directory)
+            val before = current.readBytes()
+            val archive = if (name.endsWith(".db")) {
+                File(directory, "made.pcrd").apply {
+                    writeBytes(archiveOf("prayer_app.db" to contractDb(name).readBytes()))
+                }
+            } else {
+                contractBackup(name).copyTo(File(directory, name))
+            }
+            val source = File(directory, "source.db")
+            source.writeBytes(BackupArchive.entries(archive).getValue("prayer_app.db"))
+
+            val result = prepare(archive, current)
+
+            assertEquals(name, File(directory, "prayer_app_restore.db"), result.copyURL)
+            assertFalse(name, result.protectedCardsLeftOut)
+            assertEquals(name, listOf("prayer_app_restore.db"), copyFiles(directory))
+            assertEquals(name, cardsAndPrayers(source), cardsAndPrayers(result.copyURL))
+            expectUntouched(current, before)
+        }
+    }
+
+    @Test
+    fun `Prepares a backup with no cards or prayers`() {
+        val current = currentDatabase()
+        val before = current.readBytes()
+        val empty = source(
+            "DELETE FROM PrayerCard",
+            "DELETE FROM PrayerRequest",
+            "DELETE FROM PrayerCardTag",
+            "DELETE FROM PrayerInteraction",
+        )
+
+        val result = prepare(backup(empty), current)
+
+        assertEquals(listOf(emptyList<Any>(), emptyList()), cardsAndPrayers(result.copyURL))
+        expectUntouched(current, before)
+    }
+
+    @Test
+    fun `Prepares an older backup`() {
+        val current = currentDatabase()
+        for (tableCount in listOf(2, legacySchema.size)) {
+            val older = File(folder.root, "older-$tableCount.db")
+            BundledSQLiteDriver().open(older.path).use { db ->
+                legacySchema.take(tableCount).forEach(db::execSQL)
+                db.execSQL(
+                    "INSERT INTO PrayerCard VALUES (1, 'Old card', 0, 1, 0, 638000000000000000, 638000000000000000)",
+                )
+                db.execSQL(
+                    "INSERT INTO PrayerRequest VALUES " +
+                        "(1, 1, 'Old prayer', NULL, 0, 1, 0, 638000000000000000, 638000000000000000)",
+                )
+            }
+
+            val result = prepare(backup(older), current)
+
+            assertEquals("$tableCount", cardsAndPrayers(older), cardsAndPrayers(result.copyURL))
+            val columns = texts(result.copyURL, "SELECT name FROM pragma_table_info('PrayerRequest')")
+            assertTrue("$tableCount", "NotifyDate" in columns)
+            val tables = texts(result.copyURL, "SELECT name FROM sqlite_master WHERE type = 'table'")
+            assertTrue("$tableCount", tables.containsAll(sevenTables))
+        }
+    }
+
+    @Test
+    fun `Adds protected cards to the copy`() {
+        val current = currentDatabase()
+        val before = current.readBytes()
+        val payload = protectedPayload()
+
+        val result = prepare(backup(source()), current, payload)
+
+        assertFalse(result.protectedCardsLeftOut)
+        PrayerDatabase(result.copyURL.path).use { copy ->
+            copy.read { db ->
+                assertEquals(payload.cards.single(), PrayerCardRecord.fetch(db, 900))
+                assertEquals(payload.prayers.single(), PrayerRequestRecord.fetch(db, 900))
+                assertEquals(payload.interactions.single(), PrayerInteractionRecord.fetch(db, 900))
+                assertEquals(payload.tagJunctions.single(), PrayerCardTagRecord.fetch(db, 900))
+            }
+        }
+        expectUntouched(current, before)
+    }
+
+    @Test
+    fun `Leaves protected cards out when they cannot be added`() {
+        val current = currentDatabase()
+        val before = current.readBytes()
+        val source = source()
+
+        // Prayer 1 is already in the backup, so the insert fails after card 900 went in.
+        val result = prepare(backup(source), current, protectedPayload(prayerId = 1))
+
+        assertTrue(result.protectedCardsLeftOut)
+        assertEquals(cardsAndPrayers(source), cardsAndPrayers(result.copyURL))
+        assertEquals(listOf("prayer_app_restore.db"), copyFiles())
+        expectUntouched(current, before)
+    }
+
+    @Test
+    fun `Refuses an archive that holds no database`() {
+        val current = currentDatabase()
+        val contents = listOf(
+            "not a zip at all, just text".encodeToByteArray(),
+            archiveOf("confidential.enc" to byteArrayOf(1, 2, 3)),
+            archiveOf("prayer_app.db" to "not a database".encodeToByteArray()),
+            archiveOf("prayer_app.db" to ByteArray(8192) { 7 }),
+        )
+        contents.forEachIndexed { index, bytes ->
+            expectInvalid(current, written("bad-$index.pcrd", bytes), "$index")
+        }
+    }
+
+    @Test
+    fun `Refuses a damaged card page`() {
+        val current = currentDatabase()
+        val source = source()
+        val pageSize = number(source, "PRAGMA page_size").toInt()
+        val rootPage = number(source, "SELECT rootpage FROM sqlite_master WHERE name = 'PrayerCard'").toInt()
+        val bytes = source.readBytes()
+        bytes.fill(0xAB.toByte(), (rootPage - 1) * pageSize, rootPage * pageSize)
+
+        expectInvalid(current, backup(bytes))
+    }
+
+    @Test
+    fun `Refuses a zero-byte database`() {
+        expectInvalid(currentDatabase(), backup(ByteArray(0)))
+    }
+
+    @Test
+    fun `Refuses a database without a required table`() {
+        val current = currentDatabase()
+        for (sql in listOf(
+            "ALTER TABLE PrayerCard RENAME TO OtherCard",
+            "ALTER TABLE PrayerRequest RENAME TO OtherRequest",
+        )) {
+            expectInvalid(current, backup(source(sql)), sql)
+        }
+    }
+
+    @Test
+    fun `Refuses a row that its record cannot read`() {
+        val current = currentDatabase()
+        for (sql in listOf(
+            "UPDATE PrayerCard SET Title = NULL",
+            "UPDATE PrayerCard SET PrayerFrequency = 99",
+            "ALTER TABLE PrayerCard RENAME COLUMN CreatedAt TO Created",
+            "UPDATE PrayerRequest SET CreatedAt = 'never'",
+            "UPDATE PrayerTag SET Name = NULL",
+            "UPDATE PrayerCardTag SET CreatedAt = NULL",
+            "UPDATE PrayerInteraction SET InteractionAt = NULL",
+            "UPDATE UserColor SET HexValue = NULL",
+            "UPDATE CardBox SET CardProtectionMode = 9",
+        )) {
+            expectInvalid(current, backup(source(sql)), sql)
+        }
+    }
+
+    @Test
+    fun `Requires room for the copy and the current database`() {
+        val current = currentDatabase()
+        val source = source()
+        val archive = backup(source)
+        val required = source.length() + current.length()
+
+        expectFailure<BackupArchiveError.InsufficientStorage>(current) {
+            prepare(archive, current, availableBytes = required - 1)
+        }
+        prepare(archive, current, availableBytes = required)
+    }
+
+    @Test
+    fun `Full storage in a logged upkeep step is insufficient storage`() {
+        val current = currentDatabase()
+        // Upkeep has to create this index again, which needs a new page.
+        val unindexed = source("DROP INDEX PrayerCardTag_PrayerRequestId", "VACUUM")
+        val archive = backup(unindexed)
+
+        expectFailure<BackupArchiveError.InsufficientStorage>(current) {
+            BackupArchive.prepare(archive, current, availableBytes = Long.MAX_VALUE) {
+                capPages(it)
+                BackupArchive.prepareUpkeep(it)
+            }
+        }
+
+        // Launch calls `run` without `failed`, and keeps logging and continuing.
+        PrayerDatabase(unindexed.path).use { database ->
+            capPages(database)
+            val logged = mutableListOf<String>()
+            SchemaUpkeep.run(database, log = { logged += it })
+            assertEquals(1, logged.size)
+            assertTrue(logged.single(), logged.single().startsWith("PrayerCardTag_PrayerRequestId:"))
+        }
+    }
+
+    @Test
+    fun `Full storage while adding protected cards is insufficient storage`() {
+        val current = currentDatabase()
+        val archive = backup(source())
+
+        expectFailure<BackupArchiveError.InsufficientStorage>(current) {
+            BackupArchive.prepare(
+                archive, current, protectedPayload(title = "x".repeat(100_000)), Long.MAX_VALUE,
+            ) {
+                BackupArchive.prepareUpkeep(it)
+                capPages(it)
+            }
+        }
+    }
+
+    @Test
+    fun `A full storage error is insufficient storage`() {
+        val current = currentDatabase()
+        val archive = backup(source())
+        for (failure in listOf(
+            RuntimeException("Error code: 13, message: database or disk is full"),
+            IOException("write failed: ENOSPC (No space left on device)"),
+        )) {
+            expectFailure<BackupArchiveError.InsufficientStorage>(current, failure.message!!) {
+                BackupArchive.prepare(archive, current, availableBytes = Long.MAX_VALUE) { throw failure }
+            }
+        }
+    }
+
+    @Test
+    fun `Rethrows other errors and removes only the copy`() {
+        val current = currentDatabase()
+        val before = current.readBytes()
+        val archive = backup(source())
+        val others = names(folder.root)
+
+        for (failure in listOf(ForcedFailure(), IOException("Permission denied"), AssertionError("forced"))) {
+            for (name in copyNames) written(name, "stale".encodeToByteArray())
+
+            val thrown = assertThrows(failure.javaClass) {
+                BackupArchive.prepare(archive, current, availableBytes = Long.MAX_VALUE) { throw failure }
+            }
+
+            assertSame(failure, thrown)
+            assertEquals(others, names(folder.root))
+            expectUntouched(current, before)
+        }
+    }
+
+    @Test
+    fun `Replaces files left by an earlier run`() {
+        val current = currentDatabase()
+        val source = source()
+        val archive = backup(source)
+        for (name in copyNames) written(name, "stale".encodeToByteArray())
+        var duringUpkeep = emptyList<String>()
+
+        val result = BackupArchive.prepare(archive, current, availableBytes = Long.MAX_VALUE) {
+            duringUpkeep = copyFiles()
+        }
+
+        assertEquals(listOf("prayer_app_restore.db"), duringUpkeep)
+        assertEquals(listOf("prayer_app_restore.db"), copyFiles())
+        assertEquals(cardsAndPrayers(source), cardsAndPrayers(result.copyURL))
+    }
+
+    @Test
+    fun `Closes a write-ahead-log backup without sidecars`() {
+        val current = currentDatabase()
+        val source = source("PRAGMA journal_mode = WAL", "PRAGMA user_version = 7")
+        val expected = cardsAndPrayers(source)
+
+        val result = prepare(backup(source), current, protectedPayload())
+
+        assertEquals(listOf("prayer_app_restore.db"), copyFiles())
+        // The main file alone, so that no row can come from a log.
+        val alone = result.copyURL.copyTo(File(folder.newFolder("alone"), "copy.db"))
+        val rows = cardsAndPrayers(alone)
+        assertEquals(expected[0] + (900L to "Protected card"), rows[0])
+        assertEquals(expected[1] + (900L to "Protected prayer"), rows[1])
+        assertEquals(listOf("wal"), texts(alone, "PRAGMA journal_mode"))
+        assertEquals(7L, number(alone, "PRAGMA user_version"))
+    }
+
+    @Test
+    fun aCheckpointThatAnswersBusyIsAnInvalidBackup() {
+        val current = currentDatabase()
+        val archive = backup(source("PRAGMA journal_mode = WAL"))
+        var reader: SQLiteConnection? = null
+        try {
+            expectFailure<BackupArchiveError.InvalidBackup>(current) {
+                BackupArchive.prepare(archive, current, protectedPayload(), Long.MAX_VALUE) {
+                    BackupArchive.prepareUpkeep(it)
+                    // Its snapshot is older than the protected cards, so the log cannot be folded.
+                    reader = BundledSQLiteDriver().open(File(folder.root, "prayer_app_restore.db").path).apply {
+                        execSQL("BEGIN")
+                        prepare("SELECT * FROM PrayerCard").use { row -> row.step() }
+                    }
+                }
+            }
+        } finally {
+            reader?.close()
+        }
+    }
+
+    @Test
+    fun aLogThatAnotherConnectionKeepsOpenIsRemovedOnceItIsEmpty() {
+        val current = currentDatabase()
+        val archive = backup(source("PRAGMA journal_mode = WAL"))
+        var other: SQLiteConnection? = null
+        try {
+            BackupArchive.prepare(archive, current, availableBytes = Long.MAX_VALUE) {
+                BackupArchive.prepareUpkeep(it)
+                other = BundledSQLiteDriver().open(File(folder.root, "prayer_app_restore.db").path).apply {
+                    prepare("SELECT * FROM PrayerCard").use { row -> row.step() }
+                }
+            }
+
+            assertEquals(listOf("prayer_app_restore.db"), copyFiles())
+        } finally {
+            other?.close()
+        }
+    }
+
+    @Test
+    fun `Text in a notify hour only fails the date backfill`() {
+        val current = currentDatabase()
+        val archive = backup(
+            source("UPDATE PrayerRequest SET NotifyHour = 'noon', NotifyDate = NULL, PrayerFrequency = 0"),
+        )
+
+        val result = prepare(archive, current)
+
+        PrayerDatabase(result.copyURL.path).use { copy ->
+            val prayers = copy.read { PrayerRequestRecord.fetchAll(it) }
+            assertEquals(setOf<Long?>(0L), prayers.map { it.notifyHour }.toSet())
+            assertEquals(setOf<Long?>(null), prayers.map { it.notifyDateTicks }.toSet())
+        }
+    }
+
+    @Test
+    fun `Out-of-range reminder times in a backup fall back to nine o'clock`() {
+        val current = currentDatabase()
+        // Created at 08:00, so only an hour of nine keeps the reminder on the same day.
+        val archive = backup(
+            source(
+                "UPDATE PrayerRequest SET NotifyHour = ${Long.MAX_VALUE}, NotifyMinute = ${Long.MAX_VALUE}, " +
+                    "NotifyDate = NULL, PrayerFrequency = 0, CreatedAt = 637999488000000000",
+            ),
+        )
+
+        val result = prepare(archive, current)
+
+        val dates = PrayerDatabase(result.copyURL.path).use { copy ->
+            copy.read { PrayerRequestRecord.fetchAll(it) }.map { it.notifyDateTicks }.toSet()
+        }
+        assertEquals(setOf<Long?>(637_999_200_000_000_000), dates)
+    }
+
+    @Test
+    fun `Prepares when there is no current database`() {
+        val source = source()
+        val current = File(folder.root, "prayer_app.db")
+
+        val result = prepare(backup(source), current, availableBytes = source.length())
+
+        assertEquals(cardsAndPrayers(source), cardsAndPrayers(result.copyURL))
+        assertFalse(current.exists())
+        assertFalse(File(folder.root, "prayer_app_backup.tmp").exists())
+    }
+
+    @Test
+    fun decodeReturnsTheContractPayload() {
+        val blob = contractBackup("native/confidential.enc").readBytes()
+
+        val payload = ConfidentialBackupImporter.decode(blob, contractBackup("passphrase.txt").readText().trim())
+
+        assertEquals(ConfidentialExportPayload.fromJSON(contractBackup("payload.json").readText()), payload)
+    }
+
+    @Test
+    fun decodeRefusesAWrongPassphrase() {
+        val blob = contractBackup("native/confidential.enc").readBytes()
+
+        assertThrows(ConfidentialBackupError.AuthenticationFailed::class.java) {
+            ConfidentialBackupImporter.decode(blob, "not the passphrase")
         }
     }
 

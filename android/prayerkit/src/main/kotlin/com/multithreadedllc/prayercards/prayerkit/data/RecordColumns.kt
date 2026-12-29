@@ -57,6 +57,12 @@ internal fun SQLiteStatement.long(column: String, table: String): Long? = value(
 internal fun SQLiteStatement.requiredLong(column: String, table: String): Long =
     long(column, table) ?: throw RecordDecodingError.InvalidValue(table, column)
 
+// GRDB reads another storage type as the integer SQLite casts it to, which `getLong` does too.
+internal fun SQLiteStatement.castLong(column: String, table: String): Long? {
+    val index = indexOfColumn(column) ?: throw RecordDecodingError.InvalidValue(table, column)
+    return if (isNull(index)) null else getLong(index)
+}
+
 internal fun SQLiteStatement.text(column: String, table: String): String? = value(column, table)
 
 internal fun SQLiteStatement.requiredText(column: String, table: String): String =
