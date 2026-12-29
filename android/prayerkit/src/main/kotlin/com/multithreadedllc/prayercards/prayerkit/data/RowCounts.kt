@@ -9,7 +9,7 @@ fun PrayerDatabase.rowCounts(): RowCounts = read { connection ->
     }
     RowCounts(
         cards = count("PrayerCard"),
-        prayers = count("PrayerRequest"),
+        prayers = count(PrayerRequestRecord.databaseTableName),
         tags = count("PrayerTag"),
         collections = count("CardBox"),
     )
