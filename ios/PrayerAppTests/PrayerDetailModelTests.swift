@@ -38,6 +38,39 @@ private func withModel(
     try await body(model, database, id, reconciler)
 }
 
+/// The summaries of reminders set for 9:00, worded for one locale.
+@MainActor
+private struct ReminderWording {
+    let locale: Locale
+    let calendar: Calendar
+    let march5: Date
+    let time: String
+
+    init(_ identifier: String) {
+        let locale = Locale(identifier: identifier)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        let march5 = calendar.date(from: DateComponents(year: 2027, month: 3, day: 5)) ?? .now
+        time = (calendar.date(bySettingHour: 9, minute: 0, second: 0, of: march5) ?? march5)
+            .formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        self.locale = locale
+        self.calendar = calendar
+        self.march5 = march5
+    }
+
+    func summary(
+        _ frequency: PrayerFrequency, canNotify: Bool = true, dayOfWeek: Int? = nil, dayOfMonth: Int? = nil,
+        dateTicks: Int64? = nil
+    ) -> String {
+        let record = PrayerRequestRecord(
+            id: 1, prayerCardId: 1, title: "t", details: nil, canNotify: canNotify, prayerFrequency: frequency,
+            isAnswered: false, answeredAtTicks: nil, notifyHour: 9, notifyMinute: 0,
+            notifyDayOfWeek: dayOfWeek, notifyDayOfMonth: dayOfMonth, notifyDateTicks: dateTicks,
+            isImported: nil, createdAtTicks: 0, updatedAtTicks: 0)
+        return PrayerDetailModel.reminderSummary(record, calendar: calendar, locale: locale)
+    }
+}
+
 @MainActor
 @Suite struct PrayerDetailModelTests {
     @Test func reloadAfterRelockHidesProtectedPrayer() async throws {
@@ -122,37 +155,28 @@ private func withModel(
 
     @Test(arguments: [("en_US", "Mar 5", "Mar 5, 2027"), ("en_GB", "5 Mar", "5 Mar 2027")])
     func reminderSummaryWordings(identifier: String, monthDay: String, fullDate: String) {
-        let locale = Locale(identifier: identifier)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = locale
-        let march5 = calendar.date(from: DateComponents(year: 2027, month: 3, day: 5)) ?? .now
-        let expectedTime = (calendar.date(bySettingHour: 9, minute: 0, second: 0, of: march5) ?? march5)
-            .formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        let wording = ReminderWording(identifier)
+        let time = wording.time
+        let march5 = wording.march5.ticks
 
-        func summary(
-            _ frequency: PrayerFrequency, canNotify: Bool = true, dayOfWeek: Int? = nil, dayOfMonth: Int? = nil,
-            dateTicks: Int64? = nil
-        ) -> String {
-            let record = PrayerRequestRecord(
-                id: 1, prayerCardId: 1, title: "t", details: nil, canNotify: canNotify, prayerFrequency: frequency,
-                isAnswered: false, answeredAtTicks: nil, notifyHour: 9, notifyMinute: 0,
-                notifyDayOfWeek: dayOfWeek, notifyDayOfMonth: dayOfMonth, notifyDateTicks: dateTicks,
-                isImported: nil, createdAtTicks: 0, updatedAtTicks: 0)
-            return PrayerDetailModel.reminderSummary(record, calendar: calendar, locale: locale)
-        }
+        #expect(wording.summary(.weekly, canNotify: false) == "Off")
+        #expect(wording.summary(.weekly, dayOfWeek: 0) == "Weekly on Sunday at \(time)")
+        #expect(wording.summary(.daily) == "Daily at \(time)")
+        #expect(wording.summary(.monthly, dayOfMonth: 3) == "Monthly on the 3rd at \(time)")
+        #expect(wording.summary(.yearly, dateTicks: march5) == "Yearly on \(monthDay) at \(time)")
+        #expect(wording.summary(.oneTime, dateTicks: march5) == "Once on \(fullDate) at \(time)")
+    }
 
-        #expect(summary(.weekly, canNotify: false) == "Off")
-        #expect(summary(.weekly, dayOfWeek: 0) == "Weekly on Sunday at \(expectedTime)")
-        #expect(summary(.daily) == "Daily at \(expectedTime)")
-        #expect(summary(.monthly, dayOfMonth: 3) == "Monthly on the 3rd at \(expectedTime)")
-        #expect(summary(.yearly, dateTicks: march5.ticks) == "Yearly on \(monthDay) at \(expectedTime)")
-        #expect(summary(.oneTime, dateTicks: march5.ticks) == "Once on \(fullDate) at \(expectedTime)")
-        for weekday in [nil, -1, 7] {
-            #expect(summary(.weekly, dayOfWeek: weekday) == "Weekly at \(expectedTime)")
-        }
-        for day in [nil, -1, 0, 32] {
-            #expect(summary(.monthly, dayOfMonth: day) == "Monthly at \(expectedTime)")
-        }
+    @Test(arguments: ["en_US", "en_GB"], [nil, -1, 7] as [Int?])
+    func `A weekly reminder without a real weekday names only its time`(identifier: String, weekday: Int?) {
+        let wording = ReminderWording(identifier)
+        #expect(wording.summary(.weekly, dayOfWeek: weekday) == "Weekly at \(wording.time)")
+    }
+
+    @Test(arguments: ["en_US", "en_GB"], [nil, -1, 0, 32] as [Int?])
+    func `A monthly reminder without a real day names only its time`(identifier: String, day: Int?) {
+        let wording = ReminderWording(identifier)
+        #expect(wording.summary(.monthly, dayOfMonth: day) == "Monthly at \(wording.time)")
     }
 
     @Test func deleteRemovesPrayer() async throws {

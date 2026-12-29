@@ -88,6 +88,17 @@ import Testing
         #expect(!preferences.onboardingComplete)
     }
 
+    @Test(arguments: [true, false], [true, false])
+    func replayShowsWelcomeAndTips(openedLink: Bool, tourWasComplete: Bool) {
+        let coordinator = make(complete: tourWasComplete)
+        if openedLink { coordinator.markDeepLinkSession() }
+        coordinator.replay()
+        #expect(coordinator.showsWelcome)
+        coordinator.getStarted()
+        coordinator.syncTips()
+        #expect(AddCardTip.isActive)
+    }
+
     @Test func deepLinkSessionWritesNothing() {
         let coordinator = make()
         coordinator.markDeepLinkSession()

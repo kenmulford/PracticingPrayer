@@ -44,6 +44,8 @@ nonisolated struct CardsSplit: Equatable, Sendable {
     var leadingWidth: CGFloat?
     /// What each column adds to the system's 16 pt margin beside the fold.
     var foldMargin: CGFloat = 0
+    /// What the leading column takes back from its navigation controller.
+    var barRoom: CGFloat = 0
     /// A half folded Duo held tall shows its two sides in place of a split view.
     var isAboveAndBelow = false
 
@@ -56,7 +58,9 @@ nonisolated struct CardsSplit: Equatable, Sendable {
         guard horizontalSizeClass == .regular else { return CardsSplit() }
         guard let fold else { return CardsSplit(hasTwoColumns: false) }
         guard fold.runsTopToBottom else { return CardsSplit(leadingWidth: 280) }
-        return CardsSplit(leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin)
+        return CardsSplit(
+            leadingWidth: fold.leadingColumnWidth, foldMargin: fold.splitColumnMargin,
+            barRoom: FoldLayout.barRoom(horizontalSizeClass: horizontalSizeClass, fold: fold))
     }
 }
 
@@ -112,6 +116,7 @@ struct CardsView: View {
     @State private var isOpenedFromResults = false
     @State private var isSelecting = false
     @State private var selectedIds: Set<Int64> = []
+    @State private var selectionOrder: [Int64] = []
     @State private var newCard: NewCard?
     @State private var load: Result<CardList, any Error>?
     @State private var tags: [PrayerTagRecord] = []
@@ -250,6 +255,7 @@ struct CardsView: View {
             if collectionSelection == nil {
                 isSelecting = false
                 selectedIds = []
+                selectionOrder = []
             }
         }
         .onChange(of: isSessionUnlocked) {
@@ -311,7 +317,7 @@ struct CardsView: View {
     private func twoColumns(_ split: CardsSplit) -> some View {
         NavigationSplitView(columnVisibility: .constant(.doubleColumn), preferredCompactColumn: $compactColumn) {
             sidebarColumn
-                .foldMargin(.trailing, split.foldMargin)
+                .leadingFoldColumn(margin: split.foldMargin, barRoom: split.barRoom)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(
                     min: split.leadingWidth, ideal: split.leadingWidth ?? UISplitViewController.automaticDimension,
@@ -609,9 +615,9 @@ struct CardsView: View {
             if let id = collectionSelection {
                 CollectionCardsView(
                     boxId: id, selection: cardSelection, isSelecting: $isSelecting,
-                    selectedIds: $selectedIds, revision: listRevision, onTap: { place.personTapped() },
-                    addCard: { addCard(toBox: id) }, onChange: reload, onRemoved: deselect,
-                    onEdit: editCollection, onDelete: deleteCollection,
+                    selectedIds: $selectedIds, selectionOrder: $selectionOrder, revision: listRevision,
+                    onTap: { place.personTapped() }, addCard: { addCard(toBox: id) }, onChange: reload,
+                    onRemoved: deselect, onMerged: showMerged, onEdit: editCollection, onDelete: deleteCollection,
                     // Three columns are built only for a regular width with no fold.
                     hasLargeTitle: split?.hasTwoColumns == false)
             } else {
@@ -754,6 +760,29 @@ struct CardsView: View {
         place.personTapped()
         selection = nil
         path = []
+    }
+
+    // An original left open beside the list or below the fold gives its place to the card it went into.
+    private func showMerged(_ originals: Set<Int64>, into cardId: Int64) {
+        guard
+            let next = Self.selectionAfterMerge(
+                selection, originals: originals, into: cardId, isSessionUnlocked: isSessionUnlocked,
+                content: ProtectedContent(services))
+        else { return }
+        place.personTapped()
+        path = []
+        selection = next
+    }
+
+    /// The outer nil leaves the open page alone, and an inner nil closes it and opens nothing.
+    static func selectionAfterMerge(
+        _ selection: CardsRoute?, originals: Set<Int64>, into cardId: Int64, isSessionUnlocked: Bool,
+        content: ProtectedContent
+    ) -> CardsRoute?? {
+        guard case .card(let open) = selection, originals.contains(open) else { return nil }
+        // While cards are locked a protected card stays shut until the person asks for it and passes the owner check.
+        let staysShut = !isSessionUnlocked && content.hidesCard(cardId)
+        return .some(staysShut ? nil : .card(id: cardId))
     }
 
     // A delete can take the open card with it, and a pushed prayer page with that card.

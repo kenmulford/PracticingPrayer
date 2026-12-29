@@ -139,6 +139,13 @@ public extension PrayerDatabase {
 }
 
 public extension PrayerDatabase {
+    /// The card under its real name, protected or not, or nil when `cardList` holds no such card. A caller that
+    /// shows it has to know the session is unlocked.
+    func storedCard(id: Int64) throws -> PrayerCardRecord? {
+        try cardList(isSessionUnlocked: true).sections.lazy
+            .compactMap { $0.cards.first { $0.card.id == id }?.card }.first
+    }
+
     /// The mode that governs one card (its own, else its collection's), or nil when the card is gone.
     func effectiveProtectionMode(ofCard id: Int64) throws -> CardProtectionMode? {
         try dbQueue.read { db in

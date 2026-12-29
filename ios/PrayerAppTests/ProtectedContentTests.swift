@@ -54,6 +54,23 @@ private func withContent(_ body: (ProtectedContent, PrayerDatabase, Seeded) thro
             #expect(!content.hidesPrayer(seeded.prayer))
             #expect(content.hidesPrayer(seeded.lockedPrayer))
             #expect(content.hidesPrayer(987_654))
+            #expect(!content.hidesAnyPrayer([seeded.prayer]))
+            #expect(content.hidesAnyPrayer([seeded.prayer, seeded.lockedPrayer]))
+        }
+    }
+
+    @Test func `A lock leaves an archived prayer open unless it is protected`() throws {
+        try withContent { content, database, seeded in
+            try database.dbQueue.write { db in
+                try db.execute(
+                    sql: "UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = ?",
+                    arguments: [seeded.card])
+            }
+            #expect(!content.hidesPrayer(seeded.prayer))
+            try database.dbQueue.write { db in
+                try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = ?", arguments: [seeded.card])
+            }
+            #expect(content.hidesPrayer(seeded.prayer))
         }
     }
 
@@ -70,6 +87,8 @@ private func withContent(_ body: (ProtectedContent, PrayerDatabase, Seeded) thro
             try database.close()
             #expect(content.hidesCard(seeded.card))
             #expect(content.hidesPrayer(seeded.prayer))
+            #expect(content.hidesAnyPrayer([seeded.prayer]))
+            #expect(throws: (any Error).self) { try content.readHidesCard(seeded.card) }
             #expect(content.hidesCollection(seeded.locked))
         }
     }

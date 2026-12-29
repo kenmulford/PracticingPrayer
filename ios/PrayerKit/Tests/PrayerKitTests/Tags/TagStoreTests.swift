@@ -115,15 +115,36 @@ private func allTags(_ database: PrayerDatabase) throws -> [PrayerTagRecord] {
             let summaries = try TagStore(database: database).tags(isSessionUnlocked: isSessionUnlocked)
             let counts = Dictionary(uniqueKeysWithValues: summaries.map { ($0.tag.id, $0.prayerCount) })
             let expected: [Int64: Int] = isSessionUnlocked
-                ? [1: 3, 2: 0, 3: 0, 4: 0, 5: 0, 6: 3]
-                : [1: 2, 2: 0, 3: 0, 4: 0, 5: 0, 6: 1]
+                ? [1: 2, 2: 0, 3: 0, 4: 0, 5: 0, 6: 3]
+                : [1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 1]
             #expect(counts == expected)
             let prayers = PrayerStore(database: database)
             for summary in summaries {
                 let listed = try prayers.prayers(
-                    segment: .active, tagIds: [summary.tag.id], isSessionUnlocked: isSessionUnlocked)
+                    segment: .active, tagIds: [summary.tag.id], isSessionUnlocked: isSessionUnlocked,
+                    includingArchivedCards: false)
                 #expect(summary.prayerCount == listed.count, "\(summary.tag.name)")
             }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A tag used only on an archived card shows 0 until the card is unarchived`(isSessionUnlocked: Bool) throws {
+        try withCopy("long-upgraded.db") { database in
+            try database.dbQueue.write { db in
+                try db.execute(sql: """
+                    INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt)
+                    VALUES (0, 1, 5, 638712864000000000)
+                    """)
+                try db.execute(sql: """
+                    UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2
+                    """)
+            }
+            let store = TagStore(database: database)
+            #expect(try store.tags(isSessionUnlocked: isSessionUnlocked).first { $0.tag.id == 1 }?.prayerCount == 0)
+
+            try database.dbQueue.write { try $0.execute(sql: "UPDATE PrayerCard SET BoxId = 0 WHERE Id = 2") }
+            #expect(try store.tags(isSessionUnlocked: isSessionUnlocked).first { $0.tag.id == 1 }?.prayerCount == 1)
         }
     }
 

@@ -202,6 +202,38 @@ final class CardDetailUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Archive Card?"].exists)
     }
 
+    func testArchivedCardsPrayerLeavesPrayersUntilUnarchived() throws {
+        let database = try prepareDatabase([
+            insertCard("DetailPutAway"),
+            insertRequest(for: "DetailPutAway", "DetailPutAway Prayer"),
+        ])
+        let app = launch(database: database, arguments: standardArguments())
+        open(app, card: "DetailPutAway")
+        openMore(app)
+        app.buttons["Archive"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["DetailPutAway"].waitForNonExistence(timeout: 10), "detail still shown")
+
+        app.openTab("Prayers")
+        let row = element(app, labelStartingWith: "DetailPutAway Prayer")
+        // A row that stays listed shows the list has loaded, so the missing row means something.
+        XCTAssertTrue(element(app, labelStartingWith: "Fixture Prayer 1").waitForExistence(timeout: 20), "list not loaded")
+        XCTAssertFalse(row.exists, "archived prayer still listed")
+
+        app.openTab("Cards")
+        open(app, card: "DetailPutAway", in: "Archived")
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "DetailPutAway Prayer")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "prayer line missing")
+        line.tap()
+        XCTAssertTrue(app.buttons["Mark Answered"].firstMatch.waitForExistence(timeout: 10), "prayer page missing")
+        app.buttons["BackButton"].firstMatch.tap()
+        openMore(app)
+        app.buttons["Unarchive"].firstMatch.tap()
+        XCTAssertTrue(header(app, "DetailPutAway").waitForExistence(timeout: 5), "header not updated")
+
+        app.openTab("Prayers")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "prayer not back")
+    }
+
     func testUnarchiveStays() throws {
         let database = try prepareDatabase([insertCard("DetailUnarchive", box: "Archived")])
         let app = launch(database: database, arguments: standardArguments())

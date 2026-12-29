@@ -209,6 +209,26 @@ func `A card with one or two active prayers previews them all`(titles: [String],
     #expect(unlocked.hasAnsweredPrayers == true)
 }
 
+@Test func `A protected card is read under its real name and a missing card is nil`() throws {
+    let path = FileManager.default.temporaryDirectory
+        .appendingPathComponent("pk_storedcard_\(UUID().uuidString).db").path
+    try FileManager.default.copyItem(atPath: repoRoot().appendingPathComponent("contracts/db/fresh-install.db").path,
+                                     toPath: path)
+    defer {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: path + suffix)
+        }
+    }
+    let database = try PrayerDatabase(path: path)
+    defer { try? database.close() }
+    try database.dbQueue.write { db in
+        try db.execute(sql: newCard(20, "secret", box: 0))
+        try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 20")
+    }
+    #expect(try database.storedCard(id: 20)?.title == "secret")
+    #expect(try database.storedCard(id: 999) == nil)
+}
+
 @Test func effectiveProtectionModeFollowsCardThenCollection() throws {
     let source = repoRoot().appendingPathComponent("contracts/db/fresh-install.db")
     let path = FileManager.default.temporaryDirectory

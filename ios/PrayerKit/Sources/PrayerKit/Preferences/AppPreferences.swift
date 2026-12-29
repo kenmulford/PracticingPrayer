@@ -18,6 +18,7 @@ public struct AppPreferences {
         case expandedCardIds = "ExpandedCardIds"
         case shareHandoffPrompted = "ShareHandoffPrompted"
         case nativeRemindersMigrated = "NativeRemindersMigrated"
+        case reminderSetTicks = "ReminderSetTicks"
     }
 
     private let defaults: UserDefaults
@@ -108,5 +109,11 @@ public struct AppPreferences {
     public var nativeRemindersMigrated: Bool {
         get { bool(.nativeRemindersMigrated, false) }
         nonmutating set { defaults.set(newValue, forKey: Key.nativeRemindersMigrated.rawValue) }
+    }
+
+    /// When each pending reminder was set, keyed by its prayer and schedule.
+    var reminderSetTicks: [String: Int64] {
+        get { defaults.dictionary(forKey: Key.reminderSetTicks.rawValue) as? [String: Int64] ?? [:] }
+        nonmutating set { defaults.set(newValue, forKey: Key.reminderSetTicks.rawValue) }
     }
 }

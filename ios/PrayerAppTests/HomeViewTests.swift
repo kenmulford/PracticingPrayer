@@ -43,11 +43,6 @@ private func heldLoad(
     }
 }
 
-@MainActor
-private final class PassingAuthenticator: DeviceOwnerAuthenticating {
-    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome { .success }
-}
-
 /// Prayers in the order given, each on its own card named after it.
 private func withPrayers(
     _ titles: [String], protectionMode: CardProtectionMode = .unprotected,
@@ -68,7 +63,8 @@ private func withPrayers(
         _ = try PrayerStore(database: database)
             .create(PrayerDraft(prayerCardId: card.id, title: title), now: .now)
     }
-    let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
+    let records = try PrayerStore(database: database)
+        .prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: false).map(\.record)
     try await body(database, titles.compactMap { title in records.first { $0.title == title } })
 }
 
@@ -473,7 +469,7 @@ struct HomeViewTests {
         }
         let services = AppServices(
             preferences: AppPreferences(defaults: UserDefaults(suiteName: "HomeViewTests-\(UUID().uuidString)")!),
-            databasePath: path, authenticator: PassingAuthenticator())
+            databasePath: path, authenticator: CountingAuthenticator(.success))
         await services.open()
         defer { try? services.database.close() }
         let card = try CardMutations(database: services.database, preferences: services.preferences)

@@ -38,6 +38,9 @@ final class InboundShareHandler {
     private(set) var queue: [Item] = []
     /// Set once a share link opens the app, so the first-run welcome and tour never cover the import.
     private(set) var isDeepLinkSession = false
+    /// Only rises, once for each App Group hand-off the running app is told of. An already active shell changes no
+    /// phase then, so this is what makes it read the file.
+    private(set) var handOffCount = 0
 
     @ObservationIgnored private let readFile: (URL) throws -> Data
 
@@ -66,8 +69,13 @@ final class InboundShareHandler {
             }
             receive(ShareCodec.decode(file: data), invalid: .invalidFile)
         case .ignored:
-            break
+            // The share extension's URL carries nothing: its text is already in the hand-off file.
+            if url == PendingImportWriter.hostURL { noteHandOff() }
         }
+    }
+
+    func noteHandOff() {
+        handOffCount += 1
     }
 
     func handle(userActivity: NSUserActivity) {

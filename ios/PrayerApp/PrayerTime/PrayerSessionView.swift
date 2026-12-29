@@ -27,6 +27,10 @@ struct PrayerSessionView: View {
     @AccessibilityFocusState(for: .voiceOver) private var focus: PrayerCardFocus?
     // The alert takes focus off the card, so a try from it moves from where the failed move found focus.
     @State private var focusAtFailure: PrayerCardFocus?
+    @State private var showsCards = false
+    /// True from the sheet's opening until it has gone, which holds the countdown.
+    @State private var isChoosingCard = false
+    @State private var chosenCard: Int?
 
     init(session: PrayerSession) {
         self.session = session
@@ -76,7 +80,7 @@ struct PrayerSessionView: View {
         }
         .alert("Couldn't Record Prayer", isPresented: Bindable(session).showsRecordingFailure) {
             // A turn later, after the alert has cleared its binding, or that would clear this try's failure.
-            Button("Try Again") { Task { animated(from: focusAtFailure) { session.next() } } }
+            Button("Try Again") { Task { animated(from: focusAtFailure) { session.tryAgain() } } }
             Button("Continue Without Recording") {
                 animated(from: focusAtFailure) { session.continueWithoutRecording() }
             }
@@ -86,8 +90,13 @@ struct PrayerSessionView: View {
         .onChange(of: session.showsRecordingFailure) { _, failed in
             isPaused = PrayerSession.isPaused(isPaused, isAuto: isAuto, recordingFailed: failed)
         }
-        .task(id: isAuto && !isPaused && !session.isComplete) {
-            guard isAuto && !isPaused && !session.isComplete else { return }
+        .foldSheet(isPresented: $showsCards, onDismiss: goToChosenCard) {
+            SessionCardsSheet(session: session, isSessionUnlocked: services.confidential.isUnlocked) {
+                chosenCard = $0
+            }
+        }
+        .task(id: isCountingDown) {
+            guard isCountingDown else { return }
             while true {
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
@@ -108,6 +117,18 @@ struct PrayerSessionView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background && isAuto { isPaused = true }
         }
+    }
+
+    private var isCountingDown: Bool {
+        isAuto && !isPaused && !session.isComplete && !isChoosingCard
+    }
+
+    /// The move waits for the sheet to go, so VoiceOver hears it and the new card can take its focus.
+    private func goToChosenCard() {
+        isChoosingCard = false
+        guard let card = chosenCard else { return }
+        chosenCard = nil
+        animated(from: session.face.map { .name(face: $0.id) }) { session.goToCard(card) }
     }
 
     /// Every layout but half folded tall, with the bars or the rail where the system puts them.
@@ -160,18 +181,41 @@ struct PrayerSessionView: View {
         ToolbarItem(placement: .topBarTrailing) {
             autoMenu
         }
-        // Half folded wide, a centered count would sit on the fold, so the leading half draws it.
-        if let count = session.countText, layout != .halfFoldedWide {
+        // Half folded wide, a centered name would sit on the fold, so the leading half draws it.
+        if let name = session.collectionName, layout != .halfFoldedWide {
             ToolbarItem(placement: .principal) {
-                countLabel(count)
+                collectionTitle(name)
+                    .barLabel()
             }
         }
     }
 
-    private func countLabel(_ count: String) -> some View {
-        Text(count)
-            .monospacedDigit()
+    @ViewBuilder
+    private func collectionTitle(_ name: String) -> some View {
+        if session.canChooseCard {
+            Button {
+                isChoosingCard = true
+                showsCards = true
+            } label: {
+                // Plain views, since a toolbar cuts a `Label` down to its symbol.
+                HStack(spacing: 4) {
+                    Text(verbatim: name)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .accessibilityHidden(true)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .accessibilityLabel(Text(verbatim: name))
+            .accessibilityHint("Shows your cards by collection")
             .accessibilityIdentifier("PrayerSession_Title")
+        } else {
+            Text(verbatim: name)
+                .lineLimit(1)
+                .accessibilityIdentifier("PrayerSession_Title")
+        }
     }
 
     private var errorBinding: Binding<Bool> {
@@ -339,9 +383,11 @@ struct PrayerSessionView: View {
     private var halves: some View {
         VStack(spacing: 8) {
             row {
-                if let count = session.countText {
-                    countLabel(count)
+                if let name = session.collectionName {
+                    collectionTitle(name)
                         .font(.headline)
+                        // A swipe that starts on the name moves the card and does not also open the sheet.
+                        .disabled(isSwiping)
                 }
             } trailing: {
                 if session.nextFace != nil {
@@ -394,7 +440,10 @@ struct PrayerSessionView: View {
 
     private var completion: some View {
         // Half folded tall, Done sits below the fold.
-        PrayerSessionCompletion(isSwiping: isSwiping, showsDone: layout != .halfFoldedTall, focus: $focus) {
+        PrayerSessionCompletion(
+            message: session.completionMessage, isSwiping: isSwiping, showsDone: layout != .halfFoldedTall,
+            focus: $focus
+        ) {
             services.prayerSession = nil
         }
     }
@@ -536,6 +585,7 @@ private struct VerticalBarReader: ViewModifier {
 }
 
 private struct PrayerSessionCompletion: View {
+    let message: String
     let isSwiping: Bool
     let showsDone: Bool
     let focus: AccessibilityFocusState<PrayerCardFocus?>.Binding
@@ -548,7 +598,7 @@ private struct PrayerSessionCompletion: View {
                     .font(.system(size: 64))
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
-                Text("You've prayed through all your cards")
+                Text(message)
                     .font(.title.bold())
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)

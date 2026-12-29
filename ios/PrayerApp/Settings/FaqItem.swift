@@ -32,6 +32,11 @@ struct FaqItem: Identifiable {
             answer: "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"."
         ),
         FaqItem(
+            id: 14,
+            question: "Can I merge cards?",
+            answer: "Yes. Open a collection on the \"Cards\" tab, tap \"Select Cards\", which is under \"More\" in your own collections, select two or more cards, then tap \"Merge…\". Enter a \"Name\", then tap the checkmark, \"Merge\". Their prayers move to the new card and the original cards are deleted, which can't be undone."
+        ),
+        FaqItem(
             id: 6,
             question: "What does the star icon do?",
             answer: "The star marks a card as a favorite. Open a collection on the \"Cards\" tab, then swipe a card to the right, or touch and hold it, and choose \"Favorite\". Choose \"Unfavorite\" the same way to remove the star. Favorite cards sort to the top of their collection."
@@ -39,7 +44,7 @@ struct FaqItem: Identifiable {
         FaqItem(
             id: 7,
             question: "How does Prayer Time work?",
-            answer: "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. The position, as in Card 2 of 6, counts cards. Tap a prayer's circle to mark it answered, and tap it again to undo. Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. To keep it in portrait, turn off \"Landscape Mode\" in \"App Settings\" on the \"Settings\" tab."
+            answer: "Tap \"Prayer Time\" on the \"Home\" tab, then choose \"All Prayers\", \"Choose Cards…\", \"By Tags…\" or \"By Collection…\". The last two appear when a tag or collection has prayers to pray. One card shows at a time with its prayers. A card whose prayers don't fit on one face goes on to another, marked beside its name as in 1 of 2. Tap the collection name at the top to see your cards by collection and go to any of them. Moving on counts every prayer on the card as prayed. If you prayed for only some, check \"I Prayed\" under those. When a prayer has been answered, tap the more button beside it, then \"Mark Answered\". Tap \"Next\" or swipe left to move on, tap \"Previous\" or swipe right to go back, and tap the X to leave. At the end, tap \"Done\". On iPhone, Prayer Time opens in landscape, and you can turn it to portrait. To keep it in portrait, turn off \"Landscape Mode\" in \"App Settings\" on the \"Settings\" tab."
         ),
         FaqItem(
             id: 8,
