@@ -65,6 +65,7 @@ struct MergeCardsSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(model.isDirty)
         .alert("Couldn't Merge Cards", isPresented: failureBinding) {
             Button("OK") {}
         } message: {

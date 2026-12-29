@@ -13,6 +13,7 @@ final class MergeCardsModel {
     let addedProtection: CardProtectionMode?
     var name: String
     var failure: String?
+    @ObservationIgnored private let startingName: String
 
     init(
         database: PrayerDatabase, preferences: AppPreferences, cards: [PrayerCardRecord],
@@ -24,8 +25,11 @@ final class MergeCardsModel {
         self.announce = announce
         self.cards = cards
         addedProtection = (try? mutations.mergePlan(cards.map(\.id)))?.addedProtection
-        name = cards.first?.title ?? ""
+        startingName = cards.first?.title ?? ""
+        name = startingName
     }
+
+    var isDirty: Bool { name != startingName }
 
     /// Keeps the order the cards were selected in: those no longer selected drop out, and the new ones join in
     /// the order `selected` lists them.

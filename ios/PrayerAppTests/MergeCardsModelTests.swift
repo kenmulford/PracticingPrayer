@@ -85,6 +85,19 @@ private func model(
         }
     }
 
+    @Test func `Only a changed name is dirty`() async throws {
+        try await withReminders { harness in
+            let model = try model(harness, [2, 3], rebuilds: Rebuilds(), announced: RecordedAnnouncements())
+            #expect(!model.isDirty)
+
+            model.name = "Worship Team"
+            #expect(model.isDirty)
+
+            model.name = "Fixture Card 1"
+            #expect(!model.isDirty)
+        }
+    }
+
     @Test func `A merge writes the typed name, rebuilds once and announces it`() async throws {
         try await withReminders { harness in
             let rebuilds = Rebuilds()
