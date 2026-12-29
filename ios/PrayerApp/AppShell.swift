@@ -109,7 +109,7 @@ struct AppShell: View {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains(PrayerSession.debugArgument), services.phase == .open {
                 let items = (try? PrayerStore(database: services.database)
-                    .prayers(segment: .active, isSessionUnlocked: false)) ?? []
+                    .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)) ?? []
                 services.prayerSession = PrayerSession(items: Array(items.prefix(3)), database: services.database)
             }
             #endif

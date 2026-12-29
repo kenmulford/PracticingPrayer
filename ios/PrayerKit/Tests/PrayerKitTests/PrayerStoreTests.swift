@@ -41,7 +41,7 @@ private func count(_ database: PrayerDatabase, _ table: String, where clause: St
 private func ids(_ items: [PrayerListItem]) -> [Int64] { items.map(\.record.id) }
 
 private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
-    try #require(store.prayers(segment: .all, isSessionUnlocked: true).first { $0.record.id == id })
+    try #require(store.prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true).first { $0.record.id == id })
 }
 
 @Suite struct PrayerStoreTests {
@@ -51,7 +51,7 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
         try withCopy("fresh-install.db") { database in
             let store = PrayerStore(database: database)
             let id = try store.create(PrayerDraft(prayerCardId: 1, title: "Heal"), now: now)
-            let active = try store.prayers(segment: .active, isSessionUnlocked: true)
+            let active = try store.prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: true)
             #expect(ids(active) == [id])
             #expect(active[0].cardTitle == "Quick Add")
         }
@@ -135,17 +135,17 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
         try withCopy("long-upgraded.db") { database in
             let store = PrayerStore(database: database)
             try store.markAnswered(id: 5, now: now)
-            let active = try ids(store.prayers(segment: .active, isSessionUnlocked: true))
+            let active = try ids(store.prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: true))
             #expect(!active.contains(5) && !active.contains(6))
-            try #expect(ids(store.prayers(segment: .answered, isSessionUnlocked: true)) == [5, 6])
-            try #expect(store.prayers(segment: .all, isSessionUnlocked: true).count == 7)
+            try #expect(ids(store.prayers(segment: .answered, isSessionUnlocked: true, includingArchivedCards: true)) == [5, 6])
+            try #expect(store.prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true).count == 7)
         }
     }
 
     @Test func allSortsByCardTitleThenTitle() throws {
         try withCopy("long-upgraded.db") { database in
             let store = PrayerStore(database: database)
-            try #expect(ids(store.prayers(segment: .all, isSessionUnlocked: true)) == [5, 6, 7, 1, 2, 3, 4])
+            try #expect(ids(store.prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true)) == [5, 6, 7, 1, 2, 3, 4])
         }
     }
 
@@ -155,15 +155,15 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
             for title in ["beta", "Alpha", "Charlie"] {
                 _ = try store.create(PrayerDraft(prayerCardId: 1, title: title), now: now)
             }
-            try #expect(store.prayers(segment: .all, isSessionUnlocked: true).map(\.record.title) == ["Alpha", "beta", "Charlie"])
+            try #expect(store.prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true).map(\.record.title) == ["Alpha", "beta", "Charlie"])
         }
     }
 
     @Test func searchTrimsAndMatchesTitleOrCardTitle() throws {
         try withCopy("long-upgraded.db") { database in
             let store = PrayerStore(database: database)
-            try #expect(ids(store.prayers(segment: .all, search: "  fixture card 2 ", isSessionUnlocked: true)) == [7])
-            try #expect(ids(store.prayers(segment: .all, search: "ENTRY 3", isSessionUnlocked: true)) == [3])
+            try #expect(ids(store.prayers(segment: .all, search: "  fixture card 2 ", isSessionUnlocked: true, includingArchivedCards: true)) == [7])
+            try #expect(ids(store.prayers(segment: .all, search: "ENTRY 3", isSessionUnlocked: true, includingArchivedCards: true)) == [3])
         }
     }
 
@@ -173,9 +173,9 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
             let a = try store.create(PrayerDraft(prayerCardId: 1, title: "Aaa", tagIds: [1]), now: now)
             let b = try store.create(PrayerDraft(prayerCardId: 1, title: "Bbb", tagIds: [2]), now: now)
             _ = try store.create(PrayerDraft(prayerCardId: 1, title: "Ccc"), now: now)
-            try #expect(ids(store.prayers(segment: .all, tagIds: [1, 2], isSessionUnlocked: true)) == [a, b])
-            try #expect(ids(store.prayers(segment: .all, search: "Aaa", tagIds: [1, 2], isSessionUnlocked: true)) == [a])
-            try #expect(store.prayers(segment: .answered, tagIds: [1, 2], isSessionUnlocked: true).isEmpty)
+            try #expect(ids(store.prayers(segment: .all, tagIds: [1, 2], isSessionUnlocked: true, includingArchivedCards: true)) == [a, b])
+            try #expect(ids(store.prayers(segment: .all, search: "Aaa", tagIds: [1, 2], isSessionUnlocked: true, includingArchivedCards: true)) == [a])
+            try #expect(store.prayers(segment: .answered, tagIds: [1, 2], isSessionUnlocked: true, includingArchivedCards: true).isEmpty)
         }
     }
 
@@ -192,7 +192,7 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
         try withCopy("fresh-install.db") { database in
             let store = PrayerStore(database: database)
             for segment in PrayerSegment.allCases {
-                try #expect(store.prayers(segment: segment, isSessionUnlocked: true).isEmpty)
+                try #expect(store.prayers(segment: segment, isSessionUnlocked: true, includingArchivedCards: true).isEmpty)
             }
             try #expect(store.prayers(cardId: 1).isEmpty)
         }
@@ -201,16 +201,16 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
     @Test func blankSearchAndEmptyTagsApplyNoFilter() throws {
         try withCopy("long-upgraded.db") { database in
             let store = PrayerStore(database: database)
-            try #expect(store.prayers(segment: .all, search: "   ", isSessionUnlocked: true).count == 7)
-            try #expect(store.prayers(segment: .all, tagIds: [], isSessionUnlocked: true).count == 7)
+            try #expect(store.prayers(segment: .all, search: "   ", isSessionUnlocked: true, includingArchivedCards: true).count == 7)
+            try #expect(store.prayers(segment: .all, tagIds: [], isSessionUnlocked: true, includingArchivedCards: true).count == 7)
         }
     }
 
     @Test func noMatchReturnsEmpty() throws {
         try withCopy("long-upgraded.db") { database in
             let store = PrayerStore(database: database)
-            try #expect(store.prayers(segment: .all, search: "zzz", isSessionUnlocked: true).isEmpty)
-            try #expect(store.prayers(segment: .all, tagIds: [999], isSessionUnlocked: true).isEmpty)
+            try #expect(store.prayers(segment: .all, search: "zzz", isSessionUnlocked: true, includingArchivedCards: true).isEmpty)
+            try #expect(store.prayers(segment: .all, tagIds: [999], isSessionUnlocked: true, includingArchivedCards: true).isEmpty)
         }
     }
 
@@ -265,6 +265,40 @@ private func item(_ store: PrayerStore, _ id: Int64) throws -> PrayerListItem {
                 try store.create(PrayerDraft(prayerCardId: 1, title: "X", tagIds: [1]), now: now)
             }
             try #expect(count(database, "PrayerRequest") == 0)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `Archived cards are listed only when asked, until they are unarchived`(isSessionUnlocked: Bool) throws {
+        try withCopy("long-upgraded.db") { database in
+            let store = PrayerStore(database: database)
+            func listed(
+                _ segment: PrayerSegment, search: String = "", tagIds: Set<Int64> = [], includingArchived: Bool = false
+            ) throws -> [Int64] {
+                try ids(store.prayers(
+                    segment: segment, search: search, tagIds: tagIds, isSessionUnlocked: isSessionUnlocked,
+                    includingArchivedCards: includingArchived))
+            }
+            try store.update(id: 5, with: PrayerDraft(prayerCardId: 2, title: "Fixture Prayer 1", tagIds: [1]), now: now)
+            // Card 2, "Fixture Card 1", holds prayer 5 (active) and prayer 6 (answered).
+            try database.dbQueue.write { db in
+                try db.execute(sql: """
+                    UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2
+                    """)
+            }
+            #expect(try listed(.active) == [7, 1, 2, 3, 4])
+            #expect(try listed(.answered).isEmpty)
+            #expect(try listed(.all) == [7, 1, 2, 3, 4])
+            #expect(try listed(.all, search: "Fixture Card 1").isEmpty)
+            #expect(try listed(.all, tagIds: [1]).isEmpty)
+            #expect(try listed(.all, includingArchived: true) == [5, 6, 7, 1, 2, 3, 4])
+            #expect(try ids(store.prayers(cardId: 2)) == [5, 6])
+
+            try database.dbQueue.write { try $0.execute(sql: "UPDATE PrayerCard SET BoxId = 0 WHERE Id = 2") }
+            #expect(try listed(.active) == [5, 7, 1, 2, 3, 4])
+            #expect(try listed(.answered) == [6])
+            #expect(try listed(.all, search: "Fixture Card 1") == [5, 6])
+            #expect(try listed(.all, tagIds: [1]) == [5])
         }
     }
 

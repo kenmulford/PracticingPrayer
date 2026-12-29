@@ -186,9 +186,26 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
             _ = try store.create(PrayerDraft(prayerCardId: 2, title: "tapUntagged", tagIds: []), now: .now)
             let ids = NotificationTapHandler.recentlyNotifiedPrayers(database: database).map(\.record.id)
             #expect(Set(ids) == [a, b])
-            let expected = try store.prayers(segment: .active, tagIds: [tagId], isSessionUnlocked: false)
+            let expected = try store
+                .prayers(segment: .active, tagIds: [tagId], isSessionUnlocked: false, includingArchivedCards: false)
                 .map(\.record.id)
             #expect(ids == expected)
+        }
+    }
+
+    @Test func `A tagged prayer on an archived card is not offered`() async throws {
+        try await withDatabase { database in
+            let tags = TagStore(database: database)
+            try tags.seedSystemTags(now: .now)
+            let tagId = try #require(try tags.recentlyNotifiedTagId())
+            _ = try PrayerStore(database: database)
+                .create(PrayerDraft(prayerCardId: 2, title: "tapArchived", tagIds: [tagId]), now: .now)
+            try database.dbQueue.write { db in
+                try db.execute(sql: """
+                    UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2
+                    """)
+            }
+            #expect(NotificationTapHandler.recentlyNotifiedPrayers(database: database).isEmpty)
         }
     }
 

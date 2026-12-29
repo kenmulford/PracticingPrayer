@@ -182,7 +182,7 @@ private func model(
                 #expect(error == nil)
             }
             #expect(archives == 1)
-            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+            #expect(harness.pendingBodies.isEmpty)
 
             let unarchives = try await harness.rebuilds { reconcile in
                 let error = perform(.unarchive, in: harness, reconcile: reconcile)

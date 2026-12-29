@@ -494,7 +494,7 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
                 #expect(archived)
             }
             #expect(archives == 1)
-            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+            #expect(harness.pendingBodies.isEmpty)
 
             let unarchives = try await harness.rebuilds { reconcile in
                 let unarchived = model.unarchive(reconcile: reconcile)

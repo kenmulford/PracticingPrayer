@@ -1,3 +1,5 @@
+import Foundation
+import GRDB
 import Testing
 import UserNotifications
 @testable import PrayerKit
@@ -25,6 +27,29 @@ struct NotificationPromptPolicyTests {
 
     @Test func skipsWithoutAnyReminder() {
         #expect(!decide(hasReminder: false))
+    }
+
+    @Test func `A reminder on an archived card is no reason to ask`() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<6 { root.deleteLastPathComponent() }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("pk_prompt_\(UUID().uuidString).db").path
+        try FileManager.default.copyItem(atPath: root.appendingPathComponent("contracts/db/long-upgraded.db").path, toPath: path)
+        defer {
+            for suffix in ["", "-journal", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        let database = try PrayerDatabase(path: path)
+        defer { try? database.close() }
+        func run(_ sql: String) throws {
+            try database.dbQueue.write { try $0.execute(sql: sql) }
+        }
+        try run("UPDATE PrayerRequest SET CanNotify = (Id = 5)")
+        #expect(NotificationPromptPolicy.hasReminder(in: database))
+
+        try run("UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2")
+        #expect(!NotificationPromptPolicy.hasReminder(in: database))
+
+        try run("UPDATE PrayerCard SET BoxId = 0 WHERE Id = 2")
+        #expect(NotificationPromptPolicy.hasReminder(in: database))
     }
 
     @Test func waitsWhileAnotherPresentationIsUp() {

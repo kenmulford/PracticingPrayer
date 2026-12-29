@@ -29,7 +29,8 @@ private func withDatabase(_ body: (PrayerDatabase) async throws -> Void) async t
 private func addPrayers(_ titles: [String], card: Int64, to database: PrayerDatabase) throws -> [PrayerListItem] {
     let store = PrayerStore(database: database)
     let ids = try titles.map { try store.create(PrayerDraft(prayerCardId: card, title: $0, tagIds: []), now: .now) }
-    return try store.prayers(segment: .active, isSessionUnlocked: false).items(withIds: ids)
+    return try store.prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: true)
+        .items(withIds: ids)
 }
 
 @MainActor
@@ -95,7 +96,8 @@ private func recorded(_ ids: [Int64], in database: PrayerDatabase) throws -> [In
 
 @MainActor
 private func isStoredAnswered(_ id: Int64, in database: PrayerDatabase) throws -> Bool {
-    try PrayerStore(database: database).prayers(segment: .answered, isSessionUnlocked: false)
+    try PrayerStore(database: database)
+        .prayers(segment: .answered, isSessionUnlocked: false, includingArchivedCards: true)
         .contains { $0.record.id == id }
 }
 
@@ -133,7 +135,8 @@ private func tagRecentlyNotified(_ ids: [Int64], in database: PrayerDatabase) th
 @MainActor
 private func isRecentlyNotified(_ ids: [Int64], in database: PrayerDatabase) throws -> [Bool] {
     let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
-    let items = try PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: false)
+    let items = try PrayerStore(database: database)
+        .prayers(segment: .all, isSessionUnlocked: false, includingArchivedCards: true)
     return ids.map { id in items.contains { $0.record.id == id && $0.tagIds.contains(tag) } }
 }
 
@@ -177,7 +180,7 @@ private struct SessionCover: View {
                 .create(CardDraft(title: "Hidden holdsProtected", protectionMode: .hidden), now: .now)
             let store = PrayerStore(database: database)
             _ = try store.create(PrayerDraft(prayerCardId: card.id, title: "holdsProtectedSecret"), now: .now)
-            let items = try store.prayers(segment: .active, isSessionUnlocked: true)
+            let items = try store.prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: true)
             let mixed = try #require(PrayerSession(items: items, database: database))
             #expect(mixed.holdsProtectedPrayers(database: database))
         }

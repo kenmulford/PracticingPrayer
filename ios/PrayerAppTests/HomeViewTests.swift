@@ -68,7 +68,8 @@ private func withPrayers(
         _ = try PrayerStore(database: database)
             .create(PrayerDraft(prayerCardId: card.id, title: title), now: .now)
     }
-    let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
+    let records = try PrayerStore(database: database)
+        .prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: false).map(\.record)
     try await body(database, titles.compactMap { title in records.first { $0.title == title } })
 }
 

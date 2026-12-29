@@ -20,7 +20,8 @@ struct ProtectedContent {
 
     func hidesPrayer(_ id: Int64) -> Bool {
         let visible = database.flatMap {
-            try? PrayerStore(database: $0).prayers(segment: .all, isSessionUnlocked: false)
+            try? PrayerStore(database: $0)
+                .prayers(segment: .all, isSessionUnlocked: false, includingArchivedCards: true)
         }
         return visible?.contains { $0.record.id == id } != true
     }

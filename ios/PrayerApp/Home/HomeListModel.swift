@@ -42,7 +42,8 @@ final class HomeListModel {
     func load() {
         do {
             let listed = try store.prayers(
-                segment: scope == .answeredOnThisDay ? .answered : .active, isSessionUnlocked: isSessionUnlocked())
+                segment: scope == .answeredOnThisDay ? .answered : .active, isSessionUnlocked: isSessionUnlocked(),
+                includingArchivedCards: false)
             switch scope {
             case .overdue:
                 let overdue = try database.overduePrayers(

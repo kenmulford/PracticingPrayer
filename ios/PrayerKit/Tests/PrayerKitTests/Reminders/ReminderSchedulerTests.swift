@@ -281,6 +281,39 @@ private func scheduler(
         }
     }
 
+    @Test func `An archived card gets no reminder and leaves Recently Notified until it is unarchived`() async throws {
+        try await withCopy("long-upgraded.db") { database in
+            try await withPreferences { preferences in
+                preferences.archivedFolderId = 2
+                try await database.dbQueue.write { db in
+                    try db.execute(
+                        sql: "UPDATE PrayerRequest SET CanNotify = (Id = 5), PrayerFrequency = 1, NotifyHour = 9, NotifyMinute = 0")
+                }
+                let cards = CardMutations(database: database, preferences: preferences)
+                let center = FakeReminderCenter()
+                let s = scheduler(database, preferences, center)
+                let now = date(2026, 10, 28, 12)
+                let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
+                try await s.reconcile(now: now)
+                let before = Set(center.pending.map(\.identifier))
+                #expect(!before.isEmpty)
+                #expect(try tagRows(database, tag: tag) == [5])
+
+                // The requests still pending stand for the ones an earlier version left for an archived card.
+                try cards.archive(id: 2, now: now, ownerVerified: false)
+                #expect(try await s.pendingIdentifiers(now: now).isEmpty)
+                try await s.reconcile(now: now)
+                #expect(center.pending.isEmpty)
+                #expect(try tagRows(database, tag: tag).isEmpty)
+
+                try cards.unarchive(id: 2, now: now, ownerVerified: false)
+                try await s.reconcile(now: now)
+                #expect(Set(center.pending.map(\.identifier)) == before)
+                #expect(try tagRows(database, tag: tag) == [5])
+            }
+        }
+    }
+
     @Test(arguments: ["UPDATE PrayerRequest SET IsAnswered = 1", "UPDATE PrayerRequest SET CanNotify = 0"])
     func `Answered or silenced day 31 prayer gets nothing`(setup: String) async throws {
         try await withDay31Prayer([setup]) { database, preferences, _ in

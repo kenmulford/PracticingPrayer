@@ -307,7 +307,7 @@ private func withModel(
 
             let archives = try await harness.rebuilds { model.archive(ownerVerified: true, reconcile: $0) }
             #expect(archives == 1)
-            #expect(harness.pendingBodies == ["Fixture Prayer 1"])
+            #expect(harness.pendingBodies.isEmpty)
 
             let unarchives = try await harness.rebuilds { model.unarchive(reconcile: $0) }
             #expect(unarchives == 1)

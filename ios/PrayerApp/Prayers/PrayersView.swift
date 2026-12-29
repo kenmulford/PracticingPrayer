@@ -468,7 +468,8 @@ struct PrayersView: View {
     private func reload() {
         load = Result {
             try store.prayers(
-                segment: segment, search: searchText, tagIds: selectedTagIds, isSessionUnlocked: isSessionUnlocked)
+                segment: segment, search: searchText, tagIds: selectedTagIds, isSessionUnlocked: isSessionUnlocked,
+                includingArchivedCards: false)
         }
     }
 

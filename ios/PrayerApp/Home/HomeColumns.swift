@@ -10,7 +10,7 @@ nonisolated struct HomeRead: Sendable {
         metrics = try database.homeMetrics(
             now: now, overdueDayThreshold: overdueDayThreshold, isSessionUnlocked: isSessionUnlocked)
         active = try PrayerStore(database: database)
-            .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked)
+            .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: false)
     }
 }
 

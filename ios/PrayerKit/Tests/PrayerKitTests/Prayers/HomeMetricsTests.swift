@@ -209,4 +209,40 @@ private func ids(_ records: [PrayerRequestRecord]) -> [Int64] { records.map(\.id
             #expect(locked.unanswered < unlocked.unanswered)
         }
     }
+
+    @Test(arguments: [false, true])
+    func `An archived card's prayers leave every Home figure until it is unarchived`(isSessionUnlocked: Bool) throws {
+        try withStore { _, preferences in
+            try withDatabase("long-upgraded.db") { database in
+                preferences.archivedFolderId = 2
+                let cards = CardMutations(database: database, preferences: preferences)
+                let now = local(2026, 1, 1, 9)
+                func figures() throws -> HomeMetrics {
+                    try database.homeMetrics(now: now, isSessionUnlocked: isSessionUnlocked)
+                }
+                let before = try figures()
+                #expect(ids(before.overdue) == [5, 7])
+                #expect(before.activeCards == 3)
+                #expect(before.unanswered == 6)
+                #expect(ids(before.answeredOnThisDay) == [6])
+
+                // Card 2 holds prayer 5 (active) and prayer 6 (answered).
+                try cards.archive(id: 2, now: now, ownerVerified: false)
+                let archived = try figures()
+                #expect(ids(archived.overdue) == [7])
+                #expect(archived.activeCards == 2)
+                #expect(archived.unanswered == 5)
+                #expect(archived.answeredOnThisDay.isEmpty)
+
+                try cards.unarchive(id: 2, now: now, ownerVerified: false)
+                #expect(try figures() == before)
+
+                for id in [1, 2, 3] as [Int64] { try cards.archive(id: id, now: now, ownerVerified: false) }
+                #expect(
+                    try figures() == HomeMetrics(
+                        overdue: [], activeCards: 0, unanswered: 0, lastPrayed: before.lastPrayed,
+                        answeredOnThisDay: []))
+            }
+        }
+    }
 }

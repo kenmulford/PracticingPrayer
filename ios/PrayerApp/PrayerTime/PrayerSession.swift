@@ -164,7 +164,8 @@ final class PrayerSession: Identifiable {
 
     /// True when any prayer would be hidden by a locked session; a read failure counts as protected.
     func holdsProtectedPrayers(database: PrayerDatabase) -> Bool {
-        let visible = (try? PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: false))
+        let visible = (try? PrayerStore(database: database)
+            .prayers(segment: .all, isSessionUnlocked: false, includingArchivedCards: true))
             .map { Set($0.map(\.record.id)) } ?? []
         return items.contains { !visible.contains($0.record.id) }
     }

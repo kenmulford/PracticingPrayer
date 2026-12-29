@@ -160,9 +160,10 @@ public struct PrayerStore: Sendable {
         }
     }
 
+    /// Pass `includingArchivedCards` as true only to reach a prayer a person can open from Archived Cards.
     public func prayers(
         segment: PrayerSegment, search: String = "", tagIds: Set<Int64> = [],
-        isSessionUnlocked: Bool
+        isSessionUnlocked: Bool, includingArchivedCards: Bool
     ) throws -> [PrayerListItem] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         var blocked: Set<Int64> = []
@@ -171,6 +172,16 @@ public struct PrayerStore: Sendable {
                 (try PrayerCardRecord.fetchAll(db), try CardBoxRecord.fetchAll(db))
             }
             blocked = ProtectionPolicy.blockedCardIds(cards: cards, boxes: boxes, isSessionUnlocked: false)
+        }
+        if !includingArchivedCards {
+            blocked.formUnion(try database.dbQueue.read { db in
+                try Int64.fetchAll(
+                    db,
+                    sql: """
+                        SELECT PrayerCard.Id FROM PrayerCard JOIN CardBox ON CardBox.Id = PrayerCard.BoxId
+                        WHERE CardBox.SystemKey = 'archived'
+                        """)
+            })
         }
         return try loadItems().filter { item in
             if blocked.contains(item.record.prayerCardId) { return false }

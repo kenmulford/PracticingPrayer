@@ -62,7 +62,8 @@ private func ids(_ model: HomeListModel) -> [Int64] {
 
     @Test func unansweredIsEveryActivePrayer() async throws {
         try await withModel(scope: .unanswered) { model, database in
-            let expected = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: false)
+            let expected = try PrayerStore(database: database)
+                .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)
                 .map(\.record.id)
             #expect(ids(model) == expected)
             #expect(model.sections?.count == 1)
@@ -79,6 +80,21 @@ private func ids(_ model: HomeListModel) -> [Int64] {
                 #expect(section.items.allSatisfy { $0.record.prayerCardId == section.id })
                 #expect(section.title == section.items[0].cardTitle)
             }
+        }
+    }
+
+    @Test(arguments: [HomeListScope.unanswered, .activeCards, .overdue])
+    func `A list leaves out an archived card's prayers`(scope: HomeListScope) async throws {
+        try await withModel(scope: scope) { model, database in
+            // Card 2 holds "Fixture Prayer 1", which is active and was last prayed long ago.
+            #expect(ids(model).contains(5))
+            try database.dbQueue.write { db in
+                try db.execute(sql: """
+                    UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2
+                    """)
+            }
+            model.load()
+            #expect(!ids(model).contains(5))
         }
     }
 

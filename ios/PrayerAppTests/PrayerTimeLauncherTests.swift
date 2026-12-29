@@ -61,7 +61,8 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
 
     @Test func allScopeMatchesActiveUnlockedQuery() throws {
         try withLauncher { launcher, database, _ in
-            let expected = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: false)
+            let expected = try PrayerStore(database: database)
+                .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)
             #expect(try launcher.items(for: .all) == expected)
             #expect(!expected.isEmpty)
         }
@@ -308,7 +309,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let whileLocked = try launcher.tagOptions()
             #expect(whileLocked.first { $0.id == shared.id }?.activeCount == 1)
             #expect(!whileLocked.contains { $0.id == lockedOnly.id })
-            #expect(whileLocked.first { $0.id == archivedOnly.id }?.activeCount == 1)
+            #expect(!whileLocked.contains { $0.id == archivedOnly.id })
             #expect(whileLocked.first { $0.id == uncolored.id }?.color == UserColorStore.defaultPaletteHexValues[0])
             let unlocked = try launcher.tagOptions(isSessionUnlocked: true)
             #expect(unlocked.first { $0.id == shared.id }?.activeCount == 2)
@@ -365,6 +366,19 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let items = try store.prayers(cardId: card.id)
             #expect(PrayerTimeScope.activePrayers(in: items) == .prayers([live]))
             #expect(PrayerTimeScope.activePrayers(in: items.filter { $0.record.isAnswered }) == nil)
+        }
+    }
+
+    @Test func `By Tags leaves out an archived card and Pray on one of its prayers keeps it`() throws {
+        try withLauncher { launcher, database, cards in
+            let store = PrayerStore(database: database)
+            let tag = try TagStore(database: database).createTag(name: "Archived scope", color: "#FF0000", now: now)
+            let archived = try cards.create(CardDraft(title: "Archived tagScope"), now: now)
+            let prayer = try store.create(
+                PrayerDraft(prayerCardId: archived.id, title: "x", tagIds: [tag.id]), now: now)
+            try cards.archive(id: archived.id, now: now, ownerVerified: false)
+            #expect(try launcher.items(for: .tags([tag.id])).isEmpty)
+            #expect(ids(try launcher.items(for: .prayers([prayer]))) == [prayer])
         }
     }
 
@@ -496,7 +510,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
         }
     }
 
-    @Test func lockedTagsStartPromptsForLockedArchivedCard() async throws {
+    @Test func `By Tags asks nothing for a locked archived card`() async throws {
         try await withAsyncLauncher { launcher, database, cards in
             let store = PrayerStore(database: database)
             let tag = try TagStore(database: database).createTag(name: "tagsArchived", color: "#FF0000", now: now)
@@ -509,7 +523,7 @@ private func ids(_ items: [PrayerListItem]) -> Set<Int64> {
             let authenticator = CountingOwnerAuthenticator(.success)
             let items = try await launcher.items(for: .tags([tag.id]), session: ConfidentialSession(authenticator: authenticator))
             #expect(ids(items) == [openPrayer])
-            #expect(authenticator.calls == 1)
+            #expect(authenticator.calls == 0)
         }
     }
 

@@ -56,7 +56,7 @@ public struct ReminderScheduler {
         }
 
         // Reminders are not UI, so protected prayers still schedule, with a generic body so the title never shows on the lock screen.
-        let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
+        let records = try remindablePrayers()
 
         do {
             try recomputeRecentlyNotified(records, now: now)
@@ -80,8 +80,13 @@ public struct ReminderScheduler {
     /// Identifiers `reconcile` would leave pending, without touching the center, preferences or database.
     public func pendingIdentifiers(now: Date) async throws -> Set<String> {
         guard preferences.allowNotifications else { return [] }
-        let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
-        return Set(try await scheduledRequests(records, now: now).map(\.identifier))
+        return Set(try await scheduledRequests(remindablePrayers(), now: now).map(\.identifier))
+    }
+
+    private func remindablePrayers() throws -> [PrayerRequestRecord] {
+        try PrayerStore(database: database)
+            .prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: false)
+            .map(\.record)
     }
 
     private func scheduledRequests(_ records: [PrayerRequestRecord], now: Date) async throws -> [ReminderRequest] {

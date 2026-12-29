@@ -45,6 +45,6 @@ final class NotificationTapHandler: NSObject, UNUserNotificationCenterDelegate {
     static func recentlyNotifiedPrayers(database: PrayerDatabase) -> [PrayerListItem] {
         guard let id = try? TagStore(database: database).recentlyNotifiedTagId() else { return [] }
         return (try? PrayerStore(database: database)
-            .prayers(segment: .active, tagIds: [id], isSessionUnlocked: false)) ?? []
+            .prayers(segment: .active, tagIds: [id], isSessionUnlocked: false, includingArchivedCards: false)) ?? []
     }
 }
