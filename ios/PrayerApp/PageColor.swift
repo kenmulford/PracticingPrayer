@@ -141,6 +141,25 @@ struct PageActionButton: View {
     }
 }
 
+/// The filled Pray button pinned below a list.
+struct PrayButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Pray", image: .prayingHands)
+                // The custom symbol vanishes from a button at accessibility sizes without this.
+                .imageScale(.medium)
+                .bold()
+                .frame(maxWidth: .infinity)
+                .prominentLabel()
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
 extension View {
     /// The filled button of an empty or error state.
     func stateButtonStyle() -> some View {

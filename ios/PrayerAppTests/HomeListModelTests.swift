@@ -33,6 +33,15 @@ private func ids(_ model: HomeListModel) -> [Int64] {
     (model.sections ?? []).flatMap(\.items).map(\.record.id)
 }
 
+private func listed(_ collection: HomeListCollection?) -> ListedCollection? {
+    guard case .listed(let listed) = collection else { return nil }
+    return listed
+}
+
+private func name(_ collection: HomeListCollection?) -> String? {
+    collection == .looseCards ? "Loose Cards" : listed(collection)?.name
+}
+
 @MainActor
 @Suite struct HomeListModelTests {
     @Test func reloadFollowsLiveUnlockState() async throws {
@@ -87,7 +96,7 @@ private func ids(_ model: HomeListModel) -> [Int64] {
             let sections = try #require(model.sections)
             #expect(sections.map(\.id) == [groupSam, familySam, familyAlex, loose])
             #expect(sections.map(\.title) == ["Sam", "Sam", "Alex", "Jo"])
-            #expect(sections.map { $0.collection?.name } == ["Small Group", "Family", nil, "Loose Cards"])
+            #expect(sections.map { name($0.collection) } == ["Small Group", "Family", nil, "Loose Cards"])
             let listed = [zion, able, third, fourth, fifth, sixth]
             #expect(ids(model) == listed)
             #expect(model.prayScope == .overdue(listed))
@@ -109,7 +118,7 @@ private func ids(_ model: HomeListModel) -> [Int64] {
 
             model.setAnswered(try #require(model.sections?.first?.items.first { $0.record.id == first }), answered: true)
             #expect(model.sections?.map(\.title) == ["Alex"])
-            #expect(model.sections?.map { $0.collection?.name } == ["Family"])
+            #expect(model.sections?.map { name($0.collection) } == ["Family"])
 
             model.pendingDelete = try #require(model.sections?.first?.items.first)
             model.confirmDelete()
@@ -188,7 +197,9 @@ private func ids(_ model: HomeListModel) -> [Int64] {
             unlocked = true
             model.load()
             #expect(ids(model) == [id])
-            #expect(model.sections?.first?.collection == HomeListCollection(name: "Secret", isLocked: false))
+            let heading = try #require(listed(model.sections?.first?.collection))
+            #expect(heading.name == "Secret")
+            #expect(!heading.isLocked)
         }
     }
 

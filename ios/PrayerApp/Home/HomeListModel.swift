@@ -4,9 +4,10 @@ import PrayerKit
 
 enum HomeListScope: Hashable { case overdue, unanswered, activeCards, answeredOnThisDay }
 
-struct HomeListCollection: Equatable {
-    let name: String
-    let isLocked: Bool
+/// Loose Cards has no collection record, so it is a case of its own.
+enum HomeListCollection: Equatable {
+    case listed(ListedCollection)
+    case looseCards
 }
 
 struct HomeListSection: Identifiable, Equatable {
@@ -123,9 +124,7 @@ final class HomeListModel {
         return order.flatMap { boxId in
             var sections = grouped[boxId] ?? []
             sections[0].collection =
-                boxId == 0
-                ? HomeListCollection(name: String(localized: "Loose Cards"), isLocked: false)
-                : named.first { $0.id == boxId }.map { HomeListCollection(name: $0.name, isLocked: $0.isLocked) }
+                boxId == 0 ? .looseCards : named.first { $0.id == boxId }.map(HomeListCollection.listed)
             return sections
         }
     }

@@ -385,19 +385,9 @@ private struct CardDetailContent<PrayerLink: Hashable>: View {
     // MARK: - Pray
 
     private var prayButton: some View {
-        Button {
+        PrayButton {
             if let id = model.card?.id { prayScope = .cards([id]) }
-        } label: {
-            Label("Pray", image: .prayingHands)
-                // The custom symbol vanishes from a button at accessibility sizes without this.
-                .imageScale(.medium)
-                .bold()
-                .frame(maxWidth: .infinity)
-                .prominentLabel()
         }
-        .buttonStyle(.glassProminent)
-        .controlSize(.large)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .disabled(!model.canPray)
         // A split view also shows the collection's Pray.
         .accessibilityIdentifier("CardDetail_PrayButton")

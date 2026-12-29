@@ -76,20 +76,16 @@ struct HomeListView: View {
     }
 
     private func prayButton(_ model: HomeListModel) -> some View {
-        Button {
-            prayScope = model.prayScope
-        } label: {
-            Label("Pray", image: .prayingHands)
-                // The custom symbol vanishes from a button at accessibility sizes without this.
-                .imageScale(.medium)
-                .bold()
-                .frame(maxWidth: .infinity)
-                .prominentLabel()
+        PrayButton { prayScope = model.prayScope }
+            .accessibilityIdentifier("HomeList_PrayButton")
+    }
+
+    @ViewBuilder
+    private func collectionName(_ collection: HomeListCollection) -> some View {
+        switch collection {
+        case .listed(let listed): CollectionNameLabel(name: listed.name, isLocked: listed.isLocked)
+        case .looseCards: Text("Loose Cards")
         }
-        .buttonStyle(.glassProminent)
-        .controlSize(.large)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityIdentifier("HomeList_PrayButton")
     }
 
     @ViewBuilder
@@ -132,7 +128,7 @@ struct HomeListView: View {
                     if let title = section.title {
                         VStack(alignment: .leading) {
                             if let collection = section.collection {
-                                CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
+                                collectionName(collection)
                                     .font(.title3.bold())
                                     .foregroundStyle(Color.primary)
                                     .accessibilityAddTraits(.isHeader)
