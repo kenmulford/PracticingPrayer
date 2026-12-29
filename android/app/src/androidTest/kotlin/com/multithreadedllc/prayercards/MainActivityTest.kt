@@ -2,8 +2,7 @@ package com.multithreadedllc.prayercards
 
 import android.content.res.Configuration
 import android.database.sqlite.SQLiteDatabase
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -46,17 +45,17 @@ class MainActivityTest {
     val rules: RuleChain = RuleChain.outerRule(noDatabase).around(compose)
 
     @Test
-    fun fillsTheWindowWithTheDefaultMaterialBackground() {
+    fun fillsTheWindowWithThePageColor() {
         val surface = compose.onNodeWithTag("main-surface")
 
         surface.assertIsDisplayed()
         val window = compose.activity.window.decorView
         assertEquals(IntSize(window.width, window.height), surface.fetchSemanticsNode().size)
 
-        // The default Material 3 color, which a dynamic scheme would replace with the wallpaper's.
+        // The palette's page color, which a dynamic scheme would replace with the wallpaper's.
         val night = compose.activity.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val expected = if (night) darkColorScheme().background else lightColorScheme().background
+        val expected = if (night) Color(0xFF12110B) else Color(0xFFEBE4D3)
         val pixels = surface.captureToImage().toPixelMap()
         assertEquals(expected.toArgb(), pixels[1, pixels.height / 2].toArgb())
     }

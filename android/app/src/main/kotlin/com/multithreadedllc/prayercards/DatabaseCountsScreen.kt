@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,10 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Devices
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.prayerkit.data.RowCounts
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 @Composable
 fun DatabaseCountsScreen(
@@ -80,31 +79,20 @@ private fun Counts(counts: RowCounts) {
     }
 }
 
-@Preview(name = "Phone light", device = Devices.PHONE)
-@Preview(name = "Phone dark", device = Devices.PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Preview(name = "Phone largest text", device = Devices.PHONE, fontScale = 2f)
-@Preview(name = "Foldable light", device = Devices.FOLDABLE)
-@Preview(name = "Foldable dark", device = Devices.FOLDABLE, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Preview(name = "Foldable largest text", device = Devices.FOLDABLE, fontScale = 2f)
-@Preview(name = "Tablet light", device = Devices.TABLET)
-@Preview(name = "Tablet dark", device = Devices.TABLET, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Preview(name = "Tablet largest text", device = Devices.TABLET, fontScale = 2f)
-private annotation class ScreenPreviews
-
 @Composable
 private fun ScreenPreview(phase: AppServices.Phase) {
-    SystemColorTheme { DatabaseCountsScreen(phase = phase, onTryAgain = {}) }
+    PracticingPrayerTheme { DatabaseCountsScreen(phase = phase, onTryAgain = {}) }
 }
 
-@ScreenPreviews
+@FormFactorPreviews
 @Composable
 private fun OpeningPreview() = ScreenPreview(AppServices.Phase.Opening)
 
-@ScreenPreviews
+@FormFactorPreviews
 @Composable
 private fun OpenPreview() =
     ScreenPreview(AppServices.Phase.Open(RowCounts(cards = 4, prayers = 7, tags = 1, collections = 2)))
 
-@ScreenPreviews
+@FormFactorPreviews
 @Composable
 private fun FailedPreview() = ScreenPreview(AppServices.Phase.Failed)
