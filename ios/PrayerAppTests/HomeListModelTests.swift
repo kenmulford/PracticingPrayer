@@ -52,11 +52,163 @@ private func ids(_ model: HomeListModel) -> [Int64] {
         }
     }
 
-    @Test func overdueMatchesStoreOrder() async throws {
+    @Test func overdueHoldsTheStorePrayers() async throws {
         try await withModel(scope: .overdue) { model, database in
-            let expected = try database.overduePrayers(now: .now, overdueDayThreshold: 30, isSessionUnlocked: false)
-                .map(\.id)
-            #expect(ids(model) == expected)
+            let metrics = try database.homeMetrics(now: .now, overdueDayThreshold: 30, isSessionUnlocked: false)
+            #expect(ids(model).sorted() == metrics.overdue.map(\.id).sorted())
+        }
+    }
+
+    @Test func `It's Been a While groups by collection and then card, longest wait first`() async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            try forgetInteractions(in: database)
+            let now = try day(2040, 6, 15)
+            // Each name sorts after the one the longer wait puts ahead of it.
+            let family = try makeCollection("Family", .unprotected, in: database)
+            let group = try makeCollection("Small Group", .unprotected, in: database)
+            let groupSam = try card("Sam", in: group, database)
+            let familySam = try card("Sam", in: family, database)
+            let familyAlex = try card("Alex", in: family, database)
+            let loose = try card("Jo", database)
+            @MainActor func prayer(_ title: String, on card: Int64, daysAgo: Int) throws -> Int64 {
+                try overduePrayer(title, on: card, prayed: try days(daysAgo, before: now), in: database)
+            }
+            let zion = try prayer("Zion", on: groupSam, daysAgo: 200)
+            let able = try prayer("Able", on: groupSam, daysAgo: 50)
+            let third = try prayer("Third", on: familySam, daysAgo: 150)
+            let fourth = try prayer("Fourth", on: familySam, daysAgo: 90)
+            let fifth = try prayer("Fifth", on: familyAlex, daysAgo: 100)
+            let sixth = try prayer("Sixth", on: loose, daysAgo: 120)
+            _ = try overduePrayer("Never prayed", on: loose, prayed: nil, in: database)
+
+            let model = HomeListModel(scope: .overdue, database: database, overdueDayThreshold: 30, now: { now })
+            model.load()
+
+            let sections = try #require(model.sections)
+            #expect(sections.map(\.id) == [groupSam, familySam, familyAlex, loose])
+            #expect(sections.map(\.title) == ["Sam", "Sam", "Alex", "Jo"])
+            #expect(sections.map { $0.collection?.name } == ["Small Group", "Family", nil, "Loose Cards"])
+            let listed = [zion, able, third, fourth, fifth, sixth]
+            #expect(ids(model) == listed)
+            #expect(model.prayScope == .prayers(listed))
+        }
+    }
+
+    @Test func `A card and a collection leave the list with their last row`() async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            try forgetInteractions(in: database)
+            let now = try day(2040, 6, 15)
+            let family = try makeCollection("Family", .unprotected, in: database)
+            let first = try overduePrayer(
+                "First", on: try card("Sam", in: family, database), prayed: try days(90, before: now), in: database)
+            _ = try overduePrayer(
+                "Second", on: try card("Alex", in: family, database), prayed: try days(60, before: now),
+                in: database)
+            let model = HomeListModel(scope: .overdue, database: database, overdueDayThreshold: 30, now: { now })
+            model.load()
+
+            model.setAnswered(try #require(model.sections?.first?.items.first { $0.record.id == first }), answered: true)
+            #expect(model.sections?.map(\.title) == ["Alex"])
+            #expect(model.sections?.map { $0.collection?.name } == ["Family"])
+
+            model.pendingDelete = try #require(model.sections?.first?.items.first)
+            model.confirmDelete()
+            #expect(model.sections == [])
+            #expect(model.isEmpty)
+            #expect(model.prayScope == nil)
+        }
+    }
+
+    @Test func `Each row's line says when its prayer was last prayed`() async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            try forgetInteractions(in: database)
+            let now = try day(2040, 6, 15)
+            let owner = try card("Sam", database)
+            let lastYear = try day(2039, 11, 3)
+            let thisYear = try day(2040, 4, 3)
+            let older = try overduePrayer("Older", on: owner, prayed: lastYear, in: database)
+            let newer = try overduePrayer("Newer", on: owner, prayed: thisYear, in: database)
+            let yesterday = try overduePrayer(
+                "Yesterday", on: owner, prayed: try days(1, before: now).addingTimeInterval(-3600), in: database)
+
+            let model = HomeListModel(scope: .overdue, database: database, overdueDayThreshold: 1, now: { now })
+            model.load()
+
+            #expect(model.lastPrayedLines[older] == HomeModel.lastPrayedText(lastYear, now: now))
+            #expect(model.lastPrayedLines[older]?.contains("2039") == true)
+            #expect(model.lastPrayedLines[newer] == HomeModel.lastPrayedText(thisYear, now: now))
+            #expect(model.lastPrayedLines[newer]?.contains("2040") == false)
+            #expect(model.lastPrayedLines[yesterday] == "Last prayed yesterday")
+        }
+    }
+
+    @Test(arguments: [(1, "1 day"), (0, "1 day"), (-4, "1 day"), (30, "30 days")])
+    func `The top line names the day setting, never below 1`(setting: Int, days: String) async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            let model = HomeListModel(scope: .overdue, database: database, overdueDayThreshold: setting)
+            model.load()
+            #expect(model.explanation == "You haven't prayed for these in more than \(days).")
+        }
+    }
+
+    @Test func `A changed day setting counts at the next load`() async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            try forgetInteractions(in: database)
+            let now = try day(2040, 6, 15)
+            let id = try overduePrayer(
+                "Ten days", on: try card("Sam", database), prayed: try days(10, before: now), in: database)
+            var setting = 30
+            let model = HomeListModel(scope: .overdue, database: database, overdueDayThreshold: setting, now: { now })
+            model.load()
+            #expect(ids(model).isEmpty)
+
+            setting = 5
+            model.load()
+            #expect(ids(model) == [id])
+            #expect(model.explanation == "You haven't prayed for these in more than 5 days.")
+        }
+    }
+
+    @Test(arguments: [CardProtectionMode.lockedVisible, .hidden])
+    func `A locked app lists no protected prayer, card or collection`(mode: CardProtectionMode) async throws {
+        try await withModel(scope: .unanswered) { _, database in
+            try forgetInteractions(in: database)
+            let now = try day(2040, 6, 15)
+            let secret = try makeCollection("Secret", mode, in: database)
+            let id = try overduePrayer(
+                "Kept", on: try card("Private", in: secret, database), prayed: try days(90, before: now),
+                in: database)
+            var unlocked = false
+            let model = HomeListModel(
+                scope: .overdue, database: database, overdueDayThreshold: 30, isSessionUnlocked: { unlocked },
+                now: { now })
+            model.load()
+            #expect(model.sections == [])
+
+            unlocked = true
+            model.load()
+            #expect(ids(model) == [id])
+            #expect(model.sections?.first?.collection == HomeListCollection(name: "Secret", isLocked: false))
+        }
+    }
+
+    @Test func `A failed read of the last prayed dates fails the list`() async throws {
+        try await withModel(scope: .overdue) { model, database in
+            #expect(!model.loadFailed)
+            try database.dbQueue.write { db in
+                try db.execute(sql: "ALTER TABLE PrayerInteraction RENAME TO PrayerInteractionUnread")
+            }
+            model.load()
+            #expect(model.loadFailed)
+        }
+    }
+
+    @Test(arguments: [HomeListScope.unanswered, .activeCards, .answeredOnThisDay])
+    func `Other lists have no top line, dates or collection names`(scope: HomeListScope) async throws {
+        try await withModel(scope: scope) { model, _ in
+            #expect(model.explanation == nil)
+            #expect(model.lastPrayedLines.isEmpty)
+            #expect((model.sections ?? []).allSatisfy { $0.collection == nil })
         }
     }
 
@@ -193,6 +345,31 @@ private func ids(_ model: HomeListModel) -> [Int64] {
 
     private func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
         try #require(Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+    }
+
+    private func forgetInteractions(in database: PrayerDatabase) throws {
+        try database.dbQueue.write { db in try db.execute(sql: "DELETE FROM PrayerInteraction") }
+    }
+
+    private func days(_ count: Int, before now: Date) throws -> Date {
+        try #require(Calendar.current.date(byAdding: .day, value: -count, to: now))
+    }
+
+    private func card(_ title: String, in box: Int64 = 0, _ database: PrayerDatabase) throws -> Int64 {
+        let preferences = AppPreferences(
+            defaults: try #require(UserDefaults(suiteName: "HomeListModelTests-\(UUID().uuidString)")))
+        return try CardMutations(database: database, preferences: preferences)
+            .create(CardDraft(title: title, boxId: box), now: .now).id
+    }
+
+    private func overduePrayer(
+        _ title: String, on card: Int64, prayed: Date?, in database: PrayerDatabase
+    ) throws -> Int64 {
+        let id = try PrayerStore(database: database).create(PrayerDraft(prayerCardId: card, title: title), now: .now)
+        if let prayed {
+            try PrayerInteractionRecorder(database: database).recordPrayed(prayerIds: [id], now: prayed)
+        }
+        return id
     }
 
     private func answeredPrayer(

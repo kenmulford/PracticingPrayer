@@ -1531,6 +1531,28 @@
     "Yes. Open the prayer, tap the pencil, \"Edit Prayer\", then tap \"Card\". Pick a card on \"Select Card\", then tap the checkmark, \"Save\"." : {
 
     },
+    "You haven't prayed for these in more than %lld days." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You haven't prayed for these in more than %lld day."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You haven't prayed for these in more than %lld days."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "You've prayed through all your cards" : {
 
     },

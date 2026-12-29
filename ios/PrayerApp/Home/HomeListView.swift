@@ -5,6 +5,7 @@ struct HomeListView: View {
     let scope: HomeListScope
     @Environment(AppServices.self) private var services
     @State private var model: HomeListModel?
+    @State private var prayScope: PrayerTimeScope?
 
     init(scope: HomeListScope) {
         self.scope = scope
@@ -18,7 +19,12 @@ struct HomeListView: View {
             .pageColor()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .prayerTimeStart($prayScope)
             .onAppear { model?.load() }
+            // The session's cover leaves the list in place, so nothing else reads what it recorded.
+            .onChange(of: services.prayerSession == nil) { _, isOver in
+                if isOver { model?.load() }
+            }
             .onChange(of: services.confidential.isUnlocked) { model?.load() }
             .onChange(of: services.confidential.relockCount) {
                 if let id = model?.pendingDelete?.record.id, ProtectedContent(services).hidesPrayer(id) {
@@ -58,12 +64,32 @@ struct HomeListView: View {
                 }
             } else if model.isEmpty {
                 emptyState
+            } else if scope == .overdue {
+                list(model)
+                    .bottomFade { prayButton(model) }
             } else {
                 list(model)
             }
         } else {
             ProgressView()
         }
+    }
+
+    private func prayButton(_ model: HomeListModel) -> some View {
+        Button {
+            prayScope = model.prayScope
+        } label: {
+            Label("Pray", image: .prayingHands)
+                // The custom symbol vanishes from a button at accessibility sizes without this.
+                .imageScale(.medium)
+                .bold()
+                .frame(maxWidth: .infinity)
+                .prominentLabel()
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityIdentifier("HomeList_PrayButton")
     }
 
     @ViewBuilder
@@ -78,13 +104,20 @@ struct HomeListView: View {
 
     private func list(_ model: HomeListModel) -> some View {
         List {
+            if let explanation = model.explanation {
+                Text(verbatim: explanation)
+                    .foregroundStyle(.secondaryText)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             ForEach(model.sections ?? []) { section in
                 Section {
                     ForEach(section.items, id: \.record.id) { item in
                         NavigationLink(value: HomeRoute.prayer(id: item.record.id)) {
                             PrayerListRow(
                                 prayer: item.record, cardTitle: item.cardTitle,
-                                isImported: item.record.isImported ?? false)
+                                isImported: item.record.isImported ?? false,
+                                line: model.lastPrayedLines[item.record.id])
                         }
                         .prayerRowActions(
                             item,
@@ -95,10 +128,19 @@ struct HomeListView: View {
                             requestDelete: { model.pendingDelete = item })
                     }
                 } header: {
+                    // An empty stack would still take a header's room, so the stack is inside the test.
                     if let title = section.title {
-                        Text(verbatim: title)
-                            .foregroundStyle(.secondaryText)
-                            .accessibilityAddTraits(.isHeader)
+                        VStack(alignment: .leading) {
+                            if let collection = section.collection {
+                                CollectionNameLabel(name: collection.name, isLocked: collection.isLocked)
+                                    .font(.title3.bold())
+                                    .foregroundStyle(Color.primary)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            Text(verbatim: title)
+                                .foregroundStyle(.secondaryText)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                     }
                 }
             }

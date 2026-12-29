@@ -20,6 +20,11 @@ public struct HomeMetrics: Sendable, Equatable {
     }
 }
 
+public struct OverduePrayer: Sendable, Equatable {
+    public let record: PrayerRequestRecord
+    public let lastPrayed: Date
+}
+
 public extension PrayerDatabase {
     func homeMetrics(now: Date, overdueDayThreshold: Int = 30, isSessionUnlocked: Bool) throws -> HomeMetrics {
         let active = try PrayerStore(database: self)
@@ -41,6 +46,15 @@ public extension PrayerDatabase {
     }
 
     func overduePrayers(now: Date, overdueDayThreshold: Int = 30, isSessionUnlocked: Bool) throws -> [PrayerRequestRecord] {
+        try overdueWithLastPrayed(
+            now: now, overdueDayThreshold: overdueDayThreshold, isSessionUnlocked: isSessionUnlocked
+        ).map(\.record)
+    }
+
+    /// The longest wait first. A prayer never prayed is not overdue.
+    func overdueWithLastPrayed(
+        now: Date, overdueDayThreshold: Int = 30, isSessionUnlocked: Bool
+    ) throws -> [OverduePrayer] {
         let active = try PrayerStore(database: self)
             .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: false)
             .map(\.record)
@@ -56,11 +70,11 @@ public extension PrayerDatabase {
                 uniquingKeysWith: { first, _ in first })
         }
         let cutoff = Calendar.current.date(byAdding: .day, value: -max(1, overdueDayThreshold), to: now)!.ticks
-        return active
+        return try active
             .compactMap { record in latest[record.id].map { (record, $0) } }
             .filter { $0.1 < cutoff }
             .sorted { ($0.1, $0.0.id) < ($1.1, $1.0.id) }
-            .map(\.0)
+            .map { OverduePrayer(record: $0.0, lastPrayed: try Date(ticks: $0.1)) }
     }
 
     func lastPrayed() throws -> Date? {

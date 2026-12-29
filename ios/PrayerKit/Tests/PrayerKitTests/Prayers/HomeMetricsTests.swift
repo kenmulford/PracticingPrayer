@@ -91,6 +91,19 @@ private func ids(_ records: [PrayerRequestRecord]) -> [Int64] { records.map(\.id
         }
     }
 
+    @Test func `An overdue prayer comes with the time it was last prayed`() throws {
+        try withDatabase("long-upgraded.db") { database in
+            let recorder = PrayerInteractionRecorder(database: database)
+            try recorder.recordPrayed(prayerIds: [5], now: local(2024, 12, 1))
+            try recorder.recordPrayed(prayerIds: [5], now: local(2025, 1, 10, 8, 30))
+            let now = local(2025, 3, 1)
+            let read = try database.overdueWithLastPrayed(now: now, isSessionUnlocked: true)
+            #expect(read.map(\.record.id) == [7, 5])
+            #expect(read.last?.lastPrayed == local(2025, 1, 10, 8, 30))
+            #expect(try database.overduePrayers(now: now, isSessionUnlocked: true) == read.map(\.record))
+        }
+    }
+
     @Test func activeCardsAndUnanswered() throws {
         try withDatabase("long-upgraded.db") { database in
             let metrics = try database.homeMetrics(now: local(2025, 2, 15), isSessionUnlocked: true)
