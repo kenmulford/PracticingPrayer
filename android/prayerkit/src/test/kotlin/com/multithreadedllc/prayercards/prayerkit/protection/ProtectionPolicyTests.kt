@@ -9,6 +9,8 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode.Unprot
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -190,6 +192,20 @@ class ProtectionPolicyTests {
             setOf(1L),
             ProtectionPolicy.blockedCardIds(cards, listOf(protecting, open), isSessionUnlocked = false),
         )
+    }
+
+    @Test
+    fun lockedPrayersExcludeProtectedCards() = withContractCopy("long-upgraded.db") { file ->
+        PrayerDatabase(file.path).use { database ->
+            database.write { it.execSQL("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1") }
+            val store = PrayerStore(database)
+            fun list(isSessionUnlocked: Boolean) = store.prayers(
+                PrayerSegment.All, isSessionUnlocked = isSessionUnlocked, includesArchived = false,
+            )
+
+            assertEquals(setOf(5L, 6L, 7L), list(isSessionUnlocked = false).map { it.record.id }.toSet())
+            assertEquals(7, list(isSessionUnlocked = true).size)
+        }
     }
 
     @Test

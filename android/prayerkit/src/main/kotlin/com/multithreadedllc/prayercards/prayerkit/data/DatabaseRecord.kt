@@ -60,7 +60,7 @@ abstract class RecordTable<R : DatabaseRecord> internal constructor(
 fun lastInsertedRowId(connection: SQLiteConnection): Long = connection.number("SELECT last_insert_rowid()")
 
 /** Runs one statement and returns the number of rows it changed. */
-private fun SQLiteConnection.execute(sql: String, values: List<Any?>): Long {
+internal fun SQLiteConnection.execute(sql: String, values: List<Any?>): Long {
     prepare(sql).use { statement ->
         values.forEachIndexed { index, value -> statement.bind(index + 1, value) }
         statement.step()
