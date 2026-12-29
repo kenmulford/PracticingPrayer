@@ -47,7 +47,7 @@ private func seed(at path: String, preferences: AppPreferences) throws -> Seeded
 
 @MainActor
 private func withServices(
-    preparing prepare: (AppPreferences) -> Void = { _ in },
+    preparing prepare: (AppPreferences) -> Void = { _ in }, authStub: String = "success",
     inboundShare: InboundShareHandler = .shared,
     _ body: (AppServices, Seeded) async throws -> Void
 ) async throws {
@@ -62,7 +62,7 @@ private func withServices(
     prepare(preferences)
     let seeded = try seed(at: path, preferences: preferences)
     // The services read the stub once, so it is set for no longer than that.
-    setenv("CONFIDENTIAL_AUTH_STUB", "success", 1)
+    setenv("CONFIDENTIAL_AUTH_STUB", authStub, 1)
     let services = AppServices(preferences: preferences, databasePath: path, inboundShare: inboundShare)
     unsetenv("CONFIDENTIAL_AUTH_STUB")
     await services.open()
@@ -219,6 +219,11 @@ private struct Hosted {
         window.rootViewController.map { controllers(under: $0).compactMap { $0 as? UINavigationController } } ?? []
     }
 
+    /// How many pages the stack on screen holds, its root included.
+    var shownStackDepth: Int? {
+        navigationControllers.first { $0.topViewController?.viewIfLoaded?.window != nil }?.viewControllers.count
+    }
+
     /// The titles of every page still held by a stack, covered ones included.
     var titles: [String] {
         navigationControllers.flatMap(\.viewControllers).compactMap(\.navigationItem.title)
@@ -290,6 +295,19 @@ private struct TagsHost: View {
     @Bindable var path: Path<TagsRoute>
 
     var body: some View { TagsView(path: $path.routes) }
+}
+
+@MainActor @Observable
+private final class Phase {
+    var value = ScenePhase.active
+}
+
+/// The shell told its scene phase, which a hosting controller is never given.
+private struct ShellHost: View {
+    let tap: NotificationTapHandler
+    var phase = Phase()
+
+    var body: some View { AppShell(tapHandler: tap).environment(\.scenePhase, phase.value) }
 }
 
 private struct HomeHost: View {
@@ -896,7 +914,11 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
     func `A tapped reminder's offer waits for a Prayer Time session or a sheet to close`(isSession: Bool)
         async throws
     {
-        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+        // Off, so the active shell raises no system permission alert on the simulator.
+        try await withServices(preparing: {
+            $0.onboardingComplete = true
+            $0.allowNotifications = false
+        }) { services, seeded in
             _ = try PrayerStore(database: services.database).create(
                 PrayerDraft(
                     prayerCardId: seeded.card, title: "Due",
@@ -904,7 +926,7 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
                 now: .now.addingTimeInterval(-2 * 86_400))
             // Its own handler, so the test host's shell takes nothing from it.
             let tap = NotificationTapHandler()
-            let hosted = try Hosted(AppShell(tapHandler: tap), services: services, isCompact: true)
+            let hosted = try Hosted(ShellHost(tap: tap), services: services, isCompact: true)
             defer { hosted.close() }
             try await hosted.settle()
             try await hosted.settle()
@@ -935,6 +957,86 @@ private func view(of editor: ClosedEditor, _ services: AppServices, _ seeded: Se
 
             #expect(!tap.hasPendingTap)
             #expect((hosted.sheet as? UIAlertController)?.title == "Prayer Time")
+        }
+    }
+
+    @Test func `A tapped protected reminder opens its prayer on Home over the page there, and a lock closes it`()
+        async throws
+    {
+        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+            let tap = NotificationTapHandler()
+            let hosted = try Hosted(ShellHost(tap: tap), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            try #require(try await hosted.tapRow(opening: "Unanswered") != nil)
+            let below = try #require(hosted.shownStackDepth)
+            try await hosted.showTab(2)
+
+            // The second tap finds the page already on top.
+            for _ in 0..<2 {
+                tap.tapped("\(seeded.protectedPrayer)")
+                for _ in 0..<3 { try await hosted.settle() }
+            }
+
+            #expect(services.confidential.isUnlocked)
+            #expect(hosted.selectedTabIndex == 0)
+            #expect(hosted.sheet == nil)
+            #expect(hosted.shownStackDepth == below + 1)
+            // "Started" is on a prayer's page and on no list.
+            #expect(try hosted.words().contains("Started"))
+            #expect(try hosted.words().contains(protectedPrayerTitle))
+
+            try await lock(services, hosted)
+
+            #expect(hosted.shownStackDepth == below)
+            #expect(hosted.shownTitles.contains("Unanswered"))
+        }
+    }
+
+    @Test func `A tapped reminder asks to unlock only once the app is active`() async throws {
+        try await withServices(preparing: { $0.onboardingComplete = true }) { services, seeded in
+            let tap = NotificationTapHandler()
+            let phase = Phase()
+            phase.value = .inactive
+            let hosted = try Hosted(ShellHost(tap: tap, phase: phase), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+
+            tap.tapped("\(seeded.protectedPrayer)")
+            for _ in 0..<2 { try await hosted.settle() }
+
+            #expect(tap.hasPendingTap)
+            #expect(!services.confidential.isUnlocked)
+
+            phase.value = .active
+            for _ in 0..<3 { try await hosted.settle() }
+
+            #expect(!tap.hasPendingTap)
+            #expect(services.confidential.isUnlocked)
+            #expect(hosted.shownStackDepth == 2)
+        }
+    }
+
+    @Test func `A cancelled unlock from a tapped reminder changes no tab and opens no page`() async throws {
+        try await withServices(preparing: { $0.onboardingComplete = true }, authStub: "cancel") { services, seeded in
+            let tap = NotificationTapHandler()
+            let hosted = try Hosted(ShellHost(tap: tap), services: services, isCompact: true)
+            defer { hosted.close() }
+            try await hosted.settle()
+            try await hosted.settle()
+            try await hosted.showTab(2)
+            let titles = hosted.titles
+
+            tap.tapped("\(seeded.protectedPrayer)")
+            for _ in 0..<3 { try await hosted.settle() }
+
+            #expect(!tap.hasPendingTap)
+            #expect(!services.confidential.isUnlocked)
+            #expect(hosted.selectedTabIndex == 2)
+            #expect(hosted.sheet == nil)
+            #expect(hosted.titles == titles)
         }
     }
 

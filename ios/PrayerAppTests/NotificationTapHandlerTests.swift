@@ -47,9 +47,45 @@ private func addDuePrayer(_ title: String, cardId: Int64 = 2, in database: Praye
         now: .now.addingTimeInterval(-2 * 86_400))
 }
 
+/// The ids offered in Prayer Time, or nil when the answer opens a page instead.
+private func offeredIds(_ answer: NotificationTapHandler.Answer) -> [Int64]? {
+    guard case .offer(let prayers) = answer else { return nil }
+    return prayers.map(\.record.id)
+}
+
 @MainActor
 private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
-    await NotificationTapHandler().prayersToOffer(harness.services).map(\.record.id)
+    offeredIds(await NotificationTapHandler().answerTap(harness.services)) ?? []
+}
+
+/// Takes the tap of the reminder with this identifier as the shell does.
+@MainActor
+private func tap(
+    _ identifier: String, in harness: ReminderHarness, handler: NotificationTapHandler = NotificationTapHandler()
+) async -> NotificationTapHandler.Answer {
+    handler.tapped(identifier)
+    handler.takeTap(isImportOnScreen: false)
+    return await handler.answerTap(harness.services)
+}
+
+@MainActor
+private final class TapAuthenticator: DeviceOwnerAuthenticating {
+    var outcome = DeviceOwnerAuthOutcome.success
+    /// Runs while the prompt is up.
+    var whileAsking: () -> Void = {}
+    private(set) var reasons: [String] = []
+
+    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome {
+        reasons.append(reason)
+        whileAsking()
+        return outcome
+    }
+}
+
+@MainActor
+private func addUnprotectedDuePrayer(_ title: String, in harness: ReminderHarness) throws -> Int64 {
+    let card = try harness.mutations.create(CardDraft(title: "\(title) card"), now: .now)
+    return try addDuePrayer(title, cardId: card.id, in: harness.database)
 }
 
 @MainActor
@@ -70,9 +106,9 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
             await services.open()
             try #require(services.phase == .open)
             defer { try? services.database.close() }
-            let offered = await NotificationTapHandler().prayersToOffer(services)
+            let offered = offeredIds(await NotificationTapHandler().answerTap(services))
 
-            #expect(offered.map(\.record.id).contains(due))
+            #expect(offered?.contains(due) == true)
         }
     }
 
@@ -132,8 +168,170 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
 
             #expect(!handler.hasPendingTap)
             #expect(handler.holdsImports == !isImportOnScreen)
-            _ = await handler.prayersToOffer(harness.services)
+            _ = await handler.answerTap(harness.services)
             #expect(!handler.holdsImports)
+        }
+    }
+
+    @Test(arguments: [DeviceOwnerAuthOutcome.success, .failed])
+    func `Imports are held until the unlock is answered`(outcome: DeviceOwnerAuthOutcome) async throws {
+        let authenticator = TapAuthenticator()
+        authenticator.outcome = outcome
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            let locked = try addDuePrayer("tapHeld", in: harness.database)
+            let handler = NotificationTapHandler()
+            var held: [Bool] = []
+            authenticator.whileAsking = { held.append(handler.holdsImports) }
+
+            _ = await tap("\(locked)", in: harness, handler: handler)
+
+            #expect(held == [true])
+            #expect(!handler.holdsImports)
+        }
+    }
+
+    @Test func `A protected prayer's tapped reminder asks to unlock and opens that prayer`() async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            let locked = try addDuePrayer("tapUnlock", in: harness.database)
+
+            let answer = await tap("\(locked)", in: harness)
+
+            #expect(answer == .page(prayerId: locked))
+            #expect(authenticator.reasons == ["Open protected prayer"])
+            #expect(harness.services.confidential.isUnlocked)
+        }
+    }
+
+    @Test(arguments: [DeviceOwnerAuthOutcome.failed, .passcodeNotSet])
+    func `A cancelled unlock stays locked and offers only unprotected prayers`(
+        outcome: DeviceOwnerAuthOutcome
+    ) async throws {
+        let authenticator = TapAuthenticator()
+        authenticator.outcome = outcome
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            // The PIN sheet, cancelled.
+            harness.services.confidential.pinFallback = { false }
+            let locked = try addDuePrayer("tapCancel", in: harness.database)
+
+            #expect(offeredIds(await tap("\(locked)", in: harness)) == [])
+
+            let unprotected = try addUnprotectedDuePrayer("tapOther", in: harness)
+            #expect(offeredIds(await tap("\(locked)", in: harness)) == [unprotected])
+            #expect(!harness.services.confidential.isUnlocked)
+            #expect(authenticator.reasons.count == 2)
+        }
+    }
+
+    @Test func `A protected prayer's tap in an unlocked session opens it without asking`() async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            let locked = try addDuePrayer("tapUnlocked", in: harness.database)
+            _ = await harness.services.confidential.authenticate(reason: "Test")
+
+            #expect(await tap("\(locked)", in: harness) == .page(prayerId: locked))
+            #expect(authenticator.reasons == ["Test"])
+        }
+    }
+
+    @Test func `An unprotected prayer's tap asks for no unlock, with a protected one also due`() async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            let unprotected = try addUnprotectedDuePrayer("tapPlain", in: harness)
+
+            #expect(offeredIds(await tap("\(unprotected)", in: harness)) == [unprotected])
+            #expect(authenticator.reasons.isEmpty)
+        }
+    }
+
+    @Test(arguments: ["", "legacy", "999999", "monthly_999999"])
+    func `A tap that names no prayer asks for no unlock`(identifier: String) async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+
+            #expect(offeredIds(await tap(identifier, in: harness)) == [])
+            #expect(authenticator.reasons.isEmpty)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `A prayer protected after its reminder was delivered still asks`(byCollection: Bool) async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            let card = try harness.mutations.create(CardDraft(title: "tapLater"), now: .now)
+            let prayer = try addDuePrayer("tapLaterPrayer", cardId: card.id, in: harness.database)
+            let handler = NotificationTapHandler()
+            handler.tapped("\(prayer)")
+            if byCollection {
+                let hidden = try makeCollection("Tap Hidden", .hidden, in: harness.database)
+                try harness.mutations.move(id: card.id, toBox: hidden, now: .now, ownerVerified: false)
+            } else {
+                try harness.mutations.update(
+                    id: card.id, with: CardDraft(title: "tapLater", protectionMode: .lockedVisible), now: .now,
+                    ownerVerified: false)
+            }
+            handler.takeTap(isImportOnScreen: false)
+
+            #expect(await handler.answerTap(harness.services) == .page(prayerId: prayer))
+            #expect(authenticator.reasons.count == 1)
+        }
+    }
+
+    @Test func `Weekly, monthly and shorter-month reminders each open their own prayer`() async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            @MainActor func add(_ title: String, _ frequency: PrayerFrequency, day: Int) throws -> Int64 {
+                try PrayerStore(database: harness.database).create(
+                    PrayerDraft(
+                        prayerCardId: 2, title: title,
+                        reminder: PrayerReminder(
+                            canNotify: true, frequency: frequency, hour: 9, minute: 0, dayOfWeek: 3,
+                            dayOfMonth: day)),
+                    now: .now)
+            }
+            let weekly = try add("tapWeekly", .weekly, day: 1)
+            let monthly = try add("tapMonthly", .monthly, day: 15)
+            let lastDay = try add("tapLastDay", .monthly, day: 31)
+            await harness.services.reconcileReminders().value
+            // The identifiers that reminders already pending carry. April is always a shorter month than 31 days.
+            let reminders = [
+                ("\(weekly)", weekly), ("monthly_\(monthly)", monthly), ("monthly_\(lastDay)", lastDay),
+                ("monthly_\(lastDay)_4", lastDay),
+            ]
+
+            for (identifier, prayer) in reminders {
+                try #require(harness.center.pendingIdentifiers.contains(identifier))
+                harness.services.confidential.relock()
+                #expect(await tap(identifier, in: harness) == .page(prayerId: prayer))
+            }
+            #expect(authenticator.reasons.count == reminders.count)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `No page opens when the app locks or a restore starts before it`(isRestore: Bool) async throws {
+        let authenticator = TapAuthenticator()
+        try await withReminders(authenticator: authenticator) { harness in
+            _ = try await harness.protectCard()
+            let locked = try addDuePrayer("tapRelock", in: harness.database)
+            authenticator.whileAsking = {
+                if isRestore {
+                    harness.services.beginRestore()
+                } else {
+                    // Runs after the unlock and before the tap resumes.
+                    Task { harness.services.confidential.relock() }
+                }
+            }
+
+            #expect(offeredIds(await tap("\(locked)", in: harness)) == [])
+            #expect(authenticator.reasons.count == 1)
         }
     }
 
@@ -142,7 +340,7 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
             let handler = NotificationTapHandler()
             handler.takeTap(isImportOnScreen: false)
             harness.center.holdNextRemoval()
-            let offer = Task { await handler.prayersToOffer(harness.services) }
+            let offer = Task { await handler.answerTap(harness.services) }
             for _ in 0..<200 where !harness.center.isHolding { try await Task.sleep(for: .milliseconds(10)) }
             try #require(harness.center.isHolding)
             #expect(handler.holdsImports)
@@ -150,7 +348,7 @@ private func tapOffer(_ harness: ReminderHarness) async -> [Int64] {
             harness.services.beginRestore()
             harness.center.release()
 
-            #expect(await offer.value.isEmpty)
+            #expect(offeredIds(await offer.value) == [])
             #expect(!handler.holdsImports)
         }
     }

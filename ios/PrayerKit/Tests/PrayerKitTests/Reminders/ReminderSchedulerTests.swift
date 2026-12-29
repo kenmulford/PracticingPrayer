@@ -207,6 +207,26 @@ private func scheduler(
         #expect(february.repeats == false)
     }
 
+    @Test(arguments: [PrayerFrequency.daily, .weekly, .monthly, .yearly, .oneTime])
+    func `Every identifier a rebuild writes names its prayer`(frequency: PrayerFrequency) throws {
+        let r = record(id: 7, frequency: frequency, dayOfMonth: 31, notifyDate: date(2026, 12, 31))
+        let written = try requests(r, now: date(2026, 10, 28))
+        #expect(!written.isEmpty)
+        #expect(written.allSatisfy { ReminderTrigger.prayerId(inIdentifier: $0.identifier) == 7 })
+    }
+
+    @Test(arguments: ["7", "monthly_7", "7_2", "monthly_7_2", "monthly_7_11", "monthly_7_12"])
+    func `A reminder identifier names its prayer`(identifier: String) {
+        #expect(ReminderTrigger.prayerId(inIdentifier: identifier) == 7)
+    }
+
+    @Test(arguments: [
+        "", "monthly_", "legacy", "7_", "7_0", "7_13", "monthly_7_2_2", "weekly_7", "-7", "99999999999999999999",
+    ])
+    func `Another identifier names no prayer`(identifier: String) {
+        #expect(ReminderTrigger.prayerId(inIdentifier: identifier) == nil)
+    }
+
     @Test(arguments: [PrayerFrequency.daily, .weekly, .yearly, .oneTime])
     func `Only monthly prayers get added reminders`(frequency: PrayerFrequency) throws {
         let r = record(frequency: frequency, dayOfMonth: 31, notifyDate: date(2026, 12, 31))

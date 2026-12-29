@@ -15,6 +15,8 @@ struct AppShell: View {
     @State private var startFailure: String?
     @State private var coverWindow = PrivacyCoverWindow()
     @State private var isCovered = false
+    /// `scenePhase` for a task, which would otherwise read the value from the update that started it.
+    @State private var isSceneActive = false
     @State private var windowProbe = UIView()
     private let tapHandler: NotificationTapHandler
     private let pendingImports: PendingImportReader
@@ -90,6 +92,7 @@ struct AppShell: View {
         }
         .accessibilityHidden(isCovered)
         .onChange(of: scenePhase, initial: true) { _, phase in
+            isSceneActive = phase == .active
             if phase == .background { services.confidential.relock() }
             if phase == .active {
                 isCovered = false
@@ -123,23 +126,33 @@ struct AppShell: View {
             if !isUnlocked, settingsPath.last == .collections { settingsPath = [] }
         }
         .onChange(
-            of: services.phase == .open && !services.isShowingRestoreResult && tapHandler.hasPendingTap,
+            of: services.phase == .open && !services.isShowingRestoreResult && scenePhase == .active
+                && tapHandler.hasPendingTap,
             initial: true
         ) { _, ready in
             guard ready else { return }
             // Not `.task(id:)` on the pending flag: taking the tap clears it, which would cancel the task.
             Task {
-                // The alert may not show over a sheet, and Pray Now would replace a running session. SwiftUI does
-                // not report the sheets other screens present, so this looks until there is none.
+                // Neither the alert nor the unlock may show over a sheet, and Pray Now would replace a running
+                // session. SwiftUI does not report the sheets other screens present, so this looks until there is
+                // none.
                 while services.prayerSession != nil || isSheetUp {
                     try? await Task.sleep(for: .milliseconds(300))
                 }
-                // The wait can outlast the open database, and reopening it starts a second wait.
-                guard services.phase == .open, !services.isShowingRestoreResult, tapHandler.hasPendingTap
+                // The wait can outlast the open database or the active scene, and getting either back starts a
+                // second wait.
+                guard services.phase == .open, !services.isShowingRestoreResult, isSceneActive,
+                    tapHandler.hasPendingTap
                 else { return }
                 tapHandler.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
-                notifiedPrayers = await tapHandler.prayersToOffer(services)
-                showsPrayerTimeAlert = !notifiedPrayers.isEmpty
+                switch await tapHandler.answerTap(services) {
+                case .page(let id):
+                    selection = .home
+                    if homePath.last != .prayer(id: id) { homePath.append(.prayer(id: id)) }
+                case .offer(let prayers):
+                    notifiedPrayers = prayers
+                    showsPrayerTimeAlert = !prayers.isEmpty
+                }
             }
         }
         .background(WindowProbe(view: windowProbe))

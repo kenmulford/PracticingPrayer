@@ -26,6 +26,11 @@ public enum ReminderTrigger {
         record.prayerFrequency == .monthly ? "monthly_\(record.id)" : "\(record.id)"
     }
 
+    /// The prayer a reminder was written for, from any identifier `requests` writes. Nil for any other.
+    public static func prayerId(inIdentifier identifier: String) -> Int64? {
+        identifier.wholeMatch(of: /(?:monthly_)?([0-9]+)(?:_(?:[1-9]|1[0-2]))?/).flatMap { Int64($0.1) }
+    }
+
     static func firstFireTime(createdAt: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
         let sameDay = atTime(createdAt, hour: hour, minute: minute, calendar: calendar)
         return createdAt < sameDay ? sameDay : addDays(1, to: sameDay, calendar: calendar)

@@ -11,6 +11,7 @@ final class StubReminderCenter: ReminderCenter, @unchecked Sendable {
     private var held: CheckedContinuation<Void, Never>?
 
     var pendingBodies: [String] { lock.withLock { requests.map(\.body) } }
+    var pendingIdentifiers: [String] { lock.withLock { requests.map(\.identifier) } }
     var isHolding: Bool { lock.withLock { held != nil } }
 
     /// Stops the next rebuild after it has removed the pending requests and before it adds any, until `release()`.
@@ -96,7 +97,9 @@ struct ReminderHarness {
 
 @MainActor
 func withReminders(
-    allowNotifications: Bool = true, turnedOn: Bool = true, _ body: (ReminderHarness) async throws -> Void
+    allowNotifications: Bool = true, turnedOn: Bool = true,
+    authenticator: any DeviceOwnerAuthenticating = AppServices.defaultAuthenticator,
+    _ body: (ReminderHarness) async throws -> Void
 ) async throws {
     let copy = FileManager.default.temporaryDirectory
         .appendingPathComponent("ReminderHarness-\(UUID().uuidString).db")
@@ -113,7 +116,8 @@ func withReminders(
     preferences.nativeRemindersMigrated = true
     preferences.allowNotifications = allowNotifications
     let center = StubReminderCenter()
-    let services = AppServices(preferences: preferences, databasePath: copy.path, reminderCenter: center)
+    let services = AppServices(
+        preferences: preferences, databasePath: copy.path, reminderCenter: center, authenticator: authenticator)
     await services.open()
     try #require(services.phase == .open)
     defer { try? services.database.close() }
