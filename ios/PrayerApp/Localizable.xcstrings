@@ -85,6 +85,58 @@
         }
       }
     },
+    "%lld cards, %lld prayers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@cards@, %#@prayers@"
+          },
+          "substitutions" : {
+            "cards" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg card"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg cards"
+                    }
+                  }
+                }
+              }
+            },
+            "prayers" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg prayer"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg prayers"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld of %lld" : {
 
     },
@@ -601,6 +653,9 @@
     "Duplicate Tag Name" : {
 
     },
+    "Earlier data found" : {
+
+    },
     "Edit" : {
 
     },
@@ -644,6 +699,18 @@
 
     },
     "Filtered by %@" : {
+
+    },
+    "Get Back" : {
+
+    },
+    "Get Back %@" : {
+
+    },
+    "Get back earlier data" : {
+
+    },
+    "Get Back This Data?" : {
 
     },
     "Get Started" : {
@@ -929,6 +996,9 @@
 
     },
     "OK" : {
+
+    },
+    "Older data kept on this device. Getting it back replaces your current data." : {
 
     },
     "On" : {
@@ -1252,6 +1322,9 @@
     "The card shows as “Protected” until you unlock with Face ID or your passcode." : {
 
     },
+    "The data from %@ will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too." : {
+
+    },
     "The protected cards in this backup weren't restored. To include them, restore it again with the passphrase." : {
 
     },
@@ -1311,6 +1384,9 @@
 
     },
     "This card has no prayers." : {
+
+    },
+    "This earlier data is damaged and can't be opened. Your data wasn't changed." : {
 
     },
     "This file doesn't appear to be a valid Practicing Prayer backup." : {
@@ -1462,6 +1538,9 @@
 
     },
     "Your data wasn't changed. Restart the app and try again." : {
+
+    },
+    "Your earlier data is back. The data it replaced is listed in Backup & Restore." : {
 
     },
     "Your passphrase is correct, but the protected cards couldn't be restored. Everything else was restored. Keep this backup file." : {

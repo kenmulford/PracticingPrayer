@@ -11,12 +11,12 @@ private let repoRoot = URL(fileURLWithPath: #filePath)
 private let passphrase = "correct horse battery"
 private let mauiBackup = repoRoot.appendingPathComponent("contracts/backup/maui-made.pcrd")
 
-private nonisolated func setImmutable(_ immutable: Bool, _ path: String) throws {
+nonisolated func setImmutable(_ immutable: Bool, _ path: String) throws {
     try FileManager.default.setAttributes([.immutable: immutable], ofItemAtPath: path)
 }
 
 /// Lets a test change what the open step does for the first open after it is armed.
-private nonisolated final class OpenScript: Sendable {
+nonisolated final class OpenScript: Sendable {
     private struct State {
         var armed: (@Sendable (String) throws -> Void)?
         var opens = 0

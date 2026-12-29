@@ -4,6 +4,17 @@ struct BackupRestoreView: View {
     // Held by the Settings root, which also presents what they ask for, so a fold drops nothing.
     let flow: BackupExportFlow?
     let restore: RestoreFlow?
+    var getBack: GetBackFlow?
+
+    private static let firstKeptRow: Int64 = 3
+
+    private var keptRows: [Int64] {
+        (getBack?.files ?? []).indices.map { Self.firstKeptRow + Int64($0) }
+    }
+
+    private var isRunning: Bool {
+        (flow?.isBusy ?? true) || (restore?.isBusy ?? true) || (getBack?.isBusy ?? true)
+    }
 
     var body: some View {
         Form {
@@ -28,8 +39,11 @@ struct BackupRestoreView: View {
                     .foregroundStyle(.secondaryText)
             }
             RestoreSection(flow: restore)
+            GetBackSection(flow: getBack, isDisabled: isRunning, firstRow: Self.firstKeptRow)
         }
-        .keepsScroll("backup", rows: [1, 2])
+        .keepsScroll("backup", rows: [1, 2] + keptRows)
+        // The flow can arrive after the page appears.
+        .task(id: getBack.map(ObjectIdentifier.init)) { await getBack?.load() }
         .frame(maxWidth: 700)
         .pageColor()
         .navigationTitle(Text("Backup & Restore"))
