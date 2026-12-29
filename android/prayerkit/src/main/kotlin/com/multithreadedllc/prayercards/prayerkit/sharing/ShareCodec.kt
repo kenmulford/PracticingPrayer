@@ -50,9 +50,6 @@ object ShareCodec {
 
     private const val BASE_URL = "https://$SHARE_HOST/share"
 
-    // The depth `JSONSerialization` reads to on iOS.
-    private const val MAX_JSON_DEPTH = 512
-    private val jsonNumber = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
     private val payloadCharacters = (('A'..'Z') + ('a'..'z') + ('0'..'9') + '-' + '_' + '.').toSet()
 
     private class WireRequest(val title: String?, val notes: String?)
@@ -141,24 +138,13 @@ object ShareCodec {
         }
     }
 
-    // A parser's message quotes its input, so no failure is kept.
     private fun parse(data: ByteArray): JsonElement? =
         try {
             val text = data.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
-            Json.parseToJsonElement(text).takeIf { isStrictJson(it, depth = 0) }
-        } catch (_: Exception) {
-            null
-        } catch (_: StackOverflowError) {
+            parseStrictJson(text)
+        } catch (_: CharacterCodingException) {
             null
         }
-
-    // `parseToJsonElement` takes any bare word as a value, and nests as deep as the stack allows.
-    private fun isStrictJson(element: JsonElement, depth: Int): Boolean = when (element) {
-        is JsonObject -> depth < MAX_JSON_DEPTH && element.values.all { isStrictJson(it, depth + 1) }
-        is JsonArray -> depth < MAX_JSON_DEPTH && element.all { isStrictJson(it, depth + 1) }
-        is JsonPrimitive -> element.isString || element is JsonNull || element.content == "true" ||
-            element.content == "false" || jsonNumber.matches(element.content)
-    }
 
     private fun string(element: JsonElement?): String? = when {
         element == null || element is JsonNull -> null
@@ -239,4 +225,26 @@ object ShareCodec {
             null
         }
     }
+}
+
+// The depth `JSONSerialization` reads to on iOS.
+private const val MAX_JSON_DEPTH = 512
+private val jsonNumber = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+
+/** [text] as JSON, or null when it is not. No failure is kept, because a parser's message quotes its input. */
+internal fun parseStrictJson(text: String): JsonElement? =
+    try {
+        Json.parseToJsonElement(text).takeIf { isStrictJson(it, depth = 0) }
+    } catch (_: Exception) {
+        null
+    } catch (_: StackOverflowError) {
+        null
+    }
+
+// `parseToJsonElement` takes any bare word as a value, so each one is checked against JSON's literals.
+private fun isStrictJson(element: JsonElement, depth: Int): Boolean = when (element) {
+    is JsonObject -> depth < MAX_JSON_DEPTH && element.values.all { isStrictJson(it, depth + 1) }
+    is JsonArray -> depth < MAX_JSON_DEPTH && element.all { isStrictJson(it, depth + 1) }
+    is JsonPrimitive -> element.isString || element is JsonNull || element.content == "true" ||
+        element.content == "false" || jsonNumber.matches(element.content)
 }

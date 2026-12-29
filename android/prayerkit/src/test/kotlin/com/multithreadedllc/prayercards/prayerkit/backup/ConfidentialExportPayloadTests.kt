@@ -167,6 +167,8 @@ class ConfidentialExportPayloadTests {
             "2026-03-14T09:26:53.12345678+01:00" to whole + 1_234_567,
             // As iOS does, a day past the end of its month runs into the next one.
             "2026-02-31T00:00:00" to ticksOf(2026, 3, 3, 0, 0, 0),
+            // No tick is earlier than year 1, so year 0 is held at the first one.
+            "0000-03-14T09:26:53" to 0L,
         )
 
         for ((text, ticks) in forms) assertEquals(text, ticks, PayloadDate.ticks(text))

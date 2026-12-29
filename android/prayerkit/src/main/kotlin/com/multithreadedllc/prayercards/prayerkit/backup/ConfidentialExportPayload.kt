@@ -6,9 +6,13 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
-import com.multithreadedllc.prayercards.prayerkit.data.TicksDate
+import com.multithreadedllc.prayercards.prayerkit.data.localDateTimeFromTicks
+import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.sharing.parseStrictJson
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -56,25 +60,14 @@ internal sealed class PayloadDateError(message: String) : Exception(message) {
     class Invalid : PayloadDateError("The date is not valid")
 }
 
-/**
- * Ticks are wall-clock time with no zone, so this is integer math on the fields and reads no time
- * zone. No text is formatted by the default locale, which can write other digits.
- */
+/** Ticks are wall-clock time with no zone, so no time zone is read. */
 internal object PayloadDate {
-    private const val TICKS_PER_SECOND = 10_000_000L
-    private const val SECONDS_PER_DAY = 86_400L
     private const val FRACTION_DIGITS = 7
 
-    fun string(ticks: Long): String {
-        val sinceUnix = ticks - TicksDate.unixEpochTicks
-        val seconds = sinceUnix.floorDiv(TICKS_PER_SECOND)
-        val secondOfDay = seconds.mod(SECONDS_PER_DAY)
-        val (year, month, day) = civil(seconds.floorDiv(SECONDS_PER_DAY))
-        fun Long.digits(count: Int) = toString().padStart(count, '0')
-        return "${year.digits(4)}-${month.digits(2)}-${day.digits(2)}T${(secondOfDay / 3600).digits(2)}:" +
-            "${(secondOfDay % 3600 / 60).digits(2)}:${(secondOfDay % 60).digits(2)}." +
-            sinceUnix.mod(TICKS_PER_SECOND).digits(FRACTION_DIGITS)
-    }
+    // A formatter writes ASCII digits under every default locale, unless it is given another decimal style.
+    private val format = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSSS", Locale.ROOT)
+
+    fun string(ticks: Long): String = format.format(localDateTimeFromTicks(ticks))
 
     /** Reads `yyyy-MM-ddTHH:mm:ss` with 0 to 7 fraction digits; a trailing `Z` or `+hh:mm` is dropped. */
     fun ticks(text: String): Long {
@@ -109,54 +102,15 @@ internal object PayloadDate {
             valid(digits.isNotEmpty())
             fraction = digits.take(FRACTION_DIGITS).padEnd(FRACTION_DIGITS, '0').toLong()
         }
-        val seconds = days(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second
-        return TicksDate.unixEpochTicks + seconds * TICKS_PER_SECOND + fraction
-    }
-
-    /** Days since 1970-01-01 for a proleptic Gregorian date. */
-    private fun days(y: Long, m: Long, d: Long): Long {
-        val year = if (m <= 2) y - 1 else y
-        val era = year.floorDiv(400L)
-        val yoe = year - era * 400
-        val doy = (153 * (m + (if (m > 2) -3 else 9)) + 2) / 5 + d - 1
-        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-        return era * 146_097 + doe - 719_468
-    }
-
-    private fun civil(days: Long): Triple<Long, Long, Long> {
-        val z = days + 719_468
-        val era = z.floorDiv(146_097L)
-        val doe = z - era * 146_097
-        val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
-        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-        val mp = (5 * doy + 2) / 153
-        val day = doy - (153 * mp + 2) / 5 + 1
-        val month = if (mp < 10) mp + 3 else mp - 9
-        return Triple(yoe + era * 400 + (if (month <= 2) 1 else 0), month, day)
+        // Counted from the first of the month, because iOS runs a day past the end of its month into the next.
+        val firstOfMonth =
+            LocalDateTime.of(year.toInt(), month.toInt(), 1, hour.toInt(), minute.toInt(), second.toInt())
+        return firstOfMonth.plusDays(day - 1).ticks + fraction
     }
 }
 
-private val literal = Regex("true|false|null|-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
-
-// The parser's own message quotes the input, so it is replaced and not kept as the cause.
-private fun parsed(json: String): JsonElement {
-    fun notJson() = SerializationException("The payload is not JSON")
-    val root = try {
-        Json.parseToJsonElement(json)
-    } catch (_: IllegalArgumentException) {
-        throw notJson()
-    }
-    // The parser takes any unquoted word as a value, so each one is checked against JSON's literals.
-    val pending = ArrayDeque(listOf(root))
-    while (pending.isNotEmpty()) {
-        when (val element = pending.removeLast()) {
-            is JsonObject -> pending.addAll(element.values)
-            is JsonArray -> pending.addAll(element)
-            is JsonPrimitive -> if (!element.isString && !literal.matches(element.content)) throw notJson()
-        }
-    }
-    return root
-}
+private fun parsed(json: String): JsonElement =
+    parseStrictJson(json) ?: throw SerializationException("The payload is not JSON")
 
 /**
  * The members of one JSON object. An error names [record] and the member and never a value, because
