@@ -38,16 +38,14 @@ public struct KeptDatabase: Equatable, Identifiable, Sendable {
             prayers: contents.prayerCardIds.count { !blocked.contains($0) })
     }
 
-    /// A file that wasn't read may be protected. A damaged one is not counted as protected.
-    public var mayHoldProtected: Bool {
-        switch reading {
-        case .read(let contents): Self.isProtected(cards: contents.cards, boxes: contents.boxes)
-        case .damaged: false
-        case .unread: true
-        }
+    /// Whether what was read holds a Locked or Hidden card or collection. A file that wasn't read,
+    /// damaged or not, holds none that is known.
+    public var holdsProtected: Bool {
+        guard case .read(let contents) = reading else { return false }
+        return Self.isProtected(cards: contents.cards, boxes: contents.boxes)
     }
 
-    /// Fails closed: an unreadable database is treated as protected.
+    /// False for a database that can't be read, because nothing in it is known to be protected.
     public static func holdsProtected(in database: PrayerDatabase) -> Bool {
         do {
             let (cards, boxes) = try database.dbQueue.read { db in
@@ -55,7 +53,7 @@ public struct KeptDatabase: Equatable, Identifiable, Sendable {
             }
             return isProtected(cards: cards, boxes: boxes)
         } catch {
-            return true
+            return false
         }
     }
 

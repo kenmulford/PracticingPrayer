@@ -920,6 +920,29 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test(arguments: [false, true])
+    func `Back Up Now and Restore wait while a get-back runs`(isGettingBack: Bool) async throws {
+        try await withKeptData { services, flow in
+            if isGettingBack { flow.start(try #require(flow.files?.first)) }
+            let window = try await show(
+                NavigationStack {
+                    BackupRestoreView(
+                        flow: BackupExportFlow(database: services.database), restore: RestoreFlow(services: services),
+                        getBack: flow)
+                }, services)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+
+            for (title, color) in [("Back Up Now", RowColors(.light).accent), ("Restore from Backup", errorRed(.light))] {
+                let row = try #require(try frames.first { try words(in: image, $0).contains(title) })
+                // A disabled label keeps its icon's tint, so only the title's side of the row is read.
+                let drawn = try colors(in: image, row.divided(atDistance: 55, from: .minXEdge).remainder)
+                #expect(drawn.contains(color) != isGettingBack, "\(title) \(drawn.sorted())")
+            }
+        }
+    }
+
     @Test func `A kept row's counts change as the app is unlocked and locked with the page open`() async throws {
         try await withKeptData { services, flow in
             let window = try await show(

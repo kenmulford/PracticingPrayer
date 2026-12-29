@@ -120,7 +120,7 @@ enum Protection: CaseIterable {
         #expect(file.url.lastPathComponent == url.lastPathComponent)
         #expect(file.lastChanged == date)
         #expect(counts(file) == [2, 3])
-        #expect(!file.mayHoldProtected)
+        #expect(!file.holdsProtected)
         #expect(try Data(contentsOf: url) == before)
         #expect(try changed(url) == date)
         #expect(try fileNames(in: directory) == [url.lastPathComponent])
@@ -163,7 +163,7 @@ enum Protection: CaseIterable {
 
         #expect(counts(file) == [1, 1])
         #expect(counts(file, unlocked: true) == [2, 3])
-        #expect(file.mayHoldProtected)
+        #expect(file.holdsProtected)
     }
 
     @Test func `A file whose cards are all protected keeps its row with zero counts`() throws {
@@ -181,7 +181,7 @@ enum Protection: CaseIterable {
 
         let file = try #require(try list(directory).first)
 
-        #expect(file.mayHoldProtected)
+        #expect(file.holdsProtected)
         #expect(counts(file) == [1, 1])
     }
 
@@ -214,12 +214,23 @@ enum Protection: CaseIterable {
 
         #expect(files.map(\.reading).prefix(2) == [.damaged, .damaged])
         #expect(files.map { counts($0) } == [nil, nil, [1, 1]])
-        #expect(files.map(\.mayHoldProtected) == [false, false, false])
+        #expect(files.map(\.holdsProtected) == [false, false, false])
         #expect(files.first?.lastChanged == Date(timeIntervalSince1970: 3_000))
         #expect(try Data(contentsOf: garbage) == before)
     }
 
-    @Test func `A kept file that can't be read is not called damaged and may be protected`() throws {
+    @Test func `An open database that can't be read holds nothing known to be protected`() throws {
+        let directory = try workDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let live = directory.appendingPathComponent(liveName)
+        try database(at: live, plainCard + ["DROP TABLE CardBox"])
+        let opened = try PrayerDatabase(path: live.path)
+        defer { try? opened.close() }
+
+        #expect(!KeptDatabase.holdsProtected(in: opened))
+    }
+
+    @Test func `A kept file that can't be read is not called damaged and holds nothing known to be protected`() throws {
         let directory = try workDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = try kept("a", in: directory, plainCard)
@@ -229,7 +240,7 @@ enum Protection: CaseIterable {
         let file = try #require(try list(directory).first)
 
         #expect(file.reading == .unread)
-        #expect(file.mayHoldProtected)
+        #expect(!file.holdsProtected)
         #expect(counts(file) == nil)
     }
 

@@ -6,9 +6,10 @@ import SwiftUI
 
 @Observable
 final class RestoreFlow {
+    /// `staging` reads the chosen file, and is busy so that no get-back starts beside it.
     /// `readyToRestore` and `damagedBackup` close the sheet and wait for its `onDismiss`.
     enum Phase: Equatable {
-        case idle, confirming, picking, promptingPassphrase, readyToRestore, damagedBackup, restoring
+        case idle, confirming, picking, staging, promptingPassphrase, readyToRestore, damagedBackup, restoring
     }
     enum Failure: Equatable { case invalidBackup }
 
@@ -83,7 +84,7 @@ final class RestoreFlow {
             }
             return
         }
-        phase = .idle
+        phase = .staging
         let directory = importDirectory
         do {
             let (staged, blob) = try await Task.detached {
@@ -104,6 +105,7 @@ final class RestoreFlow {
             }
         } catch {
             discardStaged()
+            phase = .idle
             failure = .invalidBackup
         }
     }
@@ -148,7 +150,7 @@ final class RestoreFlow {
             failure = .invalidBackup
         case .promptingPassphrase:
             cancel()
-        case .idle, .confirming, .picking, .restoring:
+        case .idle, .confirming, .picking, .staging, .restoring:
             break
         }
     }
@@ -160,54 +162,19 @@ final class RestoreFlow {
             discardStaged()
             phase = .idle
         }
-        services.beginRestore()
-        AccessibilityNotification.Announcement(String(localized: "Restoring")).post()
         let confidential = checkedCards
         let hasProtectedPart = confidentialBlob != nil
-        let databaseURL = URL(fileURLWithPath: services.databasePath)
-        let freeSpace = freeSpace
-        let prepared: BackupPrepareResult
-        do {
-            prepared = try await Task.detached {
-                // Free space that can't be read counts as none, so the current data is never put at risk.
-                try BackupArchive.prepare(
+        await services.replaceData(
+            logName: "Restore", freeSpace: freeSpace,
+            announce: { AccessibilityNotification.Announcement(String(localized: "Restoring")).post() },
+            prepare: { databaseURL, availableBytes in
+                let prepared = try BackupArchive.prepare(
                     archiveURL: archive, databaseURL: databaseURL, confidential: confidential,
-                    availableBytes: freeSpace(databaseURL.deletingLastPathComponent()) ?? 0)
-            }.value
-        } catch {
-            Self.log.error("Restore stopped before the swap: \(error.localizedDescription, privacy: .public)")
-            services.endRestoreBeforeSwap()
-            switch error {
-            case BackupArchiveError.invalidBackup: failure = .invalidBackup
-            case BackupArchiveError.insufficientStorage: services.restoreFailure = .insufficientStorage
-            default: services.restoreFailure = .general
-            }
-            return
-        }
-        var completion: AppServices.RestoreCompletion?
-        do {
-            try await services.replaceDatabase(with: prepared.copyURL)
-            if prepared.protectedCardsLeftOut {
-                completion = .protectedCardsNotAdded
-            } else {
-                completion = hasProtectedPart && confidential == nil ? .protectedCardsLeftOut : .everything
-            }
-        } catch is AppServices.CloseFailure {
-            // Nothing closed or moved, so there is nothing to reset.
-            services.restoreFailure = .general
-            return
-        } catch {
-            Self.log.error("Restore failed in the swap: \(error.localizedDescription, privacy: .public)")
-            services.restoreFailure = .general
-        }
-        // The swap closed the old connection even when it threw. The tabs are rebuilt from here because a
-        // view callback never runs when the restore finishes before the view it hangs on appears.
-        services.didReplaceDatabase()
-        // No await since the reopen, so no waiting prompt can present ahead of the result.
-        services.restoreCompletion = completion
-        if services.phase == .open {
-            services.reconcileReminders()
-        }
+                    availableBytes: availableBytes)
+                if prepared.protectedCardsLeftOut { return (prepared.copyURL, .protectedCardsNotAdded) }
+                return (prepared.copyURL, hasProtectedPart && confidential == nil ? .protectedCardsLeftOut : .everything)
+            },
+            invalid: { failure = .invalidBackup })
     }
 
     func acknowledgeFailure() {

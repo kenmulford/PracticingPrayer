@@ -5,26 +5,18 @@ import Testing
 
 @testable import PrayerApp
 
-private let repoRoot = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 private nonisolated let lockCardOne = "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1"
 private let changed = Date(timeIntervalSince1970: 1_797_772_440)
 
-private final class OwnerCheck: DeviceOwnerAuthenticating {
-    var outcome = DeviceOwnerAuthOutcome.success
-    private(set) var calls = 0
-
-    func authenticate(reason: String) async -> DeviceOwnerAuthOutcome {
-        calls += 1
-        return outcome
-    }
+private func setPermissions(_ permissions: Int, _ url: URL) throws {
+    try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
 }
 
 private struct Harness {
     let directory: URL
     let services: AppServices
     let flow: GetBackFlow
-    let owner = OwnerCheck()
+    let owner = CountingAuthenticator(.success)
     let announcements = RecordedAnnouncements()
 
     var live: URL { directory.appendingPathComponent("live.db") }
@@ -247,6 +239,78 @@ private struct Harness {
         #expect(harness.owner.calls == 0)
         #expect(pinRequests == 0)
         #expect(harness.services.restoreCompletion == .earlierData)
+    }
+
+    @Test func `A kept file that can't be read asks for nothing`() async throws {
+        let harness = try await Harness()
+        let unread = try harness.kept()
+        try setPermissions(0, unread)
+        defer { try? setPermissions(0o644, unread) }
+        let generation = harness.services.databaseGeneration
+
+        try await harness.getBack()
+
+        #expect(harness.flow.files?.first?.reading == .unread)
+        #expect(harness.owner.calls == 0)
+        #expect(harness.services.restoreFailure == .general)
+        try harness.expectNothingChanged(generation: generation)
+    }
+
+    @Test func `Current data that can't be read asks for nothing`() async throws {
+        let harness = try await Harness()
+        try harness.kept()
+        try harness.execute("DROP TABLE CardBox", on: harness.live)
+
+        try await harness.getBack()
+
+        #expect(harness.owner.calls == 0)
+        #expect(harness.services.restoreCompletion == .earlierData)
+    }
+
+    @Test func `A folder that can't be listed asks for nothing`() async throws {
+        let harness = try await Harness()
+        try harness.kept()
+        let file = try await harness.newest()
+        // Its files can still be opened and renamed, so only the listing fails.
+        try setPermissions(0o300, harness.directory)
+        defer { try? setPermissions(0o755, harness.directory) }
+
+        harness.flow.start(file)
+        await harness.flow.confirm(file)
+
+        #expect(harness.owner.calls == 0)
+        #expect(harness.services.restoreCompletion == .earlierData)
+    }
+
+    @Test(arguments: [false, true])
+    func `Protection that can be read asks while a kept file can't be`(isInCurrentData: Bool) async throws {
+        let harness = try await Harness()
+        let unread = try harness.kept()
+        try harness.kept("Older", age: 60, isInCurrentData ? nil : lockCardOne)
+        if isInCurrentData { try harness.execute(lockCardOne, on: harness.live) }
+        try setPermissions(0, unread)
+        defer { try? setPermissions(0o644, unread) }
+        harness.owner.outcome = .failed
+        let generation = harness.services.databaseGeneration
+
+        try await harness.getBack()
+
+        #expect(harness.flow.files?.first?.reading == .unread)
+        #expect(harness.owner.calls == 1)
+        try harness.expectNothingChanged(generation: generation, keptFiles: 2)
+    }
+
+    @Test func `A protected kept file asks while the current data can't be read`() async throws {
+        let harness = try await Harness()
+        try harness.kept("Earlier", lockCardOne)
+        try harness.execute("DROP TABLE CardBox", on: harness.live)
+        harness.owner.outcome = .failed
+        let generation = harness.services.databaseGeneration
+
+        try await harness.getBack()
+
+        #expect(harness.owner.calls == 1)
+        try harness.expectNothingChanged(generation: generation)
     }
 
     @Test(arguments: [0, nil] as [Int64?])

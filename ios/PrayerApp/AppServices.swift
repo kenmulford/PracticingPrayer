@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import PrayerKit
 
 protocol ReminderReconciling {
@@ -97,6 +98,8 @@ final class AppServices {
     }
     /// Every other prompt waits for this, so none covers or replaces the result alert.
     var isShowingRestoreResult: Bool { restoreFailure != nil || restoreCompletion != nil }
+
+    private nonisolated static let backupLog = Logger(subsystem: "com.multithreadedllc.prayercards", category: "Backup")
 
     @ObservationIgnored private var openedDatabase: PrayerDatabase?
     @ObservationIgnored let databasePath: String
@@ -231,6 +234,58 @@ final class AppServices {
     /// Only for a restore that stopped before `replaceDatabase(with:)`, with the live database untouched.
     func endRestoreBeforeSwap() {
         phase = .open
+    }
+
+    /// The one order a restore and a get-back follow. The copy is built and checked before anything closes, so a
+    /// failure there leaves the current data open and untouched. `invalid` reports a source that fails those checks.
+    func replaceData(
+        logName: String, keepingCurrent: Bool = false,
+        freeSpace: @escaping @Sendable (URL) -> Int64?, announce: () -> Void,
+        prepare: @escaping @Sendable (_ databaseURL: URL, _ availableBytes: Int64) throws -> (URL, RestoreCompletion),
+        invalid: () -> Void
+    ) async {
+        beginRestore()
+        announce()
+        let databaseURL = URL(fileURLWithPath: databasePath)
+        let copyURL: URL
+        let preparedCompletion: RestoreCompletion
+        do {
+            (copyURL, preparedCompletion) = try await Task.detached {
+                // Free space that can't be read counts as none, so the current data is never put at risk.
+                try prepare(databaseURL, freeSpace(databaseURL.deletingLastPathComponent()) ?? 0)
+            }.value
+        } catch {
+            Self.backupLog.error(
+                "\(logName, privacy: .public) stopped before the swap: \(error.localizedDescription, privacy: .public)")
+            endRestoreBeforeSwap()
+            switch error {
+            case BackupArchiveError.invalidBackup: invalid()
+            case BackupArchiveError.insufficientStorage: restoreFailure = .insufficientStorage
+            default: restoreFailure = .general
+            }
+            return
+        }
+        var completion: RestoreCompletion?
+        do {
+            try await replaceDatabase(with: copyURL, keepingCurrent: keepingCurrent)
+            completion = preparedCompletion
+        } catch is CloseFailure {
+            // Nothing closed or moved, so there is nothing to reset.
+            restoreFailure = .general
+            return
+        } catch {
+            Self.backupLog.error(
+                "\(logName, privacy: .public) failed in the swap: \(error.localizedDescription, privacy: .public)")
+            restoreFailure = .general
+        }
+        // The swap closed the old connection even when it threw. The tabs are rebuilt from here because a
+        // view callback never runs when the work finishes before the view it hangs on appears.
+        didReplaceDatabase()
+        // No await since the reopen, so no waiting prompt can present ahead of the result.
+        restoreCompletion = completion
+        if phase == .open {
+            reconcileReminders()
+        }
     }
 
     /// Closes the live database and swaps the prepared copy in, keeping the old file until the copy has opened.
