@@ -4,7 +4,7 @@ import androidx.sqlite.SQLiteStatement
 
 /** Dates stay raw ticks, so that a write returns the exact stored value. */
 data class PrayerRequestRecord(
-    val id: Long,
+    override val id: Long,
     val prayerCardId: Long,
     val title: String,
     val details: String?,
@@ -20,7 +20,7 @@ data class PrayerRequestRecord(
     val isImported: Boolean?,
     val createdAtTicks: Long,
     val updatedAtTicks: Long,
-) {
+) : DatabaseRecord(Companion) {
     /** Reads the current row of [row], finding each column by name. */
     constructor(row: SQLiteStatement) : this(
         id = row.requiredLong("Id", databaseTableName),
@@ -41,7 +41,24 @@ data class PrayerRequestRecord(
         updatedAtTicks = row.requiredTicks("UpdatedAt", databaseTableName),
     )
 
-    companion object {
-        const val databaseTableName = "PrayerRequest"
-    }
+    override val columnValues
+        get() = listOf(
+            "PrayerCardId" to prayerCardId,
+            "Title" to title,
+            "Details" to details,
+            "CanNotify" to canNotify,
+            "PrayerFrequency" to prayerFrequency.rawValue,
+            "IsAnswered" to isAnswered,
+            "AnsweredAt" to answeredAtTicks,
+            "NotifyHour" to notifyHour,
+            "NotifyMinute" to notifyMinute,
+            "NotifyDayOfWeek" to notifyDayOfWeek,
+            "NotifyDayOfMonth" to notifyDayOfMonth,
+            "NotifyDate" to notifyDateTicks,
+            "IsImported" to isImported,
+            "CreatedAt" to createdAtTicks,
+            "UpdatedAt" to updatedAtTicks,
+        )
+
+    companion object : RecordTable<PrayerRequestRecord>("PrayerRequest", { PrayerRequestRecord(it) })
 }
