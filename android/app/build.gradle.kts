@@ -48,6 +48,14 @@ android {
         buildConfig = true
         compose = true
     }
+
+    sourceSets {
+        // What 1.7.2 leaves behind, and the database the launch rebuild is tested against.
+        getByName("androidTest") {
+            assets.directories.add("../../contracts/android-upgrade")
+            assets.directories.add("../../contracts/db")
+        }
+    }
 }
 
 dependencies {
@@ -59,6 +67,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.security.crypto)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.compose.ui.tooling.preview)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)

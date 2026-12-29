@@ -26,6 +26,17 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <receiver
+            android:name=".reminders.ReminderAlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".reminders.ReminderRebuildReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 1.7.2's component name. Home screen icons, pinned shortcuts and link handling are tied
              to it, so it never changes. -->
         <activity-alias
