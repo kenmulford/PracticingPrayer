@@ -583,13 +583,19 @@ private func protectArchived(_ database: PrayerDatabase, _ mode: CardProtectionM
         }
     }
 
-    @Test func `A merge needs a name and two cards`() throws {
+    @Test func `A merge needs a name`() throws {
         try withCopy("long-upgraded.db") { database, mutations in
             let before = try contents(database)
             #expect(throws: CardMutationError.emptyTitle) { try mutations.merge([2, 3], title: " \n", now: now) }
-            for cards in [[], [Int64(2)], [2, 2]] {
-                #expect(throws: CardMutationError.tooFewCards) { try mutations.merge(cards, title: "X", now: now) }
-            }
+            #expect(try contents(database) == before)
+        }
+    }
+
+    @Test(arguments: [[], [Int64(2)], [2, 2]])
+    func `A merge needs two cards`(cards: [Int64]) throws {
+        try withCopy("long-upgraded.db") { database, mutations in
+            let before = try contents(database)
+            #expect(throws: CardMutationError.tooFewCards) { try mutations.merge(cards, title: "X", now: now) }
             #expect(try contents(database) == before)
         }
     }

@@ -148,7 +148,8 @@ public struct ReminderScheduler {
             }
             let ids = try ReminderTrigger.recentlyNotifiedIds(
                 records, defaultHour: preferences.defaultNotifyHour, defaultMinute: preferences.defaultNotifyMinute,
-                now: now, calendar: calendar, lastPrayedTicks: lastPrayedTicks)
+                now: now, calendar: calendar, lastPrayedTicks: lastPrayedTicks,
+                reminderSetTicks: reminderSetTicks(records))
             try db.execute(sql: "DELETE FROM PrayerCardTag WHERE PrayerTagId = ?", arguments: [tagId])
             for id in ids {
                 try db.execute(
@@ -156,5 +157,24 @@ public struct ReminderScheduler {
                     arguments: [tagId, id, now.ticks])
             }
         }
+    }
+
+    // The database holds only a prayer's last edit, which a later title change moves past a fire that did happen, so
+    // the edit time is kept from the first rebuild that sees each schedule.
+    private func reminderSetTicks(_ records: [PrayerRequestRecord]) -> [Int64: Int64] {
+        let stored = preferences.reminderSetTicks
+        var kept: [String: Int64] = [:]
+        var result: [Int64: Int64] = [:]
+        for record in records where record.canNotify {
+            let times = [record.notifyDayOfWeek, record.notifyDayOfMonth, record.notifyHour, record.notifyMinute]
+                .map { $0.map(String.init) ?? "" }
+                .joined(separator: ",")
+            let key = "\(record.id):\(record.prayerFrequency.rawValue):\(times)"
+            let ticks = stored[key] ?? record.updatedAtTicks
+            kept[key] = ticks
+            result[record.id] = ticks
+        }
+        preferences.reminderSetTicks = kept
+        return result
     }
 }

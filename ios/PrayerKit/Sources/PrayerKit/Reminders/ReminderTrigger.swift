@@ -188,10 +188,10 @@ public enum ReminderTrigger {
     }
 
     /// Ids of notifying, unanswered prayers whose scheduled fire fell within the last 24 hours and that have not been
-    /// prayed since that fire.
+    /// prayed since that fire. A chosen-day fire from before its reminder was set does not count.
     static func recentlyNotifiedIds(
         _ records: [PrayerRequestRecord], defaultHour: Int, defaultMinute: Int, now: Date, calendar: Calendar,
-        lastPrayedTicks: [Int64: Int64] = [:]
+        lastPrayedTicks: [Int64: Int64] = [:], reminderSetTicks: [Int64: Int64] = [:]
     ) throws -> [Int64] {
         var result: [Int64] = []
         for record in records where record.canNotify && !record.isAnswered {
@@ -203,7 +203,7 @@ public enum ReminderTrigger {
             }
 
             if let fire = chosenDayFire(record, hour: hour, minute: minute, now: now, calendar: calendar) {
-                if fire >= createdAt && isStillDue(fire) {
+                if fire >= createdAt && fire.ticks >= reminderSetTicks[record.id, default: 0] && isStillDue(fire) {
                     result.append(record.id)
                 }
                 continue

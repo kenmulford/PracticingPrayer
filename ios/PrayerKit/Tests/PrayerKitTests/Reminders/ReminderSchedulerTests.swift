@@ -138,16 +138,18 @@ private func scheduler(
     }
 
     // 2026-09-01 is a Tuesday, so a 09:00 reminder first fires that day when created before 09:00, else Wednesday.
-    @Test(arguments: [nil, -1, 7] as [Int?], [(hour: 8, weekday: 3), (hour: 9, weekday: 4), (hour: 20, weekday: 4)])
+    @Test(arguments: [nil, -1, 7] as [Int?], [
+        (hour: 8, weekday: 3, now: date(2026, 10, 27, 10)), (hour: 8, weekday: 3, now: date(2026, 10, 29, 8)),
+        (hour: 9, weekday: 4, now: date(2026, 10, 27, 10)), (hour: 9, weekday: 4, now: date(2026, 10, 29, 8)),
+        (hour: 20, weekday: 4, now: date(2026, 10, 27, 10)), (hour: 20, weekday: 4, now: date(2026, 10, 29, 8)),
+    ])
     func `Weekly prayer with no chosen weekday is scheduled on the weekday of its first fire`(
-        dayOfWeek: Int?, created: (hour: Int, weekday: Int)
+        dayOfWeek: Int?, created: (hour: Int, weekday: Int, now: Date)
     ) throws {
         let r = record(frequency: .weekly, dayOfWeek: dayOfWeek, createdAt: date(2026, 9, 1, created.hour))
-        for now in [date(2026, 10, 27, 10), date(2026, 10, 29, 8)] {
-            let result = try #require(try request(r, now: now))
-            #expect(result.dateComponents == DateComponents(hour: 9, minute: 0, weekday: created.weekday))
-            #expect(result.repeats)
-        }
+        let result = try #require(try request(r, now: created.now))
+        #expect(result.dateComponents == DateComponents(hour: 9, minute: 0, weekday: created.weekday))
+        #expect(result.repeats)
     }
 
     @Test func monthlyWithoutDayUsesCreatedAtDay() throws {
@@ -688,6 +690,41 @@ private func scheduler(
         frequency: PrayerFrequency, now: Date, tagged: Bool
     ) throws {
         #expect(try isTagged(record(frequency: frequency, dayOfWeek: 4, dayOfMonth: 15), now: now) == tagged)
+    }
+
+    // 2026-09-16 is a Wednesday, so both reminders are turned on six hours after that day's 09:00.
+    @Test(arguments: [
+        (frequency: PrayerFrequency.weekly, nextFire: date(2026, 9, 23, 9)),
+        (frequency: .monthly, nextFire: date(2026, 10, 16, 9)),
+    ])
+    func `A chosen-day reminder is recently notified only by a fire after it was set`(
+        frequency: PrayerFrequency, nextFire: Date
+    ) async throws {
+        try await withCopy("fresh-install.db") { database in
+            try await withPreferences { preferences in
+                let store = PrayerStore(database: database)
+                var draft = PrayerDraft(prayerCardId: 1, title: "Heal")
+                let id = try store.create(draft, now: date(2026, 8, 1, 8))
+                let tag = try #require(try TagStore(database: database).recentlyNotifiedTagId())
+                let s = scheduler(database, preferences, FakeReminderCenter())
+                let turnedOn = date(2026, 9, 16, 15)
+                draft.reminder = PrayerReminder(
+                    canNotify: true, frequency: frequency, hour: 9, minute: 0, dayOfWeek: 3, dayOfMonth: 16)
+
+                try store.update(id: id, with: draft, now: turnedOn)
+                try await s.reconcile(now: turnedOn)
+                #expect(try tagRows(database, tag: tag).isEmpty)
+
+                try await s.reconcile(now: nextFire.addingTimeInterval(3600))
+                #expect(try tagRows(database, tag: tag) == [id])
+
+                // A later edit that leaves the schedule alone keeps the fire counted.
+                draft.title = "Healing"
+                try store.update(id: id, with: draft, now: nextFire.addingTimeInterval(7200))
+                try await s.reconcile(now: nextFire.addingTimeInterval(7200))
+                #expect(try tagRows(database, tag: tag) == [id])
+            }
+        }
     }
 
     @Test(arguments: [true, false])
