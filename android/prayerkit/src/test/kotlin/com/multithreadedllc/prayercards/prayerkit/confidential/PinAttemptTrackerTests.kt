@@ -9,7 +9,6 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -59,6 +58,7 @@ private class Clock {
     // 2027-01-15T08:00:00Z
     var current: Instant = Instant.ofEpochSecond(1_800_000_000)
     var uptime = 5_000.0
+    var bootCount = 7
 
     fun advance(seconds: Long) {
         current = current.plusSeconds(seconds)
@@ -68,7 +68,12 @@ private class Clock {
 
 class PinAttemptTrackerTests {
     private fun make(store: MemoryStore = MemoryStore(), clock: Clock = Clock()) =
-        PinAttemptTracker(PinAttemptStore(store), monotonic = { clock.uptime }, now = { clock.current })
+        PinAttemptTracker(
+            PinAttemptStore(store),
+            monotonic = { clock.uptime },
+            bootCount = { clock.bootCount },
+            now = { clock.current },
+        )
 
     private fun PinAttemptTracker.fail(times: Int): PinAttemptState {
         var state = PinAttemptState.cleared
@@ -226,6 +231,8 @@ class PinAttemptTrackerTests {
             """{"failures":5,"lockedUntil":null,"lockSeconds":NaN}""",
             """{"failures":5,"lockedUntil":null,"armedMonotonic":"5000"}""",
             """{"failures":5,"lockedUntil":null,"armedMonotonic":[]}""",
+            """{"failures":5,"lockedUntil":null,"armedBootCount":"7"}""",
+            """{"failures":5,"lockedUntil":null,"armedBootCount":7.5}""",
         ).map { it.encodeToByteArray() } + byteArrayOf(0x7B, 0xC3.toByte(), 0x28, 0x7D)
 
         for (bytes in records) {
@@ -267,7 +274,7 @@ class PinAttemptTrackerTests {
     fun unknownKeysAndNullOptionalValuesAreAccepted() {
         val store = MemoryStore()
         store.item =
-            """{"failures":2,"lockedUntil":null,"lockSeconds":null,"armedMonotonic":null,"other":"x"}"""
+            """{"failures":2,"lockedUntil":null,"lockSeconds":null,"armedMonotonic":null,"armedBootCount":null,"other":"x"}"""
                 .encodeToByteArray()
 
         assertEquals(PinAttemptState(failures = 2, lockedUntil = null), make(store).state())
@@ -293,13 +300,18 @@ class PinAttemptTrackerTests {
         tracker.fail(4)
 
         val record = store.json()
-        assertEquals(setOf("failures", "lockedUntil", "lockSeconds", "armedMonotonic"), record.keys)
+        assertEquals(
+            setOf("failures", "lockedUntil", "lockSeconds", "armedMonotonic", "armedBootCount"),
+            record.keys,
+        )
         assertEquals(true, record.getValue("lockedUntil").jsonPrimitive.isString)
         assertEquals("2027-01-15T08:00:30Z", record.getValue("lockedUntil").jsonPrimitive.content)
         assertEquals(false, record.getValue("lockSeconds").jsonPrimitive.isString)
         assertEquals(30.0, record.getValue("lockSeconds").jsonPrimitive.double, 0.0)
         assertEquals(false, record.getValue("armedMonotonic").jsonPrimitive.isString)
         assertEquals(5_000.0, record.getValue("armedMonotonic").jsonPrimitive.double, 0.0)
+        assertEquals(false, record.getValue("armedBootCount").jsonPrimitive.isString)
+        assertEquals(7, record.getValue("armedBootCount").jsonPrimitive.int)
     }
 
     @Test
@@ -318,10 +330,11 @@ class PinAttemptTrackerTests {
         val (tracker, state) = locked(clock)
 
         clock.current = clock.current.minusSeconds(3600)
-        clock.uptime += 31
+        clock.uptime += 10
 
-        assertNotNull(tracker.activeLockout(state))
-        assertEquals(state.lockedUntil, tracker.activeLockout(state))
+        assertEquals(clock.current.plusSeconds(20), tracker.activeLockout(state))
+        clock.advance(21)
+        assertNull(tracker.activeLockout(state))
     }
 
     @Test
@@ -344,10 +357,41 @@ class PinAttemptTrackerTests {
 
         clock.current = clock.current.plusSeconds(3600)
         clock.uptime = 3.0
+        clock.bootCount++
 
         assertNull(tracker.activeLockout(state))
         clock.current = clock.current.minusSeconds(3590)
         assertEquals(state.lockedUntil, tracker.activeLockout(state))
+    }
+
+    @Test
+    fun rebootThatPassesTheArmedUptimeDoesNotRestoreAnEndedLockout() {
+        val clock = Clock()
+        clock.uptime = 100.0
+        val tracker = make(clock = clock)
+        val state = tracker.fail(11)
+
+        clock.current = clock.current.plusSeconds(86_400)
+        clock.uptime = 200.0
+        clock.bootCount++
+
+        assertNull(tracker.activeLockout(state))
+    }
+
+    @Test
+    fun rebootAfterTheClockRanAheadWaitsNoLongerThanTheLockout() {
+        val clock = Clock()
+        val trueTime = clock.current
+        clock.current = trueTime.plusSeconds(31_536_000)
+        val (tracker, state) = locked(clock)
+
+        clock.current = trueTime.plusSeconds(60)
+        clock.uptime = 3.0
+        clock.bootCount++
+
+        assertEquals(clock.current.plusSeconds(27), tracker.activeLockout(state))
+        clock.advance(28)
+        assertNull(tracker.activeLockout(state))
     }
 
     @Test
@@ -372,6 +416,7 @@ class PinAttemptTrackerTests {
             PinAttemptState(failures = 5, lockedUntil = until),
             PinAttemptState(failures = 5, lockedUntil = until, lockSeconds = 3600.0),
             PinAttemptState(failures = 5, lockedUntil = until, armedMonotonic = clock.uptime),
+            PinAttemptState(failures = 5, lockedUntil = until, lockSeconds = 3600.0, armedMonotonic = clock.uptime),
         )
 
         states.forEach { assertEquals(until, tracker.activeLockout(it)) }

@@ -19,6 +19,8 @@ data class PinAttemptState(
     /** Lockout length and the boot-relative monotonic reading when it was armed; they outlast wall-clock changes. */
     val lockSeconds: Double? = null,
     val armedMonotonic: Double? = null,
+    /** The boot that [armedMonotonic] was read in; the reading means nothing in any other. */
+    val armedBootCount: Int? = null,
 ) {
     companion object {
         val cleared = PinAttemptState(failures = 0, lockedUntil = null)
@@ -48,12 +50,13 @@ class PinAttemptStore(private val store: SecItemStore) {
         }
     }
 
-    // The keys and the whole-second UTC date are the form the iOS app stores.
+    // The keys and the whole-second UTC date are the form the iOS app stores, which has no armedBootCount.
     private fun encode(state: PinAttemptState): ByteArray = buildJsonObject {
         put("failures", state.failures)
         put("lockedUntil", state.lockedUntil?.truncatedTo(ChronoUnit.SECONDS)?.toString())
         state.lockSeconds?.let { put("lockSeconds", it) }
         state.armedMonotonic?.let { put("armedMonotonic", it) }
+        state.armedBootCount?.let { put("armedBootCount", it) }
     }.toString().encodeToByteArray()
 
     private fun decode(data: ByteArray): PinAttemptState {
@@ -65,11 +68,11 @@ class PinAttemptStore(private val store: SecItemStore) {
             null
         } ?: throw PinAttemptStoreError.Malformed()
         return PinAttemptState(
-            failures = record.optional("failures") { if (it.isString) null else it.intOrNull }
-                ?: throw PinAttemptStoreError.Malformed(),
+            failures = record.optional("failures", ::integer) ?: throw PinAttemptStoreError.Malformed(),
             lockedUntil = record.optional("lockedUntil") { if (it.isString) date(it.content) else null },
             lockSeconds = record.optional("lockSeconds", ::number),
             armedMonotonic = record.optional("armedMonotonic", ::number),
+            armedBootCount = record.optional("armedBootCount", ::integer),
         )
     }
 
@@ -79,6 +82,8 @@ class PinAttemptStore(private val store: SecItemStore) {
         if (element == null || element == JsonNull) return null
         return (element as? JsonPrimitive)?.let(convert) ?: throw PinAttemptStoreError.Malformed()
     }
+
+    private fun integer(value: JsonPrimitive): Int? = if (value.isString) null else value.intOrNull
 
     private fun number(value: JsonPrimitive): Double? =
         if (value.isString) null else value.doubleOrNull?.takeIf { it.isFinite() }
