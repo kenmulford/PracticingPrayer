@@ -91,28 +91,218 @@ class AppPreferencesTests {
         }
     }
 
+    private val valuesOfAnotherType = mapOf<String, Any>(
+        "AutoModeIntervalSeconds" to "45",
+        "OverdueDayThreshold" to 14L,
+        "OnboardingComplete" to "true",
+        "OnboardingStep" to 4,
+        "DefaultNotifyHour" to true,
+        "DefaultNotifyMinute" to 30L,
+        "AllowNotifications" to 0,
+        "CollectionsBannerDismissed" to "True",
+        "PrayerTimeLandscape" to 0,
+        "ArchivedFolderId" to "3",
+        "ExpandedSectionIds" to setOf("1"),
+        "ExpandedCardIds" to 7,
+        "ShareHandoffPrompted" to 1,
+        "NativeRemindersMigrated" to "true",
+    )
+
     @Test
     fun aKeyStoredWithAnotherTypeReadsItsDefaultAndKeepsItsValue() {
         withStore { d, p ->
-            val wrong = mapOf<String, Any>(
-                "AutoModeIntervalSeconds" to "45",
-                "OverdueDayThreshold" to 14L,
-                "OnboardingComplete" to "true",
-                "OnboardingStep" to 4,
-                "DefaultNotifyHour" to true,
-                "DefaultNotifyMinute" to 30L,
-                "AllowNotifications" to 0,
-                "CollectionsBannerDismissed" to "True",
-                "PrayerTimeLandscape" to 0,
-                "ArchivedFolderId" to "3",
-                "ExpandedSectionIds" to setOf("1"),
-                "ExpandedCardIds" to 7,
-                "ShareHandoffPrompted" to 1,
-                "NativeRemindersMigrated" to "true",
-            )
-            d.values.putAll(wrong)
+            d.values.putAll(valuesOfAnotherType)
             assertEveryKeyReadsItsDefault(p)
-            assertEquals(wrong, d.values)
+            assertEquals(valuesOfAnotherType, d.values)
+        }
+    }
+
+    @Test
+    fun writtenValuesRoundTrip() {
+        withStore { d, p ->
+            p.autoModeIntervalSeconds = 45
+            p.overdueDayThreshold = 14
+            p.onboardingComplete = true
+            p.onboardingStep = "Done"
+            p.defaultNotifyHour = 7
+            p.defaultNotifyMinute = 15
+            p.allowNotifications = false
+            p.collectionsBannerDismissed = true
+            p.prayerTimeLandscape = false
+            p.archivedFolderId = 12
+            p.expandedSectionIds = "1,2"
+            p.expandedCardIds = "3,7"
+            p.shareHandoffPrompted = true
+            p.nativeRemindersMigrated = true
+
+            val reread = AppPreferences(d)
+
+            assertEquals(45, reread.autoModeIntervalSeconds)
+            assertEquals(14, reread.overdueDayThreshold)
+            assertEquals(true, reread.onboardingComplete)
+            assertEquals("Done", reread.onboardingStep)
+            assertEquals(7, reread.defaultNotifyHour)
+            assertEquals(15, reread.defaultNotifyMinute)
+            assertEquals(false, reread.allowNotifications)
+            assertEquals(true, reread.collectionsBannerDismissed)
+            assertEquals(false, reread.prayerTimeLandscape)
+            assertEquals(12, reread.archivedFolderId)
+            assertEquals("1,2", reread.expandedSectionIds)
+            assertEquals("3,7", reread.expandedCardIds)
+            assertEquals("3,7", d.values["ExpandedCardIds"])
+            assertEquals(true, reread.shareHandoffPrompted)
+            assertEquals(true, reread.nativeRemindersMigrated)
+        }
+    }
+
+    @Test
+    fun aWriteStoresItsTypeOverAnotherTypeAndLeavesEveryOtherKey() {
+        val writes = listOf<Triple<String, Any, (AppPreferences) -> Unit>>(
+            Triple("AutoModeIntervalSeconds", 45) { it.autoModeIntervalSeconds = 45 },
+            Triple("OverdueDayThreshold", 14) { it.overdueDayThreshold = 14 },
+            Triple("OnboardingComplete", true) { it.onboardingComplete = true },
+            Triple("OnboardingStep", "Complete") { it.onboardingStep = "Complete" },
+            Triple("DefaultNotifyHour", 7) { it.defaultNotifyHour = 7 },
+            Triple("DefaultNotifyMinute", 15) { it.defaultNotifyMinute = 15 },
+            Triple("AllowNotifications", false) { it.allowNotifications = false },
+            Triple("CollectionsBannerDismissed", true) { it.collectionsBannerDismissed = true },
+            Triple("PrayerTimeLandscape", false) { it.prayerTimeLandscape = false },
+            Triple("ArchivedFolderId", 12) { it.archivedFolderId = 12 },
+            Triple("ExpandedSectionIds", "1,2") { it.expandedSectionIds = "1,2" },
+            Triple("ExpandedCardIds", "3,7") { it.expandedCardIds = "3,7" },
+            Triple("ShareHandoffPrompted", true) { it.shareHandoffPrompted = true },
+            Triple("NativeRemindersMigrated", true) { it.nativeRemindersMigrated = true },
+        )
+        val stored = valuesOfAnotherType +
+            mapOf("FirstRun" to false, "QuickAddTipDismissed" to true, "UnnamedKey" to 5L)
+
+        writes.forEach { (key, value, write) ->
+            val d = MapStore()
+            d.values.putAll(stored)
+            write(AppPreferences(d))
+            assertEquals(key, stored + (key to value), d.values)
+        }
+    }
+
+    @Test
+    fun writtenFalseZeroAndEmptyStringAreStored() {
+        withStore { d, p ->
+            p.autoModeIntervalSeconds = 0
+            p.onboardingComplete = false
+            p.onboardingStep = ""
+            p.defaultNotifyHour = 0
+            p.defaultNotifyMinute = 0
+            p.allowNotifications = false
+            p.collectionsBannerDismissed = false
+            p.prayerTimeLandscape = false
+            p.archivedFolderId = 0
+            p.expandedSectionIds = ""
+            p.expandedCardIds = ""
+            p.shareHandoffPrompted = false
+            p.nativeRemindersMigrated = false
+
+            assertEquals(
+                mapOf<String, Any>(
+                    "AutoModeIntervalSeconds" to 0,
+                    "OnboardingComplete" to false,
+                    "OnboardingStep" to "",
+                    "DefaultNotifyHour" to 0,
+                    "DefaultNotifyMinute" to 0,
+                    "AllowNotifications" to false,
+                    "CollectionsBannerDismissed" to false,
+                    "PrayerTimeLandscape" to false,
+                    "ArchivedFolderId" to 0,
+                    "ExpandedSectionIds" to "",
+                    "ExpandedCardIds" to "",
+                    "ShareHandoffPrompted" to false,
+                    "NativeRemindersMigrated" to false,
+                ),
+                d.values,
+            )
+            assertEquals(0, p.autoModeIntervalSeconds)
+            assertEquals("", p.onboardingStep)
+            assertEquals(0, p.defaultNotifyHour)
+            assertEquals(false, p.allowNotifications)
+            assertEquals(false, p.prayerTimeLandscape)
+        }
+    }
+
+    @Test
+    fun overdueDayThresholdClampsToAtLeastOne() {
+        withStore { d, p ->
+            p.overdueDayThreshold = 0
+            assertEquals(1, p.overdueDayThreshold)
+            p.overdueDayThreshold = -5
+            assertEquals(1, p.overdueDayThreshold)
+            assertEquals(1, d.values["OverdueDayThreshold"])
+        }
+    }
+
+    @Test
+    fun notifyHourClamps() {
+        withStore { d, p ->
+            p.defaultNotifyHour = -1
+            assertEquals(0, p.defaultNotifyHour)
+            p.defaultNotifyHour = 24
+            assertEquals(23, p.defaultNotifyHour)
+            assertEquals(23, d.values["DefaultNotifyHour"])
+        }
+    }
+
+    @Test
+    fun notifyMinuteClamps() {
+        withStore { d, p ->
+            p.defaultNotifyMinute = -1
+            assertEquals(0, p.defaultNotifyMinute)
+            p.defaultNotifyMinute = 60
+            assertEquals(59, p.defaultNotifyMinute)
+            assertEquals(59, d.values["DefaultNotifyMinute"])
+        }
+    }
+
+    @Test
+    fun aStoredValueOutsideALimitReadsAsStored() {
+        withStore { d, p ->
+            d.values["OverdueDayThreshold"] = -5
+            d.values["DefaultNotifyHour"] = 24
+            d.values["DefaultNotifyMinute"] = 60
+            assertEquals(-5, p.overdueDayThreshold)
+            assertEquals(24, p.defaultNotifyHour)
+            assertEquals(60, p.defaultNotifyMinute)
+        }
+    }
+
+    @Test
+    fun theOtherIntSettingsHaveNoLimit() {
+        withStore { _, p ->
+            p.autoModeIntervalSeconds = -1
+            p.archivedFolderId = -1
+            assertEquals(-1, p.autoModeIntervalSeconds)
+            assertEquals(-1, p.archivedFolderId)
+        }
+    }
+
+    @Test
+    fun droppedKeysAreNeverWritten() {
+        withStore { d, p ->
+            p.autoModeIntervalSeconds = 1
+            p.overdueDayThreshold = 1
+            p.onboardingComplete = true
+            p.onboardingStep = "x"
+            p.defaultNotifyHour = 1
+            p.defaultNotifyMinute = 1
+            p.allowNotifications = true
+            p.collectionsBannerDismissed = true
+            p.prayerTimeLandscape = true
+            p.archivedFolderId = 1
+            p.expandedSectionIds = "x"
+            p.expandedCardIds = "x"
+            p.shareHandoffPrompted = true
+            p.nativeRemindersMigrated = true
+            assertFalse("FirstRun" in d.writtenKeys)
+            assertFalse("QuickAddTipDismissed" in d.writtenKeys)
+            assertFalse("FirstRun" in d.values)
+            assertFalse("QuickAddTipDismissed" in d.values)
         }
     }
 

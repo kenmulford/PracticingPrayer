@@ -1,9 +1,15 @@
 package com.multithreadedllc.prayercards.prayerkit.reminders
 
-import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.FakeReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.MapStore
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.date
+import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.instant
+import com.multithreadedllc.prayercards.prayerkit.long
+import com.multithreadedllc.prayercards.prayerkit.rows
+import com.multithreadedllc.prayercards.prayerkit.zone
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
@@ -20,6 +26,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,43 +36,9 @@ private const val LONG_UPGRADED = "long-upgraded.db"
 private const val NATIVE_WRITTEN = "native-written.db"
 private const val MIGRATED = "NativeRemindersMigrated"
 
-private val zone = ZoneId.of("America/New_York")
-
-private fun date(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0): LocalDateTime =
-    LocalDateTime.of(year, month, day, hour, minute)
-
-private fun instant(local: LocalDateTime): Instant = local.atZone(zone).toInstant()
-
 private val noon = instant(date(2025, 3, 1, 12))
 
 private fun request(prayerId: Long, fireAt: LocalDateTime) = ReminderRequest(prayerId, instant(fireAt))
-
-private class FakeReminderCenter : ReminderCenter {
-    val calls = mutableListOf<String>()
-    val legacy = mutableSetOf<String>()
-    val pending = mutableListOf<ReminderRequest>()
-    val refusedIds = mutableSetOf<Long>()
-    var legacyFailure: Exception? = null
-    var duringRemoveLegacy: () -> Unit = {}
-
-    override fun removeLegacyRequests() {
-        calls += "removeLegacyRequests"
-        duringRemoveLegacy()
-        legacyFailure?.let { throw it }
-        legacy.clear()
-    }
-
-    override fun removeAllPendingRequests() {
-        calls += "removeAllPendingRequests"
-        pending.clear()
-    }
-
-    override fun add(request: ReminderRequest) {
-        calls += "add ${request.prayerId}"
-        check(request.prayerId !in refusedIds) { "Refused the reminder for Heal" }
-        pending += request
-    }
-}
 
 private class Rig(val file: File, val database: PrayerDatabase) {
     val store = MapStore()
@@ -80,7 +53,7 @@ private class Rig(val file: File, val database: PrayerDatabase) {
 
     fun pendingRequests(now: Instant = noon) = scheduler().pendingRequests(now)
 
-    fun execute(sql: String) = database.read { it.execSQL(sql) }
+    fun execute(sql: String) = database.execute(sql)
 
     /** A notifying, unanswered prayer created on 2025-01-01, and its ID. */
     fun insertPrayer(
@@ -103,17 +76,24 @@ private class Rig(val file: File, val database: PrayerDatabase) {
         connection.long("SELECT last_insert_rowid()")
     }
 
-    fun prayerRow(id: Long): List<String?> = database.read { connection ->
-        connection.prepare("SELECT * FROM PrayerRequest WHERE Id = $id").use { row ->
-            check(row.step())
-            (0 until row.getColumnCount()).map { if (row.isNull(it)) null else row.getText(it) }
-        }
-    }
+    fun prayerRow(id: Long): List<String?> = rows("SELECT * FROM PrayerRequest WHERE Id = $id").single()
 
-    private fun SQLiteConnection.long(sql: String): Long = prepare(sql).use {
-        it.step()
-        it.getLong(0)
-    }
+    fun insertPrayed(prayerId: Long, at: LocalDateTime) = execute(
+        "INSERT INTO PrayerInteraction (PrayerId, InteractionType, InteractionAt, CreatedAt, UpdatedAt) " +
+            "VALUES ($prayerId, 'Prayed', ${at.ticks}, ${at.ticks}, ${at.ticks})",
+    )
+
+    fun tagLink(tagId: Long, prayerId: Long) = execute(
+        "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt) " +
+            "VALUES (0, $tagId, $prayerId, ${date(2025, 1, 1).ticks})",
+    )
+
+    /** The prayers linked to the tag, lowest ID first. */
+    fun tagged(tagId: Long): List<Long> =
+        rows("SELECT PrayerRequestId FROM PrayerCardTag WHERE PrayerTagId = $tagId ORDER BY PrayerRequestId")
+            .map { it.single()!!.toLong() }
+
+    fun rows(sql: String): List<List<String?>> = database.read { it.rows(sql) }
 }
 
 class ReminderSchedulerTests {
@@ -147,11 +127,11 @@ class ReminderSchedulerTests {
         insertPrayer()
         store.values["AllowNotifications"] = false
         center.pending += ReminderRequest(99, noon)
-        // A plan with notifications off reads nothing, so it needs no table.
-        execute("DROP TABLE PrayerRequest")
         reconcile()
         assertEquals(listOf("removeLegacyRequests", "removeAllPendingRequests"), center.calls)
         assertEquals(emptyList<ReminderRequest>(), center.pending)
+        // A plan with notifications off reads nothing, so it needs no table.
+        execute("DROP TABLE PrayerRequest")
         assertEquals(emptyList<ReminderRequest>(), pendingRequests())
     }
 
@@ -415,23 +395,233 @@ class ReminderSchedulerTests {
     }
 
     @Test
-    fun aFailedFirstReadLeavesTheLegacyRemindersForTheNextRebuild() = withCopy(LONG_UPGRADED) {
-        center.legacy += "legacy"
-        execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
-        assertThrows(RecordDecodingError::class.java) { reconcile() }
-        assertEquals(emptyList<String>(), center.calls)
-        assertEquals(setOf("legacy"), center.legacy)
-        assertEquals(false, preferences.nativeRemindersMigrated)
+    fun aFailedFirstReadLeavesTheLegacyRemindersForTheNextRebuild() {
+        for (allowNotifications in listOf(true, false)) {
+            withCopy(LONG_UPGRADED) {
+                store.values["AllowNotifications"] = allowNotifications
+                center.legacy += "legacy"
+                execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
+                assertThrows(RecordDecodingError::class.java) { reconcile() }
+                assertEquals(emptyList<String>(), center.calls)
+                assertEquals(setOf("legacy"), center.legacy)
+                assertEquals(false, preferences.nativeRemindersMigrated)
+            }
+        }
     }
 
     @Test
-    fun reconcileWritesTheMigratedFlagAndNothingElse() {
+    fun reconcileWritesTheMigratedFlagTheTagLinksAndNothingElse() {
+        val tables = listOf(
+            "PrayerCard", "PrayerRequest", "PrayerTag", "PrayerInteraction", "UserColor", "CardBox",
+        )
         for (file in listOf(FRESH, LONG_UPGRADED, NATIVE_WRITTEN)) {
             withCopy(file) {
+                val before = tables.map { rows("SELECT * FROM $it ORDER BY Id") }
                 reconcile()
                 reconcile()
                 assertEquals(file, listOf(MIGRATED), store.writtenKeys)
-                assertArrayEquals(file, contractDb(file).readBytes(), this.file.readBytes())
+                assertEquals(file, before, tables.map { rows("SELECT * FROM $it ORDER BY Id") })
+            }
+        }
+    }
+
+    @Test
+    fun reconcileLeavesOnlyPrayer7OnTheRecentlyNotifiedTag() {
+        for (allowNotifications in listOf(true, false)) {
+            withCopy(LONG_UPGRADED) {
+                store.values["AllowNotifications"] = allowNotifications
+                tagLink(tagId = 6, prayerId = 5)
+                val others = rows("SELECT * FROM PrayerCardTag WHERE PrayerTagId != 6 ORDER BY Id")
+
+                reconcile()
+
+                assertEquals(
+                    listOf(listOf("0", "7", "${date(2025, 3, 1, 12).ticks}")),
+                    rows("SELECT PrayerCardId, PrayerRequestId, CreatedAt FROM PrayerCardTag WHERE PrayerTagId = 6"),
+                )
+                assertEquals(others, rows("SELECT * FROM PrayerCardTag WHERE PrayerTagId != 6 ORDER BY Id"))
+            }
+        }
+    }
+
+    @Test
+    fun disallowedStillRecomputesTag() = withCopy(LONG_UPGRADED) {
+        store.values["AllowNotifications"] = false
+        reconcile()
+        assertEquals(listOf(7L), tagged(6))
+    }
+
+    @Test
+    fun recentlyNotifiedOutsideWindowClears() = withCopy(LONG_UPGRADED) {
+        reconcile()
+        assertEquals(listOf(7L), tagged(6))
+        reconcile(instant(date(2025, 3, 5, 12)))
+        assertEquals(emptyList<Long>(), tagged(6))
+    }
+
+    @Test
+    fun `A prayer prayed since its reminder fired is not tagged again`() = withCopy(FRESH) {
+        val prayedAfter = insertPrayer()
+        val prayedBefore = insertPrayer()
+        insertPrayed(prayedAfter, date(2025, 3, 1, 10))
+        insertPrayed(prayedBefore, date(2025, 3, 1, 8))
+
+        reconcile()
+        assertEquals(listOf(prayedBefore), tagged(1))
+
+        reconcile(instant(date(2025, 3, 2, 12)))
+        assertEquals(listOf(prayedAfter, prayedBefore), tagged(1))
+    }
+
+    @Test
+    fun aPrayerPrayedAtItsReminderIsNotTagged() = withCopy(FRESH) {
+        val id = insertPrayer()
+        insertPrayed(id, date(2025, 2, 1, 9))
+        insertPrayed(id, date(2025, 3, 1, 9))
+        reconcile()
+        assertEquals(emptyList<Long>(), tagged(1))
+    }
+
+    @Test
+    fun noNotifyingPrayersLeavesNothing() = withCopy(FRESH) {
+        tagLink(tagId = 1, prayerId = 99)
+        reconcile()
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(emptyList<Long>(), tagged(1))
+    }
+
+    @Test
+    fun withNoRecentlyNotifiedTagNothingIsWritten() = withCopy(LONG_UPGRADED) {
+        execute("DELETE FROM PrayerTag WHERE Id = 6")
+        val before = file.readBytes()
+        reconcile()
+        assertArrayEquals(before, file.readBytes())
+        assertEquals(listOf(7L), center.pending.map { it.prayerId })
+        assertEquals(emptyList<String>(), messages)
+    }
+
+    @Test
+    fun theRecentlyNotifiedTagIsFoundWithoutCase() = withCopy(LONG_UPGRADED) {
+        execute("UPDATE PrayerTag SET Name = 'recently NOTIFIED' WHERE Id = 6")
+        reconcile()
+        assertEquals(listOf(7L), tagged(6))
+    }
+
+    @Test
+    fun anArchivedCardsPrayerIsNeverTagged() = withCopy(LONG_UPGRADED) {
+        store.values["ArchivedFolderId"] = 2
+        tagLink(tagId = 6, prayerId = 7)
+        execute("UPDATE PrayerCard SET BoxId = 2 WHERE Id = 3")
+        reconcile()
+        assertEquals(emptyList<Long>(), tagged(6))
+    }
+
+    @Test
+    fun aFailedRecomputeKeepsTheLinksAndStillSetsTheAlarms() = withCopy(LONG_UPGRADED) {
+        tagLink(tagId = 6, prayerId = 5)
+        // Fails after the delete, so the links stay only if both run in one transaction.
+        execute(
+            "CREATE TRIGGER RefuseLink BEFORE INSERT ON PrayerCardTag BEGIN SELECT RAISE(ABORT, 'Heal'); END",
+        )
+        reconcile()
+        assertEquals(listOf(5L), tagged(6))
+        assertEquals(listOf(7L), center.pending.map { it.prayerId })
+        assertEquals(listOf("Recently Notified recompute failed: SQLiteException"), messages)
+    }
+
+    private fun bodyAfter(setup: String): String? {
+        var body: String? = null
+        withCopy(FRESH) {
+            val id = insertPrayer()
+            execute(setup)
+            body = scheduler().notificationBody(id)
+        }
+        return body
+    }
+
+    @Test
+    fun `Every reminder of a protected card has the generic body`() = withCopy(FRESH) {
+        val ids = List(3) { insertPrayer() }
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1")
+        reconcile()
+        assertEquals(
+            List(3) { ReminderScheduler.protectedBody },
+            center.pending.map { scheduler().notificationBody(it.prayerId) },
+        )
+        assertEquals(ids, center.pending.map { it.prayerId })
+    }
+
+    @Test
+    fun lockedCardUsesGenericBody() =
+        assertEquals("Time to pray", bodyAfter("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1"))
+
+    @Test
+    fun hiddenCardUsesGenericBody() =
+        assertEquals("Time to pray", bodyAfter("UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 1"))
+
+    @Test
+    fun unprotectedCardInProtectAllBoxUsesGenericBody() {
+        for (mode in listOf(1, 2)) {
+            val body = bodyAfter("UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = $mode WHERE Id = 1")
+            assertEquals("mode $mode", "Time to pray", body)
+        }
+    }
+
+    @Test
+    fun unprotectedCardKeepsTitleBody() = withCopy(FRESH) {
+        val id = insertPrayer()
+        assertEquals("Heal", scheduler().notificationBody(id))
+    }
+
+    @Test
+    fun aCardProtectedAfterItsAlarmWasSetGivesTheGenericBody() = withCopy(FRESH) {
+        val id = insertPrayer()
+        val scheduler = scheduler()
+        scheduler.reconcile(noon)
+        assertEquals("Heal", scheduler.notificationBody(id))
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1")
+        assertEquals("Time to pray", scheduler.notificationBody(id))
+    }
+
+    @Test
+    fun noReminderTextForAMissingAnsweredSilencedOrArchivedPrayer() = withCopy(LONG_UPGRADED) {
+        store.values["ArchivedFolderId"] = 2
+        assertNull(scheduler().notificationBody(999))
+        for (setup in listOf("IsAnswered = 1", "CanNotify = 0", "CanNotify = NULL")) {
+            execute("UPDATE PrayerRequest SET IsAnswered = 0, CanNotify = 1 WHERE Id = 7")
+            execute("UPDATE PrayerRequest SET $setup WHERE Id = 7")
+            assertNull(setup, scheduler().notificationBody(7))
+        }
+        execute("UPDATE PrayerRequest SET IsAnswered = 0, CanNotify = 1 WHERE Id = 7")
+        assertEquals("Fixture Prayer 3", scheduler().notificationBody(7))
+        execute("UPDATE PrayerCard SET BoxId = 2 WHERE Id = 3")
+        assertNull(scheduler().notificationBody(7))
+    }
+
+    @Test
+    fun aPrayerWhoseCardRowIsMissingKeepsItsTitle() = withCopy(FRESH) {
+        val id = insertPrayer(cardId = 99)
+        assertEquals("Heal", scheduler().notificationBody(id))
+    }
+
+    @Test
+    fun aDatabaseWithoutNotifyDateStillGivesTheReminderText() = withCopy(LONG_UPGRADED) {
+        execute("ALTER TABLE PrayerRequest DROP COLUMN NotifyDate")
+        assertEquals("Fixture Prayer 3", scheduler().notificationBody(7))
+    }
+
+    @Test
+    fun aFailedReadThrowsInsteadOfGivingATitle() {
+        val damage = listOf(
+            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
+            "UPDATE PrayerCard SET ProtectionMode = 9 WHERE Id = 3",
+            "ALTER TABLE CardBox RENAME TO Renamed",
+        )
+        for (sql in damage) {
+            withCopy(LONG_UPGRADED) {
+                execute(sql)
+                val scheduler = scheduler()
+                assertThrows(sql, Exception::class.java) { scheduler.notificationBody(7) }
             }
         }
     }

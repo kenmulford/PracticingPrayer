@@ -47,6 +47,14 @@ private class MapStore : KeyValueStore {
     override fun putBoolean(key: String, value: Boolean) {
         values[key] = value
     }
+
+    override fun putInt(key: String, value: Int) {
+        values[key] = value
+    }
+
+    override fun putString(key: String, value: String) {
+        values[key] = value
+    }
 }
 
 /** Records the calls, so that no test sets an alarm. */

@@ -1,0 +1,113 @@
+{
+  "CardBox" : [
+    {
+      "CardProtectionMode" : 0,
+      "CreatedAt" : 639288128230916410,
+      "Id" : 1,
+      "IsSystem" : 1,
+      "Name" : "System",
+      "ProtectAllCards" : 0,
+      "SortOrder" : 900,
+      "SystemKey" : "system",
+      "UpdatedAt" : 639288128230916490
+    },
+    {
+      "CardProtectionMode" : 0,
+      "CreatedAt" : 639288128230944440,
+      "Id" : 2,
+      "IsSystem" : 1,
+      "Name" : "Archived",
+      "ProtectAllCards" : 0,
+      "SortOrder" : 999,
+      "SystemKey" : "archived",
+      "UpdatedAt" : 639288128230944490
+    }
+  ],
+  "PrayerCard" : [
+    {
+      "BoxId" : 1,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288128232150170,
+      "Id" : 1,
+      "IsAnswered" : 0,
+      "IsFavorite" : 0,
+      "IsImported" : 0,
+      "IsSystem" : 1,
+      "PrayerFrequency" : 2,
+      "PreArchiveBoxId" : null,
+      "ProtectionMode" : 0,
+      "SystemKey" : "quick_add",
+      "Title" : "Quick Add",
+      "UpdatedAt" : 639288128232150280
+    }
+  ],
+  "PrayerCardTag" : [
+
+  ],
+  "PrayerInteraction" : [
+
+  ],
+  "PrayerRequest" : [
+
+  ],
+  "PrayerTag" : [
+    {
+      "Color" : "#505050",
+      "CreatedAt" : 639288128231528090,
+      "Id" : 1,
+      "IsSystem" : 1,
+      "Name" : "Recently Notified",
+      "UpdatedAt" : 639288128231528240
+    }
+  ],
+  "UserColor" : [
+    {
+      "CreatedAt" : 639288128231327950,
+      "HexValue" : "#B84040",
+      "Id" : 1,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231377410,
+      "HexValue" : "#B35A20",
+      "Id" : 2,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231391410,
+      "HexValue" : "#7A4020",
+      "Id" : 3,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231416190,
+      "HexValue" : "#1E7870",
+      "Id" : 4,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231421830,
+      "HexValue" : "#2E5A9A",
+      "Id" : 5,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231437920,
+      "HexValue" : "#663C8C",
+      "Id" : 6,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231452470,
+      "HexValue" : "#8C3860",
+      "Id" : 7,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288128231471630,
+      "HexValue" : "#505050",
+      "Id" : 8,
+      "IsDefault" : 1
+    }
+  ]
+}

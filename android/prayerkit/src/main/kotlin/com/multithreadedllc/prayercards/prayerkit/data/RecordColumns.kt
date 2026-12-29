@@ -26,12 +26,19 @@ enum class PrayerFrequency(val rawValue: Long) {
     Yearly(4),
 }
 
+/** `Unprotected` is the C# `None`. The integer values are stored unchanged. */
+enum class CardProtectionMode(val rawValue: Long) {
+    Unprotected(0),
+    LockedVisible(1),
+    Hidden(2),
+}
+
 // Column names match without case, as SQLite's do. A damaged backup may lack one.
 private fun SQLiteStatement.indexOfColumn(column: String): Int? =
     (0 until getColumnCount()).firstOrNull { getColumnName(it).equals(column, ignoreCase = true) }
 
 // The storage class is read first, because the typed getters convert from one class to another.
-private fun SQLiteStatement.storedValue(index: Int): Any? = when (getColumnType(index)) {
+internal fun SQLiteStatement.storedValue(index: Int): Any? = when (getColumnType(index)) {
     SQLITE_DATA_INTEGER -> getLong(index)
     SQLITE_DATA_FLOAT -> getDouble(index)
     SQLITE_DATA_TEXT -> getText(index)
@@ -50,6 +57,12 @@ internal fun SQLiteStatement.long(column: String, table: String): Long? = value(
 internal fun SQLiteStatement.requiredLong(column: String, table: String): Long =
     long(column, table) ?: throw RecordDecodingError.InvalidValue(table, column)
 
+// GRDB reads another storage type as the integer SQLite casts it to, which `getLong` does too.
+internal fun SQLiteStatement.castLong(column: String, table: String): Long? {
+    val index = indexOfColumn(column) ?: throw RecordDecodingError.InvalidValue(table, column)
+    return if (isNull(index)) null else getLong(index)
+}
+
 internal fun SQLiteStatement.text(column: String, table: String): String? = value(column, table)
 
 internal fun SQLiteStatement.requiredText(column: String, table: String): String =
@@ -63,11 +76,17 @@ internal fun SQLiteStatement.boolean(column: String, table: String): Boolean? =
 internal fun SQLiteStatement.flag(column: String, table: String): Boolean =
     boolean(column, table) ?: false
 
-internal fun SQLiteStatement.prayerFrequency(column: String, table: String): PrayerFrequency {
-    val raw = long(column, table) ?: 0L
-    return PrayerFrequency.entries.firstOrNull { it.rawValue == raw }
-        ?: throw RecordDecodingError.UnknownEnumValue(table, column, raw)
-}
+private fun <E> List<E>.stored(raw: Long, column: String, table: String, rawValue: (E) -> Long): E =
+    firstOrNull { rawValue(it) == raw } ?: throw RecordDecodingError.UnknownEnumValue(table, column, raw)
+
+internal fun SQLiteStatement.prayerFrequency(column: String, table: String): PrayerFrequency =
+    PrayerFrequency.entries.stored(long(column, table) ?: 0L, column, table) { it.rawValue }
+
+internal fun SQLiteStatement.optionalCardProtectionMode(column: String, table: String): CardProtectionMode? =
+    long(column, table)?.let { raw -> CardProtectionMode.entries.stored(raw, column, table) { it.rawValue } }
+
+internal fun SQLiteStatement.cardProtectionMode(column: String, table: String): CardProtectionMode =
+    optionalCardProtectionMode(column, table) ?: CardProtectionMode.Unprotected
 
 internal fun SQLiteStatement.ticks(column: String, table: String): Long? {
     val index = indexOfColumn(column) ?: throw RecordDecodingError.InvalidDate(table, column)

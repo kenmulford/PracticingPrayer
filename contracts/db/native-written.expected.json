@@ -1,0 +1,362 @@
+{
+  "CardBox" : [
+    {
+      "CardProtectionMode" : 0,
+      "CreatedAt" : 639288132297928450,
+      "Id" : 1,
+      "IsSystem" : 1,
+      "Name" : "System",
+      "ProtectAllCards" : 0,
+      "SortOrder" : 900,
+      "SystemKey" : "system",
+      "UpdatedAt" : 639288132297928570
+    },
+    {
+      "CardProtectionMode" : 0,
+      "CreatedAt" : 639288132297996980,
+      "Id" : 2,
+      "IsSystem" : 1,
+      "Name" : "Archived",
+      "ProtectAllCards" : 0,
+      "SortOrder" : 999,
+      "SystemKey" : "archived",
+      "UpdatedAt" : 639288132297997070
+    }
+  ],
+  "PrayerCard" : [
+    {
+      "BoxId" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288275951866060,
+      "Id" : 1,
+      "IsAnswered" : 0,
+      "IsFavorite" : 1,
+      "IsImported" : 0,
+      "IsSystem" : 0,
+      "PrayerFrequency" : 2,
+      "PreArchiveBoxId" : null,
+      "ProtectionMode" : 0,
+      "SystemKey" : null,
+      "Title" : "General",
+      "UpdatedAt" : 639288275951881130
+    },
+    {
+      "BoxId" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 638712864000000000,
+      "Id" : 2,
+      "IsAnswered" : 0,
+      "IsFavorite" : 0,
+      "IsImported" : 0,
+      "IsSystem" : 0,
+      "PrayerFrequency" : 2,
+      "PreArchiveBoxId" : null,
+      "ProtectionMode" : 0,
+      "SystemKey" : null,
+      "Title" : "Fixture Card 1",
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "BoxId" : null,
+      "CanNotify" : 1,
+      "CreatedAt" : 638712864000000000,
+      "Id" : 3,
+      "IsAnswered" : 0,
+      "IsFavorite" : 1,
+      "IsImported" : 0,
+      "IsSystem" : 0,
+      "PrayerFrequency" : 3,
+      "PreArchiveBoxId" : null,
+      "ProtectionMode" : 0,
+      "SystemKey" : null,
+      "Title" : "Fixture Card 2",
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "BoxId" : 1,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288132300050330,
+      "Id" : 4,
+      "IsAnswered" : 0,
+      "IsFavorite" : 0,
+      "IsImported" : 0,
+      "IsSystem" : 1,
+      "PrayerFrequency" : 2,
+      "PreArchiveBoxId" : null,
+      "ProtectionMode" : 0,
+      "SystemKey" : "quick_add",
+      "Title" : "Quick Add",
+      "UpdatedAt" : 639288132300050520
+    }
+  ],
+  "PrayerCardTag" : [
+    {
+      "CreatedAt" : 638712864000000000,
+      "Id" : 1,
+      "PrayerCardId" : 2,
+      "PrayerRequestId" : null,
+      "PrayerTagId" : 4
+    },
+    {
+      "CreatedAt" : 638712864000000000,
+      "Id" : 2,
+      "PrayerCardId" : 3,
+      "PrayerRequestId" : null,
+      "PrayerTagId" : 5
+    }
+  ],
+  "PrayerInteraction" : [
+    {
+      "CreatedAt" : 638712864000000000,
+      "Id" : 1,
+      "InteractionAt" : 638712864000000000,
+      "InteractionType" : "Prayed",
+      "PrayerId" : 5,
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "CreatedAt" : 638712864000000000,
+      "Id" : 2,
+      "InteractionAt" : 638712864000000000,
+      "InteractionType" : "Prayed",
+      "PrayerId" : 6,
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "CreatedAt" : 638712864000000000,
+      "Id" : 3,
+      "InteractionAt" : 638712864000000000,
+      "InteractionType" : "Prayed",
+      "PrayerId" : 7,
+      "UpdatedAt" : 638712864000000000
+    }
+  ],
+  "PrayerRequest" : [
+    {
+      "AnsweredAt" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288275952069160,
+      "Details" : "Sample details.",
+      "Id" : 1,
+      "IsAnswered" : 0,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 1,
+      "PrayerFrequency" : 2,
+      "Title" : "Sample Prayer Entry 1",
+      "UpdatedAt" : 639288275952069210
+    },
+    {
+      "AnsweredAt" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288275952118690,
+      "Details" : "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Duis in sem sit amet sapien tincidunt pretium. Mauris tristique libero tellus, laoreet blandit metus congue non. Ut at sagittis lacus.",
+      "Id" : 2,
+      "IsAnswered" : 0,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 1,
+      "PrayerFrequency" : 2,
+      "Title" : "Sample Prayer Entry 2",
+      "UpdatedAt" : 639288275952118690
+    },
+    {
+      "AnsweredAt" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288275952130610,
+      "Details" : "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Duis in sem sit amet sapien tincidunt pretium. Mauris tristique libero tellus, laoreet blandit metus congue non. Ut at sagittis lacus. Nullam in felis quam. Phasellus nisi augue, hendrerit non vulputate fermentum, maximus a risus.",
+      "Id" : 3,
+      "IsAnswered" : 0,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 1,
+      "PrayerFrequency" : 2,
+      "Title" : "Sample Prayer Entry 3",
+      "UpdatedAt" : 639288275952130620
+    },
+    {
+      "AnsweredAt" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 639288275952141980,
+      "Details" : "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Duis in sem sit amet sapien tincidunt pretium. Mauris tristique libero tellus, laoreet blandit metus congue non. Ut at sagittis lacus. Nullam in felis quam. Phasellus nisi augue, hendrerit non vulputate fermentum, maximus a risus. Phasellus aliquam fringilla libero et feugiat. Nam eget varius mi. Curabitur sit amet rutrum sem. Morbi ut ipsum ex. Nulla est ante, hendrerit vitae mollis quis, fringilla id ligula. Vestibulum id nisi sed nunc finibus egestas. Phasellus eleifend ante at enim ornare auctor a ac dolor. Nullam nec nisi vulputate, ultrices nisi quis, bibendum ligula. Proin fermentum mauris nec ipsum ultrices gravida. Sed faucibus scelerisque massa at porttitor.",
+      "Id" : 4,
+      "IsAnswered" : 0,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 1,
+      "PrayerFrequency" : 2,
+      "Title" : "Sample Prayer Entry 4",
+      "UpdatedAt" : 639288275952141980
+    },
+    {
+      "AnsweredAt" : null,
+      "CanNotify" : 0,
+      "CreatedAt" : 638712864000000000,
+      "Details" : "Fixture details 1.",
+      "Id" : 5,
+      "IsAnswered" : 0,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 2,
+      "PrayerFrequency" : 2,
+      "Title" : "Fixture Prayer 1",
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "AnsweredAt" : 638712864000000000,
+      "CanNotify" : 0,
+      "CreatedAt" : 638712864000000000,
+      "Details" : "Fixture details 2.",
+      "Id" : 6,
+      "IsAnswered" : 1,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 2,
+      "PrayerFrequency" : 2,
+      "Title" : "Fixture Prayer 2",
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "AnsweredAt" : null,
+      "CanNotify" : 1,
+      "CreatedAt" : 638712864000000000,
+      "Details" : "Fixture details 3.",
+      "Id" : 7,
+      "IsAnswered" : 0,
+      "IsImported" : 0,
+      "NotifyDate" : null,
+      "NotifyDayOfMonth" : null,
+      "NotifyDayOfWeek" : null,
+      "NotifyHour" : null,
+      "NotifyMinute" : null,
+      "PrayerCardId" : 3,
+      "PrayerFrequency" : 3,
+      "Title" : "Fixture Prayer 3",
+      "UpdatedAt" : 638712864000000000
+    }
+  ],
+  "PrayerTag" : [
+    {
+      "Color" : "#FF0000",
+      "CreatedAt" : 639288131951984250,
+      "Id" : 1,
+      "IsSystem" : 0,
+      "Name" : "Urgent",
+      "UpdatedAt" : 639288131951984460
+    },
+    {
+      "Color" : "#0000FF",
+      "CreatedAt" : 639288131952033800,
+      "Id" : 2,
+      "IsSystem" : 0,
+      "Name" : "Family",
+      "UpdatedAt" : 639288131952034030
+    },
+    {
+      "Color" : "#00FF00",
+      "CreatedAt" : 639288131952051320,
+      "Id" : 3,
+      "IsSystem" : 0,
+      "Name" : "Work",
+      "UpdatedAt" : 639288131952051530
+    },
+    {
+      "Color" : "#112233",
+      "CreatedAt" : 638712864000000000,
+      "Id" : 4,
+      "IsSystem" : 0,
+      "Name" : "Fixture Tag 1",
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "Color" : "#445566",
+      "CreatedAt" : 638712864000000000,
+      "Id" : 5,
+      "IsSystem" : 0,
+      "Name" : "Fixture Tag 2",
+      "UpdatedAt" : 638712864000000000
+    },
+    {
+      "Color" : "#505050",
+      "CreatedAt" : 639288132299675320,
+      "Id" : 6,
+      "IsSystem" : 1,
+      "Name" : "Recently Notified",
+      "UpdatedAt" : 639288132299675520
+    }
+  ],
+  "UserColor" : [
+    {
+      "CreatedAt" : 639288132299242610,
+      "HexValue" : "#B84040",
+      "Id" : 1,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299285100,
+      "HexValue" : "#B35A20",
+      "Id" : 2,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299447890,
+      "HexValue" : "#7A4020",
+      "Id" : 3,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299458940,
+      "HexValue" : "#1E7870",
+      "Id" : 4,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299481400,
+      "HexValue" : "#2E5A9A",
+      "Id" : 5,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299513980,
+      "HexValue" : "#663C8C",
+      "Id" : 6,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299578390,
+      "HexValue" : "#8C3860",
+      "Id" : 7,
+      "IsDefault" : 1
+    },
+    {
+      "CreatedAt" : 639288132299589310,
+      "HexValue" : "#505050",
+      "Id" : 8,
+      "IsDefault" : 1
+    }
+  ]
+}

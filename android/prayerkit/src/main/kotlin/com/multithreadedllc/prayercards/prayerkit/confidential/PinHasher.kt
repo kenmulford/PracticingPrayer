@@ -36,13 +36,13 @@ object PinHasher {
 
     // Written over Mac because Android has PBKDF2WithHmacSHA256 only from API 26. The 32-byte
     // hash is exactly one PBKDF2 block, so only block 1 is derived (RFC 8018, section 5.2).
-    internal fun derive(passwordBytes: ByteArray, salt: ByteArray): ByteArray {
+    internal fun derive(passwordBytes: ByteArray, salt: ByteArray, rounds: Int = ITERATIONS): ByteArray {
         val mac = Mac.getInstance(PRF)
         mac.init(SecretKeySpec(passwordBytes, PRF))
         mac.update(salt)
         var round = mac.doFinal(byteArrayOf(0, 0, 0, 1))
         val derived = round.copyOf()
-        repeat(ITERATIONS - 1) {
+        repeat(rounds - 1) {
             round = mac.doFinal(round)
             for (i in derived.indices) derived[i] = (derived[i].toInt() xor round[i].toInt()).toByte()
         }

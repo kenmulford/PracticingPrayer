@@ -83,3 +83,11 @@ How the Android app names what it stores on the device or registers with the sys
 ## String catalog order
 How a new text entry goes into the native app's string catalog.
 > A new entry goes in Finder order (`localizedStandardCompare`: case ignored, numbers by value) and in Xcode's spacing (`"key" : {`), because Xcode rewrites a catalog that differs when the project is opened and leaves uncommitted changes behind (`ios/PrayerApp/Localizable.xcstrings`). This prints `true` from the repo root when both hold: `swift -e 'import Foundation; let d = FileManager.default.contents(atPath: "ios/PrayerApp/Localizable.xcstrings")!; print(try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: d), options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) == d)'`
+
+## Kotlin enum entries
+How the Android code names enum entries and maps them to stored values.
+> Kotlin enum entries are PascalCase, and a stored or wire string is mapped by a property instead of by the entry name (`OnboardingStage.persistedStep` in `android/prayerkit/src/main/kotlin/com/multithreadedllc/prayercards/prayerkit/onboarding/OnboardingCoordinator.kt`).
+
+## Shared prayerkit test helpers
+Where the Android module keeps the test helpers its test files share.
+> A prayerkit test helper that two or more test files need is declared once, as internal, in `TestSupport.kt` (`withContractCopy` in `android/prayerkit/src/test/kotlin/com/multithreadedllc/prayercards/prayerkit/TestSupport.kt`).
