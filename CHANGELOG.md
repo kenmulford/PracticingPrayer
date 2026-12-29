@@ -23,6 +23,7 @@ Release notes for Practicing Prayer, newest first.
 - #757 Organize the It's Been a While list by collection and card, with last prayed dates and Pray
 - #758 Show archived cards' prayers only in Archived Cards, and stop their reminders
 - #759 Merge several cards into one
+- #766 Draw the "I Prayed" checkbox as praying hands
 
 ## v2.0.0 - Native iPhone and iPad app
 
