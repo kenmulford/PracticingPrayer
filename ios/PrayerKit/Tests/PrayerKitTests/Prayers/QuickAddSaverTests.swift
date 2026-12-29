@@ -286,7 +286,7 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
             let stored = try #require(try record(database, 4))
             let found = try #require(try QuickAddSaver(database: database).systemCard())
             #expect(found.card == stored)
-            #expect(found.effectiveMode == .unprotected)
+            #expect(ProtectionPolicy.effectiveMode(of: found.card, box: found.box) == .unprotected)
             #expect(try record(database, 4) == stored)
         }
     }
@@ -305,7 +305,8 @@ private func removeSystemCard(_ database: PrayerDatabase) throws {
                 try execute(database, "UPDATE PrayerCard SET ProtectionMode = ? WHERE Id = 4", [mode.rawValue])
             }
             let saver = QuickAddSaver(database: database)
-            #expect(try saver.systemCard()?.effectiveMode == mode)
+            let found = try #require(try saver.systemCard())
+            #expect(ProtectionPolicy.effectiveMode(of: found.card, box: found.box) == mode)
             #expect(try saver.saveToSystemCard([QuickAddPrayer(title: "A")], now: now).cardId == 4)
             try #expect(count(database, "PrayerRequest", where: "PrayerCardId = 4") == 1)
         }
