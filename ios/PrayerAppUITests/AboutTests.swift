@@ -43,12 +43,17 @@ final class AboutTests: XCTestCase {
     }
 
     func testHeaderShowsNameVersionDescription() throws {
+        // Bundle.main is the runner app here. This bundle takes both keys from Shared.xcconfig, as the app does.
+        let bundle = Bundle(for: AboutTests.self)
+        let version = try XCTUnwrap(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        let build = try XCTUnwrap(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+
         let app = try launchWithFixture()
         openAbout(app)
         let header = control(app, "about.header")
         XCTAssertTrue(header.waitForExistence(timeout: 5))
         XCTAssertTrue(header.label.contains("Practicing Prayer"), header.label)
-        XCTAssertTrue(header.label.contains("Version 2.0.0 (1)"), header.label)
+        XCTAssertTrue(header.label.contains("Version \(version) (\(build))"), header.label)
         XCTAssertTrue(header.label.contains("A personal worship tool"), header.label)
     }
 
