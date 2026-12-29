@@ -9,11 +9,14 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabaseError
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.legacySchema
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -27,6 +30,7 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -114,7 +118,7 @@ private fun protectedPayload(prayerId: Long = 900, title: String = "Protected ca
     )
 }
 
-private fun execute(file: File, vararg sql: String) {
+internal fun execute(file: File, vararg sql: String) {
     BundledSQLiteDriver().open(file.path).use { db -> sql.forEach(db::execSQL) }
 }
 
@@ -123,7 +127,21 @@ private fun <T> rows(file: File, sql: String, read: (SQLiteStatement) -> T): Lis
         db.prepare(sql).use { row -> buildList { while (row.step()) add(read(row)) } }
     }
 
-private fun texts(file: File, sql: String): List<String> = rows(file, sql) { it.getText(0) }
+internal fun texts(file: File, sql: String): List<String> = rows(file, sql) { it.getText(0) }
+
+internal fun names(directory: File): Set<String> = directory.list()!!.toSet()
+
+internal fun keptNames(directory: File): List<String> =
+    names(directory).filter { it.startsWith("prayer_app_kept_") && it.endsWith(".db") }
+
+private fun cardTitles(file: File): List<String> = texts(file, "SELECT Title FROM PrayerCard ORDER BY Id")
+
+private fun everyRow(file: File): List<List<List<String?>>> =
+    BundledSQLiteDriver().open(file.path).use { db -> sevenTables.map { db.rows("SELECT * FROM $it ORDER BY Id") } }
+
+/** A rename that fails for the files that [fails] picks, as a file that cannot be moved does. */
+private fun renameExcept(fails: (from: File, to: File) -> Boolean): (File, File) -> Boolean =
+    { from, to -> !fails(from, to) && from.renameTo(to) }
 
 private fun number(file: File, sql: String): Long = rows(file, sql) { it.getLong(0) }.single()
 
@@ -153,8 +171,6 @@ class BackupArchiveTests {
     private fun archiveOf(vararg entries: Pair<String, ByteArray>) = BackupArchive.archive(entries.toList())
 
     private fun written(name: String, bytes: ByteArray): File = File(folder.root, name).apply { writeBytes(bytes) }
-
-    private fun names(directory: File): Set<String> = directory.list()!!.toSet()
 
     private fun assertRejectedFile(file: File) {
         assertThrows(file.name, BackupArchiveError.InvalidBackup::class.java) { BackupArchive.inspect(file) }
@@ -607,11 +623,460 @@ class BackupArchiveTests {
         availableBytes: Long = Long.MAX_VALUE,
     ) = BackupArchive.prepare(archive, current, confidential, availableBytes)
 
-    private fun currentDatabase(directory: File = folder.root): File {
+    private fun currentDatabase(directory: File = folder.root, leftover: Boolean = true): File {
         val current = contractDb("fresh-install.db").copyTo(File(directory, "prayer_app.db"))
         execute(current, "UPDATE PrayerCard SET Title = '$ORIGINAL_TITLE'")
-        File(directory, "prayer_app_backup.tmp").writeBytes(keptBackup)
+        if (leftover) File(directory, "prayer_app_backup.tmp").writeBytes(keptBackup)
         return current
+    }
+
+    /** A closed copy where the prepare step leaves it, changed by [sql]. */
+    private fun preparedCopy(vararg sql: String): File {
+        val copy = contractDb("long-upgraded.db").copyTo(File(folder.root, "prayer_app_restore.db"))
+        execute(copy, *sql)
+        return copy
+    }
+
+    private val leftover get() = File(folder.root, "prayer_app_backup.tmp")
+
+    private val mauiMade get() = contractBackup("maui-made.pcrd")
+
+    /** The rows of the long-upgraded fixture as the prepare step leaves them. */
+    private fun preparedRows(): List<List<List<String?>>> {
+        val reference = source()
+        PrayerDatabase(reference.path).use(BackupArchive::prepareUpkeep)
+        return everyRow(reference)
+    }
+
+    @Test
+    fun restoresMauiMadeFixture() {
+        val current = currentDatabase(leftover = false)
+
+        val result = BackupArchive.restore(mauiMade, current) {}
+
+        assertNull(result.confidentialPayload)
+        assertEquals(preparedRows(), everyRow(current))
+        assertFalse(leftover.exists())
+    }
+
+    @Test
+    fun restoreReturnsConfidentialPayload() {
+        val payload = "sealed-bytes".encodeToByteArray()
+        val archive = BackupArchive.export(source(), payload, folder.newFolder("exports"), now)
+
+        val result = BackupArchive.restore(archive, currentDatabase(leftover = false)) {}
+
+        assertArrayEquals(payload, result.confidentialPayload)
+    }
+
+    private fun assertRestoreRejects(bytes: ByteArray) {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val archive = written("bad.pcrd", bytes)
+
+        assertThrows(BackupArchiveError.InvalidBackup::class.java) { BackupArchive.restore(archive, current) {} }
+
+        assertArrayEquals(before, current.readBytes())
+        assertEquals(setOf("prayer_app.db", "bad.pcrd"), names(folder.root))
+    }
+
+    @Test
+    fun rejectsNonZip() = assertRestoreRejects("not a zip at all, just text".encodeToByteArray())
+
+    @Test
+    fun rejectsZipWithoutDatabaseEntry() =
+        assertRestoreRejects(archiveOf("confidential.enc" to byteArrayOf(1, 2, 3)))
+
+    @Test
+    fun restoreIgnoresUnexpectedEntry() {
+        val archive = written(
+            "extra.pcrd",
+            archiveOf("readme.txt" to "hello".encodeToByteArray(), "prayer_app.db" to source().readBytes()),
+        )
+        val current = currentDatabase(leftover = false)
+
+        val result = BackupArchive.restore(archive, current) {}
+
+        assertNull(result.confidentialPayload)
+        assertEquals(preparedRows(), everyRow(current))
+    }
+
+    @Test
+    fun restoreKeepsTheOldFileUntilUpkeepHasRun() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        var old: ByteArray? = null
+        var opened = emptyList<String>()
+
+        BackupArchive.restore(mauiMade, current) { restored ->
+            old = leftover.readBytes()
+            opened = restored.read { db -> db.rows("SELECT Title FROM PrayerCard ORDER BY Id").map { it[0]!! } }
+        }
+
+        assertArrayEquals(before, old)
+        assertEquals(cardTitles(source()), opened)
+        assertEquals(setOf("prayer_app.db"), names(folder.root).filter { it.startsWith("prayer_app") }.toSet())
+    }
+
+    @Test
+    fun failureAfterSwapRestoresOriginal() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+
+        for (failure in listOf(ForcedFailure(), AssertionError("forced"), IOException("forced"))) {
+            val thrown = assertThrows(failure.javaClass) {
+                BackupArchive.restore(mauiMade, current) { throw failure }
+            }
+
+            assertSame(failure, thrown)
+            assertArrayEquals(before, current.readBytes())
+            assertEquals(setOf("prayer_app.db"), names(folder.root))
+        }
+    }
+
+    @Test
+    fun aRestoredFileThatDoesNotOpenPutsTheOldFileBack() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val damaging = { from: File, to: File ->
+            val moved = from.renameTo(to)
+            if (from.name == "prayer_app_restore.db") to.writeText("not a database")
+            moved
+        }
+        var ran = false
+
+        assertThrows(PrayerDatabaseError.NotADatabase::class.java) {
+            BackupArchive.restore(mauiMade, current, damaging) { ran = true }
+        }
+
+        assertFalse(ran)
+        assertArrayEquals(before, current.readBytes())
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+    }
+
+    @Test
+    fun `Restore keeps a leftover backup under a kept name`() {
+        val current = currentDatabase()
+
+        BackupArchive.restore(mauiMade, current)
+
+        val kept = keptNames(folder.root)
+        assertEquals(1, kept.size)
+        assertArrayEquals(keptBackup, File(folder.root, kept.single()).readBytes())
+        assertFalse(leftover.exists())
+    }
+
+    @Test
+    fun `A restore that cannot put back keeps the old file and creates no database`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val rename = renameExcept { from, _ -> from == leftover }
+
+        assertThrows(BackupArchiveError.PutBackFailed::class.java) {
+            BackupArchive.restore(mauiMade, current, rename) { throw ForcedFailure() }
+        }
+
+        assertFalse(current.exists())
+        assertArrayEquals(before, leftover.readBytes())
+        assertEquals(listOf(ORIGINAL_TITLE), cardTitles(leftover))
+    }
+
+    @Test
+    fun `Swap-in keeps the old file until finish`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val prepared = preparedCopy()
+        val restored = prepared.readBytes()
+
+        val swap = BackupArchive.swapIn(prepared, current)
+
+        assertArrayEquals(restored, current.readBytes())
+        assertArrayEquals(before, leftover.readBytes())
+        assertFalse(prepared.exists())
+
+        BackupArchive.finish(swap)
+
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+        assertArrayEquals(restored, current.readBytes())
+    }
+
+    /** A copy taken while the writer is open holds its commit only in the -wal, as a killed app leaves it. */
+    private fun databaseWithItsLog(): File {
+        val source = currentDatabase(folder.newFolder("elsewhere"), leftover = false)
+        val current = File(folder.root, "prayer_app.db")
+        BundledSQLiteDriver().open(source.path).use { writer ->
+            writer.execSQL("PRAGMA journal_mode = WAL")
+            writer.execSQL("PRAGMA wal_autocheckpoint = 0")
+            writer.execSQL("UPDATE PrayerCard SET Title = 'Only in the log'")
+            for (suffix in listOf("", "-wal")) File(source.path + suffix).copyTo(File(current.path + suffix))
+        }
+        return current
+    }
+
+    @Test
+    fun `A live write-ahead log is folded into the old file and left beside neither database`() {
+        val current = databaseWithItsLog()
+        val prepared = preparedCopy()
+        val restored = prepared.readBytes()
+
+        val swap = BackupArchive.swapIn(prepared, current)
+
+        assertEquals(setOf("elsewhere", "prayer_app.db", "prayer_app_backup.tmp"), names(folder.root))
+        assertArrayEquals(restored, current.readBytes())
+        val alone = leftover.copyTo(File(folder.newFolder("alone"), "old.db"))
+        assertEquals(listOf("Only in the log"), cardTitles(alone))
+        alone.parentFile!!.deleteRecursively()
+
+        BackupArchive.putBack(swap)
+
+        assertEquals(setOf("elsewhere", "prayer_app.db"), names(folder.root))
+        assertEquals(listOf("Only in the log"), cardTitles(current))
+    }
+
+    @Test
+    fun `Put-back returns the original cards`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val swap = BackupArchive.swapIn(preparedCopy(), current)
+        // A journal the restored database left behind would be replayed into the old one.
+        val stale = ScrubbedDatabase.sideFiles(current).onEach { it.writeText("stale") }
+        var besideAtTheMove = stale
+
+        BackupArchive.putBack(swap) { from, to ->
+            besideAtTheMove = stale.filter { it.exists() }
+            from.renameTo(to)
+        }
+
+        assertEquals(emptyList<File>(), besideAtTheMove)
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+        assertArrayEquals(before, current.readBytes())
+        assertEquals(listOf(ORIGINAL_TITLE), cardTitles(current))
+    }
+
+    @Test
+    fun `A swap with no live database makes no old file`() {
+        val current = File(folder.root, "prayer_app.db")
+
+        val finished = BackupArchive.swapIn(preparedCopy(), current)
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+        BackupArchive.finish(finished)
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+
+        assertTrue(current.delete())
+        val putBack = BackupArchive.swapIn(preparedCopy(), current)
+        BackupArchive.putBack(putBack)
+        assertEquals(emptySet<String>(), names(folder.root))
+    }
+
+    @Test
+    fun `Swap-in renames a leftover and no step touches it`() {
+        val current = currentDatabase()
+        val earlier = File(folder.root, "prayer_app_kept_earlier.db").apply { writeText("earlier") }
+
+        val first = BackupArchive.swapIn(preparedCopy(), current)
+        val kept = keptNames(folder.root).single { it != earlier.name }
+        BackupArchive.finish(first)
+        val second = BackupArchive.swapIn(preparedCopy(), current)
+        BackupArchive.putBack(second)
+
+        assertEquals(setOf("prayer_app.db", kept, earlier.name), names(folder.root))
+        assertArrayEquals(keptBackup, File(folder.root, kept).readBytes())
+        assertEquals("earlier", earlier.readText())
+    }
+
+    @Test
+    fun `Kept names never repeat`() {
+        val kept = listOf("first", "second").map { contents ->
+            leftover.writeText(contents)
+            BackupArchive.moveToKeptName(leftover)
+        }
+
+        assertNotEquals(kept[0], kept[1])
+        assertEquals(listOf("first", "second"), kept.map { it.readText() })
+        assertEquals(kept.map { it.name }.toSet(), names(folder.root))
+        for (file in kept) {
+            assertTrue(file.name, Regex("prayer_app_kept_[0-9a-fA-F-]{36}\\.db").matches(file.name))
+        }
+    }
+
+    @Test
+    fun `Swap-in throws when the leftover cannot be renamed`() {
+        val current = currentDatabase()
+        val before = current.readBytes()
+        val prepared = preparedCopy()
+
+        assertThrows(IOException::class.java) {
+            BackupArchive.swapIn(prepared, current, renameExcept { from, _ -> from == leftover })
+        }
+
+        assertEquals(setOf("prayer_app.db", "prayer_app_backup.tmp"), names(folder.root))
+        expectUntouched(current, before)
+    }
+
+    @Test
+    fun `Swap-in puts the old file back when the copy cannot be moved`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val missing = File(folder.root, "prayer_app_restore.db")
+
+        assertThrows(IOException::class.java) { BackupArchive.swapIn(missing, current) }
+
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+        assertArrayEquals(before, current.readBytes())
+
+        val prepared = preparedCopy()
+        val rename = renameExcept { from, _ ->
+            // Written here, so that the fold before the move does not clear them.
+            if (from == prepared) ScrubbedDatabase.sideFiles(prepared).forEach { it.writeText("stale") }
+            from == prepared
+        }
+
+        assertThrows(IOException::class.java) { BackupArchive.swapIn(prepared, current, rename) }
+
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+        assertArrayEquals(before, current.readBytes())
+        assertEquals(listOf(ORIGINAL_TITLE), cardTitles(current))
+    }
+
+    @Test
+    fun `A put-back that cannot move the old file keeps it`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val swap = BackupArchive.swapIn(preparedCopy(), current)
+
+        assertThrows(BackupArchiveError.PutBackFailed::class.java) {
+            BackupArchive.putBack(swap) { _, _ -> false }
+        }
+
+        assertEquals(setOf("prayer_app_backup.tmp"), names(folder.root))
+        assertArrayEquals(before, leftover.readBytes())
+    }
+
+    @Test
+    fun `Put-back leaves the restored database when the old file is missing`() {
+        val current = currentDatabase(leftover = false)
+        val prepared = preparedCopy()
+        val restored = prepared.readBytes()
+        val swap = BackupArchive.swapIn(prepared, current)
+        assertTrue(leftover.delete())
+
+        assertThrows(BackupArchiveError.PutBackFailed::class.java) { BackupArchive.putBack(swap) }
+
+        assertArrayEquals(restored, current.readBytes())
+    }
+
+    @Test
+    fun `Put-back after an open step fails returns the original cards`() {
+        val damages = listOf(
+            "PrayerTag" to arrayOf(
+                "DELETE FROM PrayerTag WHERE LOWER(Name) = 'recently notified'",
+                "ALTER TABLE PrayerTag DROP COLUMN UpdatedAt",
+            ),
+            "UserColor" to arrayOf("DELETE FROM UserColor", "ALTER TABLE UserColor DROP COLUMN CreatedAt"),
+        )
+        for ((table, damage) in damages) {
+            val current = File(folder.root, "prayer_app.db")
+            current.delete()
+            currentDatabase(leftover = false)
+            val originals = cardsAndPrayers(current)
+            val swap = BackupArchive.swapIn(preparedCopy(*damage), current)
+
+            val failure = PrayerDatabase(current.path).use { restored ->
+                SchemaUpkeep.run(restored)
+                assertThrows(RuntimeException::class.java) {
+                    if (table == "PrayerTag") {
+                        TagStore(restored).seedSystemTags(now)
+                    } else {
+                        UserColorStore(restored).seedDefaults(now)
+                    }
+                }
+            }
+            BackupArchive.putBack(swap)
+
+            assertTrue(failure.message, failure.message!!.contains(table))
+            assertEquals(table, originals, cardsAndPrayers(current))
+            assertEquals(table, listOf(ORIGINAL_TITLE), cardTitles(current))
+        }
+    }
+
+    @Test
+    fun `A log that another connection holds stops the swap before a file moves`() {
+        val current = currentDatabase(leftover = false)
+        execute(current, "PRAGMA journal_mode = WAL")
+        val prepared = preparedCopy()
+        val log = File(current.path + "-wal")
+        BundledSQLiteDriver().open(current.path).use { writer ->
+            writer.execSQL("PRAGMA wal_autocheckpoint = 0")
+            writer.execSQL("UPDATE PrayerCard SET Title = 'Only in the log'")
+            BundledSQLiteDriver().open(current.path).use { reader ->
+                reader.execSQL("BEGIN")
+                reader.rows("SELECT * FROM PrayerCard")
+                val logged = log.readBytes()
+                var moves = 0
+
+                assertThrows(IOException::class.java) {
+                    BackupArchive.swapIn(prepared, current) { from, to ->
+                        moves++
+                        from.renameTo(to)
+                    }
+                }
+
+                assertEquals(0, moves)
+                assertArrayEquals(logged, log.readBytes())
+                assertFalse(prepared.exists())
+                assertFalse(leftover.exists())
+            }
+        }
+
+        assertEquals(listOf("Only in the log"), cardTitles(current))
+    }
+
+    @Test
+    fun `Side files with no database are removed before a file moves to their path`() {
+        for (hasCurrent in listOf(false, true)) {
+            val directory = folder.newFolder("current-$hasCurrent")
+            val current = File(directory, "prayer_app.db")
+            val old = File(directory, "prayer_app_backup.tmp")
+            if (hasCurrent) currentDatabase(directory, leftover = false)
+            for (file in listOfNotNull(old, current.takeUnless { hasCurrent })) {
+                ScrubbedDatabase.sideFiles(file).forEach { it.writeText("stale") }
+            }
+            val prepared = contractDb("long-upgraded.db").copyTo(File(directory, "prayer_app_restore.db"))
+            val restored = prepared.readBytes()
+
+            BackupArchive.swapIn(prepared, current) { from, to ->
+                assertEquals(to.name, emptyList<File>(), ScrubbedDatabase.sideFiles(to).filter { it.exists() })
+                from.renameTo(to)
+            }
+
+            val expected = listOfNotNull("prayer_app.db", old.name.takeIf { hasCurrent })
+            assertEquals(expected.toSet(), names(directory))
+            assertArrayEquals(restored, current.readBytes())
+        }
+    }
+
+    @Test
+    fun `A move never replaces a file`() {
+        val source = written("source.db", "source".encodeToByteArray())
+        val destination = written("destination.db", "destination".encodeToByteArray())
+
+        assertThrows(IOException::class.java) { BackupArchive.move(source, destination, File::renameTo) }
+
+        assertEquals("source", source.readText())
+        assertEquals("destination", destination.readText())
+    }
+
+    @Test
+    fun restoredOlderSchemaGainsColumns() {
+        val legacy = File(folder.root, "legacy.db")
+        BundledSQLiteDriver().open(legacy.path).use { db -> legacySchema.forEach(db::execSQL) }
+        val archive = BackupArchive.export(legacy, null, folder.newFolder("exports"), now)
+        val current = currentDatabase(leftover = false)
+
+        BackupArchive.restore(archive, current)
+
+        val columns = texts(current, "SELECT name FROM pragma_table_info('PrayerRequest')")
+        assertTrue("NotifyDate" in columns)
     }
 
     /** A copy of the long-upgraded fixture, changed by [sql]. */

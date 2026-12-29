@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
+import androidx.sqlite.SQLiteConnection
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
@@ -18,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -34,6 +36,13 @@ class BackupInspection(val confidentialPayload: ByteArray?)
 
 data class BackupPrepareResult(val copyURL: File, val protectedCardsLeftOut: Boolean)
 
+class BackupRestoreResult(val confidentialPayload: ByteArray?)
+
+/** [oldFile] is null when there was no live database. */
+class BackupSwap internal constructor(internal val databaseFile: File, internal val oldFile: File?)
+
+enum class LeftoverRecovery { NoLeftover, PutBack, KeptBoth, CurrentUnreadable }
+
 /**
  * The `.pcrd` backup container, a ZIP archive shared with the MAUI and iOS apps. Every function
  * blocks, so call it off the main thread.
@@ -44,6 +53,7 @@ object BackupArchive {
     const val maxEntryBytes = 256 * 1024 * 1024
 
     private const val RESTORE_NAME = "prayer_app_restore.db"
+    private const val BACKUP_NAME = "prayer_app_backup.tmp"
     private const val SQLITE_FULL = 13
 
     /** Matches the MAUI name, `DateTime.Now.ToString("yyyy-MM-dd")`. */
@@ -99,6 +109,184 @@ object BackupArchive {
     }
 
     /**
+     * The caller has closed the live database. It is replaced only once [upkeep] has run on the
+     * restored one. [rename] is replaced only by a test, to make a move fail.
+     */
+    fun restore(
+        archiveURL: File,
+        databaseURL: File,
+        rename: (File, File) -> Boolean = File::renameTo,
+        upkeep: (PrayerDatabase) -> Unit = { SchemaUpkeep.run(it) },
+    ): BackupRestoreResult {
+        val inspection = inspect(archiveURL)
+        // This signature carries no free-space figure; a full disk still fails the write of the copy.
+        val prepared = prepare(archiveURL, databaseURL, availableBytes = Long.MAX_VALUE)
+        val swap = swapIn(prepared.copyURL, databaseURL, rename)
+        try {
+            PrayerDatabase(databaseURL.path).use(upkeep)
+        } catch (error: Throwable) {
+            putBack(swap, rename)
+            throw error
+        }
+        finish(swap)
+        return BackupRestoreResult(inspection.confidentialPayload)
+    }
+
+    /**
+     * Puts the closed copy at [databaseURL] and keeps the old file until [finish] or [putBack].
+     * The caller has closed the live database. On a throw the copy is removed.
+     */
+    fun swapIn(preparedURL: File, databaseURL: File, rename: (File, File) -> Boolean = File::renameTo): BackupSwap {
+        val leftover = leftoverFile(databaseURL)
+        try {
+            // A leftover can be the only copy of someone's data.
+            if (leftover.exists()) moveToKeptName(leftover, rename)
+            removeOrphanSidecars(leftover)
+            removeOrphanSidecars(databaseURL)
+            val oldFile = if (databaseURL.exists()) leftover else null
+            if (oldFile != null) move(databaseURL, oldFile, rename)
+            val swap = BackupSwap(databaseURL, oldFile)
+            try {
+                move(preparedURL, databaseURL, rename)
+            } catch (error: Throwable) {
+                if (oldFile != null) putBack(swap, rename)
+                throw error
+            }
+            return swap
+        } catch (error: Throwable) {
+            removeDatabaseFiles(preparedURL)
+            throw error
+        }
+    }
+
+    /** Removes the old file. Call it once the restored database has opened. */
+    fun finish(swap: BackupSwap) {
+        swap.oldFile?.delete()
+    }
+
+    /**
+     * Removes the restored database, which the caller has closed, and returns the old file to its
+     * place. When the move fails the database path stays empty and the old file keeps its name.
+     */
+    fun putBack(swap: BackupSwap, rename: (File, File) -> Boolean = File::renameTo) {
+        try {
+            val oldFile = swap.oldFile
+            if (oldFile != null && !oldFile.exists()) throw BackupArchiveError.PutBackFailed()
+            // A journal left by the restored database would be replayed into the old one.
+            (ScrubbedDatabase.sideFiles(swap.databaseFile) + swap.databaseFile).forEach(::delete)
+            if (oldFile != null) move(oldFile, swap.databaseFile, rename)
+        } catch (_: IOException) {
+            throw BackupArchiveError.PutBackFailed()
+        }
+    }
+
+    /** Every move of a database file. A rename would replace a file that the destination holds. */
+    internal fun move(source: File, destination: File, rename: (File, File) -> Boolean) {
+        foldSidecars(source)
+        if (destination.exists()) throw IOException("The destination already holds a file")
+        if (!rename(source, destination)) throw IOException("A database file could not be renamed")
+    }
+
+    internal fun moveToKeptName(file: File, rename: (File, File) -> Boolean = File::renameTo): File {
+        val kept = file.resolveSibling("prayer_app_kept_${UUID.randomUUID()}.db")
+        move(file, kept, rename)
+        return kept
+    }
+
+    /**
+     * Only the main file of a closed database moves. A `-wal` or journal left at its path would be
+     * replayed into the file that takes its place, so SQLite first writes what they hold into the main file.
+     */
+    private fun foldSidecars(file: File) {
+        val sidecars = ScrubbedDatabase.sideFiles(file)
+        if (!file.exists() || sidecars.none { it.exists() }) return
+        try {
+            // Opening rolls back a hot journal. `read`, because a checkpoint cannot run inside a transaction.
+            PrayerDatabase(file.path).use { database -> database.read { it.truncateWriteAheadLog() } }
+        } catch (error: Exception) {
+            throw IOException("The database log could not be folded", error)
+        }
+        if (File(file.path + "-wal").length() > 0) throw IOException("The database log could not be folded")
+        sidecars.forEach(::delete)
+    }
+
+    // SQLite would replay a log left here into the file that moves in.
+    private fun removeOrphanSidecars(file: File) {
+        if (!file.exists()) ScrubbedDatabase.sideFiles(file).forEach(::delete)
+    }
+
+    private fun delete(file: File) {
+        if (file.exists() && !file.delete()) throw IOException("A database file could not be removed")
+    }
+
+    private fun leftoverFile(databaseURL: File): File = databaseURL.resolveSibling(BACKUP_NAME)
+
+    /**
+     * Run before anything opens or creates the database. A leftover replaces the current database
+     * only when that is missing, or holds nothing the person added while the leftover does.
+     */
+    fun recoverLeftover(databaseURL: File, rename: (File, File) -> Boolean = File::renameTo): LeftoverRecovery {
+        val leftover = leftoverFile(databaseURL)
+        if (!leftover.exists()) return LeftoverRecovery.NoLeftover
+        val hasCurrent = databaseURL.exists()
+        if (hasCurrent) {
+            val currentHoldsContent = holdsAddedContent(databaseURL) ?: return LeftoverRecovery.CurrentUnreadable
+            if (currentHoldsContent) return LeftoverRecovery.KeptBoth
+            if (holdsAddedContent(leftover, checkingIntegrity = true) != true) return LeftoverRecovery.KeptBoth
+        }
+        try {
+            // A stop between the two moves leaves no database, so the next run puts the leftover back.
+            if (hasCurrent) moveToKeptName(databaseURL, rename)
+            move(leftover, databaseURL, rename)
+        } catch (_: IOException) {
+            throw BackupArchiveError.PutBackFailed()
+        }
+        return LeftoverRecovery.PutBack
+    }
+
+    /**
+     * Sets a leftover aside so that no later run puts it back. Run it only after `KeptBoth`, once
+     * the current database has opened.
+     */
+    fun keepLeftover(databaseURL: File, rename: (File, File) -> Boolean = File::renameTo) {
+        val leftover = leftoverFile(databaseURL)
+        if (leftover.exists()) moveToKeptName(leftover, rename)
+    }
+
+    /**
+     * Null when the file can't be opened or read. A failed close throws, because no file may move
+     * under an open connection.
+     */
+    private fun holdsAddedContent(file: File, checkingIntegrity: Boolean = false): Boolean? {
+        val database = runCatching { PrayerDatabase(file.path) }.getOrNull() ?: return null
+        return database.use {
+            runCatching {
+                it.read { db ->
+                    if (checkingIntegrity) check(db.texts("PRAGMA integrity_check") == listOf("ok"))
+                    holdsAddedRow(db)
+                }
+            }.getOrNull()
+        }
+    }
+
+    // No upkeep has run yet, so a table or its IsSystem column can be missing.
+    private fun holdsAddedRow(db: SQLiteConnection): Boolean {
+        val tables = db.texts("SELECT name FROM sqlite_master WHERE type = 'table'")
+        fun exists(table: String) = tables.any { it.equals(table, ignoreCase = true) }
+        fun holdsRow(sql: String) = db.prepare(sql).use { it.step() }
+
+        val prayers = PrayerRequestRecord.databaseTableName
+        if (exists(prayers) && holdsRow("SELECT 1 FROM $prayers")) return true
+        val flagged = listOf(PrayerCardRecord.databaseTableName, CardBoxRecord.databaseTableName)
+        return flagged.filter(::exists).any { table ->
+            val hasFlag = db.prepare("PRAGMA table_info($table)").use { column ->
+                generateSequence { if (column.step()) column.getText(1) else null }.any { it == "IsSystem" }
+            }
+            holdsRow("SELECT 1 FROM $table" + if (hasFlag) " WHERE IsSystem IS NOT 1" else "")
+        }
+    }
+
+    /**
      * Builds a checked and upgraded copy of the backup beside [databaseURL], which is only ever
      * measured. On a throw the copy is removed.
      */
@@ -150,15 +338,16 @@ object BackupArchive {
 
     /** Runs before upkeep, which would create a missing table and hide that the data is gone. */
     private fun check(database: PrayerDatabase) = database.read { db ->
-        fun texts(sql: String) = db.prepare(sql).use { row -> buildList { while (row.step()) add(row.getText(0)) } }
-
-        val sound = texts("PRAGMA integrity_check") == listOf("ok")
-        val tables = texts("SELECT name FROM sqlite_master WHERE type = 'table'")
+        val sound = db.texts("PRAGMA integrity_check") == listOf("ok")
+        val tables = db.texts("SELECT name FROM sqlite_master WHERE type = 'table'")
         val required = listOf(PrayerCardRecord.databaseTableName, PrayerRequestRecord.databaseTableName)
         if (!sound || !required.all { name -> tables.any { it.equals(name, ignoreCase = true) } }) {
             throw BackupArchiveError.InvalidBackup()
         }
     }
+
+    private fun SQLiteConnection.texts(sql: String): List<String> =
+        prepare(sql).use { row -> buildList { while (row.step()) add(row.getText(0)) } }
 
     private fun readEveryRow(database: PrayerDatabase) = database.read { db ->
         listOf(
