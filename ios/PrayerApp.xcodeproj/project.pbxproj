@@ -62,6 +62,17 @@
 		AA0000000000000004290005 /* ShareExtension-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ShareExtension-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		AA0000000000000004290011 /* Exceptions for "ShareExtension" folder in "PrayerAppTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				ShareStatusView.swift,
+				ShareViewController.swift,
+			);
+			target = AA0000000000000000000021 /* PrayerAppTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		AA000000000000000000000F /* PrayerApp */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
@@ -80,6 +91,9 @@
 		};
 		AA0000000000000004290006 /* ShareExtension */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000000000000004290011 /* Exceptions for "ShareExtension" folder in "PrayerAppTests" target */,
+			);
 			path = ShareExtension;
 			sourceTree = "<group>";
 		};

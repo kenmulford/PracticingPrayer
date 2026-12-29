@@ -8,7 +8,8 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let host = UIHostingController(rootView: ShareStatusView(status: status))
+        let statusView = ShareStatusView(status: status) { [weak self] in self?.close() }
+        let host = UIHostingController(rootView: statusView)
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -60,16 +61,26 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func finish(written: Bool) {
+    /// A test sets its own context to record what the host is sent.
+    lazy var requestContext: NSExtensionContext? = extensionContext
+
+    func finish(written: Bool) {
         guard written else {
+            // Completing the request dismisses the sheet, so a failed save stays open until `close()`.
             status.failed = true
-            AccessibilityNotification.Announcement(String(localized: "Couldn't save. Try again.")).post()
-            extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
+            var message = AttributedString(String(localized: "Couldn't save. Try again."))
+            // Focus can move as the close button appears, which cuts off a default-priority message.
+            message.accessibilitySpeechAnnouncementPriority = .high
+            AccessibilityNotification.Announcement(message).post()
             return
         }
-        extensionContext?.completeRequest(returningItems: []) { [weak self] _ in
+        requestContext?.completeRequest(returningItems: []) { [weak self] _ in
             DispatchQueue.main.async { self?.openHostApp() }
         }
+    }
+
+    func close() {
+        requestContext?.cancelRequest(withError: CocoaError(.userCancelled))
     }
 
     /// Share extensions have no supported host-launch API; walking the responder chain to
