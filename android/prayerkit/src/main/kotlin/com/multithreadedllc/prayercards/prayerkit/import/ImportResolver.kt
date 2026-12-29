@@ -4,12 +4,14 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStoreError
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharePayload
 import com.multithreadedllc.prayercards.prayerkit.sharing.TextNormalization
+import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -94,10 +96,10 @@ class ImportResolver(private val database: PrayerDatabase, private val dateForma
     }
 
     private fun cleaned(text: String): String =
-        TextNormalization.normalizeQuotes(text).trim { PrayerStore.isWhiteSpace(it) }
+        TextNormalization.normalizeQuotes(text).trim { it.isUnicodeWhitespace() }
 
     // NFC, because Swift compares strings by their canonical form and Kotlin by their code units.
-    private fun matchKey(title: String): String = PrayerStore.composed(
+    private fun matchKey(title: String): String = TextOrder.composed(
         TextNormalization.collapseWhitespace(TextNormalization.normalizeQuotes(title)).lowercase(),
     )
 

@@ -1,6 +1,6 @@
 package com.multithreadedllc.prayercards.prayerkit.sharing
 
-import java.text.Normalizer
+import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 
 enum class ImportBreadcrumbToken { Oversized, UnsupportedType, EmptyText }
 
@@ -26,8 +26,8 @@ object SharePayloadClassifier {
             }
         }
         if (text.isAllWhitespace()) return Result.Failure(ImportBreadcrumbToken.EmptyText)
-        // NFC, so composed and decomposed text make one prayer.
-        val composed = Normalizer.normalize(text, Normalizer.Form.NFC)
+        // So composed and decomposed text make one prayer.
+        val composed = TextOrder.composed(text)
         if (composed.encodeToByteArray().size > maxPayloadBytes) {
             return Result.Failure(ImportBreadcrumbToken.Oversized)
         }

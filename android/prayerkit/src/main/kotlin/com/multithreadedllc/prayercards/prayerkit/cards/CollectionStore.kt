@@ -7,14 +7,12 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.data.execute
 import com.multithreadedllc.prayercards.prayerkit.data.lastInsertedRowId
-import com.multithreadedllc.prayercards.prayerkit.data.sqliteResultCode
+import com.multithreadedllc.prayercards.prayerkit.data.mappingDuplicate
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
-import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
+import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import java.time.LocalDateTime
-
-private const val SQLITE_CONSTRAINT_UNIQUE = 2067
 
 // No error holds a collection's name, because a failure may be logged.
 sealed class CollectionError(message: String) : Exception(message) {
@@ -38,7 +36,7 @@ class CollectionStore(private val database: PrayerDatabase) {
     fun create(name: String, now: LocalDateTime, isSessionUnlocked: Boolean = false): CardBoxRecord {
         val trimmed = validated(name)
         val ticks = now.ticks
-        return mappingDuplicate {
+        return mappingDuplicate(CollectionError::DuplicateName) {
             database.write { connection ->
                 if (!isSessionUnlocked) renameHiddenCollection(trimmed, saving = null, ticks, connection)
                 // Not the record's insert, which writes `Id`.
@@ -55,7 +53,7 @@ class CollectionStore(private val database: PrayerDatabase) {
     fun rename(id: Long, name: String, now: LocalDateTime, isSessionUnlocked: Boolean = false) {
         val trimmed = validated(name)
         val ticks = now.ticks
-        mappingDuplicate {
+        mappingDuplicate(CollectionError::DuplicateName) {
             database.write { connection ->
                 if (changeable(id, connection) == null) return@write
                 if (!isSessionUnlocked) renameHiddenCollection(trimmed, saving = id, ticks, connection)
@@ -127,7 +125,7 @@ class CollectionStore(private val database: PrayerDatabase) {
             .map { it.value }
             .take(maxNameLength - suffix.length)
             .toList()
-            .dropLastWhile { PrayerStore.isWhiteSpace(it.first()) }
+            .dropLastWhile { it.first().isUnicodeWhitespace() }
         return kept.joinToString("") + suffix
     }
 
@@ -148,16 +146,9 @@ class CollectionStore(private val database: PrayerDatabase) {
         }
 
     private fun validated(name: String): String {
-        val trimmed = name.trim { PrayerStore.isWhiteSpace(it) }
+        val trimmed = name.trim { it.isUnicodeWhitespace() }
         if (trimmed.isEmpty() || character.findAll(trimmed).count() > maxNameLength) throw CollectionError.EmptyName()
         return trimmed
-    }
-
-    private fun <T> mappingDuplicate(body: () -> T): T = try {
-        body()
-    } catch (error: RuntimeException) {
-        if (sqliteResultCode(error) != SQLITE_CONSTRAINT_UNIQUE) throw error
-        throw CollectionError.DuplicateName()
     }
 
     companion object {

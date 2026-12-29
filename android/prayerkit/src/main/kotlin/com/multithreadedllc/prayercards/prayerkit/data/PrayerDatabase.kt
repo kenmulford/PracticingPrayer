@@ -12,6 +12,7 @@ import kotlin.concurrent.withLock
 
 private const val ERROR_CODE_PREFIX = "Error code: "
 private const val SQLITE_NOTADB = 26
+private const val SQLITE_CONSTRAINT_UNIQUE = 2067
 
 /**
  * The SQLite result code of a driver error, which holds it only at the start of its message, or null.
@@ -21,6 +22,14 @@ internal fun sqliteResultCode(error: Throwable): Int? {
     val message = (error as? RuntimeException)?.message ?: return null
     if (!message.startsWith(ERROR_CODE_PREFIX)) return null
     return message.removePrefix(ERROR_CODE_PREFIX).takeWhile { it in '0'..'9' }.toIntOrNull()
+}
+
+/** Runs [body], and throws [duplicate] in place of the driver's error for a broken unique index. */
+internal fun <T> mappingDuplicate(duplicate: () -> Exception, body: () -> T): T = try {
+    body()
+} catch (error: RuntimeException) {
+    if (sqliteResultCode(error) != SQLITE_CONSTRAINT_UNIQUE) throw error
+    throw duplicate()
 }
 
 sealed class PrayerDatabaseError(message: String, cause: Throwable? = null) : Exception(message, cause) {

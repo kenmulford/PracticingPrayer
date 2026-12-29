@@ -11,6 +11,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
+import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import java.time.LocalDateTime
 
 data class QuickAddPrayer(val title: String, val details: String? = null)
@@ -37,16 +38,18 @@ class QuickAddSaver(private val database: PrayerDatabase) {
             val ticks = now.ticks
             val cardId = when (val target = request.target) {
                 is QuickAddTarget.NewCard -> {
-                    val title = target.title.trim { PrayerStore.isWhiteSpace(it) }
+                    val title = target.title.trim { it.isUnicodeWhitespace() }
                     if (title.isEmpty()) throw CardMutationError.EmptyTitle()
-                    if (target.boxId != 0L && !hasRow("CardBox", target.boxId, connection)) {
+                    if (target.boxId != 0L && !CardBoxRecord.exists(connection, target.boxId)) {
                         throw CardMutationError.BoxNotFound(target.boxId)
                     }
                     CardMutations.insertRow(CardDraft(title, target.boxId), ticks, connection = connection)
                 }
 
                 is QuickAddTarget.ExistingCard -> {
-                    if (!hasRow("PrayerCard", target.id, connection)) throw PrayerStoreError.CardNotFound(target.id)
+                    if (!PrayerCardRecord.exists(connection, target.id)) {
+                        throw PrayerStoreError.CardNotFound(target.id)
+                    }
                     target.id
                 }
             }
@@ -86,18 +89,11 @@ class QuickAddSaver(private val database: PrayerDatabase) {
             if (it.step()) it.getLong(0) else 0L
         }
 
-    // The row is not decoded, so a damaged card or collection still takes the save.
-    private fun hasRow(table: String, id: Long, connection: SQLiteConnection): Boolean =
-        connection.prepare("SELECT 1 FROM $table WHERE Id = ?").use {
-            it.bindLong(1, id)
-            it.step()
-        }
-
     private fun titled(prayers: List<QuickAddPrayer>): List<QuickAddPrayer> {
         val titled = prayers.mapNotNull { prayer ->
-            val title = prayer.title.trim { PrayerStore.isWhiteSpace(it) }
+            val title = prayer.title.trim { it.isUnicodeWhitespace() }
             if (title.isEmpty()) return@mapNotNull null
-            val details = prayer.details?.trim { PrayerStore.isWhiteSpace(it) }
+            val details = prayer.details?.trim { it.isUnicodeWhitespace() }
             QuickAddPrayer(title, details?.ifEmpty { null })
         }
         if (titled.isEmpty()) throw PrayerStoreError.EmptyTitle()

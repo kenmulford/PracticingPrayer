@@ -464,12 +464,18 @@ class PrayerStoreTests {
         val store = PrayerStore(database)
         val before = database.storedRows()
 
-        for (title in listOf("", " \t\n", "\u00a0", "\u00a0\u2007\u202f\u3000")) {
+        for (title in listOf("", " \t\n", "\u00a0", "\u00a0\u2007\u202f\u3000", "\u0085")) {
             val draft = PrayerDraft(prayerCardId = 1, title = title, tagIds = listOf(1))
             assertThrows(PrayerStoreError.EmptyTitle::class.java) { store.create(draft, now = now) }
             assertThrows(PrayerStoreError.EmptyTitle::class.java) { store.update(5, draft, now = now) }
         }
         assertEquals(before, database.storedRows())
+    }
+
+    // The JVM's own predicate counts the information separators, which Unicode and Swift do not.
+    @Test
+    fun aTitleOfInformationSeparatorsIsNotBlank() = withCopy("fresh-install.db") { database ->
+        PrayerStore(database).create(PrayerDraft(prayerCardId = 1, title = "\u001c\u001d\u001e\u001f"), now = now)
     }
 
     @Test

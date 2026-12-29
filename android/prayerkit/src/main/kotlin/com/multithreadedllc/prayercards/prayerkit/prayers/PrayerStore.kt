@@ -13,7 +13,8 @@ import com.multithreadedllc.prayercards.prayerkit.data.requiredLong
 import com.multithreadedllc.prayercards.prayerkit.data.text
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
-import java.text.Normalizer
+import com.multithreadedllc.prayercards.prayerkit.sharing.isAllWhitespace
+import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import java.time.LocalDateTime
 
 enum class PrayerSegment { Active, Answered, All }
@@ -132,7 +133,7 @@ class PrayerStore(private val database: PrayerDatabase) {
         isSessionUnlocked: Boolean,
         includesArchived: Boolean,
     ): List<PrayerListItem> {
-        val query = composed(search.trim { isWhiteSpace(it) })
+        val query = TextOrder.composed(search.trim { it.isUnicodeWhitespace() })
         // One block, so that no write lands between the protection check and the list.
         val (items, leftOutCardIds) = database.read { connection ->
             val blocked = if (isSessionUnlocked) {
@@ -158,8 +159,8 @@ class PrayerStore(private val database: PrayerDatabase) {
                 (tagIds.isEmpty() || item.tagIds.any { it in tagIds }) &&
                 (
                     query.isEmpty() ||
-                        composed(item.record.title).contains(query, ignoreCase = true) ||
-                        composed(item.cardTitle).contains(query, ignoreCase = true)
+                        TextOrder.composed(item.record.title).contains(query, ignoreCase = true) ||
+                        TextOrder.composed(item.cardTitle).contains(query, ignoreCase = true)
                     )
         }
     }
@@ -169,16 +170,11 @@ class PrayerStore(private val database: PrayerDatabase) {
         database.read { loadItems(it) }.filter { it.record.prayerCardId == cardId }
 
     private fun validate(draft: PrayerDraft) {
-        if (draft.title.all { isWhiteSpace(it) }) throw PrayerStoreError.EmptyTitle()
+        if (draft.title.isAllWhitespace()) throw PrayerStoreError.EmptyTitle()
     }
 
     private fun requireCard(id: Long, connection: SQLiteConnection) {
-        // The row is not decoded, so a damaged card still takes its prayers.
-        val exists = connection.prepare("SELECT 1 FROM PrayerCard WHERE Id = ?").use {
-            it.bindLong(1, id)
-            it.step()
-        }
-        if (!exists) throw PrayerStoreError.CardNotFound(id)
+        if (!PrayerCardRecord.exists(connection, id)) throw PrayerStoreError.CardNotFound(id)
     }
 
     private fun requirePrayer(id: Long, connection: SQLiteConnection): PrayerRequestRecord =
@@ -223,18 +219,9 @@ class PrayerStore(private val database: PrayerDatabase) {
     companion object {
         private val titleOrder = TextOrder.caseInsensitive()
 
-        // Swift's white space takes in the no-break spaces, which `isWhitespace` leaves out.
-        internal fun isWhiteSpace(character: Char): Boolean =
-            character.isWhitespace() || Character.isSpaceChar(character)
-
-        internal fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
-
-        private val onCardOrder: Comparator<PrayerRequestRecord> =
-            compareBy<PrayerRequestRecord, String>(titleOrder) { it.title }.thenBy { it.id }
-
         /** The order of one card's prayers, which its preview shares with its page. */
-        internal fun precedesOnCard(a: PrayerRequestRecord, b: PrayerRequestRecord): Boolean =
-            onCardOrder.compare(a, b) < 0
+        internal val onCardOrder: Comparator<PrayerRequestRecord> =
+            compareBy<PrayerRequestRecord, String>(titleOrder) { it.title }.thenBy { it.id }
 
         /**
          * Returns the new id. It checks neither the title nor the card. It opens no transaction, so

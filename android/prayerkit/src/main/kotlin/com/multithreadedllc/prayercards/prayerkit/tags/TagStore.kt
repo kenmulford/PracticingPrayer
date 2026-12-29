@@ -6,13 +6,11 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.data.execute
 import com.multithreadedllc.prayercards.prayerkit.data.lastInsertedRowId
-import com.multithreadedllc.prayercards.prayerkit.data.sqliteResultCode
+import com.multithreadedllc.prayercards.prayerkit.data.mappingDuplicate
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import java.time.LocalDateTime
-
-private const val SQLITE_CONSTRAINT_UNIQUE = 2067
 
 // No error holds a tag's name, because a failure may be logged.
 sealed class TagError(message: String) : Exception(message) {
@@ -46,7 +44,7 @@ class TagStore(private val database: PrayerDatabase) {
 
     fun createTag(name: String, color: String, now: LocalDateTime): PrayerTagRecord {
         val ticks = now.ticks
-        return mappingDuplicate {
+        return mappingDuplicate(TagError::DuplicateName) {
             database.write { connection ->
                 // Not the record's insert, which writes `Id`.
                 connection.execute(
@@ -66,7 +64,7 @@ class TagStore(private val database: PrayerDatabase) {
     }
 
     fun renameTag(id: Long, name: String, now: LocalDateTime) {
-        mappingDuplicate {
+        mappingDuplicate(TagError::DuplicateName) {
             database.write { connection ->
                 val tag = PrayerTagRecord.fetch(connection, id) ?: return@write
                 if (tag.isSystem == true) throw TagError.SystemTag()
@@ -108,13 +106,6 @@ class TagStore(private val database: PrayerDatabase) {
     }
 
     fun recentlyNotifiedTagId(): Long? = database.read(::recentlyNotifiedId)
-
-    private fun <T> mappingDuplicate(body: () -> T): T = try {
-        body()
-    } catch (error: RuntimeException) {
-        if (sqliteResultCode(error) != SQLITE_CONSTRAINT_UNIQUE) throw error
-        throw TagError.DuplicateName()
-    }
 
     companion object {
         const val recentlyNotifiedName = "Recently Notified"

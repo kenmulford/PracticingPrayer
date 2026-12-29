@@ -51,6 +51,13 @@ abstract class RecordTable<R : DatabaseRecord> internal constructor(
             if (row.step()) decode(row) else null
         }
 
+    /** The row is not decoded, so a damaged one still counts. */
+    internal fun exists(connection: SQLiteConnection, id: Long): Boolean =
+        connection.prepare("SELECT 1 FROM $databaseTableName WHERE Id = ?").use {
+            it.bindLong(1, id)
+            it.step()
+        }
+
     /** False when no row has [id]. */
     fun delete(connection: SQLiteConnection, id: Long): Boolean =
         connection.execute("DELETE FROM $databaseTableName WHERE Id = ?", listOf(id)) > 0

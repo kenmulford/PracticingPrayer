@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.prayerkit.cards
 
 import androidx.sqlite.SQLiteConnection
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -12,6 +13,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
+import com.multithreadedllc.prayercards.prayerkit.sharing.isAllWhitespace
 import java.time.LocalDateTime
 
 // No error holds the card's text, because a failure may be logged.
@@ -145,7 +147,7 @@ class CardMutations(private val database: PrayerDatabase, private val preference
             if (folder == 0L || (stored.boxId ?: 0) != folder) {
                 null
             } else {
-                val target = stored.preArchiveBoxId?.takeIf { it != 0L && boxExists(it, connection) } ?: 0
+                val target = stored.preArchiveBoxId?.takeIf { it != 0L && CardBoxRecord.exists(connection, it) } ?: 0
                 Change(stored, stored.copy(boxId = target, preArchiveBoxId = null))
             }
         }
@@ -174,7 +176,7 @@ class CardMutations(private val database: PrayerDatabase, private val preference
     }
 
     private fun validate(draft: CardDraft) {
-        if (draft.title.all { PrayerStore.isWhiteSpace(it) }) throw CardMutationError.EmptyTitle()
+        if (draft.title.isAllWhitespace()) throw CardMutationError.EmptyTitle()
     }
 
     private fun requireCard(id: Long, connection: SQLiteConnection): PrayerCardRecord =
@@ -187,15 +189,8 @@ class CardMutations(private val database: PrayerDatabase, private val preference
     }
 
     private fun requireBox(id: Long, connection: SQLiteConnection) {
-        if (id != 0L && !boxExists(id, connection)) throw CardMutationError.BoxNotFound(id)
+        if (id != 0L && !CardBoxRecord.exists(connection, id)) throw CardMutationError.BoxNotFound(id)
     }
-
-    // The row is not decoded, so a damaged collection still counts as one.
-    private fun boxExists(id: Long, connection: SQLiteConnection): Boolean =
-        connection.prepare("SELECT 1 FROM CardBox WHERE Id = ?").use {
-            it.bindLong(1, id)
-            it.step()
-        }
 
     companion object {
         /**

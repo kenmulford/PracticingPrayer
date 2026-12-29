@@ -30,7 +30,8 @@ object TextOrder {
     fun caseInsensitive(): Comparator<String> =
         Comparator { a, b -> composed(a).compareTo(composed(b), ignoreCase = true) }
 
-    private fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
+    /** [text] in NFC, so that composed and decomposed letters compare as equal. */
+    internal fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 
     private fun collator(locale: Locale, strength: Int): Collator =
         Collator.getInstance(locale).also {

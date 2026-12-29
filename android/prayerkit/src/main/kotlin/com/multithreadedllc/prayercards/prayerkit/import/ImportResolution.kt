@@ -1,7 +1,7 @@
 package com.multithreadedllc.prayercards.prayerkit.import
 
-import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharedPrayer
+import com.multithreadedllc.prayercards.prayerkit.sharing.isAllWhitespace
 
 sealed interface ImportTarget {
     data object NewCard : ImportTarget
@@ -18,7 +18,7 @@ data class ImportResolution(
     val isEmpty: Boolean get() = toImport.isEmpty() && alreadyOnCard.isEmpty()
 
     val hasNothingToSave: Boolean
-        get() = toImport.all { prayer -> prayer.title.all { PrayerStore.isWhiteSpace(it) } }
+        get() = toImport.all { it.title.isAllWhitespace() }
 
     val isAllDuplicates: Boolean get() = alreadyOnCard.isNotEmpty() && hasNothingToSave
 
