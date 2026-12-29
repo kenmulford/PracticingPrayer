@@ -11,6 +11,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -115,6 +116,9 @@ class AppServicesTests {
         databasePath = file.path,
         scope = scope,
         preferences = AppPreferences(store),
+        diagnosticLog = DiagnosticLog(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("AppServicesTests"),
+        ),
         reminderCenter = { prayerIds ->
             readPrayerIds = prayerIds
             center

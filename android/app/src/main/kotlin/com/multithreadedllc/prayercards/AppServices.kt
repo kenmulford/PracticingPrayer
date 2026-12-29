@@ -9,6 +9,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
+import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ class AppServices(
     private val databasePath: String,
     private val scope: CoroutineScope,
     private val preferences: AppPreferences,
+    val diagnosticLog: DiagnosticLog,
     reminderCenter: (prayerIds: () -> List<Long>) -> ReminderCenter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val openDatabase: (String) -> PrayerDatabase = ::PrayerDatabase,
