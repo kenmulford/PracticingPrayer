@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // Kotlin JVM only: with no Android or Compose dependency, importing either one fails to compile.
 plugins {
+    `java-library`
     alias(libs.plugins.kotlin.jvm)
 }
 
@@ -18,5 +19,14 @@ kotlin {
 }
 
 dependencies {
+    // `api`, because a record is built from a `SQLiteStatement`.
+    api(libs.androidx.sqlite)
+
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.sqlite.bundled)
+}
+
+// The tests read the shared fixtures, so a changed fixture must run them again.
+tasks.test {
+    inputs.dir(rootDir.resolve("../contracts/db")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
