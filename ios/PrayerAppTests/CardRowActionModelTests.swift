@@ -238,7 +238,7 @@ private func model(
 
     @Test func `Each row action announces its result once`() async throws {
         try await withDatabase(archivedFolderId: 2) { database, preferences in
-            let box = try CollectionStore(database: database).create(name: "Row Announced", now: .now)
+            let box = try makeCollection("Row Announced", .unprotected, in: database)
             let announcements = RecordedAnnouncements()
             @MainActor func perform(_ action: CardRowAction) -> String? {
                 CardRowActionModel.perform(
@@ -252,13 +252,13 @@ private func model(
             }
             #expect(perform(.favorite) == nil)
             #expect(perform(.unfavorite) == nil)
-            #expect(move(2, toBox: box.id) == nil)
+            #expect(move(2, toBox: box) == nil)
             #expect(move(2, toBox: 0) == nil)
             #expect(perform(.archive) == nil)
             #expect(perform(.unarchive) == nil)
             #expect(perform(.delete) == nil)
             // Card 4 is the Quick Add card.
-            #expect(move(4, toBox: box.id) == nil)
+            #expect(move(4, toBox: box) == nil)
             #expect(announcements.messages == [
                 "Card favorited", "Card unfavorited", "Moved 1 card to Row Announced",
                 "Moved 1 card to Loose Cards", "Archived 1 card", "Unarchived 1 card", "Deleted 1 card",

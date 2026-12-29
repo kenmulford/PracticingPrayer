@@ -51,30 +51,30 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
 
     @Test func createSavesChosenValues() async throws {
         try await withEditor(cardId: nil) { model, database in
-            let box = try CollectionStore(database: database).create(name: "Editor Box", now: .now)
+            let box = try makeCollection("Editor Box", .unprotected, in: database)
             model.load()
             model.title = "Created"
-            model.boxId = box.id
+            model.boxId = box
             model.protectionMode = .hidden
             #expect(model.save(reconcile: {}))
             let created = try #require(try allCards(database).first { $0.title == "Created" })
-            #expect(created.boxId == box.id)
+            #expect(created.boxId == box)
             #expect(created.protectionMode == .hidden)
         }
     }
 
     @Test func saveAndAddAnotherKeepsCollection() async throws {
         try await withEditor(cardId: nil) { model, database in
-            let box = try CollectionStore(database: database).create(name: "Editor Keep", now: .now)
+            let box = try makeCollection("Editor Keep", .unprotected, in: database)
             model.load()
             let before = try allCards(database).count
             model.title = "Again"
-            model.boxId = box.id
+            model.boxId = box
             model.protectionMode = .lockedVisible
             #expect(model.saveAndAddAnother(reconcile: {}))
             #expect(model.title == "")
             #expect(model.protectionMode == .unprotected)
-            #expect(model.boxId == box.id)
+            #expect(model.boxId == box)
             let after = try allCards(database).count
             #expect(after == before + 1)
         }
@@ -89,9 +89,8 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
 
     @Test func collectionsExcludeSystemAndArchived() async throws {
         try await withEditor(cardId: nil) { model, database in
-            let store = CollectionStore(database: database)
-            _ = try store.create(name: "Zeta", now: .now)
-            _ = try store.create(name: "Alpha", now: .now)
+            _ = try makeCollection("Zeta", .unprotected, in: database)
+            _ = try makeCollection("Alpha", .unprotected, in: database)
             model.load()
             let names = model.collections.map(\.name)
             #expect(names == names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
@@ -313,10 +312,10 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
         try await withEditor(cardId: nil) { _, database in
             let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
             preferences.archivedFolderId = 2
-            let box = try CollectionStore(database: database).create(name: "Initial Box", now: .now)
-            let model = CardEditorModel(card: nil, initialBoxId: box.id, database: database, preferences: preferences)
+            let box = try makeCollection("Initial Box", .unprotected, in: database)
+            let model = CardEditorModel(card: nil, initialBoxId: box, database: database, preferences: preferences)
             model.load()
-            #expect(model.boxId == box.id)
+            #expect(model.boxId == box)
             #expect(!model.isDirty)
         }
     }
@@ -341,21 +340,20 @@ private func allCards(_ database: PrayerDatabase) throws -> [PrayerCardRecord] {
         try await withEditor(cardId: nil) { _, database in
             let preferences = AppPreferences(defaults: UserDefaults(suiteName: "CardEditorModelTests-\(UUID().uuidString)")!)
             preferences.archivedFolderId = 2
-            let store = CollectionStore(database: database)
-            let box = try store.create(name: "Legacy Box", now: .now)
+            let box = try makeCollection("Legacy Box", .unprotected, in: database)
             let mutations = CardMutations(database: database, preferences: preferences)
             let made = try mutations.create(
-                CardDraft(title: "Legacy", boxId: box.id, protectionMode: .hidden), now: .now)
+                CardDraft(title: "Legacy", boxId: box, protectionMode: .hidden), now: .now)
             try mutations.archive(id: made.id, now: .now, ownerVerified: false)
             let stored = try #require(try cardRecord(made.id, database))
-            #expect(stored.preArchiveBoxId == box.id)
+            #expect(stored.preArchiveBoxId == box)
             let model = CardEditorModel(card: stored, database: database, preferences: preferences)
             model.load()
             model.title = "Legacy Renamed"
             #expect(model.save(reconcile: {}))
             let after = try #require(try cardRecord(made.id, database))
             #expect(after.title == "Legacy Renamed")
-            #expect(after.preArchiveBoxId == box.id)
+            #expect(after.preArchiveBoxId == box)
             #expect(after.protectionMode == .hidden)
             #expect(after.boxId == 2)
         }

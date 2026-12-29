@@ -71,7 +71,7 @@ private func withDatabase(_ body: (PrayerDatabase) async throws -> Void) async t
 
     @Test func saveDuplicateKeepsValuesAndSetsAlert() async throws {
         try await withDatabase { database in
-            _ = try CollectionStore(database: database).create(name: "Family", now: .now)
+            _ = try makeCollection("Family", .unprotected, in: database)
             let model = CollectionEditorModel(database: database, collection: nil)
             model.name = "Family"
             #expect(!model.save(reconcile: {}))

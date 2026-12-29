@@ -44,12 +44,12 @@ private func withCollections(_ body: (PrayerDatabase, Seeded) throws -> Void) th
     let cards = CardMutations(database: database, preferences: preferences)
 
     func seed(_ name: String, mode: CardProtectionMode, card: CardProtectionMode = .unprotected) throws -> Int64 {
-        let box = try store.create(name: name, now: .now)
-        _ = try cards.create(CardDraft(title: "In \(name)", boxId: box.id, protectionMode: card), now: .now)
+        let box = try makeCollection(name, .unprotected, in: database)
+        _ = try cards.create(CardDraft(title: "In \(name)", boxId: box, protectionMode: card), now: .now)
         if mode != .unprotected {
-            try store.setProtection(id: box.id, protectAllCards: true, mode: mode, now: .now, ownerVerified: true)
+            try store.setProtection(id: box, protectAllCards: true, mode: mode, now: .now, ownerVerified: true)
         }
-        return box.id
+        return box
     }
 
     let seeded = Seeded(

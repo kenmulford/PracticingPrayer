@@ -59,12 +59,11 @@ private struct CardSpec {
 /// The cards' prayers, card by card in the order given.
 @MainActor
 private func addCards(_ cards: [CardSpec], to database: PrayerDatabase) throws -> [PrayerListItem] {
-    let collections = CollectionStore(database: database)
     var boxIds: [String: Int64] = [:]
     return try cards.flatMap { card in
         var boxId: Int64 = 0
         if let name = card.collection {
-            boxId = try boxIds[name] ?? collections.create(name: name, now: .now).id
+            boxId = try boxIds[name] ?? makeCollection(name, .unprotected, in: database)
             boxIds[name] = boxId
         }
         return try addCard(card.title, prayers: card.prayers, boxId: boxId, to: database)

@@ -77,14 +77,13 @@ private func withModel(
 
     @Test func moveTargetsAreUserCollectionsAToZ() async throws {
         try await withModel { model, database in
-            let store = CollectionStore(database: database)
-            _ = try store.create(name: "Zeta", now: .now)
-            let alpha = try store.create(name: "Alpha", now: .now)
+            _ = try makeCollection("Zeta", .unprotected, in: database)
+            let alpha = try makeCollection("Alpha", .unprotected, in: database)
             model.load()
             #expect(
                 CardRowActionsHost<EmptyView>.moveTargets(database, isSessionUnlocked: false).map(\.name)
                     == ["Alpha", "Zeta"])
-            model.move(toBox: alpha.id, reconcile: {})
+            model.move(toBox: alpha, reconcile: {})
             #expect(model.collectionName == "Alpha")
         }
     }
@@ -104,24 +103,24 @@ private func withModel(
     @Test func `An open page still reloads its card once the collection is Hidden`() async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
-            let box = try store.create(name: "Detail Reloads", now: .now)
+            let box = try makeCollection("Detail Reloads", .unprotected, in: database)
             let mutations = CardMutations(database: database, preferences: AppPreferences(
                 defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!))
             let card = try #require(model.card)
-            try mutations.move(id: card.id, toBox: box.id, now: .now, ownerVerified: false)
+            try mutations.move(id: card.id, toBox: box, now: .now, ownerVerified: false)
             try store.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+                id: box, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             model.load()
 
             try mutations.update(
                 id: card.id,
                 with: CardDraft(
-                    title: "Renamed while hidden", boxId: box.id,
+                    title: "Renamed while hidden", boxId: box,
                     protectionMode: card.protectionMode ?? .unprotected),
                 now: .now, ownerVerified: false)
             model.load()
             #expect(model.card?.title == "Renamed while hidden")
-            #expect(model.card?.boxId == box.id)
+            #expect(model.card?.boxId == box)
             #expect(model.collectionName == "")
         }
     }
@@ -179,11 +178,11 @@ private func withModel(
     @Test func `A new page loads nothing for a card in a Hidden collection`() async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
-            let box = try store.create(name: "Detail New Page", now: .now)
+            let box = try makeCollection("Detail New Page", .unprotected, in: database)
             let card = try #require(model.card)
-            model.move(toBox: box.id, reconcile: {})
+            model.move(toBox: box, reconcile: {})
             try store.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+                id: box, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             let fresh = CardDetailModel(
                 cardId: card.id, database: database, preferences: AppPreferences(
                     defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!))
@@ -199,18 +198,18 @@ private func withModel(
     func `A collection that turns Hidden loses its name`(cardMode: CardProtectionMode) async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
-            let box = try store.create(name: "Detail Turns Hidden", now: .now)
+            let box = try makeCollection("Detail Turns Hidden", .unprotected, in: database)
             let card = try #require(model.card)
             try CardMutations(database: database, preferences: AppPreferences(
                 defaults: UserDefaults(suiteName: "CardDetailModelTests-\(UUID().uuidString)")!)
             ).update(
-                id: card.id, with: CardDraft(title: card.title, boxId: box.id, protectionMode: cardMode),
+                id: card.id, with: CardDraft(title: card.title, boxId: box, protectionMode: cardMode),
                 now: .now, ownerVerified: true)
             model.load()
             #expect(model.collectionName == "Detail Turns Hidden")
 
             try store.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+                id: box, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             model.load()
             #expect(model.collectionName == "")
         }
@@ -339,11 +338,11 @@ private func withModel(
     @Test func `Each card action announces its result once`() async throws {
         let announcements = RecordedAnnouncements()
         try await withModel(archivedFolderId: 2, announce: announcements.record) { model, database in
-            let box = try CollectionStore(database: database).create(name: "Detail Announced", now: .now)
+            let box = try makeCollection("Detail Announced", .unprotected, in: database)
             model.toggleFavorite()
             model.toggleFavorite()
-            model.move(toBox: box.id, reconcile: {})
-            model.move(toBox: box.id, reconcile: {})
+            model.move(toBox: box, reconcile: {})
+            model.move(toBox: box, reconcile: {})
             model.move(toBox: 0, reconcile: {})
             model.archive(reconcile: {})
             model.unarchive(reconcile: {})
@@ -522,10 +521,10 @@ private func withModel(
     @Test func `A card in a Hidden collection takes the Hidden mark once unlocked`() async throws {
         try await withModel { model, database in
             let store = CollectionStore(database: database)
-            let box = try store.create(name: "Detail Marked", now: .now)
-            model.move(toBox: box.id, reconcile: {})
+            let box = try makeCollection("Detail Marked", .unprotected, in: database)
+            model.move(toBox: box, reconcile: {})
             try store.setProtection(
-                id: box.id, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
+                id: box, protectAllCards: true, mode: .hidden, now: .now, ownerVerified: true)
             model.setSessionUnlocked(true)
             #expect(model.isHiddenCard)
             #expect(model.collectionName == "Detail Marked")
