@@ -58,6 +58,12 @@ android {
     }
 }
 
+// StringResourcesTest reads this file from the source tree. Without the input, Gradle reuses the last
+// result after a change to a value alone.
+tasks.withType<Test>().configureEach {
+    inputs.file("src/main/res/values/strings.xml").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":prayerkit"))
 
