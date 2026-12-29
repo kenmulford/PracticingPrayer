@@ -56,7 +56,7 @@ public struct ReminderScheduler {
         }
 
         // Reminders are not UI, so protected prayers still schedule, with a generic body so the title never shows on the lock screen.
-        let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
+        let records = try remindablePrayers()
 
         do {
             try recomputeRecentlyNotified(records, now: now)
@@ -80,8 +80,13 @@ public struct ReminderScheduler {
     /// Identifiers `reconcile` would leave pending, without touching the center, preferences or database.
     public func pendingIdentifiers(now: Date) async throws -> Set<String> {
         guard preferences.allowNotifications else { return [] }
-        let records = try PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true).map(\.record)
-        return Set(try await scheduledRequests(records, now: now).map(\.identifier))
+        return Set(try await scheduledRequests(remindablePrayers(), now: now).map(\.identifier))
+    }
+
+    private func remindablePrayers() throws -> [PrayerRequestRecord] {
+        try PrayerStore(database: database)
+            .prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: false)
+            .map(\.record)
     }
 
     private func scheduledRequests(_ records: [PrayerRequestRecord], now: Date) async throws -> [ReminderRequest] {
@@ -143,7 +148,8 @@ public struct ReminderScheduler {
             }
             let ids = try ReminderTrigger.recentlyNotifiedIds(
                 records, defaultHour: preferences.defaultNotifyHour, defaultMinute: preferences.defaultNotifyMinute,
-                now: now, calendar: calendar, lastPrayedTicks: lastPrayedTicks)
+                now: now, calendar: calendar, lastPrayedTicks: lastPrayedTicks,
+                reminderSetTicks: reminderSetTicks(records))
             try db.execute(sql: "DELETE FROM PrayerCardTag WHERE PrayerTagId = ?", arguments: [tagId])
             for id in ids {
                 try db.execute(
@@ -151,5 +157,24 @@ public struct ReminderScheduler {
                     arguments: [tagId, id, now.ticks])
             }
         }
+    }
+
+    // The database holds only a prayer's last edit, which a later title change moves past a fire that did happen, so
+    // the edit time is kept from the first rebuild that sees each schedule.
+    private func reminderSetTicks(_ records: [PrayerRequestRecord]) -> [Int64: Int64] {
+        let stored = preferences.reminderSetTicks
+        var kept: [String: Int64] = [:]
+        var result: [Int64: Int64] = [:]
+        for record in records where record.canNotify {
+            let times = [record.notifyDayOfWeek, record.notifyDayOfMonth, record.notifyHour, record.notifyMinute]
+                .map { $0.map(String.init) ?? "" }
+                .joined(separator: ",")
+            let key = "\(record.id):\(record.prayerFrequency.rawValue):\(times)"
+            let ticks = stored[key] ?? record.updatedAtTicks
+            kept[key] = ticks
+            result[record.id] = ticks
+        }
+        preferences.reminderSetTicks = kept
+        return result
     }
 }

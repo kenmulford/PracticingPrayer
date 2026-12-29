@@ -5,7 +5,7 @@
   "integrationGranularity": "milestone",
   "sourceGlobs": ["PrayerApp/**", "PrayerApp.Tests/**", "PrayerApp.UITests/**", "ios/**"],
   "uiSurfaceGlobs": ["PrayerApp/**/*.xaml", "ios/PrayerApp/**/*.swift"],
-  "unitTestCmd": "bash scripts/unit-tests.sh",
+  "unitTestCmd": "swift test --package-path ios/PrayerKit",
   "e2eTestCmd": "pwsh ./run-uitests.ps1",
   "domainSkills": [
     "maui-skills:*",

@@ -369,8 +369,8 @@ final class PrayersListTests: XCTestCase {
         let segments = app.segmentedControls.firstMatch
         // As on a flat Duo, the leading column's content ends 20 pt before the middle of the fold.
         let edge = app.windows.firstMatch.frame.midX - 20
-        // The search field is not checked, because it ends 20 pt earlier when half folded (#592).
         XCTAssertEqual(row.frame.maxX, edge, accuracy: 1, "rows \(row.frame), field \(field.frame), \(segments.frame)")
+        XCTAssertEqual(field.frame.maxX, row.frame.maxX, accuracy: 1, "rows \(row.frame), field \(field.frame)")
     }
 
     @MainActor
@@ -382,20 +382,7 @@ final class PrayersListTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         let heading = app.navigationBars.staticTexts["Prayers"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
-        let flatHeading = heading.frame
-        let flatRow = row.frame
-        // An inline title is about 20 pt tall.
-        XCTAssertGreaterThan(flatHeading.height, 30, "the title is not large flat")
-
-        // Flat and half folded share one window size, so `setHinge` can't move between them.
-        for angle in [2.0, CGFloat.pi] {
-            XCUIDevice.shared.hinge?.angle = angle
-            Thread.sleep(forTimeInterval: 1.5)
-            XCTAssertEqual(heading.frame.height, flatHeading.height, accuracy: 1, "the title changed at \(angle)")
-            XCTAssertEqual(heading.frame.minY, flatHeading.minY, accuracy: 1, "the title moved at \(angle)")
-            XCTAssertEqual(row.frame.minY, flatRow.minY, accuracy: 1, "the first row moved at \(angle)")
-            XCTAssertEqual(row.frame.maxX, flatRow.maxX, accuracy: 1, "the column edge moved at \(angle)")
-        }
+        app.assertHalfFoldingKeeps(heading: heading, row: row)
     }
 
     @MainActor

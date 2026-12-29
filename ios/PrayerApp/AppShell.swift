@@ -12,13 +12,18 @@ struct AppShell: View {
     @State private var settingsPath: [SettingsRoute] = []
     @State private var showsPrayerTimeAlert = false
     @State private var notifiedPrayers: [PrayerListItem] = []
+    @State private var startFailure: String?
     @State private var coverWindow = PrivacyCoverWindow()
     @State private var isCovered = false
+    /// `scenePhase` for a task, which would otherwise read the value from the update that started it.
+    @State private var isSceneActive = false
     @State private var windowProbe = UIView()
     private let tapHandler: NotificationTapHandler
+    private let pendingImports: PendingImportReader
 
-    init(tapHandler: NotificationTapHandler = .shared) {
+    init(tapHandler: NotificationTapHandler = .shared, pendingImports: PendingImportReader = PendingImportReader()) {
         self.tapHandler = tapHandler
+        self.pendingImports = pendingImports
     }
 
     var body: some View {
@@ -87,6 +92,7 @@ struct AppShell: View {
         }
         .accessibilityHidden(isCovered)
         .onChange(of: scenePhase, initial: true) { _, phase in
+            isSceneActive = phase == .active
             if phase == .background { services.confidential.relock() }
             if phase == .active {
                 isCovered = false
@@ -109,8 +115,8 @@ struct AppShell: View {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains(PrayerSession.debugArgument), services.phase == .open {
                 let items = (try? PrayerStore(database: services.database)
-                    .prayers(segment: .active, isSessionUnlocked: false)) ?? []
-                services.prayerSession = PrayerSession(items: Array(items.prefix(3)), database: services.database)
+                    .prayers(segment: .active, isSessionUnlocked: false, includingArchivedCards: false)) ?? []
+                services.prayerSession = try? PrayerSession(items: Array(items.prefix(3)), database: services.database)
             }
             #endif
         }
@@ -120,34 +126,54 @@ struct AppShell: View {
             if !isUnlocked, settingsPath.last == .collections { settingsPath = [] }
         }
         .onChange(
-            of: services.phase == .open && !services.isShowingRestoreResult && tapHandler.hasPendingTap,
+            of: services.phase == .open && !services.isShowingRestoreResult && scenePhase == .active
+                && tapHandler.hasPendingTap,
             initial: true
         ) { _, ready in
             guard ready else { return }
             // Not `.task(id:)` on the pending flag: taking the tap clears it, which would cancel the task.
             Task {
-                // The alert may not show over a sheet, and Pray Now would replace a running session. SwiftUI does
-                // not report the sheets other screens present, so this looks until there is none.
+                // Neither the alert nor the unlock may show over a sheet, and Pray Now would replace a running
+                // session. SwiftUI does not report the sheets other screens present, so this looks until there is
+                // none.
                 while services.prayerSession != nil || isSheetUp {
                     try? await Task.sleep(for: .milliseconds(300))
                 }
-                // The wait can outlast the open database, and reopening it starts a second wait.
-                guard services.phase == .open, !services.isShowingRestoreResult, tapHandler.hasPendingTap
+                // The wait can outlast the open database or the active scene, and getting either back starts a
+                // second wait.
+                guard services.phase == .open, !services.isShowingRestoreResult, isSceneActive,
+                    tapHandler.hasPendingTap
                 else { return }
                 tapHandler.takeTap(isImportOnScreen: importSheetBinding.wrappedValue != nil || failure != nil)
-                notifiedPrayers = await tapHandler.prayersToOffer(services)
-                showsPrayerTimeAlert = !notifiedPrayers.isEmpty
+                switch await tapHandler.answerTap(services) {
+                case .page(let id):
+                    selection = .home
+                    if homePath.last != .prayer(id: id) { homePath.append(.prayer(id: id)) }
+                case .offer(let prayers):
+                    notifiedPrayers = prayers
+                    showsPrayerTimeAlert = !prayers.isEmpty
+                }
             }
         }
         .background(WindowProbe(view: windowProbe))
         .alert("Prayer Time", isPresented: $showsPrayerTimeAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Pray Now") {
-                services.prayerSession = PrayerSession(
-                    items: notifiedPrayers, database: services.database, reconcile: { services.reconcileReminders() })
+                do {
+                    services.prayerSession = try PrayerSession(
+                        items: notifiedPrayers, database: services.database,
+                        reconcile: { services.reconcileReminders() })
+                } catch {
+                    startFailure = error.localizedDescription
+                }
             }
         } message: {
             Text("Would you like to pray for your recently notified prayers now?")
+        }
+        .alert("Couldn't Start Prayer Time", isPresented: startFailureBinding) {
+            Button("OK") {}
+        } message: {
+            Text(startFailure ?? "")
         }
         .alert(
             "Restore Failed", isPresented: Bindable(services).showsRestoreFailure,
@@ -170,10 +196,17 @@ struct AppShell: View {
             await requestNotificationPermissionIfNeeded()
         }
         .onChange(of: isReadyForPendingImport, initial: true) { _, ready in
-            if ready, let pending = PendingImport.pickUp() {
-                services.inboundShare.enqueue(pending.payload, cardTitle: pending.cardTitle)
-            }
+            if ready { pickUpPendingImport() }
         }
+        // Not ready leaves the file on disk, and turning ready picks it up.
+        .onChange(of: services.inboundShare.handOffCount) {
+            if isReadyForPendingImport { pickUpPendingImport() }
+        }
+    }
+
+    private func pickUpPendingImport() {
+        guard let pending = PendingImport.pickUp(reader: pendingImports) else { return }
+        services.inboundShare.enqueue(pending.payload, cardTitle: pending.cardTitle)
     }
 
     // This window, and any above it such as the PIN sheet's.
@@ -223,9 +256,13 @@ struct AppShell: View {
 
     // The queue head waits until nothing else covers the screen (one sheet at a time).
     private var importReady: Bool {
-        services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert
+        services.phase == .open && services.prayerSession == nil && !showsPrayerTimeAlert && startFailure == nil
             && !tapHandler.holdsImports
             && !services.isShowingRestoreResult && !services.onboarding.showsWelcome
+    }
+
+    private var startFailureBinding: Binding<Bool> {
+        Binding(get: { startFailure != nil }, set: { if !$0 { startFailure = nil } })
     }
 
     private var importSheetBinding: Binding<InboundShareHandler.Item?> {

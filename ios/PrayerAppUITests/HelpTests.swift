@@ -7,6 +7,7 @@ final class HelpTests: XCTestCase {
         "What is Quick Add?",
         "How do I organize prayers with tags?",
         "Can I move a prayer to a different card?",
+        "Can I merge cards?",
         "What does the star icon do?",
         "How does Prayer Time work?",
         "What is Auto Advance in Prayer Time?",
@@ -64,7 +65,7 @@ final class HelpTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch
     }
 
-    func testHelpListsThirteenCollapsedQuestions() throws {
+    func testHelpListsFourteenCollapsedQuestions() throws {
         let app = try launchWithFixture()
         openHelp(app)
         for question in Self.questions {

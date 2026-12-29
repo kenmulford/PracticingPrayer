@@ -156,7 +156,8 @@ final class PrayerEditorModel {
         do {
             allTags = try TagStore(database: database).tags(isSessionUnlocked: isSessionUnlocked).map(\.tag)
             if let prayerId {
-                let items = try PrayerStore(database: database).prayers(segment: .all, isSessionUnlocked: isSessionUnlocked)
+                let items = try PrayerStore(database: database)
+                    .prayers(segment: .all, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: true)
                 if let item = items.first(where: { $0.record.id == prayerId }) {
                     let record = item.record
                     cardId = record.prayerCardId
@@ -187,7 +188,13 @@ final class PrayerEditorModel {
         {
             reminderTime = time
         }
-        if let day = record.notifyDayOfWeek, (0...6).contains(day) { dayOfWeek = day }
+        if let day = record.notifyDayOfWeek, (0...6).contains(day) {
+            dayOfWeek = day
+        } else if record.prayerFrequency == .weekly, let createdAt = try? Date(ticks: record.createdAtTicks) {
+            dayOfWeek = ReminderTrigger.firstFireWeekday(
+                createdAt: createdAt, hour: record.notifyHour ?? preferences.defaultNotifyHour,
+                minute: record.notifyMinute ?? preferences.defaultNotifyMinute, calendar: calendar)
+        }
         if let day = record.notifyDayOfMonth, (1...31).contains(day) { dayOfMonth = day }
         if let ticks = record.notifyDateTicks, let stored = try? Date(ticks: ticks) {
             reminderDate = calendar.startOfDay(for: stored)

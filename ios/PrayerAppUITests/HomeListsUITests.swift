@@ -142,6 +142,40 @@ final class HomeListsUITests: XCTestCase {
         XCTAssertTrue(row(app, title).waitForExistence(timeout: 20), "overdue prayer missing")
     }
 
+    func testOverdueGroupsDatesAndPraysThroughTheList() throws {
+        let test = "HomeListsPray"
+        let collection = "Collection \(test)"
+        let card = "Card \(test)"
+        let title = "Overdue Prayer \(test)"
+        let app = launch(
+            database: try prepareDatabase([
+                "DELETE FROM PrayerInteraction",
+                "INSERT INTO CardBox (Name, IsSystem, SystemKey, SortOrder, ProtectAllCards, CardProtectionMode, "
+                    + "CreatedAt, UpdatedAt) VALUES ('\(collection)', 0, NULL, 0, 0, 0, 1, 1)",
+                insertCard(card),
+                "UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE Name = '\(collection)') "
+                    + "WHERE Title = '\(card)'",
+                insertRequest(for: card, title), insertOldInteraction(title, days: 60),
+            ]))
+        line(app, "It’s Been a While").tap()
+
+        XCTAssertTrue(text(app, collection).waitForExistence(timeout: 20), "collection name missing")
+        XCTAssertTrue(text(app, card).exists, "card name missing")
+        XCTAssertTrue(row(app, "\(title), Last prayed ").exists, "last prayed date missing")
+
+        let pray = app.buttons["HomeList_PrayButton"]
+        XCTAssertTrue(pray.waitForExistence(timeout: 10), "Pray button missing")
+        pray.tap()
+        XCTAssertTrue(app.staticTexts["PrayerSession_Title"].waitForExistence(timeout: 10), "session did not open")
+        app.buttons["Next"].tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "completion missing")
+        done.tap()
+
+        XCTAssertTrue(text(app, "All Prayed For").waitForExistence(timeout: 10), "the prayed prayer should be gone")
+        XCTAssertFalse(pray.exists, "an empty list has no Pray button")
+    }
+
     func testAnsweredOnThisDayListsAndMarkActiveEmptiesIt() throws {
         let test = "HomeListsAnswered"
         let title = "Answered Prayer \(test)"

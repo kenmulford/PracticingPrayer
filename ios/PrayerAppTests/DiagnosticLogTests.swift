@@ -12,7 +12,7 @@ struct DiagnosticLogTests {
         return directory
     }
 
-    @Test func messageEntryAppends() throws {
+    @Test func `A message is appended as one line`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
@@ -24,7 +24,7 @@ struct DiagnosticLogTests {
         #expect(text.range(of: #"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] \[Test\] hello"#, options: .regularExpression) != nil)
     }
 
-    @Test func errorEntryEndsWithDelimiter() throws {
+    @Test func `An error entry ends with the delimiter`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
@@ -36,7 +36,7 @@ struct DiagnosticLogTests {
         #expect(text.contains("[Test] SampleError"))
     }
 
-    @Test func trimKeepsLastHundred() throws {
+    @Test func `Trimming keeps the last hundred entries`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
@@ -53,7 +53,7 @@ struct DiagnosticLogTests {
         #expect(entries[99].contains("[Entry105] "))
     }
 
-    @Test func missingFileIsNotSent() throws {
+    @Test func `A missing log file is not sent`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory, olderDirectory: directory.appendingPathComponent("Library"))
@@ -63,7 +63,7 @@ struct DiagnosticLogTests {
         #expect(!FileManager.default.fileExists(atPath: log.logURL.path))
     }
 
-    @Test func folderAtALogsPathIsNotSentAndDropsAWrite() throws {
+    @Test func `A folder at a log's path is not sent and drops a write`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
@@ -75,7 +75,7 @@ struct DiagnosticLogTests {
         #expect(log.logsToSend == [])
     }
 
-    @Test func fileThatCannotBeReadIsNotSent() throws {
+    @Test func `A file that cannot be read is not sent`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
@@ -85,7 +85,7 @@ struct DiagnosticLogTests {
         #expect(log.logsToSend == [])
     }
 
-    @Test func entryOfLinesStartsWithTheCategoryAndEndsWithDelimiter() throws {
+    @Test func `An entry of lines starts with the category and ends with the delimiter`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory)
@@ -99,7 +99,7 @@ struct DiagnosticLogTests {
                 options: .regularExpression) != nil, "\(text)")
     }
 
-    @Test func logInApplicationSupportIsSent() throws {
+    @Test func `A log in Application Support is sent`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = DiagnosticLog(directory: directory, olderDirectory: directory.appendingPathComponent("Library"))
@@ -109,7 +109,7 @@ struct DiagnosticLogTests {
         #expect(log.logsToSend == [log.logURL])
     }
 
-    @Test func logInLibraryIsSentAndNeverChanged() throws {
+    @Test func `A log in Library is sent and never changed`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let library = try freshDirectory()
@@ -131,7 +131,7 @@ struct DiagnosticLogTests {
         #expect(try Data(contentsOf: older) == written)
     }
 
-    @Test func emptyLogsAreNotSent() throws {
+    @Test func `Empty logs are not sent`() throws {
         let directory = try freshDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let library = try freshDirectory()
@@ -147,7 +147,7 @@ struct DiagnosticLogTests {
         #expect(log.logsToSend == [log.logURL])
     }
 
-    @Test func theAppWritesInApplicationSupportAndReadsLibrary() {
+    @Test func `The app writes in Application Support and reads Library`() {
         let log = DiagnosticLog.shared
 
         #expect(log.logURL == URL.applicationSupportDirectory.appendingPathComponent("diagnostics.log"))

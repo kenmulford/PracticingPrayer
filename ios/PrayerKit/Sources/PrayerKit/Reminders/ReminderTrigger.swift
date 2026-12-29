@@ -26,9 +26,21 @@ public enum ReminderTrigger {
         record.prayerFrequency == .monthly ? "monthly_\(record.id)" : "\(record.id)"
     }
 
+    /// The prayer a reminder was written for, from any identifier `requests` writes. Nil for any other.
+    public static func prayerId(inIdentifier identifier: String) -> Int64? {
+        identifier.wholeMatch(of: /(?:monthly_)?([0-9]+)(?:_(?:[1-9]|1[0-2]))?/).flatMap { Int64($0.1) }
+    }
+
     static func firstFireTime(createdAt: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
         let sameDay = atTime(createdAt, hour: hour, minute: minute, calendar: calendar)
         return createdAt < sameDay ? sameDay : addDays(1, to: sameDay, calendar: calendar)
+    }
+
+    /// The day of a weekly reminder with none stored, 0 (Sunday) to 6. It counts from the first fire and not from the
+    /// current day, because reminders are rebuilt at every launch.
+    public static func firstFireWeekday(createdAt: Date, hour: Int, minute: Int, calendar: Calendar) -> Int {
+        let fire = firstFireTime(createdAt: createdAt, hour: hour, minute: minute, calendar: calendar)
+        return calendar.component(.weekday, from: fire) - 1
     }
 
     public static func oneTimeFire(
@@ -69,7 +81,9 @@ public enum ReminderTrigger {
         case .weekly:
             return mostRecentByInterval(firstFire: firstFire, days: 7, now: now, calendar: calendar)
         case .monthly:
-            return mostRecentMonthly(firstFire: firstFire, now: now, hour: hour, minute: minute, calendar: calendar)
+            let day = calendar.component(.day, from: firstFire)
+            return mostRecentMonthly(day: day, now: now, hour: hour, minute: minute, calendar: calendar)
+                .flatMap { $0 >= firstFire ? $0 : nil }
         case .yearly:
             return mostRecentByInterval(firstFire: firstFire, days: 365, now: now, calendar: calendar)
         case .oneTime:
@@ -93,15 +107,13 @@ public enum ReminderTrigger {
             components = DateComponents(hour: hour, minute: minute)
             repeats = true
         case .weekly:
-            let weekday: Int
-            if let day = record.notifyDayOfWeek, (0...6).contains(day) {
-                weekday = day + 1
+            let day: Int
+            if let stored = record.notifyDayOfWeek, (0...6).contains(stored) {
+                day = stored
             } else {
-                let today = atTime(now, hour: hour, minute: minute, calendar: calendar)
-                let next = today <= now ? addDays(1, to: today, calendar: calendar) : today
-                weekday = calendar.component(.weekday, from: next)
+                day = firstFireWeekday(createdAt: createdAt, hour: hour, minute: minute, calendar: calendar)
             }
-            components = DateComponents(hour: hour, minute: minute, weekday: weekday)
+            components = DateComponents(hour: hour, minute: minute, weekday: day + 1)
             repeats = true
         case .monthly:
             let configured = record.notifyDayOfMonth ?? 0
@@ -176,10 +188,10 @@ public enum ReminderTrigger {
     }
 
     /// Ids of notifying, unanswered prayers whose scheduled fire fell within the last 24 hours and that have not been
-    /// prayed since that fire.
+    /// prayed since that fire. A chosen-day fire from before its reminder was set does not count.
     static func recentlyNotifiedIds(
         _ records: [PrayerRequestRecord], defaultHour: Int, defaultMinute: Int, now: Date, calendar: Calendar,
-        lastPrayedTicks: [Int64: Int64] = [:]
+        lastPrayedTicks: [Int64: Int64] = [:], reminderSetTicks: [Int64: Int64] = [:]
     ) throws -> [Int64] {
         var result: [Int64] = []
         for record in records where record.canNotify && !record.isAnswered {
@@ -188,6 +200,13 @@ public enum ReminderTrigger {
             let createdAt = try Date(ticks: record.createdAtTicks)
             func isStillDue(_ fire: Date) -> Bool {
                 now.timeIntervalSince(fire) <= recentWindow && lastPrayedTicks[record.id].map { $0 < fire.ticks } ?? true
+            }
+
+            if let fire = chosenDayFire(record, hour: hour, minute: minute, now: now, calendar: calendar) {
+                if fire >= createdAt && fire.ticks >= reminderSetTicks[record.id, default: 0] && isStillDue(fire) {
+                    result.append(record.id)
+                }
+                continue
             }
 
             if let ticks = record.notifyDateTicks,
@@ -223,6 +242,32 @@ public enum ReminderTrigger {
         return result
     }
 
+    /// The latest fire at or before `now` of a weekly or monthly reminder, by the day `requests` schedules it for.
+    /// Nil without a chosen day in range.
+    private static func chosenDayFire(
+        _ record: PrayerRequestRecord, hour: Int, minute: Int, now: Date, calendar: Calendar
+    ) -> Date? {
+        switch record.prayerFrequency {
+        case .weekly:
+            guard let day = record.notifyDayOfWeek, (0...6).contains(day) else { return nil }
+            return mostRecentWeekly(weekday: day + 1, now: now, hour: hour, minute: minute, calendar: calendar)
+        case .monthly:
+            guard let day = record.notifyDayOfMonth, (1...31).contains(day) else { return nil }
+            return mostRecentMonthly(day: day, now: now, hour: hour, minute: minute, calendar: calendar)
+        case .daily, .yearly, .oneTime:
+            return nil
+        }
+    }
+
+    private static func mostRecentWeekly(weekday: Int, now: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
+        let daysBack = (calendar.component(.weekday, from: now) - weekday + 7) % 7
+        let day = addDays(-daysBack, to: now, calendar: calendar)
+        let fire = atTime(day, hour: hour, minute: minute, calendar: calendar)
+        return fire <= now
+            ? fire
+            : atTime(addDays(-7, to: day, calendar: calendar), hour: hour, minute: minute, calendar: calendar)
+    }
+
     private static func atTime(_ day: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
         calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }
@@ -249,8 +294,8 @@ public enum ReminderTrigger {
         return candidate > now ? addDays(-days, to: candidate, calendar: calendar) : candidate
     }
 
-    private static func mostRecentMonthly(firstFire: Date, now: Date, hour: Int, minute: Int, calendar: Calendar) -> Date? {
-        let dayOfMonth = calendar.component(.day, from: firstFire)
+    /// A month that lacks `dayOfMonth` fires on its last day.
+    private static func mostRecentMonthly(day dayOfMonth: Int, now: Date, hour: Int, minute: Int, calendar: Calendar) -> Date? {
         for offset in [0, -1] {
             guard let shifted = calendar.date(byAdding: .month, value: offset, to: now) else { continue }
             let year = calendar.component(.year, from: shifted)
@@ -258,7 +303,7 @@ public enum ReminderTrigger {
             let day = min(dayOfMonth, daysInMonth(year: year, month: month, calendar: calendar))
             guard let fire = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
             else { continue }
-            if fire >= firstFire && fire <= now { return fire }
+            if fire <= now { return fire }
         }
         return nil
     }

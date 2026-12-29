@@ -98,6 +98,11 @@ private func day(_ offset: Int) -> Date {
     Calendar.current.date(byAdding: .day, value: offset, to: Calendar.current.startOfDay(for: .now)) ?? .now
 }
 
+/// The stored form, 0 (Sunday) to 6.
+private func weekday(_ date: Date) -> Int {
+    Calendar.current.component(.weekday, from: date) - 1
+}
+
 /// Saves as of 10:00 today, so whether a reminder is past does not depend on when the test runs.
 @MainActor
 private func save(_ model: PrayerEditorModel, addingAnother: Bool) async -> Bool {
@@ -167,6 +172,58 @@ enum ReminderChange: CaseIterable {
             #expect(model.frequency == .weekly)
             #expect(model.dayOfWeek == 2)
             #expect(parts(model.reminderTime) == [7, 15])
+        }
+    }
+
+    // Created two or more days ago, so the weekday of the first fire is never today's.
+    @Test(arguments: [
+        (createdHour: 8, ownTime: true, fireDay: -3),
+        (createdHour: 10, ownTime: true, fireDay: -2),
+        (createdHour: 10, ownTime: false, fireDay: -3),
+    ])
+    func `Saving a title change stores the weekday an unstored weekly reminder fires on`(
+        createdHour: Int, ownTime: Bool, fireDay: Int
+    ) async throws {
+        try await withHarness { h in
+            h.preferences.defaultNotifyHour = 11
+            h.preferences.defaultNotifyMinute = 0
+            let created = try #require(Calendar.current.date(bySettingHour: createdHour, minute: 0, second: 0, of: day(-3)))
+            let id = try PrayerStore(database: h.database).create(
+                PrayerDraft(
+                    prayerCardId: 2, title: "unstoredWeekday",
+                    reminder: PrayerReminder(canNotify: true, frequency: .weekly, hour: 9, minute: 0)),
+                now: created)
+            if !ownTime {
+                try await h.database.dbQueue.write {
+                    try $0.execute(
+                        sql: "UPDATE PrayerRequest SET NotifyHour = NULL, NotifyMinute = NULL WHERE Id = ?",
+                        arguments: [id])
+                }
+            }
+
+            let model = h.editor(prayerId: id, cardId: nil)
+            #expect(model.dayOfWeek == weekday(day(fireDay)))
+            #expect(!model.isDirty)
+            model.title = "unstoredWeekdayEdited"
+            #expect(await model.save())
+
+            #expect(try h.record(titled: "unstoredWeekdayEdited").notifyDayOfWeek == weekday(day(fireDay)))
+        }
+    }
+
+    @Test(arguments: [(canNotify: false, frequency: PrayerFrequency.weekly), (canNotify: true, frequency: .daily)])
+    func `Day starts at today's weekday with reminders off or another frequency`(
+        canNotify: Bool, frequency: PrayerFrequency
+    ) async throws {
+        try await withHarness { h in
+            let id = try PrayerStore(database: h.database).create(
+                PrayerDraft(
+                    prayerCardId: 2, title: "todaysWeekday",
+                    reminder: PrayerReminder(canNotify: canNotify, frequency: frequency, hour: 9, minute: 0)),
+                now: day(-3))
+
+            #expect(h.editor(prayerId: id, cardId: nil).dayOfWeek == weekday(day(0)))
+            #expect(h.editor().dayOfWeek == weekday(day(0)))
         }
     }
 

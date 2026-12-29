@@ -23,6 +23,12 @@ struct TouchTargetTests {
         #expect(size.width >= 44 && size.height >= 44, "\(size)")
     }
 
+    @Test func `A kept row's Get Back is at least 44 by 44 pt`() {
+        let size = smallestSize(of: GetBackButton(date: "Dec 20, 2026 at 8:14 AM") {})
+
+        #expect(size.width >= 44 && size.height >= 44, "\(size)")
+    }
+
     @Test(arguments: [false, true])
     func `The PIN entry is at least 44 by 44 pt, locked or not`(isLocked: Bool) {
         let size = smallestSize(of: PinEntryHost(isLocked: isLocked))

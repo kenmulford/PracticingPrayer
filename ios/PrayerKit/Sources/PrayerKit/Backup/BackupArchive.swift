@@ -146,6 +146,12 @@ public enum BackupArchive {
         if let oldURL = swap.oldURL { try? FileManager.default.removeItem(at: oldURL) }
     }
 
+    /// Ends a get-back, which keeps the old file under a kept name. A rename that fails leaves the file
+    /// as a leftover, which the next launch or swap keeps.
+    public static func finishKeeping(_ swap: BackupSwap) {
+        if let oldURL = swap.oldURL { _ = try? moveToKeptName(oldURL) }
+    }
+
     /// Removes the restored database, which the caller has closed, and returns the old file to its
     /// place. When the move fails the database path stays empty and the old file keeps its name.
     public static func putBack(_ swap: BackupSwap) throws {
@@ -187,9 +193,11 @@ public enum BackupArchive {
         for path in sidecars where fileManager.fileExists(atPath: path) { try fileManager.removeItem(atPath: path) }
     }
 
+    static let keptPrefix = "prayer_app_kept_"
+
     static func moveToKeptName(_ url: URL) throws -> URL {
         let kept = url.deletingLastPathComponent()
-            .appendingPathComponent("prayer_app_kept_\(UUID().uuidString).db")
+            .appendingPathComponent("\(keptPrefix)\(UUID().uuidString).db")
         try FileManager.default.moveItem(at: url, to: kept)
         return kept
     }
@@ -268,22 +276,57 @@ public enum BackupArchive {
         availableBytes: Int64,
         upkeep: (PrayerDatabase) throws -> Void = BackupArchive.prepareUpkeep
     ) throws -> BackupPrepareResult {
-        let copyURL = databaseURL.deletingLastPathComponent().appendingPathComponent(restoreName)
+        let copyURL = restoreCopyURL(beside: databaseURL)
         // Before the write: SQLite would replay a leftover journal into the new copy.
         removeDatabaseFiles(at: copyURL)
         let parsed = try entries(at: archiveURL)
         guard let database = parsed[databaseEntry] else { throw BackupArchiveError.invalidBackup }
+        try requireSpace(forCopyOf: Int64(database.count), beside: databaseURL, availableBytes: availableBytes)
 
-        // The copy and the current data exist together during the swap.
-        var required = Int64(database.count)
+        let leftOut = try checkedCopy(at: copyURL, write: { try database.write(to: copyURL) }, upkeep: upkeep) {
+            try !add(confidential, to: $0)
+        }
+        return BackupPrepareResult(copyURL: copyURL, protectedCardsLeftOut: leftOut)
+    }
+
+    /// The same checked copy of a kept database file, which is only read.
+    public static func prepare(keptURL: URL, databaseURL: URL, availableBytes: Int64) throws -> URL {
+        let copyURL = restoreCopyURL(beside: databaseURL)
+        removeDatabaseFiles(at: copyURL)
+        let attributes = try FileManager.default.attributesOfItem(atPath: keptURL.path)
+        try requireSpace(
+            forCopyOf: (attributes[.size] as? NSNumber)?.int64Value ?? 0, beside: databaseURL,
+            availableBytes: availableBytes)
+
+        try checkedCopy(at: copyURL, write: { try Data(contentsOf: keptURL).write(to: copyURL) }) { _ in }
+        return copyURL
+    }
+
+    private static func restoreCopyURL(beside databaseURL: URL) -> URL {
+        databaseURL.deletingLastPathComponent().appendingPathComponent(restoreName)
+    }
+
+    /// The copy and the current data exist together during the swap.
+    private static func requireSpace(forCopyOf size: Int64, beside databaseURL: URL, availableBytes: Int64) throws {
+        var required = size
         if FileManager.default.fileExists(atPath: databaseURL.path) {
             let attributes = try FileManager.default.attributesOfItem(atPath: databaseURL.path)
             required += (attributes[.size] as? NSNumber)?.int64Value ?? 0
         }
         guard availableBytes >= required else { throw BackupArchiveError.insufficientStorage }
+    }
 
+    /// Has `write` put a database at `copyURL`, checks and upgrades it there, and runs `body` before it
+    /// closes. On a throw the copy is removed.
+    @discardableResult
+    static func checkedCopy<T>(
+        at copyURL: URL,
+        write: () throws -> Void,
+        upkeep: (PrayerDatabase) throws -> Void = BackupArchive.prepareUpkeep,
+        body: (PrayerDatabase) throws -> T
+    ) throws -> T {
         do {
-            try database.write(to: copyURL)
+            try write()
             let copy = try PrayerDatabase(path: copyURL.path)
             do {
                 try check(copy)
@@ -291,11 +334,11 @@ public enum BackupArchive {
                 try copy.dbQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = DELETE") }
                 try upkeep(copy)
                 try readEveryRow(of: copy)
-                let leftOut = try !add(confidential, to: copy)
+                let result = try body(copy)
                 try copy.close()
                 // Apple's SQLite leaves this index behind after a write-ahead log; it holds no data.
                 try? FileManager.default.removeItem(atPath: copyURL.path + "-shm")
-                return BackupPrepareResult(copyURL: copyURL, protectedCardsLeftOut: leftOut)
+                return result
             } catch {
                 try? copy.close()
                 throw error

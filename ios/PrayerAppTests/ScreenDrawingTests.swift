@@ -49,6 +49,39 @@ private func withLibrary(_ body: (AppServices, Library) async throws -> Void) as
     }
 }
 
+private func lockSecondCard(at url: URL) throws {
+    let database = try PrayerDatabase(path: url.path)
+    try database.dbQueue.write { try $0.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2") }
+    try database.close()
+}
+
+/// Services over a database in its own folder, beside a kept file of 3 cards and 7 prayers when `hasKept`.
+/// The kept file's second card, which has 2 prayers, is locked.
+@MainActor
+private func withKeptData(hasKept: Bool = true, _ body: (AppServices, GetBackFlow) async throws -> Void) async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ScreenDrawingTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fixtures = appSourcePath.deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("contracts/db")
+    let live = directory.appendingPathComponent("live.db")
+    try FileManager.default.copyItem(at: fixtures.appendingPathComponent("fresh-install.db"), to: live)
+    if hasKept {
+        let kept = directory.appendingPathComponent("prayer_app_kept_a.db")
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent("long-upgraded.db"), to: kept)
+        try lockSecondCard(at: kept)
+    }
+    let services = AppServices(
+        databasePath: live.path,
+        authenticator: try #require(StubDeviceOwnerAuthenticator(environmentValue: "success")))
+    await services.open()
+    try #require(services.phase == .open)
+    let flow = GetBackFlow(services: services)
+    await flow.load()
+    try await body(services, flow)
+}
+
 /// The Settings page of collections, with nothing open over it.
 @MainActor
 private var settingsCollections: CollectionsView {
@@ -191,6 +224,8 @@ func words(in image: UIImage, _ rect: CGRect) throws -> String {
 
 private enum RowScreen: CaseIterable { case collections, prayers, tags, tagPage }
 
+private enum ChosenRowScreen: CaseIterable { case cardPicker, moveToCollection, scopeOption }
+
 private struct Screen: View {
     let screen: RowScreen
     let tag: Int64
@@ -230,8 +265,9 @@ private struct CollectionPage: View {
         NavigationStack {
             CollectionCardsView(
                 boxId: box, selection: .constant(selection), isSelecting: .constant(isSelecting),
-                selectedIds: .constant(selectedIds), revision: 0, onTap: {}, addCard: {}, onChange: {},
-                onRemoved: { _ in }, onEdit: { _ in }, onDelete: { _ in })
+                selectedIds: .constant(selectedIds), selectionOrder: .constant(Array(selectedIds)), revision: 0,
+                onTap: {}, addCard: {}, onChange: {}, onRemoved: { _ in }, onMerged: { _, _ in },
+                onEdit: { _ in }, onDelete: { _ in })
         }
         .detailEditorSheets()
     }
@@ -869,6 +905,80 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test(arguments: [false, true])
+    func `Kept data is listed under Restore only when there is some`(hasKept: Bool) async throws {
+        try await withKeptData(hasKept: hasKept) { services, flow in
+            let window = try await show(
+                NavigationStack { BackupRestoreView(flow: nil, restore: nil, getBack: flow) }, services)
+            defer { close(window) }
+
+            let drawn = try words(in: snapshot(window), window.bounds)
+
+            #expect(drawn.contains("Earlier data found") == hasKept, "\(drawn)")
+            #expect(drawn.contains("Get Back") == hasKept, "\(drawn)")
+            #expect(drawn.contains("Older data kept") == hasKept, "\(drawn)")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `Back Up Now and Restore wait while a get-back runs`(isGettingBack: Bool) async throws {
+        try await withKeptData { services, flow in
+            if isGettingBack { flow.start(try #require(flow.files?.first)) }
+            let window = try await show(
+                NavigationStack {
+                    BackupRestoreView(
+                        flow: BackupExportFlow(database: services.database), restore: RestoreFlow(services: services),
+                        getBack: flow)
+                }, services)
+            defer { close(window) }
+            let frames = try #require(rows(in: window).first)
+            let image = snapshot(window)
+
+            for (title, color) in [("Back Up Now", RowColors(.light).accent), ("Restore from Backup", errorRed(.light))] {
+                let row = try #require(try frames.first { try words(in: image, $0).contains(title) })
+                // A disabled label keeps its icon's tint, so only the title's side of the row is read.
+                let drawn = try colors(in: image, row.divided(atDistance: 55, from: .minXEdge).remainder)
+                #expect(drawn.contains(color) != isGettingBack, "\(title) \(drawn.sorted())")
+            }
+        }
+    }
+
+    @Test func `A kept row's counts change as the app is unlocked and locked with the page open`() async throws {
+        try await withKeptData { services, flow in
+            let window = try await show(
+                NavigationStack { BackupRestoreView(flow: nil, restore: nil, getBack: flow) }, services)
+            defer { close(window) }
+            let locked = try words(in: snapshot(window), window.bounds)
+            #expect(locked.contains("2 cards, 5 prayers"), "\(locked)")
+
+            #expect(await services.confidential.authenticate(reason: "Show confidential cards"))
+            try await pause()
+            let unlocked = try words(in: snapshot(window), window.bounds)
+            #expect(unlocked.contains("3 cards, 7 prayers"), "\(unlocked)")
+
+            services.confidential.relock()
+            try await pause()
+            let relocked = try words(in: snapshot(window), window.bounds)
+            #expect(relocked.contains("2 cards, 5 prayers"), "\(relocked)")
+        }
+    }
+
+    // 320 pt is the narrowest iPhone window.
+    @Test func `A kept row keeps its counts and button whole at the largest size`() async throws {
+        try await withKeptData { services, flow in
+            let window = try await show(
+                NavigationStack { BackupRestoreView(flow: nil, restore: nil, getBack: flow) }, services, width: 320,
+                height: 2400, textSize: .accessibilityExtraExtraExtraLarge)
+            defer { close(window) }
+
+            let drawn = try words(in: snapshot(window), window.bounds).replacingOccurrences(of: " | ", with: " ")
+
+            #expect(drawn.contains("2 cards, 5 prayers"), "\(drawn)")
+            #expect(drawn.contains("Get Back"), "\(drawn)")
+            #expect(!drawn.contains("…"), "\(drawn)")
+        }
+    }
+
     // 320 pt is the narrowest iPhone window.
     @Test func `A Settings collection's row keeps its name whole at the largest size`() async throws {
         try await withLibrary { services, _ in
@@ -1439,28 +1549,34 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
-    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
-    func `A chosen row's checkmark is the accent color`(style: UIUserInterfaceStyle) async throws {
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], ChosenRowScreen.allCases)
+    fileprivate func `A chosen row's checkmark is the accent color`(
+        style: UIUserInterfaceStyle, screen: ChosenRowScreen
+    ) async throws {
         try await withLibrary { services, library in
-            let collections = CollectionProtection.listed(
-                try CollectionStore(database: services.database).collections(), isSessionUnlocked: false)
-            let option = PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false)
-            for view in [
-                AnyView(
+            let view: AnyView
+            switch screen {
+            case .cardPicker:
+                view = AnyView(
                     NavigationStack {
                         CardPickerView(
                             database: services.database, selectedCardId: library.card, onSelect: { _, _ in })
-                    }),
-                AnyView(MoveToCollectionSheet(collections: collections, currentBoxId: library.box, select: { _ in })),
-                AnyView(List { ScopeOptionRow(option: option, isSelected: true, action: {}) }),
-            ] {
-                let window = try await show(view, services, style: style)
-                defer { close(window) }
-
-                let drawn = try rowColors(in: window)
-
-                #expect(drawn.filter { $0.contains(RowColors(style).accent) }.count == 1)
+                    })
+            case .moveToCollection:
+                let collections = CollectionProtection.listed(
+                    try CollectionStore(database: services.database).collections(), isSessionUnlocked: false)
+                view = AnyView(
+                    MoveToCollectionSheet(collections: collections, currentBoxId: library.box, select: { _ in }))
+            case .scopeOption:
+                let option = PrayerTimeOption(id: 1, name: "Family", color: nil, activeCount: 3, isLocked: false)
+                view = AnyView(List { ScopeOptionRow(option: option, isSelected: true, action: {}) })
             }
+            let window = try await show(view, services, style: style)
+            defer { close(window) }
+
+            let drawn = try rowColors(in: window)
+
+            #expect(drawn.filter { $0.contains(RowColors(style).accent) }.count == 1)
         }
     }
 

@@ -22,7 +22,7 @@ public struct TagStore: Sendable {
     public func tags(isSessionUnlocked: Bool = false) throws -> [TagSummary] {
         let records = try database.dbQueue.read { try PrayerTagRecord.fetchAll($0) }
         let listed = try PrayerStore(database: database)
-            .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked)
+            .prayers(segment: .active, isSessionUnlocked: isSessionUnlocked, includingArchivedCards: false)
         var counts: [Int64: Int] = [:]
         for tagId in listed.flatMap(\.tagIds) { counts[tagId, default: 0] += 1 }
         let ordered = records.sorted { a, b in

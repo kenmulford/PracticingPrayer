@@ -129,6 +129,49 @@ struct FoldLayoutTests {
         #expect(rebuilt == rebuilds)
     }
 
+    @Test(arguments: [
+        (topToBottom, true, UserInterfaceSizeClass.regular, CGFloat(20)), (topToBottom, false, .regular, 0),
+        (topToBottom, true, .compact, 0), (leftToRight, true, .regular, 0),
+    ])
+    func `Only a half folded column beside the fold gives bar room`(
+        frame: CGRect, isHalfFolded: Bool, sizeClass: UserInterfaceSizeClass, room: CGFloat
+    ) {
+        let fold = FoldLayout.Fold(frame: frame, isHalfFolded: isHalfFolded)
+
+        #expect(FoldLayout.barRoom(horizontalSizeClass: sizeClass, fold: fold) == room)
+        #expect(FoldLayout.barRoom(horizontalSizeClass: sizeClass, fold: nil) == 0)
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func `Bar room comes off the navigation controller's side at the fold`(direction: LayoutDirection) async throws {
+        let input = BarRoomInput()
+        let navigation = UINavigationController(
+            rootViewController: UIHostingController(rootView: BarRoomHost(input: input, direction: direction)))
+        let window = try hostedWindow(navigation)
+        defer { window.isHidden = true }
+
+        func expectRoom(_ room: CGFloat) async throws {
+            let expected = UIEdgeInsets(
+                top: 0, left: direction == .rightToLeft ? -room : 0, bottom: 0,
+                right: direction == .rightToLeft ? 0 : -room)
+            for _ in 0..<100 where navigation.additionalSafeAreaInsets != expected {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(navigation.additionalSafeAreaInsets == expected)
+        }
+
+        try await expectRoom(20)
+        input.room = 0
+        try await expectRoom(0)
+        input.room = 20
+        try await expectRoom(20)
+        // As a collapsed split view shows the open page over the list.
+        navigation.pushViewController(UIViewController(), animated: false)
+        try await expectRoom(0)
+        navigation.popViewController(animated: false)
+        try await expectRoom(20)
+    }
+
     // A half folded column's margin is negative, and a negative safe area padding is ignored.
     @Test(arguments: [(4.0, 24.0), (0.0, 20.0), (-16.0, 4.0)])
     func `A fold margin adds to or takes from the inset around a column`(margin: CGFloat, held: CGFloat) async throws {
@@ -168,6 +211,22 @@ struct FoldLayoutTests {
         try await expectReported(.twoColumns)
         input.sizeClass = .compact
         try await expectReported(.oneColumn)
+    }
+}
+
+@MainActor @Observable
+private final class BarRoomInput {
+    var room: CGFloat = 20
+}
+
+private struct BarRoomHost: View {
+    let input: BarRoomInput
+    let direction: LayoutDirection
+
+    var body: some View {
+        Color.clear
+            .background(FoldBarRoom(room: input.room))
+            .environment(\.layoutDirection, direction)
     }
 }
 

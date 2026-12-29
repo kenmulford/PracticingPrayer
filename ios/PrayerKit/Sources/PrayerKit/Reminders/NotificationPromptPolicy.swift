@@ -14,7 +14,8 @@ public enum NotificationPromptPolicy {
 
     /// Same prayer set the scheduler reads, so a reminder counts only when `reconcile` would schedule it.
     public static func hasReminder(in database: PrayerDatabase) -> Bool {
-        let prayers = (try? PrayerStore(database: database).prayers(segment: .active, isSessionUnlocked: true)) ?? []
+        let prayers = (try? PrayerStore(database: database)
+            .prayers(segment: .active, isSessionUnlocked: true, includingArchivedCards: false)) ?? []
         return prayers.contains { $0.record.canNotify }
     }
 }

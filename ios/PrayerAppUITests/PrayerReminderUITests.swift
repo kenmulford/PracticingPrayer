@@ -105,7 +105,9 @@ final class PrayerReminderUITests: XCTestCase {
         alert.buttons["Pray Now"].tap()
         let session = reminder.app.staticTexts["PrayerSession_Title"]
         XCTAssertTrue(session.waitForExistence(timeout: 10), "Session did not open")
-        XCTAssertEqual(session.label, "Card 1 of 1")
+        XCTAssertEqual(session.label, "Loose Cards")
+        let card = reminder.app.otherElements["PrayerSession_Card"]
+        XCTAssertTrue(card.staticTexts["Card ReminderTapBackground"].waitForExistence(timeout: 5))
     }
 
     /// The tap launches the app without this test's database, so only the launch itself can be checked.

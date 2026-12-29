@@ -147,9 +147,9 @@ func blockedCardIdsEmptyInput(unlocked: Bool) {
 @Test func lockedPrayersExcludeProtectedCards() throws {
     try withDatabase("long-upgraded.db", sql: ["UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1"]) { database in
         let store = PrayerStore(database: database)
-        let locked = try store.prayers(segment: .all, isSessionUnlocked: false)
+        let locked = try store.prayers(segment: .all, isSessionUnlocked: false, includingArchivedCards: true)
         #expect(Set(locked.map(\.record.id)) == [5, 6, 7])
-        #expect(try store.prayers(segment: .all, isSessionUnlocked: true).count == 7)
+        #expect(try store.prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true).count == 7)
     }
 }
 
@@ -160,7 +160,7 @@ func blockedCardIdsEmptyInput(unlocked: Bool) {
         #expect(locked == unlocked)
         #expect(locked.totalMatchCount == 0)
         let store = PrayerStore(database: database)
-        #expect(try store.prayers(segment: .all, isSessionUnlocked: false).isEmpty)
-        #expect(try store.prayers(segment: .all, isSessionUnlocked: true).isEmpty)
+        #expect(try store.prayers(segment: .all, isSessionUnlocked: false, includingArchivedCards: true).isEmpty)
+        #expect(try store.prayers(segment: .all, isSessionUnlocked: true, includingArchivedCards: true).isEmpty)
     }
 }

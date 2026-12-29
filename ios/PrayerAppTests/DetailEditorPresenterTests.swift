@@ -98,10 +98,25 @@ struct DetailEditorPresenterTests {
     @Test func `Each editor asks for its own sheet`() {
         let requests: [DetailEditorRequest] = [
             .editPrayer(5), .addPrayer(cardId: 5, card: nil), .editCard(cardId: 5, card: nil),
-            .editTag(tagId: 5, tag: nil),
+            .editTag(tagId: 5, tag: nil), .mergeCards(CardMerge(cards: [], merged: { _ in })),
         ]
 
-        #expect(Set(requests.map(\.id)).count == 4)
-        #expect(requests.map(\.page) == [.prayer(5), .card(5), .card(5), .tag(5)])
+        #expect(Set(requests.map(\.id)).count == 5)
+        #expect(requests.map(\.page) == [.prayer(5), .card(5), .card(5), .tag(5), .list])
+    }
+
+    @Test @MainActor func `A lock takes a merge sheet that names a protected card`() async throws {
+        try await withReminders { harness in
+            let request = DetailEditorRequest.mergeCards(
+                CardMerge(cards: [try harness.card(2), try harness.card(3)], merged: { _ in }))
+            let content = ProtectedContent(database: harness.database)
+            #expect(!request.namesCard(hiddenBy: content))
+
+            try await harness.database.dbQueue.write { db in
+                try db.execute(sql: "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 3")
+            }
+
+            #expect(request.namesCard(hiddenBy: content))
+        }
     }
 }

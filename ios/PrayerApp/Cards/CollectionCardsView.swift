@@ -6,12 +6,16 @@ struct CollectionCardsView: View {
     @Binding var selection: CardsRoute?
     @Binding var isSelecting: Bool
     @Binding var selectedIds: Set<Int64>
+    /// The same ids in the order they were selected. Held above, because folding a Duo rebuilds this view.
+    @Binding var selectionOrder: [Int64]
     let revision: Int
     /// A tap that acts here and leaves the selection as it is.
     let onTap: () -> Void
     let addCard: () -> Void
     let onChange: () -> Void
     let onRemoved: (Int64) -> Void
+    /// The cards that were merged and the card they went into, told before anything reloads.
+    let onMerged: (Set<Int64>, Int64) -> Void
     let onEdit: (CardBoxRecord) -> Void
     let onDelete: (CardBoxRecord) -> Void
     /// Read by the screen above the split view column, because a column's own width class is compact.
@@ -30,8 +34,9 @@ struct CollectionCardsView: View {
 
     init(
         boxId: Int64, selection: Binding<CardsRoute?>, isSelecting: Binding<Bool>,
-        selectedIds: Binding<Set<Int64>>, revision: Int, onTap: @escaping () -> Void, addCard: @escaping () -> Void,
-        onChange: @escaping () -> Void, onRemoved: @escaping (Int64) -> Void,
+        selectedIds: Binding<Set<Int64>>, selectionOrder: Binding<[Int64]>, revision: Int,
+        onTap: @escaping () -> Void, addCard: @escaping () -> Void, onChange: @escaping () -> Void,
+        onRemoved: @escaping (Int64) -> Void, onMerged: @escaping (Set<Int64>, Int64) -> Void,
         onEdit: @escaping (CardBoxRecord) -> Void, onDelete: @escaping (CardBoxRecord) -> Void,
         hasLargeTitle: Bool = false
     ) {
@@ -39,11 +44,13 @@ struct CollectionCardsView: View {
         _selection = selection
         _isSelecting = isSelecting
         _selectedIds = selectedIds
+        _selectionOrder = selectionOrder
         self.revision = revision
         self.onTap = onTap
         self.addCard = addCard
         self.onChange = onChange
         self.onRemoved = onRemoved
+        self.onMerged = onMerged
         self.onEdit = onEdit
         self.onDelete = onDelete
         self.hasLargeTitle = hasLargeTitle
@@ -76,9 +83,9 @@ struct CollectionCardsView: View {
     private var selectState: CardsSelectState {
         CardsSelectState(
             isSelecting: isSelecting, canSelect: canSelect, hasSelection: !selectedIds.isEmpty,
-            hasMutable: !mutableItems.isEmpty, isWorking: isWorking,
+            hasMutable: !mutableItems.isEmpty, canMerge: mutableItems.count > 1, isWorking: isWorking,
             start: startSelecting, done: endSelecting,
-            moveTo: chooseCollection, archive: archiveSelected, delete: { confirmDelete = true })
+            moveTo: chooseCollection, merge: chooseMerge, archive: archiveSelected, delete: { confirmDelete = true })
     }
 
     private var collectionMenu: CollectionMenuState? {
@@ -266,11 +273,19 @@ struct CollectionCardsView: View {
     }
 
     private func refreshSelection() {
-        guard !selectedIds.isEmpty || !selectedItems.isEmpty else { return }
+        guard !selectedIds.isEmpty || !selectedItems.isEmpty || !selectionOrder.isEmpty else { return }
         let all = section?.cards.filter { !$0.isMasked && selectedIds.contains($0.card.id) } ?? []
         selectedItems = all
         let kept = Set(all.map(\.card.id))
         if kept != selectedIds { selectedIds = kept }
+        let order = MergeCardsModel.selectionOrder(selectionOrder, selected: all.map(\.card.id))
+        if order != selectionOrder { selectionOrder = order }
+    }
+
+    private func clearSelection() {
+        selectedIds = []
+        selectedItems = []
+        selectionOrder = []
     }
 
     private func startSelecting() {
@@ -283,10 +298,22 @@ struct CollectionCardsView: View {
         editors.open(.moveCards(move), actions: DetailPageActions(reload: onChange, close: {}))
     }
 
+    private func chooseMerge() {
+        let cards = MergeCardsModel.cards(selectedItems, selectionOrder: selectionOrder)
+        let originals = Set(cards.map(\.id))
+        let merge = CardMerge(cards: cards) { merged in
+            isSelecting = false
+            clearSelection()
+            // Before the reload, so no page is left open on a card that is gone.
+            onMerged(originals, merged)
+            onChange()
+        }
+        editors.open(.mergeCards(merge), actions: DetailPageActions(reload: onChange, close: {}))
+    }
+
     private func endSelecting() {
         isSelecting = false
-        selectedIds = []
-        selectedItems = []
+        clearSelection()
         AccessibilityNotification.Announcement(String(localized: "Selection cancelled")).post()
     }
 
@@ -322,8 +349,7 @@ struct CollectionCardsView: View {
             bulkError = message
         } else {
             isSelecting = false
-            selectedIds = []
-            selectedItems = []
+            clearSelection()
             AccessibilityNotification.Announcement(announcement(result.succeeded.count)).post()
         }
         onChange()

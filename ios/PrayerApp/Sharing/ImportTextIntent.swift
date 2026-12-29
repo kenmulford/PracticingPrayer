@@ -1,24 +1,27 @@
 import AppIntents
 import Foundation
 
-nonisolated enum IntentError: Error, LocalizedError {
+/// Shortcuts and Siri read an error's text only from `localizedStringResource`.
+nonisolated enum IntentError: Error, LocalizedError, CustomLocalizedStringResourceConvertible {
     case emptyText
     case appGroupUnavailable
     case payloadTooLarge(byteCount: Int)
     case writeFailed(underlying: Error?)
 
-    var errorDescription: String? {
+    var localizedStringResource: LocalizedStringResource {
         switch self {
         case .emptyText:
-            return String(localized: "There's no text to save. Try again with a longer selection.")
+            "There's no text to save. Try again with a longer selection."
         case .appGroupUnavailable:
-            return String(localized: "Couldn't reach Practicing Prayer's storage. Reinstall the app to fix sharing.")
+            "Couldn't reach Practicing Prayer's storage. Reinstall the app to fix sharing."
         case .payloadTooLarge:
-            return String(localized: "That prayer is too long to save from the share sheet. Try a shorter selection.")
+            "That prayer is too long to save from the share sheet. Try a shorter selection."
         case .writeFailed:
-            return String(localized: "Couldn't save the prayer right now. Try again.")
+            "Couldn't save the prayer right now. Try again."
         }
     }
+
+    var errorDescription: String? { String(localized: localizedStringResource) }
 }
 
 /// The type name and phrases stay as in 1.7.2 so saved shortcuts keep working.
@@ -40,9 +43,24 @@ struct ImportTextIntent: AppIntent {
         Summary("Save \(\.$sharedText) to Practicing Prayer")
     }
 
+    private let writer: AppGroupWriter
+    private let handler: InboundShareHandler?
+
+    init() {
+        self.init(writer: AppGroupWriter())
+    }
+
+    /// A nil handler is the shared one, which this nonisolated type cannot name as a default.
+    init(writer: AppGroupWriter, handler: InboundShareHandler? = nil) {
+        self.writer = writer
+        self.handler = handler
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult {
-        try AppGroupWriter().writePendingImport(rawText: sharedText)
+        try writer.writePendingImport(rawText: sharedText)
+        // The system foregrounds the app before this runs, so the shell has already looked for the file.
+        (handler ?? .shared).noteHandOff()
         return .result()
     }
 }
