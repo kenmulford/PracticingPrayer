@@ -35,4 +35,5 @@ tasks.test {
     inputs.dir(rootDir.resolve("../contracts/backup")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootDir.resolve("../contracts/db")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootDir.resolve("../contracts/pin")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootDir.resolve("../contracts/share")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
