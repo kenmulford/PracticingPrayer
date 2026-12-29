@@ -75,3 +75,7 @@ How the native app draws the placeholder of a text field.
 ## Destructive buttons on a page
 How the native app draws a destructive button in a form or list.
 > A destructive button in a form or list page keeps the destructive role and draws its `Text` label in `.errorRed`, because the system red is too faint in light (`ios/PrayerApp/Backup/PassphraseSheet.swift`).
+
+## String catalog order
+How a new text entry goes into the native app's string catalog.
+> A new entry goes in Finder order (`localizedStandardCompare`: case ignored, numbers by value) and in Xcode's spacing (`"key" : {`), because Xcode rewrites a catalog that differs when the project is opened and leaves uncommitted changes behind (`ios/PrayerApp/Localizable.xcstrings`). This prints `true` from the repo root when both hold: `swift -e 'import Foundation; let d = FileManager.default.contents(atPath: "ios/PrayerApp/Localizable.xcstrings")!; print(try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: d), options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) == d)'`
