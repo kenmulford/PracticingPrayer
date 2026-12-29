@@ -196,17 +196,7 @@ public struct PrayerStore: Sendable {
             }
             blocked = ProtectionPolicy.blockedCardIds(cards: cards, boxes: boxes, isSessionUnlocked: false)
         }
-        if !includingArchivedCards {
-            blocked.formUnion(try database.dbQueue.read { db in
-                try Int64.fetchAll(
-                    db,
-                    sql: """
-                        SELECT PrayerCard.Id FROM PrayerCard JOIN CardBox ON CardBox.Id = PrayerCard.BoxId
-                        WHERE CardBox.SystemKey = 'archived'
-                        """)
-            })
-        }
-        return try loadItems().filter { item in
+        return try loadItems(includingArchivedCards: includingArchivedCards).filter { item in
             if blocked.contains(item.record.prayerCardId) { return false }
             switch segment {
             case .active where item.record.isAnswered, .answered where !item.record.isAnswered:
@@ -222,7 +212,7 @@ public struct PrayerStore: Sendable {
     }
 
     public func prayers(cardId: Int64) throws -> [PrayerListItem] {
-        try loadItems().filter { $0.record.prayerCardId == cardId }
+        try loadItems(includingArchivedCards: true).filter { $0.record.prayerCardId == cardId }
     }
 
     private func validate(_ draft: PrayerDraft) throws {
@@ -254,10 +244,18 @@ public struct PrayerStore: Sendable {
         }
     }
 
-    private func loadItems() throws -> [PrayerListItem] {
+    private func loadItems(includingArchivedCards: Bool) throws -> [PrayerListItem] {
         let (records, titles, tagRows) = try database.dbQueue.read { db in
             (
-                try PrayerRequestRecord.fetchAll(db),
+                try PrayerRequestRecord.fetchAll(
+                    db,
+                    sql: """
+                        SELECT * FROM PrayerRequest
+                        WHERE ? OR PrayerCardId NOT IN (
+                            SELECT PrayerCard.Id FROM PrayerCard JOIN CardBox ON CardBox.Id = PrayerCard.BoxId
+                            WHERE CardBox.SystemKey = 'archived')
+                        """,
+                    arguments: [includingArchivedCards]),
                 try Row.fetchAll(db, sql: "SELECT Id, Title FROM PrayerCard"),
                 try Row.fetchAll(
                     db,
