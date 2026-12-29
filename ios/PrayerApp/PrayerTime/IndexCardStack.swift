@@ -369,8 +369,9 @@ private struct IndexCardPrayer: View {
     }
 }
 
-/// A square box before its words, because the round check means answered in the rest of the app.
-private struct IndexCardCheckboxStyle: ToggleStyle {
+/// The praying hands before its words. The check beside them has no circle, because the round check means answered
+/// in the rest of the app.
+struct IndexCardCheckboxStyle: ToggleStyle {
     let size: IndexCardStackSize
     let line: CGFloat
 
@@ -379,8 +380,17 @@ private struct IndexCardCheckboxStyle: ToggleStyle {
             configuration.isOn.toggle()
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
-                    .font(.title2.scaled(by: size.textScale))
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Image(.prayingHands)
+                        .font(.title2.scaled(by: size.textScale))
+                        // The custom symbol vanishes from a button at accessibility sizes without this.
+                        .imageScale(.medium)
+                    // Hidden and not removed, so a check moves nothing.
+                    Image(systemName: "checkmark")
+                        .font(.footnote.bold().scaled(by: size.textScale))
+                        .opacity(configuration.isOn ? 1 : 0)
+                }
+                .foregroundStyle(configuration.isOn ? Color.accentColor : .secondaryText)
                 configuration.label
                     .font(.body.scaled(by: size.textScale))
                     .lineHeight(.exact(points: line))

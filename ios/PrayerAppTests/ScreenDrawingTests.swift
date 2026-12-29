@@ -1140,6 +1140,41 @@ private nonisolated let defaultAndLargestText = [UIContentSizeCategory.large, .a
         }
     }
 
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func `Checking I Prayed recolors the hands and adds a check without moving the words`(
+        style: UIUserInterfaceStyle
+    ) async throws {
+        var images: [UIImage] = []
+        for isChecked in [false, true] {
+            let box = Toggle("I Prayed", isOn: .constant(isChecked))
+                .toggleStyle(
+                    IndexCardCheckboxStyle(size: IndexCardStackSize(card: .zero, isLarge: false), line: 28))
+            let window = try await show(box, style: style)
+            defer { close(window) }
+            images.append(snapshot(window))
+        }
+        let unchecked = images[0]
+        let checked = images[1]
+        let drawn = try #require(unchecked.cgImage)
+        let data = try rgba(of: drawn)
+        let accent = RowColors(style).accent
+        // Not checked, only the words are in the accent color, so its leftmost pixel is where they start.
+        let columns = stride(from: 0, to: data.count, by: 4)
+            .filter { String(format: "%02X%02X%02X", data[$0], data[$0 + 1], data[$0 + 2]) == accent }
+            .map { $0 / 4 % drawn.width }
+        let wordsStart = CGFloat(try #require(columns.min())) / unchecked.scale
+        let (mark, words) = CGRect(origin: .zero, size: unchecked.size)
+            .divided(atDistance: wordsStart, from: .minXEdge)
+
+        #expect(try colors(in: unchecked, mark).contains(RowColors(style).secondary))
+        #expect(try colors(in: checked, mark).contains(accent))
+        #expect(try colors(in: checked, mark).contains(RowColors(style).secondary) == false)
+        let scale = CGAffineTransform(scaleX: unchecked.scale, y: unchecked.scale)
+        let uncheckedWords = try rgba(of: try #require(drawn.cropping(to: words.applying(scale))))
+        let checkedWords = try rgba(of: try #require(checked.cgImage?.cropping(to: words.applying(scale))))
+        #expect(uncheckedWords == checkedWords)
+    }
+
     @Test func `A card's preview with too little room keeps its name and leaves out the last prayers`() async throws {
         try await withLibrary { services, _ in
             let prayers = [
