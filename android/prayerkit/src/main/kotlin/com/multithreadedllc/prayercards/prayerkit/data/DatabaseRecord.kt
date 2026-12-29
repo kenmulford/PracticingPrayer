@@ -74,10 +74,12 @@ private fun SQLiteConnection.number(sql: String): Long =
         it.getLong(0)
     }
 
-private fun SQLiteStatement.bind(index: Int, value: Any?) = when (value) {
+internal fun SQLiteStatement.bind(index: Int, value: Any?) = when (value) {
     null -> bindNull(index)
     is Long -> bindLong(index, value)
+    is Double -> bindDouble(index, value)
     is String -> bindText(index, value)
+    is ByteArray -> bindBlob(index, value)
     is Boolean -> bindLong(index, if (value) 1L else 0L)
     else -> error("No column holds this type")
 }

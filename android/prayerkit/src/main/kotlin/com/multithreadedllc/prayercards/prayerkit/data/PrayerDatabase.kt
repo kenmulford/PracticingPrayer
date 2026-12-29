@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.prayerkit.data
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_CREATE
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_EXRESCODE
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READWRITE
 import androidx.sqlite.execSQL
@@ -32,8 +33,10 @@ sealed class PrayerDatabaseError(message: String, cause: Throwable? = null) : Ex
  * Opens an existing MAUI-owned SQLite file in place. No `PRAGMA` is written, so `user_version` and
  * the journal mode stay as the MAUI app left them.
  */
-class PrayerDatabase(path: String) : AutoCloseable {
-    private val connection: SQLiteConnection = open(path)
+class PrayerDatabase private constructor(path: String, creating: Boolean) : AutoCloseable {
+    constructor(path: String) : this(path, creating = false)
+
+    private val connection: SQLiteConnection = open(path, creating)
 
     private val lock = ReentrantLock()
 
@@ -67,10 +70,11 @@ class PrayerDatabase(path: String) : AutoCloseable {
         return lock.withLock(body)
     }
 
-    private fun open(path: String): SQLiteConnection {
-        if (!File(path).exists()) throw PrayerDatabaseError.FileNotFound()
+    private fun open(path: String, creating: Boolean): SQLiteConnection {
+        if (!creating && !File(path).exists()) throw PrayerDatabaseError.FileNotFound()
         // Without SQLITE_OPEN_CREATE, a file removed since the check is not replaced by an empty one.
-        val opened = BundledSQLiteDriver().open(path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_EXRESCODE)
+        val create = if (creating) SQLITE_OPEN_CREATE else 0
+        val opened = BundledSQLiteDriver().open(path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_EXRESCODE or create)
         try {
             // SQLite opens any file and reads it only at the first statement.
             opened.prepare("SELECT 1 FROM sqlite_master").use { it.step() }
@@ -82,5 +86,18 @@ class PrayerDatabase(path: String) : AutoCloseable {
             throw if (isNotADatabase) PrayerDatabaseError.NotADatabase(error) else error
         }
         return opened
+    }
+
+    companion object {
+        /**
+         * Opens the file, or creates an empty one when none exists (a fresh install). The caller runs
+         * [SchemaUpkeep.run] next, which builds the 1.7.2 schema and seeds the System and Archived collections.
+         */
+        fun openOrCreate(path: String): PrayerDatabase {
+            val file = File(path)
+            if (file.exists()) return PrayerDatabase(path)
+            file.absoluteFile.parentFile?.mkdirs()
+            return PrayerDatabase(path, creating = true)
+        }
     }
 }

@@ -38,7 +38,7 @@ private fun SQLiteStatement.indexOfColumn(column: String): Int? =
     (0 until getColumnCount()).firstOrNull { getColumnName(it).equals(column, ignoreCase = true) }
 
 // The storage class is read first, because the typed getters convert from one class to another.
-private fun SQLiteStatement.storedValue(index: Int): Any? = when (getColumnType(index)) {
+internal fun SQLiteStatement.storedValue(index: Int): Any? = when (getColumnType(index)) {
     SQLITE_DATA_INTEGER -> getLong(index)
     SQLITE_DATA_FLOAT -> getDouble(index)
     SQLITE_DATA_TEXT -> getText(index)

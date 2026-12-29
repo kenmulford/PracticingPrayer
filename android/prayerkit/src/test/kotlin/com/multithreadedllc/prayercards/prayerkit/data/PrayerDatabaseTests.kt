@@ -3,6 +3,7 @@ package com.multithreadedllc.prayercards.prayerkit.data
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -104,6 +105,63 @@ class PrayerDatabaseTests {
         file.writeBytes(bytes)
 
         assertThrows(PrayerDatabaseError.NotADatabase::class.java) { PrayerDatabase(file.path) }
+
+        assertArrayEquals(bytes, file.readBytes())
+        assertNoSidecars(file)
+    }
+
+    /** Each column of each table as `table.name:TYPE`. */
+    private fun shape(connection: SQLiteConnection): List<String> {
+        val tables = connection.prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        ).use { buildList { while (it.step()) add(it.getText(0)) } }
+        return tables.flatMap { table ->
+            connection.prepare("""PRAGMA table_info("$table")""").use {
+                buildList { while (it.step()) add("$table.${it.getText(1)}:${it.getText(2).uppercase()}") }
+            }
+        }
+    }
+
+    @Test
+    fun openOrCreateBuildsTheFreshInstallSchemaOfTheFixture() {
+        val file = File(folder.root, "not/yet/there.db")
+
+        PrayerDatabase.openOrCreate(file.path).use { database ->
+            SchemaUpkeep.run(database, log = {})
+
+            assertTrue(file.isFile)
+            withContractCopy("fresh-install.db") { fixture ->
+                assertEquals(connect(fixture, ::shape), database.read(::shape))
+            }
+            val keys = database.read { connection ->
+                connection.prepare("SELECT SystemKey FROM CardBox ORDER BY Id").use {
+                    buildList { while (it.step()) add(it.getText(0)) }
+                }
+            }
+            assertEquals(listOf("system", "archived"), keys)
+            assertEquals(2L, SchemaUpkeep.archivedBoxId(database))
+        }
+    }
+
+    @Test
+    fun openOrCreateKeepsAnExistingFileUntouched() {
+        val file = file()
+        makeFixture(file)
+        val before = file.readBytes()
+
+        PrayerDatabase.openOrCreate(file.path).close()
+
+        assertArrayEquals(before, file.readBytes())
+        assertNoSidecars(file)
+    }
+
+    @Test
+    fun openOrCreateLeavesAFileThatIsNotSqliteUnchanged() {
+        val file = file()
+        val bytes = ByteArray(4096) { 0x41 }
+        file.writeBytes(bytes)
+
+        assertThrows(PrayerDatabaseError.NotADatabase::class.java) { PrayerDatabase.openOrCreate(file.path) }
 
         assertArrayEquals(bytes, file.readBytes())
         assertNoSidecars(file)
