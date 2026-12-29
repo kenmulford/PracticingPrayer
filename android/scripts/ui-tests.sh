@@ -78,7 +78,8 @@ boot() {
   if [ -z "$SERIAL" ]; then
     echo "ui-tests.sh: booting $avd (log: $LOG_DIR/$avd.log)"
     mkdir -p "$LOG_DIR"
-    "$EMULATOR" -avd "$avd" >"$LOG_DIR/$avd.log" 2>&1 &
+    # No snapshot, because one saved while a "System UI isn't responding" dialog is up restores it on every start.
+    "$EMULATOR" -avd "$avd" -no-snapshot >"$LOG_DIR/$avd.log" 2>&1 &
     STARTED_PID=$!
   fi
   deadline=$((SECONDS + BOOT_SECONDS))

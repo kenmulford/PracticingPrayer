@@ -254,7 +254,8 @@ APK_VERSION="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<<"$BADGIN
 step "emulator"
 SERIAL="$(find_emulator)"
 if [ -z "$SERIAL" ]; then
-  "$EMULATOR" -avd "$AVD" >"$GATE_DIR/emulator.log" 2>&1 &
+  # No snapshot, because one saved while a "System UI isn't responding" dialog is up restores it on every start.
+  "$EMULATOR" -avd "$AVD" -no-snapshot >"$GATE_DIR/emulator.log" 2>&1 &
   EMULATOR_PID=$!
 fi
 wait_for "the $AVD emulator to boot" "$BOOT_SECONDS" booted
