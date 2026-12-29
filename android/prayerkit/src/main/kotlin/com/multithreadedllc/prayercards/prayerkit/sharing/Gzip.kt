@@ -6,7 +6,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.DataFormatException
-import java.util.zip.Deflater
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.Inflater
@@ -56,22 +55,6 @@ internal object Gzip {
         val trailer = ByteBuffer.wrap(data, data.size - 8, 8).order(ByteOrder.LITTLE_ENDIAN)
         if (trailer.int != crc32(inflated).toInt() || trailer.int != inflated.size) throw GzipError()
         return inflated
-    }
-
-    fun rawDeflate(data: ByteArray): ByteArray {
-        val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
-        try {
-            deflater.setInput(data)
-            deflater.finish()
-            val output = ByteArrayOutputStream()
-            val chunk = ByteArray(CHUNK_SIZE)
-            while (!deflater.finished()) {
-                output.write(chunk, 0, deflater.deflate(chunk))
-            }
-            return output.toByteArray()
-        } finally {
-            deflater.end()
-        }
     }
 
     /**

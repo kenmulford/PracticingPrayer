@@ -3,8 +3,10 @@ package com.multithreadedllc.prayercards.prayerkit.sharing
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.zip.Deflater
 import kotlin.random.Random
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -48,6 +50,22 @@ private val swiftCardRequests = listOf(
 )
 
 private fun gzipped(json: String): ByteArray = Gzip.compress(json.encodeToByteArray())
+
+private fun rawDeflate(data: ByteArray): ByteArray {
+    val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
+    try {
+        deflater.setInput(data)
+        deflater.finish()
+        val output = ByteArrayOutputStream()
+        val chunk = ByteArray(64 * 1024)
+        while (!deflater.finished()) {
+            output.write(chunk, 0, deflater.deflate(chunk))
+        }
+        return output.toByteArray()
+    } finally {
+        deflater.end()
+    }
+}
 
 private fun link(path: String, payload: ByteArray, prefix: String = "z."): String =
     "$SHARE_BASE/$path?v=2&d=$prefix${ShareCodec.base64URL(payload)}"
@@ -303,14 +321,14 @@ class ShareCodecTests {
 
     @Test
     fun rawInflateStopsAtTheCap() {
-        val deflated = Gzip.rawDeflate(ByteArray(8 * 1_048_576))
+        val deflated = rawDeflate(ByteArray(8 * 1_048_576))
         assertThrows(GzipError::class.java) { Gzip.rawInflate(deflated, maxOutputBytes = 1_048_576) }
         assertEquals(8 * 1_048_576, Gzip.rawInflate(deflated, maxOutputBytes = 8 * 1_048_576).size)
     }
 
     @Test
     fun truncatedDeflateStreamIsRejected() {
-        val deflated = Gzip.rawDeflate(ByteArray(4000) { (it % 251).toByte() })
+        val deflated = rawDeflate(ByteArray(4000) { (it % 251).toByte() })
         assertThrows(GzipError::class.java) {
             Gzip.rawInflate(deflated.copyOf(deflated.size / 2), maxOutputBytes = 1 shl 20)
         }
