@@ -42,35 +42,33 @@ val LocalDateTime.ticks: Long
     }
 
 /** The codec for sqlite-net date columns. A stored value is null, Long, String, Double or ByteArray. */
-data class TicksDate(val date: LocalDateTime) {
-    companion object {
-        const val unixEpochTicks = 621_355_968_000_000_000L
+object TicksDate {
+    const val unixEpochTicks = 621_355_968_000_000_000L
 
-        /** 0001-01-01 through `DateTime.MaxValue`. */
-        val validTicks = 0L..3_155_378_975_999_999_999L
+    /** 0001-01-01 through `DateTime.MaxValue`. */
+    val validTicks = 0L..3_155_378_975_999_999_999L
 
-        /** INTEGER and base-10 TEXT decode, because `AnsweredAt` can be a `TEXT` column. */
-        fun decode(value: Any?, column: String): LocalDateTime? =
-            decodeTicks(value, column)?.let(::localDateTimeFromTicks)
+    /** INTEGER and base-10 TEXT decode, because `AnsweredAt` can be a `TEXT` column. */
+    fun decode(value: Any?, column: String): LocalDateTime? =
+        decodeTicks(value, column)?.let(::localDateTimeFromTicks)
 
-        /** Validated raw ticks, for records that must write back the exact stored value. */
-        fun decodeTicks(value: Any?, column: String): Long? {
-            val ticks = when (value) {
-                null -> return null
-                is Long -> value
-                is String -> value.takeIf(::isBase10Integer)?.toLongOrNull()
-                else -> null
-            } ?: throw TicksDateError.InvalidValue(column)
-            if (ticks !in validTicks) throw TicksDateError.ColumnOutOfRange(column)
-            return ticks
-        }
+    /** Validated raw ticks, for records that must write back the exact stored value. */
+    fun decodeTicks(value: Any?, column: String): Long? {
+        val ticks = when (value) {
+            null -> return null
+            is Long -> value
+            is String -> value.takeIf(::isBase10Integer)?.toLongOrNull()
+            else -> null
+        } ?: throw TicksDateError.InvalidValue(column)
+        if (ticks !in validTicks) throw TicksDateError.ColumnOutOfRange(column)
+        return ticks
+    }
 
-        fun encode(date: LocalDateTime?): Long? = date?.ticks
+    fun encode(date: LocalDateTime?): Long? = date?.ticks
 
-        // `toLongOrNull` alone also takes "+5" and the digits of other scripts.
-        private fun isBase10Integer(text: String): Boolean {
-            val digits = text.removePrefix("-")
-            return digits.isNotEmpty() && digits.all { it in '0'..'9' }
-        }
+    // `toLongOrNull` alone also takes "+5" and the digits of other scripts.
+    private fun isBase10Integer(text: String): Boolean {
+        val digits = text.removePrefix("-")
+        return digits.isNotEmpty() && digits.all { it in '0'..'9' }
     }
 }
