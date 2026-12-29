@@ -23,6 +23,8 @@ dependencies {
     api(libs.androidx.sqlite)
     // `api`, because `PrayerDatabase.read` hands its caller the driver's connection.
     api(libs.androidx.sqlite.bundled)
+    // `api`, because `OnboardingCoordinator.state` is a `StateFlow`.
+    api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
