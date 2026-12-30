@@ -3,6 +3,7 @@ package com.multithreadedllc.prayercards.cards
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 
 /** A collection a list may name in the current session state. */
@@ -51,5 +52,13 @@ object CollectionProtection {
             .filter { rootState(it.box, isSessionUnlocked) != CollectionRootState.Hidden }
             .partition { it.box?.isSystem == true }
         return CollectionRootSections(user = user, system = system)
+    }
+
+    /** The person's own collections that a card can move to, by name. Loose Cards is offered apart. */
+    fun moveTargets(boxes: List<CardBoxRecord>, isSessionUnlocked: Boolean): List<ListedCollection> {
+        val byName = TextOrder.localizedCaseInsensitive()
+        val own = boxes.filterNot { it.isSystem }
+            .sortedWith(compareBy<CardBoxRecord, String>(byName) { it.name }.thenBy { it.id })
+        return listed(own, isSessionUnlocked)
     }
 }

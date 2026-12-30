@@ -193,12 +193,27 @@ private fun StateWords(
     description: String? = null,
     button: @Composable () -> Unit = {},
 ) {
-    Column(
+    StateMessage(
+        title = title,
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(16.dp),
+            .padding(contentPadding),
+        description = description,
+        button = button,
+    )
+}
+
+/** The words of a state and its button, for a screen that scrolls them with other content. */
+@Composable
+internal fun StateMessage(
+    title: String,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    button: @Composable () -> Unit = {},
+) {
+    Column(
+        modifier = modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

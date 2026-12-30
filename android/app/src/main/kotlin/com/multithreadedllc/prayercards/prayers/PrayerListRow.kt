@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.indexCardSidePadding
 import com.multithreadedllc.prayercards.deviceFormatted
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -37,12 +38,26 @@ import java.time.LocalDate
 import java.util.Date
 import java.util.TimeZone
 
+/** Where a prayer's row sits, which decides what it shows. */
+enum class PrayerRowForm {
+    /** Among the prayers of many cards, so the row names its card. */
+    InList,
+
+    /** On a line of its own card, which already names it. */
+    OnCard,
+}
+
 /**
- * What a prayer's row shows: the title, the card name under it and the marks. A screen reader reads it
- * as one item, with each mark in words.
+ * What a prayer's row shows: in a list the title, the card name under it and the marks, and on its card
+ * the title, the answered date and the check mark. A screen reader reads it as one item, with each mark
+ * in words.
  */
 @Composable
-fun PrayerListRow(item: PrayerListItem, modifier: Modifier = Modifier) {
+fun PrayerListRow(
+    item: PrayerListItem,
+    modifier: Modifier = Modifier,
+    form: PrayerRowForm = PrayerRowForm.InList,
+) {
     val record = item.record
     val large = isLargeText()
     val isImported = record.isImported == true
@@ -51,6 +66,10 @@ fun PrayerListRow(item: PrayerListItem, modifier: Modifier = Modifier) {
         !record.isAnswered -> null
         answeredDate == null -> stringResource(R.string.answered)
         else -> stringResource(R.string.answered_date, answeredDate)
+    }
+    if (form == PrayerRowForm.OnCard) {
+        CardLineRow(record.title, record.isAnswered, answeredDate, answeredWords, modifier)
+        return
     }
     val importedWords = if (isImported) stringResource(R.string.imported) else null
     val description = listOfNotNull(record.title, item.cardTitle, answeredWords, importedWords).joinToString(", ")
@@ -101,17 +120,61 @@ fun PrayerListRow(item: PrayerListItem, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun CardLineRow(
+    title: String,
+    isAnswered: Boolean,
+    answeredDate: String?,
+    answeredWords: String?,
+    modifier: Modifier,
+) {
+    val description = listOfNotNull(title, answeredWords).joinToString(", ")
+    val unread = Modifier.semantics { hideFromAccessibility() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = description }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = indexCardSidePadding(), vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                modifier = unread,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (answeredDate != null) {
+                Text(
+                    answeredDate,
+                    modifier = unread,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        if (isAnswered) AnsweredIcon()
+    }
+}
+
+@Composable
+private fun AnsweredIcon() {
+    Icon(
+        painterResource(R.drawable.ic_check_circle),
+        contentDescription = null,
+        modifier = Modifier.size(20.dp).testTag("answered-mark"),
+        tint = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
 private fun AnsweredMark(date: String?, unread: Modifier) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_check_circle),
-            contentDescription = null,
-            modifier = Modifier.size(20.dp).testTag("answered-mark"),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        AnsweredIcon()
         if (date != null) {
             Text(
                 date,

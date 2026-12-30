@@ -63,6 +63,11 @@ class Navigator internal constructor(
         pendingTop = destination
     }
 
+    /** Takes [key]'s page off its destination, wherever it sits, because a screen can be on top of it by then. */
+    fun close(key: NavKey) {
+        stacks.values.forEach { stack -> stack.lastIndexOf(key).takeIf { it > 0 }?.let(stack::removeAt) }
+    }
+
     /** Goes up one screen, or from another destination's first screen to Home. */
     fun goBack() {
         val stack = stacks.getValue(tab)

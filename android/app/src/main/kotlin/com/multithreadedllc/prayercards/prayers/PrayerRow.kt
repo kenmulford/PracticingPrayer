@@ -42,6 +42,7 @@ import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ import kotlinx.coroutines.launch
  * The row never removes itself, so the caller reads its list again after a change.
  *
  * [onSetAnswered] takes the state to set. [onDelete] asks first, with [DeletePrayerDialog]. With no
- * [onEdit] the menu and the screen reader's actions leave "Edit" out.
+ * [onEdit] the menu and the screen reader's actions leave "Edit" out. [form] says where the row sits.
  */
 @Composable
 fun PrayerRow(
@@ -62,6 +63,7 @@ fun PrayerRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     onEdit: (() -> Unit)? = null,
+    form: PrayerRowForm = PrayerRowForm.InList,
 ) {
     val isAnswered = item.record.isAnswered
     val markLabel = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)
@@ -69,6 +71,10 @@ fun PrayerRow(
     val editLabel = stringResource(R.string.edit)
     val deleteLabel = stringResource(R.string.delete)
     val mark = { onSetAnswered(!isAnswered) }
+    val background = when (form) {
+        PrayerRowForm.InList -> MaterialTheme.colorScheme.surface
+        PrayerRowForm.OnCard -> PracticingPrayerTheme.colors.paper
+    }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
 
     val density = LocalDensity.current
@@ -97,8 +103,9 @@ fun PrayerRow(
         Box(Modifier.fillMaxWidth()) {
             PrayerListRow(
                 item,
-                Modifier
-                    .background(MaterialTheme.colorScheme.surface)
+                form = form,
+                modifier = Modifier
+                    .background(background)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = listOfNotNull(
@@ -198,5 +205,12 @@ private fun PrayerRowPreview() = PreviewPage {
         onOpen = {},
         onSetAnswered = {},
         onDelete = {},
+    )
+    PrayerRow(
+        samplePrayer(3, "Wisdom about the job offer", "Sarah Mitchell", LocalDate.of(2026, 11, 28)),
+        onOpen = {},
+        onSetAnswered = {},
+        onDelete = {},
+        form = PrayerRowForm.OnCard,
     )
 }
