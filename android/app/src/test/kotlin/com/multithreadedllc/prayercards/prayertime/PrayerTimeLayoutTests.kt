@@ -60,6 +60,28 @@ class PrayerTimeLayoutTests {
         }
     }
 
+    private fun book(left: Dp, right: Dp, isRtl: Boolean = false) = PrayerTimeBook.of(
+        fold = DpRect(left, 0.dp, right, 900.dp),
+        windowWidth = 840.dp,
+        isRtl = isRtl,
+        startInset = 0.dp,
+        endInset = 0.dp,
+    )
+
+    @Test
+    fun theBookHalvesMeetAtTheMiddleOfTheFoldFromEitherSide() {
+        assertEquals(400.dp, book(left = 400.dp, right = 400.dp).startWidth)
+        assertEquals(440.dp, book(left = 400.dp, right = 400.dp).otherWidth)
+        assertEquals(440.dp, book(left = 400.dp, right = 400.dp, isRtl = true).startWidth)
+    }
+
+    @Test
+    fun theBookKeeps20DpFromTheMiddleOfTheFoldOrStopsAtAWiderFoldsEdge() {
+        assertEquals(20.dp, book(left = 420.dp, right = 420.dp).foldMargin)
+        assertEquals(20.dp, book(left = 400.dp, right = 440.dp).foldMargin)
+        assertEquals(30.dp, book(left = 390.dp, right = 450.dp).foldMargin)
+    }
+
     @Test
     fun theCardBesideAnUprightFoldKeepsThePhonesMargin() {
         assertEquals(16.dp, PrayerTimeLayout.HalfFoldedWide.cardMargin(1280.dp))

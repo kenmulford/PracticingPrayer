@@ -82,6 +82,9 @@ internal data class PrayerSessionState(
 
     /** Null on the end screen. */
     val card: SessionCard? get() = face?.let { cards[it.cardIndex] }
+
+    /** The face Next brings up, read with no write. Null on the last face and on the end screen. */
+    val nextFace: PrayerSession.Face? get() = faces.getOrNull(faceIndex + 1)
     val cardCount: Int get() = cards.size
     val isFirst: Boolean get() = faceIndex == 0
     val isComplete: Boolean get() = faceIndex >= faces.size

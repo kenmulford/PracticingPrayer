@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -37,7 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -77,6 +79,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -88,9 +91,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,6 +121,10 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** The width of the close button and its margin, which the collection name keeps clear on both sides. */
 private val TitleSidePadding = 56.dp
+
+/** The room above and under the card inside its place. */
+private val CardPlaceTop = 4.dp
+private val CardPlaceBottom = 12.dp
 
 /** The words of [PrayerSession.AUTO_INTERVALS], in its order. */
 private val IntervalWords = listOf(R.string.thirty_seconds, R.string.one_minute, R.string.two_minutes)
@@ -196,7 +205,7 @@ internal fun PrayerSessionView(
     }
     val window = LocalFoldLayout.current
     // The fold is in the app window's coordinates, and Prayer Time is in a dialog with a window of its own.
-    var foldShift by remember { mutableStateOf(0.dp) }
+    var foldShift by remember { mutableStateOf(DpOffset.Zero) }
     val appView = activity?.window?.decorView
     val density = LocalDensity.current
     PrayerSessionContent(
@@ -205,12 +214,15 @@ internal fun PrayerSessionView(
         modifier = modifier.onGloballyPositioned {
             if (appView == null) return@onGloballyPositioned
             val onScreen = IntArray(2).also(appView::getLocationOnScreen)
-            foldShift = with(density) { (onScreen[1] - it.positionOnScreen().y).toDp() }
+            val own = it.positionOnScreen()
+            foldShift = with(density) { DpOffset((onScreen[0] - own.x).toDp(), (onScreen[1] - own.y).toDp()) }
         },
         countDown = session::countDown,
         layout = PrayerTimeLayout.pick(window.fold),
         windowWidth = window.width,
-        fold = window.fold?.bounds?.let { DpRect(it.left, it.top + foldShift, it.right, it.bottom + foldShift) },
+        fold = window.fold?.bounds?.let {
+            DpRect(it.left + foldShift.x, it.top + foldShift.y, it.right + foldShift.x, it.bottom + foldShift.y)
+        },
     )
 }
 
@@ -218,7 +230,8 @@ internal fun PrayerSessionView(
  * The inside of Prayer Time's window: the face of a card on screen, or the end of the session.
  * [countDown] runs while auto advance does, from the start again after each move and each new interval.
  * [layout] and [windowWidth], the whole window's, give the measures, and a width of 0 gives a phone's.
- * [fold] is in this content's coordinates, and only [PrayerTimeLayout.HalfFoldedTall] reads it.
+ * [fold] is in this content's coordinates, and only the half-folded layouts read it.
+ * [PrayerTimeLayout.HalfFoldedWide] lays its two sides out as a book's pages.
  */
 @Composable
 internal fun PrayerSessionContent(
@@ -250,19 +263,24 @@ internal fun PrayerSessionContent(
         if (isCountingDown) countDown()
     }
     MarkResultEffect(state.markResult, actions.onResultShown)
+    val bookFold = fold?.takeIf { layout == PrayerTimeLayout.HalfFoldedWide }
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        // Lifted by the buttons' height, so that a message covers neither.
+        // Lifted by the buttons' height, so that a message covers neither. The book layout draws its
+        // messages itself, because this slot would center one on the fold.
         snackbarHost = {
-            val lift = with(LocalDensity.current) {
-                when {
-                    // Above the fold, which a message must not cross.
-                    halves != null -> (underFoldHeight - WindowInsets.safeDrawing.getBottom(this)).coerceAtLeast(0)
-                    state.card != null -> buttonsHeight
-                    else -> 0
-                }.toDp()
+            if (bookFold == null) {
+                val lift = with(LocalDensity.current) {
+                    when {
+                        // Above the fold, which a message must not cross.
+                        halves != null ->
+                            (underFoldHeight - WindowInsets.safeDrawing.getBottom(this)).coerceAtLeast(0)
+                        state.card != null -> buttonsHeight
+                        else -> 0
+                    }.toDp()
+                }
+                AppSnackbarHost(Modifier.padding(bottom = lift))
             }
-            AppSnackbarHost(Modifier.padding(bottom = lift))
         },
         containerColor = PracticingPrayerTheme.colors.prayerTimeBackground,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -270,11 +288,33 @@ internal fun PrayerSessionContent(
     ) { innerPadding ->
         BoxWithConstraints {
             val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
+            val direction = LocalLayoutDirection.current
+            val book = bookFold?.let {
+                PrayerTimeBook.of(
+                    fold = it,
+                    windowWidth = maxWidth,
+                    isRtl = direction == LayoutDirection.Rtl,
+                    startInset = innerPadding.calculateStartPadding(direction),
+                    endInset = innerPadding.calculateEndPadding(direction),
+                )
+            }
+            // The book's halves take the side insets themselves, because they meet at the fold.
+            val around = if (book == null) {
+                innerPadding
+            } else {
+                PaddingValues(
+                    top = innerPadding.calculateTopPadding(),
+                    bottom = innerPadding.calculateBottomPadding(),
+                )
+            }
+            val startSide = if (book == null) Modifier else Modifier.startHalf(book)
+            val cardStartMargin = if (book == null) cardMargin else BookMargin
+            val cardEndMargin = book?.foldMargin ?: cardMargin
             val upperEnd = halves?.upperEnd?.coerceIn(0.dp, maxHeight)
             Column(Modifier.fillMaxSize()) {
                 // Half-folded on a table, the bottom inset is the lower half's, under the fold.
                 val above = if (upperEnd == null) {
-                    Modifier.weight(1f).padding(innerPadding).consumeWindowInsets(innerPadding)
+                    Modifier.weight(1f).padding(around).consumeWindowInsets(innerPadding)
                 } else {
                     Modifier
                         .height(upperEnd)
@@ -283,7 +323,14 @@ internal fun PrayerSessionContent(
                         )
                 }
                 Column(above.fillMaxWidth()) {
-                    IndexCardRuler(state.cards, faceHeight, cardMargin, onMeasured = { measurements = it })
+                    IndexCardRuler(
+                        cards = state.cards,
+                        faceHeight = faceHeight,
+                        cardStartMargin = cardStartMargin,
+                        cardEndMargin = cardEndMargin,
+                        onMeasured = { measurements = it },
+                        modifier = startSide,
+                    )
                     // The auto advance menu opens under the top row, and stops at the fold.
                     val menuMaxHeight = upperEnd?.let {
                         val rowEnd = with(LocalDensity.current) {
@@ -291,13 +338,27 @@ internal fun PrayerSessionContent(
                         }
                         (it - rowEnd).coerceAtLeast(48.dp)
                     } ?: Dp.Unspecified
-                    SessionTopRow(
-                        state = state,
-                        actions = actions,
-                        onChoose = { isChoosing = true },
-                        menuMaxHeight = menuMaxHeight,
-                        modifier = Modifier.onSizeChanged { topRowHeight = it.height },
-                    )
+                    Box(Modifier.fillMaxWidth()) {
+                        SessionTopRow(
+                            state = state,
+                            actions = actions,
+                            onChoose = { isChoosing = true },
+                            endMargin = book?.foldMargin ?: 4.dp,
+                            menuMaxHeight = menuMaxHeight,
+                            modifier = startSide.onSizeChanged { topRowHeight = it.height },
+                        )
+                        if (book != null && state.nextFace != null) {
+                            Text(
+                                stringResource(R.string.next),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = book.startWidth + book.foldMargin + 4.dp, bottom = 8.dp)
+                                    .clearAndSetSemantics {},
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                     val isTight = isShort && isLargeText()
                     SessionFaces(
                         state = state,
@@ -311,7 +372,9 @@ internal fun PrayerSessionContent(
                                 (faceHeight > 0 && (names[state.cards[face.cardIndex].id] ?: 0) > faceHeight / 2)
                         },
                         layout = layout,
-                        cardMargin = cardMargin,
+                        book = book,
+                        cardStartMargin = cardStartMargin,
+                        cardEndMargin = cardEndMargin,
                         showsDone = halves == null,
                         onSlotHeight = { slot = slot.taking(PrayerCardSlot(layout, it), state.isComplete) },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -321,7 +384,9 @@ internal fun PrayerSessionContent(
                             state = state,
                             actions = actions,
                             maxWidth = layout.maxButtonsWidth(windowWidth),
-                            modifier = Modifier.onSizeChanged { buttonsHeight = it.height },
+                            startPadding = if (book == null) 16.dp else BookMargin,
+                            endPadding = book?.foldMargin ?: 16.dp,
+                            modifier = startSide.onSizeChanged { buttonsHeight = it.height },
                         )
                     }
                 }
@@ -423,6 +488,7 @@ private fun MarkResultEffect(result: MarkResult?, onShown: () -> Unit) {
 /**
  * What shows between the top row and the buttons, where a swipe moves as the buttons do: the face on
  * screen over the edges of those to come, or the end of the session, and during a move the face left.
+ * A [book] has all that on its start half, with no edges, and the next card on the other.
  */
 @Composable
 private fun SessionFaces(
@@ -431,7 +497,9 @@ private fun SessionFaces(
     buttonsHeight: () -> Int,
     scrollsName: (PrayerSession.Face) -> Boolean,
     layout: PrayerTimeLayout,
-    cardMargin: Dp,
+    book: PrayerTimeBook?,
+    cardStartMargin: Dp,
+    cardEndMargin: Dp,
     showsDone: Boolean,
     onSlotHeight: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -447,7 +515,9 @@ private fun SessionFaces(
     }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val windowWidth = LocalWindowInfo.current.containerSize.width.toFloat()
-    val exit = if (isRtl) windowWidth else -windowWidth
+    // A book's start half is at the window's start edge, so its width takes a card off the window.
+    val distance = book?.let { with(LocalDensity.current) { it.startWidth.toPx() } } ?: windowWidth
+    val exit = if (isRtl) distance else -distance
     val shown = state.face
     val move = rememberCardMove(state.faceIndex, shown, state.moves)
     val left = move?.left
@@ -455,59 +525,83 @@ private fun SessionFaces(
         .fillMaxSize()
         // The last face keeps its size while it leaves, though the buttons are gone.
         .extendedDown { if (shown == null) -buttonsHeight() else 0 }
-        .padding(start = cardMargin, top = 4.dp, end = cardMargin, bottom = 12.dp)
+        .padding(start = cardStartMargin, top = CardPlaceTop, end = cardEndMargin, bottom = CardPlaceBottom)
     Box(modifier.indexCardSwipe(isRtl, onSwipe).testTag("prayer-time-faces")) {
-        // Draws nothing, and measures the card's place on the end screen too. A new layout measures it
-        // again, even at the same size.
-        key(layout) {
-            IndexCardStack(cardPlace, sheets = 0, room = IndexCardEdge.MOST, maxWidth = Dp.Unspecified) {
-                Spacer(Modifier.fillMaxSize().onSizeChanged { onSlotHeight(it.height) })
+        Box(if (book == null) Modifier.fillMaxSize() else Modifier.startHalf(book).fillMaxHeight()) {
+            // Draws nothing, and measures the card's place on the end screen too. A new layout measures it
+            // again, even at the same size.
+            key(layout) {
+                IndexCardStack(cardPlace, sheets = 0, room = IndexCardEdge.MOST, maxWidth = Dp.Unspecified) {
+                    Spacer(Modifier.fillMaxSize().onSizeChanged { onSlotHeight(it.height) })
+                }
             }
-        }
-        // Under every face, and as tall as without the buttons while the last face comes back over it.
-        val isEndLeft = move != null && left == null
-        if (shown == null || isEndLeft) {
-            SessionEnd(
-                wasEveryCardShown = state.wasEveryCardShown,
-                // A face that is left runs no action.
-                onDone = { if (shown == null) actions.onClose() },
-                showsDone = showsDone,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .extendedDown { if (shown != null) buttonsHeight() else 0 }
-                    .cardMove(move, isLeft = isEndLeft, exit),
-            )
-        }
-        // The later face first, so that the earlier one lies on it.
-        val faces = listOfNotNull(shown, left).let { if (move?.isForward == false) it.reversed() else it }
-        if (faces.isNotEmpty()) {
-            IndexCardStack(
-                modifier = cardPlace,
-                sheets = IndexCardEdge.count(state.faceIndex, state.faces.size),
-                room = IndexCardEdge.MOST,
-                maxWidth = Dp.Unspecified,
-            ) {
-                Box {
-                    faces.forEach { face ->
-                        // A face of its own, so that each one opens at its top.
-                        key(face.id) {
-                            IndexCardFace(
-                                title = state.cards[face.cardIndex].title,
-                                prayers = face.items,
-                                number = face.number,
-                                count = face.count,
-                                scrollsName = scrollsName(face),
-                                checkedIds = state.checkedIds,
-                                answeredIds = state.answeredIds,
-                                onCheckedChange = actions.onCheckedChange,
-                                onToggleAnswered = actions.onToggleAnswered,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .cardMove(move, isLeft = face == left, exit),
-                            )
+            // Under every face, and as tall as without the buttons while the last face comes back over it.
+            val isEndLeft = move != null && left == null
+            if (shown == null || isEndLeft) {
+                SessionEnd(
+                    wasEveryCardShown = state.wasEveryCardShown,
+                    // A face that is left runs no action.
+                    onDone = { if (shown == null) actions.onClose() },
+                    showsDone = showsDone,
+                    foldMargin = book?.foldMargin ?: 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .extendedDown { if (shown != null) buttonsHeight() else 0 }
+                        .cardMove(move, isLeft = isEndLeft, exit),
+                )
+            }
+            // The later face first, so that the earlier one lies on it.
+            val faces = listOfNotNull(shown, left).let { if (move?.isForward == false) it.reversed() else it }
+            if (faces.isNotEmpty()) {
+                IndexCardStack(
+                    modifier = cardPlace,
+                    sheets = if (book == null) IndexCardEdge.count(state.faceIndex, state.faces.size) else 0,
+                    room = IndexCardEdge.MOST,
+                    maxWidth = Dp.Unspecified,
+                ) {
+                    Box {
+                        faces.forEach { face ->
+                            // A face of its own, so that each one opens at its top.
+                            key(face.id) {
+                                IndexCardFace(
+                                    title = state.cards[face.cardIndex].title,
+                                    prayers = face.items,
+                                    number = face.number,
+                                    count = face.count,
+                                    scrollsName = scrollsName(face),
+                                    checkedIds = state.checkedIds,
+                                    answeredIds = state.answeredIds,
+                                    onCheckedChange = actions.onCheckedChange,
+                                    onToggleAnswered = actions.onToggleAnswered,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .cardMove(move, isLeft = face == left, exit),
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+        if (book != null) {
+            NextCard(
+                state = state,
+                move = move,
+                maxWidth = book.cardWidth,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .width(book.otherWidth)
+                    .fillMaxHeight()
+                    .padding(
+                        start = book.foldMargin,
+                        top = CardPlaceTop,
+                        end = BookMargin + book.endInset,
+                        bottom = CardPlaceBottom,
+                    ),
+            )
+            Box(Modifier.align(Alignment.BottomStart).startHalf(book)) {
+                // The message has 12 dp of its own around it.
+                AppSnackbarHost(Modifier.align(Alignment.BottomCenter).padding(end = book.foldMargin - 12.dp))
             }
         }
     }
@@ -520,21 +614,23 @@ private fun Modifier.extendedDown(extra: () -> Int): Modifier = layout { measura
     layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
 }
 
+/** Close, the card's collection and auto advance, with [endMargin] after auto advance. */
 @Composable
 private fun SessionTopRow(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
     onChoose: () -> Unit,
+    endMargin: Dp,
     menuMaxHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp)) {
-        IconButton(onClick = actions.onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+    Box(modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        IconButton(onClick = actions.onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) {
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_prayer_time))
         }
         val card = state.card ?: return@Box
-        // As far from each side, so that the name centers on the screen and not between the two buttons.
-        val title = Modifier.align(Alignment.Center).padding(horizontal = TitleSidePadding - 4.dp)
+        // As far from each side, so that the name centers on the row and not between the two buttons.
+        val title = Modifier.align(Alignment.Center).padding(horizontal = TitleSidePadding - 4.dp + endMargin)
         val name = card.collection?.name ?: stringResource(R.string.loose_cards)
         if (state.cardCount > 1) {
             TextButton(
@@ -554,7 +650,7 @@ private fun SessionTopRow(
             onAutoChange = actions.onAutoChange,
             onInterval = actions.onInterval,
             menuMaxHeight = menuMaxHeight,
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = endMargin),
         )
     }
 }
@@ -583,7 +679,7 @@ private fun AutoAdvanceMenu(
                 tint = if (isAuto) PracticingPrayerTheme.colors.accentText else LocalContentColor.current,
             )
         }
-        DropdownMenu(
+        EndAlignedDropdownMenu(
             expanded = isOpen,
             onDismissRequest = { isOpen = false },
             modifier = Modifier.heightIn(max = menuMaxHeight),
@@ -644,6 +740,8 @@ private fun MoveButtons(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
     maxWidth: Dp,
+    startPadding: Dp,
+    endPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
     val hasPause = PrayerSession.BarControl.PauseResume in state.barControls(state.isAuto)
@@ -653,7 +751,7 @@ private fun MoveButtons(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            .padding(start = startPadding, end = endPadding, bottom = 16.dp)
             .wrapContentWidth()
             .widthIn(max = maxWidth)
             .fillMaxWidth(),
@@ -726,17 +824,19 @@ private fun ButtonLabel(@DrawableRes symbol: Int, @StringRes word: Int, isSymbol
     }
 }
 
+/** The end of the session. [foldMargin] is the room it keeps from the middle of a fold at its end side. */
 @Composable
 private fun SessionEnd(
     wasEveryCardShown: Boolean,
     onDone: () -> Unit,
     showsDone: Boolean,
+    foldMargin: Dp,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(start = 32.dp, top = 16.dp, end = max(32.dp, foldMargin), bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
