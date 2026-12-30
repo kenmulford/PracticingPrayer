@@ -26,6 +26,7 @@ import com.multithreadedllc.prayercards.settings.SharedPreferencesKeyValueStore
 import com.multithreadedllc.prayercards.settings.SharedPreferencesLastRecordedExit
 import com.multithreadedllc.prayercards.settings.SystemExitRecords
 import com.multithreadedllc.prayercards.settings.installedVersions
+import com.multithreadedllc.prayercards.sharing.readSharedFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +47,10 @@ open class PracticingPrayerApplication : Application() {
         )
     }
 
-    val services: AppServices by lazy {
+    /** Only the instrumented tests' application puts services of a test's own in the place of the app's. */
+    open val services: AppServices get() = appServices
+
+    private val appServices: AppServices by lazy {
         AppServices(
             databasePath = filesDir.resolve("prayer_app.db").path,
             scope = scope,
@@ -62,6 +66,7 @@ open class PracticingPrayerApplication : Application() {
             authenticator = selectedAuthenticator(systemAuthenticator),
             announce = { message -> defaultAppSnackbar.show(getString(message)) },
             draftFolder = { noBackupFilesDir },
+            readSharedFile = { link -> contentResolver.readSharedFile(link) },
         )
     }
 

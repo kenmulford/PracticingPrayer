@@ -25,6 +25,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -77,19 +81,27 @@ class ManifestIdentityTest {
 
     private fun throughTheAlias(intent: Intent) = intent.setClassName(packageName, alias)
 
+    // The file that cannot be read queues an error, which would show over the tests after these.
+    @After
+    fun dropSharedItems() {
+        val inboundShare = (context.applicationContext as PracticingPrayerApplication).services.inboundShare
+        runBlocking { withTimeout(10_000) { inboundShare.pendingReads.first { it == 0 } } }
+        while (inboundShare.queue.value.isNotEmpty()) inboundShare.dismissHead()
+    }
+
     @Test
     fun theOnlyLauncherEntryIsTheAliasUnderThe172Name() {
         assertResolvesToTheAlias(launcherIntent(), flags = 0)
     }
 
     @Test
-    fun theTargetActivityIsSingleTopAndNotExported() {
+    fun theTargetActivityIsSingleTaskAndNotExported() {
         val info = packageManager.getActivityInfo(
             android.content.ComponentName(packageName, target),
             0,
         )
         assertFalse(info.exported)
-        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, info.launchMode)
     }
 
     @Test

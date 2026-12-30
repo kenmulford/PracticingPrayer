@@ -42,8 +42,11 @@ import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
 import com.multithreadedllc.prayercards.reminders.ReminderReconciling
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
+import com.multithreadedllc.prayercards.sharing.InboundShareHandler
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -86,9 +89,22 @@ class AppServices(
     snackbar: AppSnackbar = defaultAppSnackbar,
     /** The app passes its no-backup folder, so that no backup carries shared text off the device. */
     draftFolder: () -> File = { checkNotNull(File(databasePath).absoluteFile.parentFile) },
+    /** The app passes what reads a shared file through its content resolver. With none, no file is read. */
+    readSharedFile: (link: String) -> ByteArray = { throw IOException("No content resolver") },
 ) {
     /** The text of the open Confirm Import screen, which outlives the screen's activity and the process. */
     val importDrafts = ConfirmImportDrafts(draftFolder, scope, ioDispatcher)
+
+    /** The share links and files that wait to be shown, of which the process has one queue. */
+    val inboundShare = InboundShareHandler(scope, ioDispatcher, readSharedFile)
+
+    /** The item at the head that shows, and for a payload the draft that its Confirm Import opened on. */
+    internal data class PresentedImport(val itemId: UUID, val draftId: String?)
+
+    private val mutablePresentedImport = MutableStateFlow<PresentedImport?>(null)
+
+    /** Held here, so that a rotation keeps the error up and knows which item a closed screen showed. */
+    internal val presentedImport: StateFlow<PresentedImport?> = mutablePresentedImport.asStateFlow()
 
     /** Its reads and writes block, so callers run them on a background dispatcher. */
     val pinRecord = PinRecord(pinStore)
@@ -396,14 +412,33 @@ class AppServices(
         return true
     }
 
+    /** A link or a file that the system handed the app. Call on the main thread. */
+    internal fun receiveShare(link: String, mimeType: String?, fileName: () -> String?) {
+        inboundShare.handle(link, mimeType, fileName)
+        if (inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
+    }
+
+    internal fun presentImport(itemId: UUID, draftId: String?) {
+        mutablePresentedImport.value = PresentedImport(itemId, draftId)
+    }
+
+    /** Drops the item [itemId], unless another has taken the head since. Call on the main thread. */
+    internal fun dismissImport(itemId: UUID) {
+        mutablePresentedImport.update { shown -> shown?.takeUnless { it.itemId == itemId } }
+        if (inboundShare.queue.value.firstOrNull()?.id == itemId) inboundShare.dismissHead()
+    }
+
     /**
      * Takes a waiting tap on a reminder while [isScreenClear] and reads what it offers, which becomes the
      * question once the screen is clear. A read that ends under something that opened meanwhile is dropped,
-     * and read again after that closes. Call on the main thread.
+     * and read again after that closes. A tap waits behind the shared items, which show first. Call on the
+     * main thread.
      */
     internal fun advanceReminderTap(isScreenClear: Boolean) {
         when (val tap = mutableReminderTap.value) {
-            ReminderTap.None -> if (isScreenClear && tapHandler.state.value.hasPendingTap) readTappedPrayers()
+            ReminderTap.None -> if (isScreenClear && inboundShare.isIdle && tapHandler.state.value.hasPendingTap) {
+                readTappedPrayers()
+            }
             is ReminderTap.Offered -> if (isScreenClear) {
                 mutableReminderTap.value = ReminderTap.Asking(tap.prayers)
             } else {
