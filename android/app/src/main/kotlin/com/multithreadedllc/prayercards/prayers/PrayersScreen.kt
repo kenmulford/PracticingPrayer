@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.prayers
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,8 +14,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +30,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -33,14 +38,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.DestinationSuite
 import com.multithreadedllc.prayercards.DestinationTopBar
+import com.multithreadedllc.prayercards.DetailPaneContent
+import com.multithreadedllc.prayercards.FoldLayout
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListPaneContent
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.PanePlaceholder
+import com.multithreadedllc.prayercards.ReloadOnWrite
+import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.listPaneMetadata
+import com.multithreadedllc.prayercards.rememberListDetailScene
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.LocalFoldLayout
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
@@ -91,7 +111,14 @@ data class PrayersActions(
 )
 
 internal fun EntryProviderScope<NavKey>.prayersEntry(services: AppServices, navigator: Navigator) {
-    entry(AppTab.Prayers) { PrayersScreen(services, navigator) }
+    val metadata = listPaneMetadata(AppTab.Prayers) {
+        PanePlaceholder(
+            title = stringResource(R.string.select_a_prayer),
+            icon = R.drawable.ic_format_list_bulleted,
+            isShown = navigator.prayersPanes.listHasRows,
+        )
+    }
+    entry(AppTab.Prayers, metadata = metadata) { PrayersScreen(services, navigator) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +137,15 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
+    val panes = navigator.prayersPanes
+    ReloadOnWrite(panes.revision, viewModel::reload)
+    // Null with one pane, which marks no row and has no other pane to empty.
+    val openPrayerId = navigator.openPrayerId.takeIf { isInTwoPanes() }
+    SideEffect {
+        panes.listHasRows = (state.rows as? PrayerRows.Loaded)?.items?.isNotEmpty() == true
+        viewModel.openPrayerId = openPrayerId
+    }
+    LaunchedEffect(state.goneId) { state.goneId?.let(navigator::closeDeletedPrayer) }
     ScrollToTopEffect(navigator, AppTab.Prayers) {
         list.scrollToItem(0)
         topBar.heightOffset = 0f
@@ -125,13 +161,16 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
             onSelectTags = viewModel::selectTags,
             onRetry = viewModel::reload,
             onNewPrayer = { navigator.open(EditorRoute.PrayerEditor(prayerId = null, cardId = null)) },
-            onOpen = { navigator.open(PrayersRoute.Prayer(it)) },
+            onOpen = { navigator.openFromList(PrayersRoute.Prayer(it)) },
             onEdit = { navigator.open(EditorRoute.PrayerEditor(prayerId = it, cardId = null)) },
             onSetAnswered = viewModel::setAnswered,
             onRequestDelete = viewModel::requestDelete,
             onConfirmDelete = viewModel::confirmDelete,
             onDismissDelete = viewModel::dismissDelete,
-            onResultShown = viewModel::resultShown,
+            onResultShown = {
+                panes.wrote()
+                viewModel.resultShown()
+            },
             onFailureShown = viewModel::failureShown,
             onPrayerTime = { state.prayScope?.let(prayerTime::start) },
             onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
@@ -142,6 +181,7 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
         modifier = modifier,
         list = list,
         topBarState = topBar,
+        openPrayerId = openPrayerId,
     )
     PrayerTimeStartDialog(prayerTime)
 }
@@ -186,6 +226,8 @@ internal fun PrayersContent(
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
     topBarState: TopAppBarState = rememberTopAppBarState(),
+    /** The prayer whose page the other pane shows, which its row is marked for. */
+    openPrayerId: Long? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     val snackbar = LocalAppSnackbar.current
@@ -257,6 +299,7 @@ internal fun PrayersContent(
                     onEdit = { actions.onEdit(id) },
                     onPray = { actions.onPray(id) },
                     onShare = { actions.onShare(id) }.takeIf { item.record.prayerCardId in state.shareableCardIds },
+                    isMarked = id == openPrayerId,
                 )
             }
         }
@@ -329,6 +372,63 @@ private fun PrayersListPreview() = PrayersPreview(PrayersUiState(rows = PrayerRo
 @FormFactorPreviews
 @Composable
 private fun PrayersEmptyPreview() = PrayersPreview(PrayersUiState(rows = PrayerRows.Loaded(emptyList())))
+
+/** Prayers beside the open prayer, where the window has the room. A foldable's is an upright fold. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@FormFactorPreviews
+@Composable
+private fun PrayersPanesPreview() {
+    val size = currentWindowDpSize()
+    val middle = size.width / 2
+    val fold = FoldLayout.Fold(DpRect(middle, 0.dp, middle, size.height), runsTopToBottom = true, isHalfFolded = false)
+        .takeIf { size.width >= 600.dp && size.width < 840.dp }
+    val list = NavEntry<NavKey>(AppTab.Prayers, metadata = listPaneMetadata(AppTab.Prayers)) {
+        ListPaneContent {
+            PrayersContent(
+                state = PrayersUiState(rows = PrayerRows.Loaded(SAMPLE_PRAYERS)),
+                searchText = "",
+                actions = PrayersActions(),
+                openPrayerId = 1,
+            )
+        }
+    }
+    val detail = NavEntry<NavKey>(PrayersRoute.Prayer(1), metadata = detailPaneMetadata(AppTab.Prayers)) {
+        DetailPaneContent {
+            PrayerDetailContent(
+                state = PrayerDetailState(previewPage),
+                isAskingDelete = false,
+                onAskingDeleteChange = {},
+                onNavigateUp = {},
+                onEdit = {},
+                onOpenCard = {},
+                onOpenTag = {},
+                onMarkAnswered = {},
+                onMarkActive = {},
+                onDelete = {},
+                onErrorShown = {},
+                // With one pane the prayer keeps its way up.
+                showsNavigateUp = !isInTwoPanes(),
+            )
+        }
+    }
+    PracticingPrayerTheme {
+        CompositionLocalProvider(
+            LocalFoldLayout provides FoldLayout.pick(size, fold),
+            // The renderer has no back dispatcher, which NavDisplay needs.
+            LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
+        ) {
+            DestinationSuite(selected = AppTab.Prayers, onSelect = {}) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    NavDisplay(
+                        entries = listOf(list, detail),
+                        sceneStrategies = listOf(rememberListDetailScene(maxHeight)),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+    }
+}
 
 @FormFactorPreviews
 @Composable

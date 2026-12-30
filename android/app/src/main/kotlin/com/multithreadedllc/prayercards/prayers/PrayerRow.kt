@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.isContrastRaised
+import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.sharing.ShareMenuItem
@@ -59,7 +61,7 @@ import kotlinx.coroutines.launch
  * "Pray" first, which an answered prayer cannot take, and a screen reader offers it on an active one.
  * With [onShare] both offer "Share" before the mark.
  * [form] says where the row sits. [secondLine] takes the card name's place under the title of a row in
- * a list.
+ * a list. [isMarked] marks the row whose page the other pane shows.
  */
 @Composable
 fun PrayerRow(
@@ -73,6 +75,7 @@ fun PrayerRow(
     secondLine: String? = null,
     onPray: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    isMarked: Boolean = false,
 ) {
     val isAnswered = item.record.isAnswered
     val prayLabel = stringResource(R.string.pray)
@@ -87,6 +90,14 @@ fun PrayerRow(
         PrayerRowForm.OnCard -> PracticingPrayerTheme.colors.paper
     }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val marked = if (isMarked) {
+        Modifier.markedRow(
+            fill = MaterialTheme.colorScheme.secondaryContainer,
+            outline = MaterialTheme.colorScheme.outline.takeIf { isContrastRaised() },
+        )
+    } else {
+        Modifier
+    }
 
     val density = LocalDensity.current
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
@@ -116,8 +127,10 @@ fun PrayerRow(
                 item,
                 form = form,
                 secondLine = secondLine,
+                isMarked = isMarked,
                 modifier = Modifier
                     .background(background)
+                    .then(marked)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = listOfNotNull(

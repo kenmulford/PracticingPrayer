@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.MarkedRowMargin
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.indexCardSidePadding
 import com.multithreadedllc.prayercards.deviceFormatted
@@ -44,7 +45,8 @@ enum class PrayerRowForm {
 /**
  * What a prayer's row shows: in a list the title, the card name under it and the marks, and on its card
  * the title, the answered date and the check mark. A screen reader reads it as one item, with each mark
- * in words. In a list, [secondLine] takes the card name's place.
+ * in words. In a list, [secondLine] takes the card name's place, and [isMarked] fits a row that is
+ * marked.
  */
 @Composable
 fun PrayerListRow(
@@ -52,6 +54,7 @@ fun PrayerListRow(
     modifier: Modifier = Modifier,
     form: PrayerRowForm = PrayerRowForm.InList,
     secondLine: String? = null,
+    isMarked: Boolean = false,
 ) {
     val record = item.record
     val large = isLargeText()
@@ -73,13 +76,14 @@ fun PrayerListRow(
     val secondaryStyle = MaterialTheme.typography.bodyMedium
     // The row's description says all of this, so that no part is read a second time.
     val unread = Modifier.semantics { hideFromAccessibility() }
+    val margin = if (isMarked) MarkedRowMargin else 0.dp
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentDescription = description }
             .heightIn(min = 64.dp)
-            .padding(start = 16.dp, top = 8.dp, end = 20.dp, bottom = 8.dp),
+            .padding(start = 16.dp - margin, top = 8.dp, end = 20.dp - margin, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -87,7 +91,11 @@ fun PrayerListRow(
             Text(
                 record.title,
                 modifier = unread,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (isMarked) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 style = MaterialTheme.typography.bodyLarge,
             )
             Row(

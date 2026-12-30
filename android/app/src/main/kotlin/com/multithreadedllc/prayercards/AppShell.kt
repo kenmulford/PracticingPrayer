@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -753,12 +754,17 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
     }
     DestinationSuite(selected = navigator.tab, onSelect = navigator::select) {
         if (showsScreens) {
-            NavDisplay(
-                entries = entries,
-                modifier = Modifier.fillMaxSize(),
-                sceneStrategies = listOf(remember { DialogSceneStrategy() }),
-                onBack = navigator::goBack,
-            )
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                NavDisplay(
+                    entries = entries,
+                    modifier = Modifier.fillMaxSize(),
+                    sceneStrategies = listOf(
+                        remember { DialogSceneStrategy() },
+                        rememberListDetailScene(maxHeight),
+                    ),
+                    onBack = navigator::goBack,
+                )
+            }
         }
     }
 }
@@ -871,8 +877,13 @@ private fun rememberShellEntries(
 // The same key can sit in two stacks, whose screens must not share their state.
 private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<NavKey> =
     NavEntry(key = key, contentKey = prefix + contentKey, metadata = metadata) {
-        // Home and what opens over it keep one pane at every width.
-        if (key == AppTab.Home || key is HomeRoute) OnePaneColumn { Content() } else Content()
+        when {
+            // Home and what opens over it keep one pane at every width.
+            key == AppTab.Home || key is HomeRoute -> OnePaneColumn { Content() }
+            key == AppTab.Prayers -> ListPaneContent { Content() }
+            key is PrayersRoute -> DetailPaneContent { Content() }
+            else -> Content()
+        }
     }
 
 private fun fallbackEntry(key: NavKey): NavEntry<NavKey> = when (key) {

@@ -81,6 +81,7 @@ import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
@@ -91,12 +92,14 @@ import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -170,7 +173,9 @@ internal data class CardDetailActions(
 internal fun EntryProviderScope<NavKey>.cardDetailEntries(services: AppServices, navigator: Navigator) {
     entry<HomeRoute.Card> { CardDetailScreen(services, navigator, it, it.id, HomeRoute::Prayer) }
     entry<CardsRoute.Card> { CardDetailScreen(services, navigator, it, it.id, CardsRoute::Prayer) }
-    entry<PrayersRoute.Card> { CardDetailScreen(services, navigator, it, it.id, PrayersRoute::Prayer) }
+    entry<PrayersRoute.Card>(metadata = detailPaneMetadata(AppTab.Prayers)) {
+        CardDetailScreen(services, navigator, it, it.id, PrayersRoute::Prayer)
+    }
     entry<TagsRoute.Card> { CardDetailScreen(services, navigator, it, it.id, TagsRoute::Prayer) }
 }
 
@@ -208,6 +213,8 @@ private fun CardDetailScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, model::reload)
+    val panes = navigator.prayersPanes.takeIf { route is PrayersRoute }
+    ReloadOnWrite(panes?.revision ?: 0, model::reload)
     ShareSheetEffect(state.share.pending, model::shareOpened)
     CardDetailContent(
         state = state,
@@ -243,7 +250,10 @@ private fun CardDetailScreen(
             onConfirmDeletePrayer = model::confirmDeletePrayer,
             onDismissDeletePrayer = model::dismissDeletePrayer,
             onRetry = model::retry,
-            onResultShown = model::resultShown,
+            onResultShown = {
+                panes?.wrote()
+                model.resultShown()
+            },
             onFailureShown = model::failureShown,
             // Not for a page that is leaving.
             onPray = { if (!state.isClosed) prayerTime.start(PrayerTimeScope.Cards(setOf(cardId))) },

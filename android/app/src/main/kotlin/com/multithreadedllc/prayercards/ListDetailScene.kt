@@ -1,0 +1,289 @@
+package com.multithreadedllc.prayercards
+
+import android.app.UiModeManager
+import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.layout.AdaptStrategy
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SceneStrategy
+
+/** The list's width beside the other pane, where no upright fold sets it. */
+internal val ListPaneWidth = 400.dp
+
+// Stacked panes meet at the middle of a level fold, and each keeps 20 dp from it.
+private val FoldSpacer = 40.dp
+
+// The preferred width of every other pane. Under what the list leaves, so that the pane takes the rest and the
+// list is never scaled down to make room for it.
+private val RestOfWidth = 1.dp
+
+/** The space each side of a marked row, which the row takes off its own side padding. */
+internal val MarkedRowMargin = 8.dp
+
+private val MarkedRowShape = RoundedCornerShape(20.dp)
+
+/** What the two panes take from the window: the library's directive, and what keeps it on a level fold. */
+internal data class PaneLayout(val directive: PaneScaffoldDirective, val bottomPadding: Dp = 0.dp)
+
+/**
+ * The panes of [layout] in an area [areaHeight] high that starts at the window's top, as the screens beside the
+ * rail or over the bar do.
+ */
+internal fun paneLayout(layout: FoldLayout, areaHeight: Dp, density: Density): PaneLayout {
+    val fold = layout.fold
+    return when (layout.arrangement) {
+        FoldLayout.Arrangement.OneColumn -> PaneLayout(directive(columns = 1, rows = 1))
+        FoldLayout.Arrangement.TwoColumns -> {
+            val upright = fold?.takeIf { it.runsTopToBottom }
+            val excluded = listOfNotNull(upright?.let { with(density) { it.bounds.toRect() } })
+            PaneLayout(directive(columns = 2, rows = 1, excluded = excluded))
+        }
+        FoldLayout.Arrangement.SplitAboveAndBelow -> {
+            val bounds = checkNotNull(fold).bounds
+            val middle = (bounds.top + bounds.bottom) / 2
+            // The library gives the lower pane half the area at most, so a fold above the middle of the area
+            // takes off the area's bottom until the fold is centered.
+            val padding = (areaHeight - middle * 2).coerceAtLeast(0.dp)
+            val lower = (areaHeight - padding - middle - FoldSpacer / 2).coerceAtLeast(1.dp)
+            PaneLayout(directive(columns = 1, rows = 2, lowerHeight = lower), bottomPadding = padding)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private fun directive(
+    columns: Int,
+    rows: Int,
+    lowerHeight: Dp = RestOfWidth,
+    excluded: List<Rect> = emptyList(),
+) = PaneScaffoldDirective(
+    maxHorizontalPartitions = columns,
+    horizontalPartitionSpacerSize = 0.dp,
+    maxVerticalPartitions = rows,
+    verticalPartitionSpacerSize = if (rows > 1) FoldSpacer else 0.dp,
+    defaultPanePreferredWidth = RestOfWidth,
+    defaultPanePreferredHeight = lowerHeight,
+    excludedBounds = excluded,
+)
+
+// Where there is room for one column only, what the list opens goes under the list.
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private val AdaptStrategies = ListDetailPaneScaffoldDefaults.adaptStrategies(
+    detailPaneAdaptStrategy = AdaptStrategy.Reflow(reflowUnder = ListDetailPaneScaffoldRole.List),
+)
+
+/**
+ * The scene of a list beside what its rows open, for a `NavDisplay` whose area is [areaHeight] high. The list's
+ * entry takes [listPaneMetadata] and the entries of the other pane [detailPaneMetadata], with the same scene
+ * key. With one pane it makes no scene, so the top page fills the window.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun <T : Any> rememberListDetailScene(areaHeight: Dp): SceneStrategy<T> {
+    val panes = paneLayout(LocalFoldLayout.current, areaHeight, LocalDensity.current)
+    val strategy = rememberListDetailSceneStrategy<T>(
+        shouldHandleSinglePaneLayout = panes.directive.maxVerticalPartitions > 1,
+        // The default goes back past every page that the other pane's page opened.
+        backNavigationBehavior = BackNavigationBehavior.PopLatest,
+        directive = panes.directive,
+        adaptStrategies = AdaptStrategies,
+    )
+    return remember(strategy, panes.bottomPadding) {
+        SceneStrategy<T> { entries ->
+            with(strategy) { calculateScene(entries) }?.let { PaddedScene(it, panes.bottomPadding) }
+        }
+    }
+}
+
+private class PaddedScene<T : Any>(private val scene: Scene<T>, private val bottom: Dp) : Scene<T> by scene {
+    override val content: @Composable () -> Unit = {
+        Box(Modifier.padding(bottom = bottom), propagateMinConstraints = true) { scene.content() }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is PaddedScene<*> && other.scene == scene && other.bottom == bottom
+
+    override fun hashCode(): Int = scene.hashCode() * 31 + bottom.hashCode()
+}
+
+/** The metadata of the list's entry. [placeholder] fills the other pane while no row's page is open. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+internal fun listPaneMetadata(sceneKey: Any, placeholder: @Composable () -> Unit = {}): Map<String, Any> =
+    ListDetailSceneStrategy.listPane(sceneKey) { DetailPaneContent(placeholder) } +
+        ListDetailSceneStrategy.preferredPaneSize(width = ListPaneWidth)
+
+/** The metadata of an entry that the other pane shows. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+internal fun detailPaneMetadata(sceneKey: Any): Map<String, Any> = ListDetailSceneStrategy.detailPane(sceneKey)
+
+/** Whether this screen is one of two panes. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun isInTwoPanes(): Boolean = LocalListDetailSceneScope.current != null
+
+/** [content] as the list's pane, with the divider that it has at its end where no upright fold parts the panes. */
+@Composable
+internal fun ListPaneContent(content: @Composable () -> Unit) {
+    val layout = LocalFoldLayout.current
+    val inPane = isInTwoPanes()
+    val isStacked = layout.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
+    val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Bottom else WindowInsetsSides.End)
+    Row(Modifier.fillMaxSize().consumeWindowInsets(shared)) {
+        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { content() }
+        if (inPane && !isStacked && layout.fold?.runsTopToBottom != true) VerticalDivider()
+    }
+}
+
+/** [content] as a page of the pane beside the list's, or as a screen of its own with one pane. */
+@Composable
+internal fun DetailPaneContent(content: @Composable () -> Unit) {
+    val inPane = isInTwoPanes()
+    val isStacked = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
+    val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Top else WindowInsetsSides.Start)
+    Box(Modifier.fillMaxSize().consumeWindowInsets(shared), propagateMinConstraints = true) {
+        // Both panes would draw the one queue's message, so only the list's does.
+        CompositionLocalProvider(LocalShowsSnackbar provides !inPane, content = content)
+    }
+}
+
+// The insets of the edge that a pane shares with the other one, which nothing in it pads for.
+@Composable
+private fun sharedEdge(inPane: Boolean, side: WindowInsetsSides): WindowInsets =
+    if (inPane) WindowInsets.safeDrawing.only(side) else WindowInsets(0, 0, 0, 0)
+
+/** The other pane while no row's page is open: [title] under [icon], or nothing without [isShown]. */
+@Composable
+internal fun PanePlaceholder(title: String, @DrawableRes icon: Int, isShown: Boolean) {
+    Surface(Modifier.fillMaxSize()) {
+        if (isShown) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    painterResource(icon),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** What the two panes of one destination tell each other. */
+@Stable
+internal class PaneLink {
+    /** Whether the list shows any row, which the empty pane beside it follows. */
+    var listHasRows by mutableStateOf(false)
+
+    /** Rises after each write, so that the pages of both panes read again. */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun wrote() {
+        revision++
+    }
+}
+
+/** Calls [reload] when [revision] rises while the page shows. A page reads for itself as it first shows. */
+@Composable
+internal fun ReloadOnWrite(revision: Int, reload: () -> Unit) {
+    var read by remember { mutableIntStateOf(revision) }
+    val latest by rememberUpdatedState(reload)
+    LaunchedEffect(revision) {
+        if (revision != read) {
+            read = revision
+            latest()
+        }
+    }
+}
+
+/**
+ * The row whose page the other pane shows: filled with [fill], outlined in [outline] when there is one, and
+ * read as selected. The row takes [MarkedRowMargin] off its own side padding.
+ */
+internal fun Modifier.markedRow(fill: Color, outline: Color?): Modifier =
+    padding(horizontal = MarkedRowMargin)
+        .clip(MarkedRowShape)
+        .background(fill)
+        .then(if (outline == null) Modifier else Modifier.border(1.dp, outline, MarkedRowShape))
+        .semantics { selected = true }
+
+/** Whether the system's contrast setting is raised, which Android 14 added. */
+@Composable
+internal fun isContrastRaised(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+    val context = LocalContext.current
+    // Null in a preview, which has no such service.
+    val manager: UiModeManager? = remember(context) { context.getSystemService(UiModeManager::class.java) }
+    var contrast by remember(manager) { mutableFloatStateOf(manager?.contrast ?: 0f) }
+    DisposableEffect(manager) {
+        val listener = UiModeManager.ContrastChangeListener { contrast = it }
+        manager?.addContrastChangeListener(context.mainExecutor, listener)
+        onDispose { manager?.removeContrastChangeListener(listener) }
+    }
+    return contrast > 0f
+}

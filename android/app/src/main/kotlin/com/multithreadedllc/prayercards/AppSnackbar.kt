@@ -6,6 +6,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -59,10 +61,16 @@ internal val defaultAppSnackbar by lazy { AppSnackbar() }
 
 val LocalAppSnackbar = staticCompositionLocalOf { defaultAppSnackbar }
 
+/** False on a screen beside another one, whose host shows the queue's messages. */
+internal val LocalShowsSnackbar = compositionLocalOf { true }
+
 /** Where a screen's `Scaffold` draws the messages of [LocalAppSnackbar]. */
 @Composable
 fun AppSnackbarHost(modifier: Modifier = Modifier) {
-    SnackbarHost(hostState = LocalAppSnackbar.current.hostState, modifier = modifier)
+    // A host of a queue that stays empty, so that the scaffold still measures one.
+    val silent = remember { SnackbarHostState() }
+    val shown = if (LocalShowsSnackbar.current) LocalAppSnackbar.current.hostState else silent
+    SnackbarHost(hostState = shown, modifier = modifier)
 }
 
 @FormFactorPreviews

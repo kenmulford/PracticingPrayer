@@ -79,6 +79,8 @@ data class PrayersUiState(
     /** The cards whose rows offer Share. */
     val shareableCardIds: Set<Long> = emptySet(),
     val share: ShareState = ShareState(),
+    /** The open prayer of the other pane, once a read no longer finds it. */
+    val goneId: Long? = null,
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? PrayerRows.Loaded)?.items?.firstOrNull { it.record.id == deletingId }
@@ -112,6 +114,9 @@ class PrayersViewModel(
     /** Apart from [state], because a text field drops typing when its text comes back through a flow. */
     var searchText by mutableStateOf(savedState.get<String>(SEARCH).orEmpty())
         private set
+
+    /** The prayer whose page the other pane shows, which each read looks for. Null with one pane. */
+    var openPrayerId: Long? = null
 
     private val mutableState = MutableStateFlow(
         PrayersUiState(
@@ -237,10 +242,17 @@ class PrayersViewModel(
 
     private suspend fun read(query: Query) {
         val isSessionUnlocked = query.isSessionUnlocked
+        val openId = openPrayerId
+        var goneId: Long? = null
         val (rows, shareableCardIds) = try {
             val (items, shareable) = withContext(dispatcher) {
                 // No list here shows Archived Cards.
                 val items = readPrayers(query.segment, query.search, query.tagIds, isSessionUnlocked, false)
+                // With Archived Cards, and whatever the list narrows to, so that only a deleted or protected
+                // prayer is gone.
+                goneId = openId?.takeIf { id ->
+                    readPrayers(PrayerSegment.All, "", emptySet(), isSessionUnlocked, true).none { it.record.id == id }
+                }
                 items to shareLauncher.shareableCardIds(items.map { it.record.prayerCardId })
             }
             PrayerRows.Loaded(items, query.segment, query.search, query.tagIds, isSessionUnlocked) to shareable
@@ -253,7 +265,13 @@ class PrayersViewModel(
         }
         // A lock can come between the end of the read and the cancel that it brings.
         if (session.isOutdated(isSessionUnlocked)) return
-        mutableState.update { it.copy(rows = rows, shareableCardIds = shareableCardIds) }
+        mutableState.update {
+            it.copy(
+                rows = rows,
+                shareableCardIds = shareableCardIds,
+                goneId = if (rows is PrayerRows.Loaded) goneId else null,
+            )
+        }
         // The question goes with a prayer that the list no longer holds.
         if (rows is PrayerRows.Loaded && state.value.deletingId != null && state.value.deleting == null) {
             dismissDelete()

@@ -73,4 +73,4 @@ This repo uses [milestone-suite](https://github.com/kenmulford/milestone-suite).
 - Only the `milestone-driver:implementer` agent edits `PrayerApp/**`, `PrayerApp.Tests/**`, `PrayerApp.UITests/**`, `ios/**` and `android/**`. The plugin's hook blocks the main session, so dispatch the implementer.
 - An issue the driver can't build is parked with a question. Decisions listed in `.project/design-philosophy.md#One-way doors` stop and ask.
 
-Non-negotiables: the Android app is native Kotlin and Jetpack Compose under `android/` on Android API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.
+Non-negotiables: the Android app is native Kotlin and Jetpack Compose under `android/`, compiled with API 37 and targeting API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.

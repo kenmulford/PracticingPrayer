@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
@@ -47,12 +48,14 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -106,7 +109,7 @@ internal fun EntryProviderScope<NavKey>.tagPrayersEntries(services: AppServices,
     entry<CardsRoute.TagPrayers> {
         TagPrayersScreen(services, navigator, it.id, it, CardsRoute::Prayer)
     }
-    entry<PrayersRoute.TagPrayers> {
+    entry<PrayersRoute.TagPrayers>(metadata = detailPaneMetadata(AppTab.Prayers)) {
         TagPrayersScreen(services, navigator, it.id, it, PrayersRoute::Prayer)
     }
     entry<TagsRoute.TagPrayers> {
@@ -140,6 +143,8 @@ internal fun TagPrayersScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
+    val panes = navigator.prayersPanes.takeIf { key is PrayersRoute }
+    ReloadOnWrite(panes?.revision ?: 0, viewModel::reload)
     ShareSheetEffect(state.share.pending, viewModel::shareOpened)
     TagPrayersContent(
         state = state,
@@ -159,7 +164,10 @@ internal fun TagPrayersScreen(
             onRequestDelete = viewModel::requestDelete,
             onConfirmDelete = viewModel::confirmDelete,
             onDismissDelete = viewModel::dismissDelete,
-            onResultShown = viewModel::resultShown,
+            onResultShown = {
+                panes?.wrote()
+                viewModel.resultShown()
+            },
             onFailureShown = viewModel::failureShown,
             onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
             onShare = viewModel::share,

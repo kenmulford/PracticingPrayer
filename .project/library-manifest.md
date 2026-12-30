@@ -9,7 +9,7 @@ headings stable — they are citation anchors.
 
 ## Runtime & frameworks
 The platform/runtime and primary frameworks, with versions. (Mirror these into milestone-driver `nonNegotiables` where they're hard constraints.)
-> .NET MAUI 10 (TFMs `net10.0-android`, `net10.0-ios`); built against the iOS 27 SDK / Android API 36; minimum supported iOS 16.0 (MAUI) / Android API 24. Native iOS app: Swift 6, minimum iOS 26.0. Hard constraint (milestone-driver `nonNegotiables`): MAUI .NET 10 + Community Toolkit for the Android app only; the iOS app is native Swift under `ios/`.
+> .NET MAUI 10 (TFMs `net10.0-android`, `net10.0-ios`); built against the iOS 27 SDK / Android API 36 (the native Android app compiles with API 37 and targets API 36); minimum supported iOS 16.0 (MAUI) / Android API 24. Native iOS app: Swift 6, minimum iOS 26.0. Hard constraint (milestone-driver `nonNegotiables`): MAUI .NET 10 + Community Toolkit for the Android app only; the iOS app is native Swift under `ios/`.
 
 ## Approved libraries (by purpose)
 One approved choice per purpose, so a redundant alternative is easy to spot.
@@ -29,7 +29,7 @@ One approved choice per purpose, so a redundant alternative is easy to spot.
 | Language and UI toolkit (native Android) | Kotlin 2.5.0, Jetpack Compose through Compose BOM 2026.06.01 (`ui` 1.11.4, `material3` 1.4.0), `androidx.activity:activity-compose` 1.13.1 | Native Android. Apache 2.0. Compose 1.12 needs compileSdk 37. Decisions D1 to D19 named in these rows are in `docs/plans/2.0.0-android-native-brief.md#Decisions` (D1) |
 | File sharing, package info and notifications (native Android) | `androidx.core:core` 1.18.0 | Native Android. Apache 2.0. `FileProvider`, `PackageInfoCompat` and `NotificationCompat`, at the version `activity-compose` already resolves. 1.19 needs compileSdk 37 |
 | Navigation (native Android) | `androidx.navigation3:navigation3-runtime` and `navigation3-ui` 1.2.2, and `androidx.lifecycle:lifecycle-viewmodel-navigation3` 2.10.0 | Native Android. Apache 2.0. The lifecycle artifact scopes a `ViewModel` to its Navigation 3 entry, and 2.11 needs compileSdk 37 (D2) |
-| Adaptive layout (native Android) | `androidx.compose.material3.adaptive:adaptive`, `adaptive-layout` and `adaptive-navigation` 1.2.0, `material3-adaptive-navigation-suite` 1.4.0 (Compose BOM), `androidx.window:window` 1.5.1 | Native Android. Apache 2.0. `adaptive-navigation3` is not pinned, because its only stable release, 1.3.0, needs compileSdk 37 (D3) |
+| Adaptive layout (native Android) | `androidx.compose.material3.adaptive:adaptive`, `adaptive-layout`, `adaptive-navigation` and `adaptive-navigation3` 1.3.0, `material3-adaptive-navigation-suite` 1.4.0 (Compose BOM), `androidx.window:window` 1.5.1 | Native Android. Apache 2.0. `adaptive-navigation3` 1.3.0 is its only stable release and needs compileSdk 37 (D3) |
 | Local database (native Android, prayerkit) | `androidx.sqlite:sqlite` and `sqlite-bundled` 2.7.1 | Native Android. Apache 2.0. Hand-written SQL over the MAUI file as it is (D4) |
 | Biometric auth (native Android) | `androidx.biometric:biometric` 1.1.0 | Native Android. Apache 2.0. 1.4.0 needs compileSdk 36.1 (D7). A Gradle constraint raises its transitive `androidx.fragment` to 1.8.9 (Apache 2.0). |
 | Reading the 1.7.2 PIN (native Android) | `androidx.security:security-crypto` 1.1.0 | Native Android. Apache 2.0. Deprecated, and used only to read the file MAUI wrote (D8) |

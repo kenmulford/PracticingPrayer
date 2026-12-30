@@ -51,6 +51,13 @@ class Navigator internal constructor(
 
     private var pendingTop by mutableStateOf<AppTab?>(null)
 
+    /** What the two panes of Prayers tell each other. */
+    internal val prayersPanes = PaneLink()
+
+    /** The prayer whose pages are over the Prayers list, the first of them that there is. */
+    internal val openPrayerId: Long?
+        get() = stacks.getValue(AppTab.Prayers).firstNotNullOfOrNull { (it as? PrayersRoute.Prayer)?.id }
+
     // What another process saved says nothing now, because the session's count restarts at zero with it.
     private val seen: SeenLock
         get() = seenLock.value.takeIf { it.process == PROCESS } ?: SeenLock(PROCESS)
@@ -71,6 +78,29 @@ class Navigator internal constructor(
         // A second tap can arrive before the screen that the first one opened covers its row.
         val stack = stacks.getValue(tab)
         if (stack.lastOrNull() != key) stack.add(key)
+    }
+
+    /**
+     * Shows [prayer]'s page over the Prayers list in place of the pages there, or keeps them when they are
+     * that prayer's.
+     */
+    internal fun openFromList(prayer: PrayersRoute.Prayer) {
+        if (openPrayerId == prayer.id) return
+        closePrayerPages()
+        stacks.getValue(AppTab.Prayers).add(prayer)
+    }
+
+    /** Takes every page off the Prayers list when the prayer [id], which is gone, is the open one. */
+    internal fun closeDeletedPrayer(id: Long) {
+        if (openPrayerId == id) closePrayerPages()
+    }
+
+    /** Whether [key]'s page lies on the Prayers list itself. */
+    internal fun isOverPrayersList(key: NavKey): Boolean = stacks.getValue(AppTab.Prayers).lastIndexOf(key) == 1
+
+    // An editor over the pages stays.
+    private fun closePrayerPages() {
+        stacks.getValue(AppTab.Prayers).removeAll { it is PrayersRoute }
     }
 
     /** Shows [destination], or returns it to the top of its first screen when it already shows. */
