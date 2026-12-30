@@ -52,6 +52,11 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayIconButton
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
+import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -71,6 +76,8 @@ data class PrayersActions(
     val onDismissDelete: () -> Unit = {},
     val onResultShown: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
+    val onPrayerTime: () -> Unit = {},
+    val onPray: (Long) -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.prayersEntry(services: AppServices, navigator: Navigator) {
@@ -82,6 +89,7 @@ internal fun EntryProviderScope<NavKey>.prayersEntry(services: AppServices, navi
 fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifier = Modifier) {
     val viewModel = viewModel { prayersViewModel(createSavedStateHandle(), services) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val prayerTime = prayerTimeStartModel(services)
     val list = rememberLazyListState()
     val topBar = rememberTopAppBarState()
 
@@ -90,6 +98,7 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
         viewModel.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, viewModel::reload)
     ScrollToTopEffect(navigator, AppTab.Prayers) {
         list.scrollToItem(0)
         topBar.heightOffset = 0f
@@ -112,11 +121,14 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
             onDismissDelete = viewModel::dismissDelete,
             onResultShown = viewModel::resultShown,
             onFailureShown = viewModel::failureShown,
+            onPrayerTime = { state.prayScope?.let(prayerTime::start) },
+            onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
         ),
         modifier = modifier,
         list = list,
         topBarState = topBar,
     )
+    PrayerTimeStartDialog(prayerTime)
 }
 
 private fun prayersViewModel(savedState: SavedStateHandle, services: AppServices): PrayersViewModel {
@@ -178,6 +190,11 @@ internal fun PrayersContent(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             DestinationTopBar(stringResource(R.string.prayers), scrollBehavior) {
+                PrayIconButton(
+                    R.string.prayer_time,
+                    onClick = actions.onPrayerTime,
+                    enabled = state.prayScope != null,
+                )
                 TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags)
             }
         },
@@ -215,6 +232,7 @@ internal fun PrayersContent(
                     onSetAnswered = { actions.onSetAnswered(id, it) },
                     onDelete = { actions.onRequestDelete(id) },
                     onEdit = { actions.onEdit(id) },
+                    onPray = { actions.onPray(id) },
                 )
             }
         }

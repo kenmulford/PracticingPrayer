@@ -14,6 +14,9 @@ internal sealed interface PrayerTimeScope {
 
     data class Prayers(val ids: List<Long>) : PrayerTimeScope
 
+    /** As [Prayers], for a session that keeps the order of [ids] instead of running by collection. */
+    data class Overdue(val ids: List<Long>) : PrayerTimeScope
+
     companion object {
         /** These prayers less the answered ones, in their order, or null when that leaves none. */
         fun activePrayers(items: List<PrayerListItem>): PrayerTimeScope? {

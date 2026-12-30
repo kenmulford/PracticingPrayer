@@ -16,6 +16,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -407,6 +408,30 @@ class HomeListViewModelTests {
 
         assertNull(model.state.value.failure)
         assertNull(model.state.value.result)
+    }
+
+    @Test
+    fun itsBeenAWhilePraysItsPrayersInTheOrderListed() = runTest(main) {
+        store.items = listOf(prayer(1, cardId = 1), prayer(2, cardId = 2))
+        store.overdue = listOf(overdue(2, daysAgo = 90), overdue(1))
+
+        val model = loaded(HomeListScope.Overdue)
+
+        assertEquals(PrayerTimeScope.Overdue(listOf(2, 1)), model.state.value.prayScope)
+    }
+
+    @Test
+    fun noListOffersAScopeBeforeAReadAfterAFailedOneOrWithNothingToPray() = runTest(main) {
+        assertNull(HomeListUiState().prayScope)
+        assertNull(loaded(HomeListScope.Overdue).state.value.prayScope)
+
+        store.overdue = listOf(overdue(1))
+        for (scope in HomeListScope.entries - HomeListScope.Overdue) {
+            assertNull(loaded(scope).state.value.prayScope)
+        }
+
+        store.readFailure = IllegalStateException("Broken")
+        assertNull(loaded(HomeListScope.Overdue).state.value.prayScope)
     }
 
     @Test

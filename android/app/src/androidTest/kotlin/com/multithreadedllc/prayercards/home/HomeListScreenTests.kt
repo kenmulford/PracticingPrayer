@@ -171,6 +171,7 @@ class HomeListScreenTests {
         onDismissDelete = { calls += "dismiss" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPray = { calls += "pray" },
     )
     private var scopeShown by mutableStateOf(HomeListScope.Unanswered)
     private var state by mutableStateOf(HomeListUiState())
@@ -343,6 +344,8 @@ class HomeListScreenTests {
             .assertIsDisplayed()
         heading("Church").assertIsDisplayed()
         heading("Small Group").assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.pray)) and hasClickAction()).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf("pray"), calls) }
         assertTrue(top("Church") < top("Small Group"))
         rowNode("Today").assert(hasText(string(R.string.last_prayed_today)))
         rowNode("Yesterday").assert(hasText(string(R.string.last_prayed_yesterday)))

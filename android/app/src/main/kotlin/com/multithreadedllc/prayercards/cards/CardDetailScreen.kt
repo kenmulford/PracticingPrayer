@@ -1,13 +1,11 @@
 package com.multithreadedllc.prayercards.cards
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -15,14 +13,11 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -111,6 +105,10 @@ import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.PrayerRowForm
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayBar
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
+import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -119,7 +117,6 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.flow.first
 
 private val PageTopPadding = 4.dp
-private val PrayBarFade = 28.dp
 
 /** What a person does on [CardDetailContent]. */
 internal data class CardDetailActions(
@@ -149,7 +146,7 @@ internal data class CardDetailActions(
     val onResultShown: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
     val onPray: () -> Unit = {},
-    val onPrayerTimeFailureShown: () -> Unit = {},
+    val onPrayPrayer: (Long) -> Unit = {},
     /** The page has nothing more to show. */
     val onClose: () -> Unit = {},
 )
@@ -173,14 +170,11 @@ private fun CardDetailScreen(
 ) {
     val model = viewModel {
         // Asked for on each call, so that a database that replaced the open one is the one used.
-        val calls = StoreCardDetailCalls(
-            { checkNotNull(services.database) },
-            services.preferences,
-            services::startPrayerTime,
-        )
+        val calls = StoreCardDetailCalls({ checkNotNull(services.database) }, services.preferences)
         CardDetailModel(cardId, createSavedStateHandle(), calls, { services.reconcileReminders() })
     }
     val state by model.state.collectAsStateWithLifecycle()
+    val prayerTime = prayerTimeStartModel(services)
 
     // Also after an editor closes, which leaves this page on the back stack below full resume.
     LifecycleResumeEffect(model) {
@@ -220,11 +214,13 @@ private fun CardDetailScreen(
             onRetry = model::retry,
             onResultShown = model::resultShown,
             onFailureShown = model::failureShown,
-            onPray = model::pray,
-            onPrayerTimeFailureShown = model::prayerTimeFailureShown,
+            // Not for a page that is leaving.
+            onPray = { if (!state.isClosed) prayerTime.start(PrayerTimeScope.Cards(setOf(cardId))) },
+            onPrayPrayer = { if (!state.isClosed) prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
             onClose = { navigator.close(route) },
         ),
     )
+    PrayerTimeStartDialog(prayerTime)
 }
 
 /** True once a header that ends [headerBottom] pixels down the content has left the top of the page. */
@@ -370,40 +366,6 @@ internal fun CardDetailContent(
     }
     state.failure?.let {
         CollectionErrorDialog(stringResource(R.string.couldnt_update_card), it.message, actions.onFailureShown)
-    }
-    state.prayerTimeFailure?.let {
-        CollectionErrorDialog(
-            stringResource(R.string.couldnt_start_prayer_time),
-            it.message,
-            actions.onPrayerTimeFailureShown,
-        )
-    }
-}
-
-/** The page's Pray button, over a fade that the page scrolls under. */
-@Composable
-private fun PrayBar(enabled: Boolean, onPray: () -> Unit) {
-    val page = MaterialTheme.colorScheme.background
-    val fade = with(LocalDensity.current) { PrayBarFade.toPx() }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page), endY = fade))
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-            )
-            .padding(start = 16.dp, top = PrayBarFade, end = 16.dp, bottom = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Button(
-            onClick = onPray,
-            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().heightIn(min = 56.dp),
-            enabled = enabled,
-        ) {
-            Icon(painterResource(R.drawable.ic_folded_hands), contentDescription = null, Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.pray))
-        }
     }
 }
 
@@ -582,6 +544,7 @@ private fun CardSheet(
                     onSetAnswered = { actions.onSetAnswered(id, it) },
                     onDelete = { actions.onRequestDeletePrayer(id) },
                     onEdit = { actions.onEditPrayer(id) },
+                    onPray = { actions.onPrayPrayer(id) },
                     form = PrayerRowForm.OnCard,
                 )
             }

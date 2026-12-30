@@ -71,6 +71,11 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayIconButton
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
+import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -115,6 +120,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
+    val prayerTime = prayerTimeStartModel(services)
     val announce = rememberCardBulkAnnouncer()
     val selectionModel = viewModel {
         CardSelectionModel(
@@ -139,6 +145,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         model.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, model::reload)
     LaunchedEffect(state.isGone) { if (state.isGone) close() }
     LaunchedEffect(state.cards, state.hasFailed) {
         if (state.hasFailed) selectionModel.readFailed() else state.cards?.let(selectionModel::cardsRead)
@@ -175,7 +182,9 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             onMergeFailureShown = selectionModel::mergeFailureShown,
         ),
         mergeName = selectionModel.mergeName,
+        onPray = { state.prayScope?.let(prayerTime::start) },
     )
+    PrayerTimeStartDialog(prayerTime)
 
     CollectionDeleteFlow(
         services = services,
@@ -226,6 +235,7 @@ internal fun CollectionCardsContent(
     selection: CardSelectionState = CardSelectionState(),
     selectionActions: CardSelectionActions = CardSelectionActions(),
     mergeName: TextFieldState = rememberTextFieldState(),
+    onPray: () -> Unit = {},
 ) {
     val content = when {
         state.hasFailed -> ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), onRetry)
@@ -256,6 +266,7 @@ internal fun CollectionCardsContent(
                     title = if (state.isLooseCards) stringResource(R.string.loose_cards) else state.name,
                     onNavigateUp = onNavigateUp,
                 ) {
+                    PrayIconButton(R.string.pray, onClick = onPray, enabled = state.prayScope != null)
                     CollectionMenu(
                         isUserCollection = state.isUserCollection,
                         canSelect = state.canSelect,
@@ -546,8 +557,14 @@ private fun DeleteCardsDialogPreview() = CollectionCardsPreview(
 
 @FormFactorPreviews
 @Composable
-private fun FilledCollectionPreview() =
-    CollectionCardsPreview(CollectionCardsState(name = "Church", isUserCollection = true, cards = sampleCards))
+private fun FilledCollectionPreview() = CollectionCardsPreview(
+    CollectionCardsState(
+        name = "Church",
+        isUserCollection = true,
+        cards = sampleCards,
+        prayScope = PrayerTimeScope.Collection(1),
+    ),
+)
 
 @FormFactorPreviews
 @Composable

@@ -11,6 +11,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.tags.pruned
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
@@ -70,6 +71,10 @@ data class PrayersUiState(
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? PrayerRows.Loaded)?.items?.firstOrNull { it.record.id == deletingId }
+
+    /** What "Prayer Time" takes: the active prayers the list shows, or null when it shows none. */
+    internal val prayScope: PrayerTimeScope?
+        get() = (rows as? PrayerRows.Loaded)?.let { PrayerTimeScope.activePrayers(it.items) }
 }
 
 /** The Prayers list. The calls into the store block, so each runs on [dispatcher]. */

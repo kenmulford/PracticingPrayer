@@ -26,12 +26,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -236,6 +238,7 @@ class CardDetailScreenTests {
         onRetry = { calls += "retry" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPrayPrayer = { calls += "pray $it" },
         onClose = { calls += "close" },
     )
     private var state by mutableStateOf(CardDetailState())
@@ -294,6 +297,11 @@ class CardDetailScreenTests {
     private fun button(description: Int) = compose.onNodeWithContentDescription(string(description))
 
     private fun menuItem(id: Int) = compose.onNode(hasText(string(id)) and hasClickAction())
+
+    // The page's own button says "Pray" too.
+    private fun prayMenuItem() = compose.onNode(
+        hasText(compose.activity.getString(R.string.pray)) and hasClickAction() and hasAnyAncestor(isPopup()),
+    )
 
     private fun answeredLine(count: Int) =
         compose.onNode(hasText(compose.activity.getString(R.string.answered_count, count)) and hasClickAction())
@@ -498,16 +506,23 @@ class CardDetailScreenTests {
         runAction(title, R.string.edit)
         runAction(title, R.string.delete)
         runAction(KNEE.record.title, R.string.mark_active)
+        runAction(title, R.string.pray)
+        val answeredActions = rowNode(KNEE.record.title).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertFalse(answeredActions.any { it.label == compose.activity.getString(R.string.pray) })
         longPress(title)
         menuItem(R.string.edit).performClick()
         compose.waitForIdle()
+        longPress(title)
+        prayMenuItem().performClick()
+        compose.waitForIdle()
         longPress(KNEE.record.title)
+        prayMenuItem().assertIsNotEnabled()
         menuItem(R.string.mark_active).performClick()
 
         assertEquals(
             listOf(
                 "open 1", "answered 1 true", "askDeletePrayer 1", "answered 1 true", "edit 1",
-                "askDeletePrayer 1", "answered 3 false", "edit 1", "answered 3 false",
+                "askDeletePrayer 1", "answered 3 false", "pray 1", "edit 1", "pray 1", "answered 3 false",
             ),
             calls,
         )

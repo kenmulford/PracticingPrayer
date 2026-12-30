@@ -186,6 +186,7 @@ class TagPrayersScreenTests {
         onDismissDelete = { calls += "dismiss" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPray = { calls += "pray $it" },
     )
     private var state by mutableStateOf(TagPrayersUiState())
     private var searchText by mutableStateOf("")
@@ -412,12 +413,12 @@ class TagPrayersScreenTests {
     }
 
     @Test
-    fun aLongPressOffersMarkEditAndDeleteAndSoDoesAScreenReader() {
+    fun aLongPressOffersPrayMarkEditAndDeleteAndSoDoesAScreenReader() {
         show(page(ACTIVE))
         val title = ACTIVE.record.title
 
         assertEquals(
-            listOf(R.string.mark_answered, R.string.edit, R.string.delete).map(::string),
+            listOf(R.string.pray, R.string.mark_answered, R.string.edit, R.string.delete).map(::string),
             customActions(title),
         )
         compose.onNodeWithText("Sarah Mitchell", useUnmergedTree = true).assertExists()
@@ -429,8 +430,11 @@ class TagPrayersScreenTests {
         compose.waitForIdle()
         longPress(title)
         menuItem(R.string.delete).performClick()
+        compose.waitForIdle()
+        longPress(title)
+        menuItem(R.string.pray).performClick()
 
-        assertEquals(listOf("edit 1", "answered 1 true", "askDelete 1"), calls)
+        assertEquals(listOf("edit 1", "answered 1 true", "askDelete 1", "pray 1"), calls)
     }
 
     @Test

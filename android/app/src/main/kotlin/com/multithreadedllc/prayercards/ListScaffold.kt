@@ -84,10 +84,11 @@ private val FloatingButtonClearance = 32.dp
 private val FloatingButtonSpacing = 16.dp
 
 /**
- * A list screen. [topBar], [header] and [floatingActionButton] stay in place in every [state].
+ * A list screen. [topBar], [header], [floatingActionButton] and [bottomBar] stay in place in every
+ * [state].
  *
- * [list] shows for [ListContentState.Content] and scrolls behind the floating button and the
- * keyboard, so it passes its argument to its lazy list as the content padding.
+ * [list] shows for [ListContentState.Content] and scrolls behind the floating button, the bottom bar
+ * and the keyboard, so it passes its argument to its lazy list as the content padding.
  */
 @Composable
 fun ListScaffold(
@@ -96,6 +97,7 @@ fun ListScaffold(
     topBar: @Composable () -> Unit = {},
     header: @Composable ColumnScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     list: @Composable (contentPadding: PaddingValues) -> Unit,
 ) {
     var buttonHeight by remember { mutableIntStateOf(0) }
@@ -107,6 +109,7 @@ fun ListScaffold(
     Scaffold(
         modifier = modifier,
         topBar = topBar,
+        bottomBar = bottomBar,
         snackbarHost = {
             AppSnackbarHost(
                 Modifier

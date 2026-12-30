@@ -169,6 +169,7 @@ internal class PrayerTimeLauncherTests {
         val items = launcher.items(PrayerTimeScope.Prayers(listOf(first, answered, hidden, filed, second)))
 
         assertEquals(listOf(first, filed, second), items.map { it.record.id })
+        assertEquals(items, launcher.items(PrayerTimeScope.Overdue(listOf(first, answered, hidden, filed, second))))
     }
 
     @Test

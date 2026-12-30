@@ -31,6 +31,7 @@ internal class PrayerTimeLauncher(private val database: PrayerDatabase) {
             is PrayerTimeScope.Tags -> active(includesArchived = false, tagIds = scope.ids)
             is PrayerTimeScope.Cards -> activeOn(scope.ids)
             is PrayerTimeScope.Prayers -> active(includesArchived = true).items(withIds = scope.ids)
+            is PrayerTimeScope.Overdue -> active(includesArchived = true).items(withIds = scope.ids)
             is PrayerTimeScope.Collection -> activeOn(eligibleCardIds(scope.id, isSessionUnlocked))
         }
     }

@@ -20,8 +20,6 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
 import com.multithreadedllc.prayercards.prayertime.PrayerSession
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
-import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
-import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
 import com.multithreadedllc.prayercards.reminders.ReminderReconciling
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
@@ -123,11 +121,6 @@ class AppServices(
         mutableDatabaseGeneration.update { it + 1 }
     }
 
-    /** Opens Prayer Time on the prayers of [prayerTimeScope], and does nothing when it has none. Blocks. */
-    internal fun startPrayerTime(prayerTimeScope: PrayerTimeScope) {
-        showPrayerTime(PrayerTimeLauncher(checkNotNull(database)).items(prayerTimeScope))
-    }
-
     /**
      * Opens Prayer Time as [snapshot] left it, and is false when none of its prayers can be read. A prayer
      * answered since stays. Blocks.
@@ -143,8 +136,15 @@ class AppServices(
         mutablePrayerSession.value = null
     }
 
-    /** Opens Prayer Time on [items], which are already the ones that may show, and is false for none. Blocks. */
-    internal fun showPrayerTime(items: List<PrayerListItem>, restoring: PrayerSessionSnapshot? = null): Boolean {
+    /**
+     * Opens Prayer Time on [items], which are already the ones that may show, and is false for none.
+     * [keepsOrder] leaves them as given instead of by collection. Blocks.
+     */
+    internal fun showPrayerTime(
+        items: List<PrayerListItem>,
+        restoring: PrayerSessionSnapshot? = null,
+        keepsOrder: Boolean = false,
+    ): Boolean {
         val session = PrayerSession.of(
             items = items,
             // Unlocked, so that every card finds its collection. The items are already the ones that may show.
@@ -158,6 +158,7 @@ class AppServices(
             // The app's own, so that a write finishes when Prayer Time is closed.
             scope = scope,
             ioDispatcher = ioDispatcher,
+            keepsOrder = keepsOrder,
             restoring = restoring,
         ) ?: return false
         // Not over a session that is already open.

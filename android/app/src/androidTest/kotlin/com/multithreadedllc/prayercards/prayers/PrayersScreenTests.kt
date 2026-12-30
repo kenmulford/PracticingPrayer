@@ -21,6 +21,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -170,6 +172,8 @@ class PrayersScreenTests {
         onDismissDelete = { calls += "dismiss" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPrayerTime = { calls += "prayerTime" },
+        onPray = { calls += "pray $it" },
     )
     private var state by mutableStateOf(PrayersUiState())
     private var searchText by mutableStateOf("")
@@ -283,7 +287,7 @@ class PrayersScreenTests {
         assertTrue(field.bottom <= active.top + 1f)
         assertTrue(active.left < answered.left && answered.left < all.left)
         assertTrue(active.bottom <= rowNode(ACTIVE.record.title).fetchSemanticsNode().boundsInRoot.top + 1f)
-        listOf("Prayer Time", "Pray", "Share", "Show confidential cards").forEach {
+        listOf("Pray", "Share", "Show confidential cards").forEach {
             compose.onNode(hasText(it) or hasContentDescription(it)).assertDoesNotExist()
         }
     }
@@ -391,7 +395,7 @@ class PrayersScreenTests {
 
         val labels = { item: PrayerListItem -> customActions(item.record.title).map { it.label } }
         assertEquals(
-            listOf(R.string.mark_answered, R.string.edit, R.string.delete).map(::string),
+            listOf(R.string.pray, R.string.mark_answered, R.string.edit, R.string.delete).map(::string),
             labels(ACTIVE),
         )
         assertEquals(
@@ -498,18 +502,43 @@ class PrayersScreenTests {
         longPress(title)
         menuItem(R.string.delete).performClick()
         compose.waitForIdle()
+        longPress(title)
+        menuItem(R.string.pray).performClick()
+        compose.waitForIdle()
 
-        assertEquals(listOf("edit 1", "answered 1 true", "askDelete 1"), calls)
+        assertEquals(listOf("edit 1", "answered 1 true", "askDelete 1", "pray 1"), calls)
     }
 
     @Test
-    fun anAnsweredRowsMenuOffersToMarkItActive() {
+    fun anAnsweredRowsMenuOffersToMarkItActiveAndNotToPrayIt() {
         show(loaded(ANSWERED, segment = PrayerSegment.Answered))
 
         longPress(ANSWERED.record.title)
+        menuItem(R.string.pray).assertIsNotEnabled()
         menuItem(R.string.mark_active).performClick()
 
         assertEquals(listOf("answered 3 false"), calls)
+    }
+
+    @Test
+    fun prayerTimeStandsInTheBarAndIsOffWhenNoActivePrayerIsListed() {
+        show(loaded(ACTIVE))
+        val button = compose.onNodeWithContentDescription(string(R.string.prayer_time))
+
+        button.assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("prayerTime"), calls) }
+
+        listOf(
+            loaded(ANSWERED, segment = PrayerSegment.Answered),
+            loaded(),
+            loaded(searchText = "zz"),
+            PrayersUiState(),
+            PrayersUiState(rows = PrayerRows.Failed),
+        ).forEach {
+            state = it
+            compose.waitForIdle()
+            button.assertIsNotEnabled()
+        }
     }
 
     @Test

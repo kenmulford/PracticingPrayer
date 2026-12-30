@@ -171,7 +171,7 @@ class PrayerTimeSwipeTests {
             }
         }
         compose.onNode(hasText(string(R.string.home)) and isSelectable()).assertIsSelected()
-        services.startPrayerTime(PrayerTimeScope.Cards(ids.toSet()))
+        services.showPrayerTime(PrayerTimeLauncher(database).items(PrayerTimeScope.Cards(ids.toSet())))
         compose.waitUntilAtLeastOneExists(hasContentDescription(string(R.string.close_prayer_time)), TIMEOUT_MILLIS)
         awaitCard(1)
     }

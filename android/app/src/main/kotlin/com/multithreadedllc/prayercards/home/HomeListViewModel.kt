@@ -14,6 +14,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.items
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -90,6 +91,14 @@ data class HomeListUiState(
     val deleting: PrayerListItem?
         get() = (rows as? HomeListRows.Loaded)?.sections
             ?.firstNotNullOfOrNull { section -> section.items.firstOrNull { it.record.id == deletingId } }
+
+    /** What "Pray" takes, in the order listed, and null unless It's Been a While lists a prayer. */
+    internal val prayScope: PrayerTimeScope?
+        get() {
+            val loaded = (rows as? HomeListRows.Loaded)?.takeIf { it.overdue != null } ?: return null
+            val listed = PrayerTimeScope.activePrayers(loaded.sections.flatMap { it.items })
+            return (listed as? PrayerTimeScope.Prayers)?.let { PrayerTimeScope.Overdue(it.ids) }
+        }
 }
 
 /** One of the lists that Home opens. The calls into the stores block, so each runs on [dispatcher]. */
