@@ -572,7 +572,7 @@ Every text pair above measures at least 4.5 to 1.
 - Stack: Home's Today card shows two sheets under it, inset 6 and 12 dp and each 6 dp lower. Prayer Time shows one per remaining face, three at most.
 - Navigation bar 64 dp plus the gesture area. Navigation rail 80 dp wide. Floating button 56 dp, 16 dp from the edges.
 - Buttons 56 dp high in Prayer Time and for a screen's main action. Rows at least 56 dp, 64 dp with two lines.
-- Icons are Material Symbols, outlined, 24 dp, copied in as vector drawables. `folded_hands` is used only for Prayer Time and Pray.
+- Icons are Material Symbols, outlined, 24 dp, copied in as vector drawables. `folded_hands`, the praying hands, marks Prayer Time, Pray and the "I Prayed" checkbox, and nothing else.
 
 ## Pattern to mirror
 

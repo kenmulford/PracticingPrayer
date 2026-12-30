@@ -12,6 +12,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.prayertime.PrayerSession.BarControl
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -21,6 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 
 private fun prayer(id: Long, card: Long, cardTitle: String = "Card $card"): PrayerListItem {
     val item = samplePrayer(id, "Prayer $id", cardTitle)
@@ -87,12 +92,22 @@ internal class PrayerSessionTests {
     private val records = mutableListOf<List<Long>>()
     private var writeFailure: Exception? = null
     private var writes = 0
+    private val marks = mutableListOf<String>()
+    private var markFailure: Exception? = null
+    private var rebuilds = 0
+
+    private fun mark(what: String) {
+        markFailure?.let { throw it }
+        marks += what
+    }
 
     private fun session(
         items: List<PrayerListItem> = THREE_CARDS,
         cards: CardList = list(),
         keepsOrder: Boolean = false,
         restoring: PrayerSessionSnapshot? = null,
+        // Apart from the scope's, so that a mark waits as it does off the main thread.
+        io: CoroutineDispatcher = dispatcher,
     ) = PrayerSession.of(
         items = items,
         cardList = cards,
@@ -101,8 +116,11 @@ internal class PrayerSessionTests {
             writeFailure?.let { throw it }
             records += ids
         },
+        markAnswered = { mark("answered $it") },
+        markActive = { mark("active $it") },
+        reconcile = { rebuilds++ },
         scope = CoroutineScope(dispatcher),
-        ioDispatcher = dispatcher,
+        ioDispatcher = io,
         keepsOrder = keepsOrder,
         restoring = restoring,
     )
@@ -415,6 +433,7 @@ internal class PrayerSessionTests {
             showsEnd = false,
             shownCardIds = listOf(1),
             recordedIds = emptyList(),
+            checkedIds = emptyList(),
         )
 
         val restored = session(listOf(prayer(11, 1)), restoring = snapshot)!!
@@ -924,5 +943,253 @@ internal class PrayerSessionTests {
 
         assertFalse(restored.now.isAuto)
         assertFalse(restored.now.isPaused)
+    }
+
+    private fun PrayerSession.checkBoxes(vararg ids: Long) = ids.forEach { setChecked(it, checked = true) }
+
+    private fun PrayerSession.item(id: Long) = items.first { it.record.id == id }
+
+    private fun PrayerSession.toggle(id: Long) = settle { toggleAnswered(item(id)) }
+
+    @Test
+    fun aFaceWithNoneCheckedRecordsEveryPrayerOnIt() {
+        val session = session(cardsOf(3))!!
+        session.checkBoxes(11)
+        session.setChecked(11, checked = false)
+
+        session.settle { next() }
+
+        assertEquals(listOf(listOf(11L, 12L, 13L)), records)
+    }
+
+    @Test
+    fun aFaceWithSomeCheckedRecordsOnlyThoseInOneWrite() {
+        val session = session(cardsOf(3))!!
+        session.checkBoxes(11, 13)
+
+        session.settle { next() }
+
+        assertEquals(listOf(listOf(11L, 13L)), records)
+        assertEquals(setOf(11L, 13L), session.now.recordedIds)
+        assertFalse(session.now.isPrayed(session.now.cards[0]))
+    }
+
+    @Test
+    fun aFaceWithAllCheckedRecordsAllOfThem() {
+        val session = session(cardsOf(3))!!
+        session.checkBoxes(11, 12, 13)
+
+        session.settle { next() }
+
+        assertEquals(listOf(listOf(11L, 12L, 13L)), records)
+    }
+
+    @Test
+    fun goingToACardRecordsOnlyTheCheckedPrayersOfTheFaceLeft() {
+        val session = session()!!
+        session.checkBoxes(12)
+
+        session.settle { goTo(2) }
+
+        assertEquals(listOf(listOf(12L)), records)
+    }
+
+    @Test
+    fun aBoxStaysCheckedAfterPreviousAndALaterChangeRemovesNothingRecorded() {
+        val session = session()!!
+        session.checkBoxes(11)
+        session.settle { next() }
+
+        session.settle { previous() }
+        assertEquals(setOf(11L), session.now.checkedIds)
+        session.setChecked(11, checked = false)
+        session.checkBoxes(12)
+        session.settle { next() }
+
+        assertEquals(listOf(listOf(11L), listOf(12L)), records)
+        assertEquals(setOf(11L, 12L), session.now.recordedIds)
+    }
+
+    @Test
+    fun aBoxStaysCheckedThroughARegroupingAndTheRuleFollowsTheFaceOnScreen() {
+        val session = session(cardsOf(4))!!
+        session.checkBoxes(12)
+
+        session.regroup(270)
+        session.settle { next() }
+        session.settle { next() }
+
+        assertEquals(setOf(12L), session.now.checkedIds)
+        assertEquals(listOf(listOf(12L), listOf(13L, 14L)), records)
+    }
+
+    @Test
+    fun aRestoredSessionKeepsItsCheckedBoxes() {
+        val first = session()!!
+        first.checkBoxes(12)
+
+        val restored = session(first.items, restoring = first.snapshot())!!
+        restored.settle { next() }
+
+        assertEquals(listOf(listOf(12L)), records)
+    }
+
+    @Test
+    fun tryAgainWritesTheSameCheckedPrayers() {
+        val session = session(cardsOf(3))!!
+        session.checkBoxes(12)
+        writeFailure = IllegalStateException("The disk is full")
+        session.settle { next() }
+        writeFailure = null
+
+        session.settle { tryAgain() }
+
+        assertEquals(listOf(listOf(12L)), records)
+    }
+
+    @Test
+    fun theRoomOfTheCheckedLineIsKeptInEveryFaceSplit() {
+        val session = session(cardsOf(2))!!
+
+        session.regroup(session.measured(270))
+        assertEquals(listOf(listOf(11L, 12L)), session.faceIds)
+        session.regroup(session.measured(270).copy(checkedLineHeight = 1))
+
+        assertEquals(listOf(listOf(11L), listOf(12L)), session.faceIds)
+    }
+
+    @Test
+    fun aPrayerIsMarkedAnsweredAndThenActiveOnTheSameFace() {
+        val session = session()!!
+        session.checkBoxes(11)
+
+        session.toggle(11)
+
+        assertEquals(setOf(11L), session.now.answeredIds)
+        assertEquals(MarkResult("Prayer 11", isAnswered = true), session.now.markResult)
+        session.onResultShown()
+        assertNull(session.now.markResult)
+
+        session.toggle(11)
+
+        assertEquals(emptySet<Long>(), session.now.answeredIds)
+        assertEquals(MarkResult("Prayer 11", isAnswered = false), session.now.markResult)
+        assertEquals(listOf("answered 11", "active 11"), marks)
+        assertEquals(2, rebuilds)
+        assertEquals(0, session.now.faceIndex)
+        assertEquals(0, session.now.moves)
+        assertEquals(setOf(11L), session.now.checkedIds)
+        assertEquals(emptyList<List<Long>>(), records)
+    }
+
+    @Test
+    fun nextStillRecordsAPrayerMarkedAnswered() {
+        val session = session()!!
+        session.toggle(11)
+
+        session.settle { next() }
+
+        assertEquals(listOf(listOf(11L, 12L)), records)
+    }
+
+    @Test
+    fun aMarkIsStillThereAfterPrevious() {
+        val session = session()!!
+        session.toggle(11)
+        session.settle { next() }
+
+        session.settle { previous() }
+
+        assertEquals(setOf(11L), session.now.answeredIds)
+    }
+
+    @Test
+    fun aPrayerThatArrivesAnsweredStartsWithItsMark() {
+        val answered = prayer(11, 1).let { it.copy(record = it.record.copy(isAnswered = true)) }
+        val session = session(listOf(answered, prayer(12, 1)))!!
+
+        assertEquals(setOf(11L), session.now.answeredIds)
+        session.toggle(11)
+
+        assertEquals(listOf("active 11"), marks)
+    }
+
+    private fun aFailedChangeKeepsTheOldState(session: PrayerSession, answered: Set<Long>) {
+        markFailure = IllegalStateException("The disk is full")
+
+        session.toggle(11)
+
+        assertEquals("The disk is full", session.now.errorMessage)
+        assertEquals(answered, session.now.answeredIds)
+        assertNull(session.now.markResult)
+        assertNull(session.now.recordingFailure)
+        assertEquals(0, rebuilds)
+        session.dismissError()
+        assertNull(session.now.errorMessage)
+        assertEquals(0, session.now.faceIndex)
+    }
+
+    @Test
+    fun aFailedMarkShowsItsMessageAndChangesNothing() {
+        aFailedChangeKeepsTheOldState(session()!!, answered = emptySet())
+    }
+
+    @Test
+    fun aFailedUnmarkShowsItsMessageAndChangesNothing() {
+        val answered = prayer(11, 1).let { it.copy(record = it.record.copy(isAnswered = true)) }
+
+        aFailedChangeKeepsTheOldState(session(listOf(answered))!!, answered = setOf(11))
+    }
+
+    @Test
+    fun theTwoFailureMessagesStayApartAndAnErrorWithNoMessageStillShows() {
+        val session = session()!!
+        writeFailure = IllegalStateException("The disk is full")
+        markFailure = IllegalStateException()
+
+        session.settle { next() }
+        session.toggle(11)
+
+        assertEquals("The disk is full", session.now.recordingFailure?.message)
+        assertEquals("", session.now.errorMessage)
+    }
+
+    @Test
+    fun aCanceledMarkIsNoFailure() {
+        val session = session()!!
+        markFailure = CancellationException()
+
+        session.toggle(11)
+
+        assertNull(session.now.errorMessage)
+        assertEquals(emptySet<Long>(), session.now.answeredIds)
+    }
+
+    @Test
+    fun twoQuickChangesRunInOrder() {
+        val session = session(io = StandardTestDispatcher(dispatcher.scheduler))!!
+
+        session.toggleAnswered(session.item(11))
+        session.toggleAnswered(session.item(11))
+        idle()
+
+        assertEquals(listOf("answered 11", "active 11"), marks)
+        assertEquals(emptySet<Long>(), session.now.answeredIds)
+        assertEquals(2, rebuilds)
+    }
+
+    @Test
+    fun theCheckboxAndTheMoreButtonAreNamedForTheirPrayer() {
+        val document = DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder()
+            .parse(File("src/main/res/values/strings.xml"))
+        val nodes = document.getElementsByTagName("string")
+        val strings = (0 until nodes.length).associate {
+            val element = nodes.item(it) as Element
+            element.getAttribute("name") to element.textContent
+        }
+
+        assertEquals("I Prayed, Peace for Eli", strings.getValue("i_prayed_for").format("Peace for Eli"))
+        assertEquals("More options, Peace for Eli", strings.getValue("more_options_for").format("Peace for Eli"))
     }
 }

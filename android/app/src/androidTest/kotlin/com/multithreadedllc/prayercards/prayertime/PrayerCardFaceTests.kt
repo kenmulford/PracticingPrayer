@@ -65,6 +65,9 @@ class PrayerCardFaceTests {
                 items = (1L..prayers).map { samplePrayer(it, title(it), CARD) },
                 cardList = CardList(emptyList(), 0),
                 recordPrayed = { records += it },
+                markAnswered = {},
+                markActive = {},
+                reconcile = {},
                 scope = scope,
                 // So that a move is done when the call that asks for it returns.
                 ioDispatcher = Dispatchers.Main.immediate,

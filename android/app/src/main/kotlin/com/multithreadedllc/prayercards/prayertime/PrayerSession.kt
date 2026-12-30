@@ -10,6 +10,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** One of a session's cards, with its prayers in session order. */
 internal data class SessionCard(
@@ -30,6 +34,9 @@ internal data class SessionCard(
 
 /** A write that failed, and the card its move was on the way to, or null for the next face. */
 internal data class RecordingFailure(val message: String?, val card: Int?)
+
+/** A prayer marked from its menu, which the screen has yet to tell of. */
+internal data class MarkResult(val title: String, val isAnswered: Boolean)
 
 internal data class PrayerSessionState(
     val cards: List<SessionCard>,
@@ -59,6 +66,14 @@ internal data class PrayerSessionState(
     /** The seconds auto advance gives each face. */
     val interval: Int = PrayerSession.DEFAULT_INTERVAL,
     val secondsRemaining: Int = interval,
+    /** The prayers whose "I Prayed" box is checked, by id, so that a new split of the faces keeps them. */
+    val checkedIds: Set<Long> = emptySet(),
+    val answeredIds: Set<Long> = cards.flatMap { it.prayers }
+        .filter { it.record.isAnswered }
+        .mapTo(mutableSetOf()) { it.record.id },
+    /** Why a mark failed, empty for an error with no message. Apart from [recordingFailure]. */
+    val errorMessage: String? = null,
+    val markResult: MarkResult? = null,
 ) {
     /** Null on the end screen. */
     val face: PrayerSession.Face? get() = faces.getOrNull(faceIndex)
@@ -124,6 +139,7 @@ internal data class PrayerSessionSnapshot(
     val showsEnd: Boolean,
     val shownCardIds: List<Long>,
     val recordedIds: List<Long>,
+    val checkedIds: List<Long>,
     val holdsLandscape: Boolean? = null,
     val isAuto: Boolean = false,
 ) : Serializable
@@ -133,6 +149,9 @@ internal class PrayerSession private constructor(
     val items: List<PrayerListItem>,
     initial: PrayerSessionState,
     private val recordPrayed: (List<Long>) -> Unit,
+    private val markAnswered: (Long) -> Unit,
+    private val markActive: (Long) -> Unit,
+    private val reconcile: () -> Unit,
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
 ) {
@@ -165,6 +184,8 @@ internal class PrayerSession private constructor(
         /** The name with the face number beside it, which can wrap a long name. */
         val numberedNameHeights: Map<Long, Int> = emptyMap(),
         val prayerHeights: Map<Long, Int> = emptyMap(),
+        /** The line about checked prayers at the bottom of a card. */
+        val checkedLineHeight: Int = 0,
     )
 
     private val mutableState = MutableStateFlow(initial)
@@ -175,6 +196,8 @@ internal class PrayerSession private constructor(
      * is first shown. Read and written on the main thread.
      */
     var holdsLandscape: Boolean? = null
+
+    private val marks = Mutex()
 
     fun next() = leaveFace(card = null)
 
@@ -260,6 +283,46 @@ internal class PrayerSession private constructor(
         }
     }
 
+    fun setChecked(prayerId: Long, checked: Boolean) {
+        mutableState.update {
+            it.copy(checkedIds = if (checked) it.checkedIds + prayerId else it.checkedIds - prayerId)
+        }
+    }
+
+    /** Marks the prayer answered, or active when it is answered. */
+    fun toggleAnswered(item: PrayerListItem) {
+        val id = item.record.id
+        // Undispatched, so that taps wait for the lock in the order they are made.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            marks.withLock {
+                val wasAnswered = id in mutableState.value.answeredIds
+                try {
+                    withContext(ioDispatcher) { if (wasAnswered) markActive(id) else markAnswered(id) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    mutableState.update { it.copy(errorMessage = error.localizedMessage.orEmpty()) }
+                    return@withLock
+                }
+                mutableState.update {
+                    it.copy(
+                        answeredIds = if (wasAnswered) it.answeredIds - id else it.answeredIds + id,
+                        markResult = MarkResult(item.record.title, isAnswered = !wasAnswered),
+                    )
+                }
+                reconcile()
+            }
+        }
+    }
+
+    fun dismissError() {
+        mutableState.update { it.copy(errorMessage = null) }
+    }
+
+    fun onResultShown() {
+        mutableState.update { it.copy(markResult = null) }
+    }
+
     fun snapshot(): PrayerSessionSnapshot = state.value.let { state ->
         PrayerSessionSnapshot(
             prayerIds = items.map { it.record.id },
@@ -267,6 +330,7 @@ internal class PrayerSession private constructor(
             showsEnd = state.isComplete,
             shownCardIds = state.shownCardIds.toList(),
             recordedIds = state.recordedIds.toList(),
+            checkedIds = state.checkedIds.toList(),
             holdsLandscape = holdsLandscape,
             isAuto = state.isAuto,
         )
@@ -279,7 +343,9 @@ internal class PrayerSession private constructor(
         }
         val face = before.face
         if (face == null || before.isRecording) return
-        val ids = face.items.map { it.record.id }
+        val shown = face.items.map { it.record.id }
+        // With none checked, seeing the face counts for all of it.
+        val ids = shown.filter { it in before.checkedIds }.ifEmpty { shown }
         // Named by a prayer, because the cards can be split again while the write runs.
         val target = if (card == null) {
             before.faces.getOrNull(before.faceIndex + 1)?.id
@@ -355,7 +421,8 @@ internal class PrayerSession private constructor(
                 fun under(nameHeight: Int) = faceRanges(
                     prayerHeights = heights,
                     spacing = measured.spacing,
-                    available = measured.faceSize.height - nameHeight - measured.spacing,
+                    // The line's room is kept whether or not it shows, so that checking a box moves nothing.
+                    available = measured.faceSize.height - nameHeight - measured.spacing - measured.checkedLineHeight,
                     isAccessibilitySize = measured.isAccessibilitySize,
                 )
 
@@ -375,6 +442,9 @@ internal class PrayerSession private constructor(
             items: List<PrayerListItem>,
             cardList: CardList,
             recordPrayed: (List<Long>) -> Unit,
+            markAnswered: (Long) -> Unit,
+            markActive: (Long) -> Unit,
+            reconcile: () -> Unit,
             scope: CoroutineScope,
             ioDispatcher: CoroutineDispatcher,
             keepsOrder: Boolean = false,
@@ -389,8 +459,9 @@ internal class PrayerSession private constructor(
                 SessionCard(cardId, prayers.first().cardTitle, collections[cardId], prayers)
             }
             val initial = if (restoring == null) PrayerSessionState(cards) else restored(cards, restoring)
-            return PrayerSession(ordered, initial, recordPrayed, scope, ioDispatcher)
-                .also { it.holdsLandscape = restoring?.holdsLandscape }
+            return PrayerSession(
+                ordered, initial, recordPrayed, markAnswered, markActive, reconcile, scope, ioDispatcher,
+            ).also { it.holdsLandscape = restoring?.holdsLandscape }
         }
 
         // Not the list's own order within a section, which puts favorites first.
@@ -425,6 +496,7 @@ internal class PrayerSession private constructor(
                 isAuto = isAuto,
                 // Paused, because nobody may be looking when the app comes back.
                 isPaused = isAuto,
+                checkedIds = snapshot.checkedIds.toSet(),
             )
         }
     }

@@ -10,8 +10,8 @@ import androidx.compose.ui.unit.IntSize
 import com.multithreadedllc.prayercards.isLargeText
 
 /**
- * Measures every card's name, with and without its number, and every prayer as the faces draw them at
- * [cardSideMargin] from each side, and draws none. [faceHeight] is the height inside the card's border.
+ * Measures every card's name, with and without its number, every prayer and the line about checked
+ * prayers as the faces draw them at [cardSideMargin] from each side, and draws none. [faceHeight] is the height inside the card's border.
  * It takes no room, and it must be the first child of the space the card and the buttons share, whose
  * height it reports.
  */
@@ -28,10 +28,24 @@ internal fun IndexCardRuler(
         contents = listOf(
             { cards.forEach { FaceName(it.title, number = 1, count = 1) } },
             { cards.forEach { FaceName(it.title, number = it.prayers.size, count = it.prayers.size) } },
-            { cards.forEach { card -> card.prayers.forEach { FacePrayer(it) } } },
+            {
+                cards.forEach { card ->
+                    // With the answered mark, so that marking a prayer moves it to no other face.
+                    card.prayers.forEach {
+                        FacePrayer(
+                            item = it,
+                            isChecked = false,
+                            isAnswered = true,
+                            onCheckedChange = {},
+                            onToggleAnswered = {},
+                        )
+                    }
+                }
+            },
+            { CheckedLine(isShown = true) },
         ),
         modifier = modifier.clearAndSetSemantics {},
-    ) { (names, numberedNames, prayers), constraints ->
+    ) { (names, numberedNames, prayers, checkedLine), constraints ->
         val width = (constraints.maxWidth - 2 * cardSideMargin.roundToPx()).coerceAtLeast(0)
         val inner = Constraints.fixedWidth(width)
         val items = cards.flatMap { it.prayers }
@@ -46,6 +60,7 @@ internal fun IndexCardRuler(
                     cards[it].id to numberedNames[it].measure(inner).height
                 },
                 prayerHeights = items.indices.associate { items[it].record.id to prayers[it].measure(inner).height },
+                checkedLineHeight = checkedLine.single().measure(inner).height,
             ),
         )
         layout(0, 0) {}

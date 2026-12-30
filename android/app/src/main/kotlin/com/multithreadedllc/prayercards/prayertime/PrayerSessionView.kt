@@ -1,5 +1,7 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,7 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +59,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -80,13 +84,17 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -114,6 +122,10 @@ internal data class PrayerSessionActions(
     val onInterval: (seconds: Int) -> Unit = {},
     val onPause: () -> Unit = {},
     val onResume: () -> Unit = {},
+    val onCheckedChange: (prayerId: Long, checked: Boolean) -> Unit = { _, _ -> },
+    val onToggleAnswered: (PrayerListItem) -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val onResultShown: () -> Unit = {},
 )
 
 /** Calls [reload] when Prayer Time closes, because its dialog leaves the page under it resumed. */
@@ -164,6 +176,10 @@ internal fun PrayerSessionView(
             },
             onPause = session::pause,
             onResume = session::resume,
+            onCheckedChange = session::setChecked,
+            onToggleAnswered = session::toggleAnswered,
+            onDismissError = session::dismissError,
+            onResultShown = session::onResultShown,
         )
     }
     PrayerSessionContent(state, actions, modifier, countDown = session::countDown)
@@ -187,19 +203,27 @@ internal fun PrayerSessionContent(
     var buttonsHeight by remember { mutableIntStateOf(0) }
     val border = with(LocalDensity.current) { IndexCardBorderWidth.roundToPx() }
     LaunchedEffect(actions.onRegroup, measurements) { actions.onRegroup(measurements) }
-    // Held while the sheet of cards is open, so that nothing moves or is recorded behind it.
-    val isCountingDown = state.isCountingDown && !isChoosing
+    // Held while the sheet of cards or a failed mark's dialog is open, so that nothing moves or is
+    // recorded behind it.
+    val isCountingDown = state.isCountingDown && !isChoosing && state.errorMessage == null
     LaunchedEffect(isCountingDown, state.moves, state.interval) {
         if (isCountingDown) countDown()
     }
-    Surface(
+    MarkResultEffect(state.markResult, actions.onResultShown)
+    Scaffold(
         modifier = modifier.fillMaxSize(),
-        color = PracticingPrayerTheme.colors.prayerTimeBackground,
+        // Lifted by the buttons' height, so that a message covers neither.
+        snackbarHost = {
+            val lift = with(LocalDensity.current) { (if (state.card != null) buttonsHeight else 0).toDp() }
+            AppSnackbarHost(Modifier.padding(bottom = lift))
+        },
+        containerColor = PracticingPrayerTheme.colors.prayerTimeBackground,
         contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { innerPadding ->
         BoxWithConstraints {
             val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
                 IndexCardRuler(state.cards, faceHeight, CardSideMargin, onMeasured = { measurements = it })
                 SessionTopRow(state, actions, onChoose = { isChoosing = true })
                 val isTight = isShort && isLargeText()
@@ -234,6 +258,37 @@ internal fun PrayerSessionContent(
         )
     }
     state.recordingFailure?.let { RecordingFailureDialog(it.message, actions) }
+    state.errorMessage?.let {
+        CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_mark_answered),
+            message = it.ifEmpty { null },
+            onDismiss = actions.onDismissError,
+        )
+    }
+}
+
+/** Tells of a mark once, with a success haptic for an answered prayer. */
+@Composable
+private fun MarkResultEffect(result: MarkResult?, onShown: () -> Unit) {
+    val snackbar = LocalAppSnackbar.current
+    val resources = LocalResources.current
+    val view = LocalView.current
+    LaunchedEffect(result) {
+        if (result == null) return@LaunchedEffect
+        if (result.isAnswered) {
+            // The view's own, which needs no vibrate permission. CONFIRM is new in API 30.
+            view.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 30) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.VIRTUAL_KEY
+                },
+            )
+        }
+        val message = if (result.isAnswered) R.string.name_marked_answered else R.string.name_marked_active
+        snackbar.show(resources.getString(message, result.title))
+        onShown()
+    }
 }
 
 /**
@@ -306,6 +361,10 @@ private fun SessionFaces(
                                 number = face.number,
                                 count = face.count,
                                 scrollsName = scrollsName(face),
+                                checkedIds = state.checkedIds,
+                                answeredIds = state.answeredIds,
+                                onCheckedChange = actions.onCheckedChange,
+                                onToggleAnswered = actions.onToggleAnswered,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .cardMove(move, isLeft = face == left, exit)
@@ -634,6 +693,11 @@ private fun AutoAdvancePreview() = SessionPreview(sampleSessionState(faceIndex =
 @FormFactorPreviews
 @Composable
 private fun SessionEndPreview() = SessionPreview(sampleSessionState(faceIndex = 3))
+
+@FormFactorPreviews
+@Composable
+private fun CheckedSessionPreview() =
+    SessionPreview(sampleSessionState().copy(checkedIds = setOf(10), answeredIds = setOf(11)))
 
 @FormFactorPreviews
 @Composable

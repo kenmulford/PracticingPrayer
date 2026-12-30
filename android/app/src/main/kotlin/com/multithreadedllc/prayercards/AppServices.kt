@@ -147,6 +147,9 @@ class AppServices(
             recordPrayed = { ids ->
                 PrayerInteractionRecorder(checkNotNull(database)).recordPrayed(ids, LocalDateTime.now())
             },
+            markAnswered = { id -> PrayerStore(checkNotNull(database)).markAnswered(id, now = LocalDateTime.now()) },
+            markActive = { id -> PrayerStore(checkNotNull(database)).markActive(id, LocalDateTime.now()) },
+            reconcile = { reconcileReminders() },
             // The app's own, so that a write finishes when Prayer Time is closed.
             scope = scope,
             ioDispatcher = ioDispatcher,
