@@ -7,19 +7,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
-import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
@@ -28,9 +22,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
@@ -60,7 +51,10 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddSaver
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddTarget
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharePayload
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharedPrayer
-import com.multithreadedllc.prayercards.prayers.prayerTestTag
+import com.multithreadedllc.prayercards.prayers.field
+import com.multithreadedllc.prayercards.prayers.scrollTo
+import com.multithreadedllc.prayercards.prayers.text
+import com.multithreadedllc.prayercards.prayers.type
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -161,22 +155,22 @@ class ConfirmImportViewTests {
         open(share(named("Family"), named("HEALING"), named("Travel")))
 
         compose.onNodeWithText(CONFIRM_IMPORT).assertIsDisplayed()
-        assertEquals(named("Family"), text(CARD_TITLE))
-        assertEquals(named("HEALING"), text(TITLE))
+        assertEquals(named("Family"), compose.text(CARD_TITLE))
+        assertEquals(named("HEALING"), compose.text(TITLE))
         choose(EXISTING_CARD)
         compose.onNodeWithContentDescription("$CARD, None").assertIsDisplayed()
         compose.onNodeWithText(SAVE).assertIsNotEnabled()
         pick(named("Sarah"))
 
         waitForSave()
-        scrollTo("wont-be-added")
+        compose.scrollTo("wont-be-added")
         compose.onNodeWithText("Already on This Card (1)").assertExists()
         compose.onNodeWithText("These won't be added.").assertExists()
         compose.onNodeWithContentDescription("Add ${named("HEALING")}").performScrollTo().performClick()
 
         compose.waitUntilAtLeastOneExists(hasText("Added ${named("HEALING")}"), TIMEOUT)
         compose.onNodeWithText("Already on This Card (1)").assertDoesNotExist()
-        assertEquals(named("HEALING"), text(TITLE, at = 0))
+        assertEquals(named("HEALING"), compose.text(TITLE, at = 0))
         compose.onNodeWithText(SAVE).assertIsEnabled().performClick()
 
         compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
@@ -202,7 +196,7 @@ class ConfirmImportViewTests {
         choose(NEW_CARD)
 
         compose.waitUntilDoesNotExist(everything, TIMEOUT)
-        assertEquals(named("Healing"), text(TITLE))
+        assertEquals(named("Healing"), compose.text(TITLE))
         compose.onNodeWithText(SAVE).assertIsEnabled()
     }
 
@@ -239,7 +233,7 @@ class ConfirmImportViewTests {
         card(named("Sarah"), prayer = named("Healing"))
         show()
         open(share(named("Family"), named("Healing"), named("Travel")))
-        type(TITLE, named("Edited"), at = 1)
+        compose.type(TITLE, named("Edited"), at = 1)
         choose(EXISTING_CARD)
         pick(named("Sarah"))
         waitForSave()
@@ -249,8 +243,8 @@ class ConfirmImportViewTests {
 
         compose.waitUntilAtLeastOneExists(hasText(ADD_TO), TIMEOUT)
         compose.onNodeWithContentDescription("$CARD, ${named("Sarah")}").assertIsDisplayed()
-        assertEquals(named("Edited"), text(TITLE, at = 1))
-        scrollTo("wont-be-added")
+        assertEquals(named("Edited"), compose.text(TITLE, at = 1))
+        compose.scrollTo("wont-be-added")
         compose.onNodeWithText("Already on This Card (1)").assertExists()
         compose.onNodeWithContentDescription("Add ${named("Healing")}").assertExists()
     }
@@ -260,13 +254,13 @@ class ConfirmImportViewTests {
         show()
         open(share(named("Many"), *Array(100) { "Shared $it" }))
         compose.onNodeWithText("Prayer 100").assertDoesNotExist()
-        type(TITLE, named("First"))
+        compose.type(TITLE, named("First"))
 
-        scrollTo(99)
+        compose.scrollTo(99)
         compose.onNodeWithText("Prayer 100").assertIsDisplayed()
-        scrollTo(0)
+        compose.scrollTo(0)
 
-        assertEquals(named("First"), text(TITLE))
+        assertEquals(named("First"), compose.text(TITLE))
     }
 
     @Test
@@ -274,7 +268,7 @@ class ConfirmImportViewTests {
         val notes = "n".repeat(10_000)
         show()
         open(SharePayload.Card(named("Large"), List(100) { SharedPrayer("Shared $it", notes) }))
-        type(TITLE, named("First"))
+        compose.type(TITLE, named("First"))
 
         var size = 0
         compose.activityRule.scenario.onActivity { activity ->
@@ -334,7 +328,7 @@ class ConfirmImportViewTests {
     }
 
     private fun choose(addTo: String) {
-        scrollTo("target")
+        compose.scrollTo("target")
         compose.onNode(hasText(addTo) and hasClickAction()).performClick()
         compose.waitForIdle()
     }
@@ -350,28 +344,6 @@ class ConfirmImportViewTests {
 
     /** Save comes on once the chosen card's prayers are matched. */
     private fun waitForSave() = compose.waitUntilAtLeastOneExists(hasText(SAVE) and isEnabled(), TIMEOUT)
-
-    private fun scrollTo(key: Any) = compose.onNode(hasScrollToKeyAction()).performScrollToKey(key)
-
-    /** The field [label] of the target, or of the prayer with the entry ID [at], which the list scrolls to. */
-    private fun field(label: String, at: Int): SemanticsNodeInteraction {
-        val field = hasSetTextAction() and hasText(label)
-        if (label == CARD_TITLE) {
-            scrollTo("target")
-            return compose.onNode(field)
-        }
-        scrollTo(at)
-        return compose.onNode(field and hasAnyAncestor(hasTestTag(prayerTestTag(at))))
-    }
-
-    /** Sets the text with no focus, so that no keyboard takes the next Back. */
-    private fun type(label: String, text: String, at: Int = 0) {
-        field(label, at).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
-        compose.waitForIdle()
-    }
-
-    private fun text(label: String, at: Int = 0): String =
-        field(label, at).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     private fun close() = compose.onNodeWithContentDescription("Close").performClick()
 
