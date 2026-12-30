@@ -950,4 +950,116 @@ class ReminderSchedulerTests {
             .map { it.name }
         assertEquals(setOf("prayerId", "fireAt"), fields.toSet())
     }
+
+    private fun Rig.postWithoutDatabase(prayerId: Long) =
+        ReminderScheduler.postWithoutDatabase(center, preferences, prayerId, noon) { messages += it }
+
+    /** A rig over no readable database, with one alarm recorded for prayer 7. */
+    private fun withRecordedAlarm(fireAt: Instant, body: Rig.() -> Unit) = withCopy(FRESH) {
+        execute("DROP TABLE PrayerRequest")
+        center.pending += ReminderRequest(7, fireAt)
+        body()
+    }
+
+    @Test
+    fun `Without a database a due alarm posts the generic text once and leaves the others`() {
+        withRecordedAlarm(noon.minusSeconds(60)) {
+            val other = ReminderRequest(8, noon.minusSeconds(60))
+            center.pending += other
+
+            postWithoutDatabase(7)
+            postWithoutDatabase(7)
+
+            assertEquals(listOf(7L to "Time to pray"), center.posted)
+            assertEquals(listOf("post 7"), center.calls)
+            assertEquals(listOf(other), center.pending)
+        }
+    }
+
+    @Test
+    fun `Without a database an alarm is due from its fire time through the 24th hour after it`() {
+        val cases = listOf(
+            noon.plusMillis(1) to false,
+            noon to true,
+            noon.minusSeconds(24 * 60 * 60) to true,
+            noon.minusSeconds(24 * 60 * 60).minusMillis(1) to false,
+        )
+        for ((fireAt, isDue) in cases) {
+            withRecordedAlarm(fireAt) {
+                postWithoutDatabase(7)
+
+                assertEquals("$fireAt", if (isDue) listOf(7L to "Time to pray") else emptyList(), center.posted)
+                assertEquals(
+                    "$fireAt",
+                    if (isDue) emptyList() else listOf(ReminderRequest(7, fireAt)),
+                    center.pending,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `Without a database a prayer with no recorded alarm gets nothing`() = withRecordedAlarm(noon) {
+        postWithoutDatabase(8)
+
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(listOf(ReminderRequest(7, noon)), center.pending)
+    }
+
+    @Test
+    fun `Without a database nothing is posted while Allow Notifications is off`() = withRecordedAlarm(noon) {
+        store.values["AllowNotifications"] = false
+
+        postWithoutDatabase(7)
+
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(listOf(ReminderRequest(7, noon)), center.pending)
+    }
+
+    @Test
+    fun `Without a database a failed post is logged by prayer ID only`() = withRecordedAlarm(noon) {
+        center.unpostableIds += 7
+
+        postWithoutDatabase(7)
+
+        assertEquals(listOf("Posting prayer 7 failed: IllegalStateException"), messages)
+        assertEquals(listOf(ReminderRequest(7, noon)), center.pending)
+    }
+
+    @Test
+    fun `A reminder posted without a database is not posted again and the next alarm is set`() = withCopy(FRESH) {
+        val id = insertPrayer()
+        setAlarm(id, date(2025, 3, 1, 9))
+
+        postWithoutDatabase(id)
+        reconcile()
+
+        assertEquals(listOf(id to "Time to pray"), center.posted)
+        assertEquals(listOf(request(id, date(2025, 3, 2, 9))), center.pending)
+    }
+
+    @Test
+    fun `Protecting a card leaves the same reminders pending`() = withCopy(FRESH) {
+        insertPrayer(hour = 13)
+        insertPrayer(hour = 14)
+        reconcile()
+        val before = center.pending.toList()
+
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1")
+        reconcile()
+
+        assertEquals(before, center.pending)
+    }
+
+    @Test
+    fun `Taking protection off brings the title back to the next reminder`() = withCopy(FRESH) {
+        val id = insertPrayer()
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1")
+        reconcile(instant(date(2025, 2, 28, 12)))
+        execute("UPDATE PrayerCard SET ProtectionMode = 0 WHERE Id = 1")
+
+        reconcile()
+
+        assertEquals(listOf(id to "Heal"), center.posted)
+    }
 }

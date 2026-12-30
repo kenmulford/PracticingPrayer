@@ -469,9 +469,31 @@ class AppServices(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            // The class only, because an exception's message can quote a prayer.
-            Log.e("AppServices", "The reminder rebuild failed: ${error.javaClass.simpleName}")
+            logRebuildFailure(error)
             throw error
+        }
+    }
+
+    // The class only, because an exception's message can quote a prayer.
+    private fun logRebuildFailure(error: Exception) {
+        Log.e("AppServices", "The reminder rebuild failed: ${error.javaClass.simpleName}")
+    }
+
+    /**
+     * The rebuild for a fired alarm. With no open database, or once the rebuild has failed, the due
+     * reminder of [prayerId] posts with no title. Null only rebuilds.
+     */
+    fun deliverReminder(prayerId: Long?): Job = scope.launch(ioDispatcher) {
+        try {
+            reconciler.deliver(hasDatabase = { database != null }) { now ->
+                if (prayerId != null) {
+                    ReminderScheduler.postWithoutDatabase(center, preferences, prayerId, now)
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logRebuildFailure(error)
         }
     }
 
@@ -485,13 +507,14 @@ class AppServices(
         }
     }
 
-    /** As [rebuildRemindersAfterBroadcast], for a fired alarm, which creates no database where none is. */
-    fun rebuildRemindersAfterAlarm(finished: () -> Unit): Job = scope.launch(ioDispatcher) {
+    /**
+     * As [rebuildRemindersAfterBroadcast], for a fired alarm, which creates no database where none is.
+     * [prayerId] is the one that the alarm carries.
+     */
+    fun rebuildRemindersAfterAlarm(prayerId: Long? = null, finished: () -> Unit): Job = scope.launch(ioDispatcher) {
         try {
-            openIfDatabaseExists()?.let {
-                it.join()
-                reconcileReminders().join()
-            }
+            openIfDatabaseExists()?.join()
+            deliverReminder(prayerId).join()
         } finally {
             finished()
         }

@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.reminders
 
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -24,6 +25,25 @@ class ReminderReconciler(private val scheduler: () -> ReminderScheduler?) {
     // due and been posted, which would fire at once and post it again.
     suspend fun reconcile() {
         lock.withLock { scheduler()?.reconcile(Instant.now()) }
+    }
+
+    /**
+     * As [reconcile], for a fired alarm. [withoutDatabase] gets the time when [hasDatabase] is false,
+     * or once the rebuild has failed, and holds the lock as the rebuild does.
+     */
+    suspend fun deliver(hasDatabase: () -> Boolean, withoutDatabase: (Instant) -> Unit) {
+        lock.withLock {
+            val now = Instant.now()
+            if (!hasDatabase()) return@withLock withoutDatabase(now)
+            try {
+                scheduler()?.reconcile(now)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                withoutDatabase(now)
+                throw error
+            }
+        }
     }
 
     /** Runs [block] once a running rebuild has ended, and starts none until [block] ends. */

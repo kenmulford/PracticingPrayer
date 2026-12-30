@@ -297,7 +297,7 @@ class LeftoverLaunchTests {
         })
         val finished = CountDownLatch(1)
 
-        services.rebuildRemindersAfterAlarm(finished::countDown)
+        services.rebuildRemindersAfterAlarm(finished = finished::countDown)
         arrived.awaitWithin()
         val launch = services.openIfNeeded()
 
@@ -323,7 +323,7 @@ class LeftoverLaunchTests {
         arrived.awaitWithin()
         val finished = CountDownLatch(1)
 
-        services.rebuildRemindersAfterAlarm(finished::countDown)
+        services.rebuildRemindersAfterAlarm(finished = finished::countDown)
 
         assertFalse("finished before the opening did", finished.await(500, TimeUnit.MILLISECONDS))
         release.countDown()
@@ -366,9 +366,9 @@ class LeftoverLaunchTests {
         val alarmStarted = services()
         val broadcastStarted = services()
 
-        runReceiver(launched::rebuildRemindersAfterAlarm)
+        runReceiver { launched.rebuildRemindersAfterAlarm(finished = it) }
         runReceiver(launched::rebuildRemindersAfterBroadcast)
-        runReceiver(alarmStarted::rebuildRemindersAfterAlarm)
+        runReceiver { alarmStarted.rebuildRemindersAfterAlarm(finished = it) }
         runReceiver(broadcastStarted::rebuildRemindersAfterBroadcast)
 
         assertEquals(0, opens.get())

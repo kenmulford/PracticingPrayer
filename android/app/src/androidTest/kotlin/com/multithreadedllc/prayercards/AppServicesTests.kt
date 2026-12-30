@@ -15,6 +15,7 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
@@ -59,6 +60,9 @@ private class FakeReminderCenter : ReminderCenter {
     @Volatile
     var removedOnMainThread: Boolean? = null
 
+    @Volatile
+    var recorded = emptyList<ReminderRequest>()
+
     override fun removeLegacyRequests() {
         calls += "removeLegacyRequests"
     }
@@ -77,7 +81,7 @@ private class FakeReminderCenter : ReminderCenter {
 
     override fun recordedRequests(): List<ReminderRequest> {
         calls += "recordedRequests"
-        return emptyList()
+        return recorded
     }
 
     override fun post(prayerId: Long, body: String) {
@@ -619,14 +623,15 @@ class AppServicesTests {
     }
 
     @Test
-    fun aFiredAlarmFinishesAndChangesNoAlarmWhenTheDatabaseDoesNotOpen() {
+    fun aFiredAlarmPostsItsDuePrayerAndChangesNoOtherAlarmWhenTheDatabaseDoesNotOpen() {
         writeUnreadableFile()
+        center.recorded = listOf(ReminderRequest(7, Instant.now()), ReminderRequest(8, Instant.now()))
         val finished = CountDownLatch(1)
 
-        services().rebuildRemindersAfterAlarm { finished.countDown() }
+        services().rebuildRemindersAfterAlarm(7) { finished.countDown() }
 
         finished.awaitWithin()
-        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(listOf("recordedRequests", "post 7"), center.calls)
         assertEquals(emptyMap<String, Any>(), store.values)
     }
 

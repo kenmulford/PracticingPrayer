@@ -10,9 +10,15 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import java.time.Instant
 
+private const val EXTRA_PRAYER_ID = "prayerId"
+
 /** The prayer's ID and nothing else, so that an old alarm cannot show a card protected later. */
 internal fun reminderAlarmIntent(context: Context, prayerId: Long): Intent =
-    Intent(context, ReminderAlarmReceiver::class.java).putExtra("prayerId", prayerId)
+    Intent(context, ReminderAlarmReceiver::class.java).putExtra(EXTRA_PRAYER_ID, prayerId)
+
+/** The prayer that an alarm's intent names, or null when it names none. */
+internal val Intent.reminderPrayerId: Long?
+    get() = if (hasExtra(EXTRA_PRAYER_ID)) getLongExtra(EXTRA_PRAYER_ID, 0) else null
 
 /** Only where Android already allows them, because the app never asks for the access. */
 private fun exactAlarmsAllowed(context: Context): Boolean =

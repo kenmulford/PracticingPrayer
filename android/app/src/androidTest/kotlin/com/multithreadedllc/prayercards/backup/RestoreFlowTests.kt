@@ -609,7 +609,7 @@ class RestoreFlowTests {
         val alarm = CountDownLatch(1)
         val broadcast = CountDownLatch(1)
 
-        services.rebuildRemindersAfterAlarm(alarm::countDown)
+        services.rebuildRemindersAfterAlarm(finished = alarm::countDown)
         services.rebuildRemindersAfterBroadcast(broadcast::countDown)
 
         assertFalse("ended before the restore", alarm.await(500, TimeUnit.MILLISECONDS))
