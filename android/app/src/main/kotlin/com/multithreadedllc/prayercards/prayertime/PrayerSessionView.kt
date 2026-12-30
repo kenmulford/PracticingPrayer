@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.prayertime
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,6 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -50,9 +54,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.samplePrayer
@@ -62,12 +69,15 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 /** The width of the close button and its margin, which the collection name keeps clear on both sides. */
 private val TitleSidePadding = 56.dp
 
+private val CardSideMargin = 16.dp
+
 /** What a person does on [PrayerSessionContent]. */
 internal data class PrayerSessionActions(
     val onClose: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onPrevious: () -> Unit = {},
     val onGoTo: (cardIndex: Int) -> Unit = {},
+    val onRegroup: (PrayerSession.FaceMeasurements) -> Unit = {},
     val onTryAgain: () -> Unit = {},
     val onContinueWithoutRecording: () -> Unit = {},
     val onDismissFailure: () -> Unit = {},
@@ -96,6 +106,7 @@ internal fun PrayerSessionView(session: PrayerSession, onClose: () -> Unit, modi
             onNext = session::next,
             onPrevious = session::previous,
             onGoTo = session::goTo,
+            onRegroup = session::regroup,
             onTryAgain = session::tryAgain,
             onContinueWithoutRecording = session::continueWithoutRecording,
             onDismissFailure = session::dismissRecordingFailure,
@@ -104,7 +115,7 @@ internal fun PrayerSessionView(session: PrayerSession, onClose: () -> Unit, modi
     PrayerSessionContent(state, actions, modifier)
 }
 
-/** The inside of Prayer Time's window: the card on screen, or the end of the session. */
+/** The inside of Prayer Time's window: the face of a card on screen, or the end of the session. */
 @Composable
 internal fun PrayerSessionContent(
     state: PrayerSessionState,
@@ -112,29 +123,48 @@ internal fun PrayerSessionContent(
     modifier: Modifier = Modifier,
 ) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
+    var measurements by remember { mutableStateOf(PrayerSession.FaceMeasurements()) }
+    // Held while the end screen shows, which has no buttons and so no card's height.
+    var faceHeight by remember { mutableIntStateOf(0) }
+    val border = with(LocalDensity.current) { IndexCardBorderWidth.roundToPx() }
+    LaunchedEffect(actions.onRegroup, measurements) { actions.onRegroup(measurements) }
     Surface(
         modifier = modifier.fillMaxSize(),
         color = PracticingPrayerTheme.colors.prayerTimeBackground,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            SessionTopRow(state, actions.onClose, onChoose = { isChoosing = true })
-            val card = state.card
-            if (card == null) {
-                SessionEnd(state.wasEveryCardShown, actions.onClose, Modifier.weight(1f).fillMaxWidth())
-            } else {
-                // A card of its own, so that each one opens at its first prayer.
-                key(card.id) {
-                    IndexCardFace(
-                        title = card.title,
-                        prayers = card.prayers,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp),
-                    )
+        BoxWithConstraints {
+            val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                IndexCardRuler(state.cards, faceHeight, CardSideMargin, onMeasured = { measurements = it })
+                SessionTopRow(state, actions.onClose, onChoose = { isChoosing = true })
+                val face = state.face
+                val card = state.card
+                if (face == null || card == null) {
+                    SessionEnd(state.wasEveryCardShown, actions.onClose, Modifier.weight(1f).fillMaxWidth())
+                } else {
+                    val names =
+                        if (face.count > 1) measurements.numberedNameHeights else measurements.nameHeights
+                    // A name that stayed in place would leave the prayers no room.
+                    val scrollsName = (isShort && isLargeText()) ||
+                        (faceHeight > 0 && (names[card.id] ?: 0) > faceHeight / 2)
+                    // A face of its own, so that each one opens at its top.
+                    key(face.id) {
+                        IndexCardFace(
+                            title = card.title,
+                            prayers = face.items,
+                            number = face.number,
+                            count = face.count,
+                            scrollsName = scrollsName,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(start = CardSideMargin, top = 4.dp, end = CardSideMargin, bottom = 12.dp)
+                                .onSizeChanged { faceHeight = it.height - border },
+                        )
+                    }
+                    MoveButtons(isFirst = state.isFirst, actions = actions)
                 }
-                MoveButtons(isFirst = state.isFirst, actions = actions)
             }
         }
     }
@@ -301,6 +331,22 @@ internal fun sampleSessionState(faceIndex: Int = 0, failure: RecordingFailure? =
     )
 }
 
+/** A card on several faces for a preview, which measures nothing and so is split here. */
+private fun sampleContinuedState(prayersPerFace: Int): PrayerSessionState {
+    val prayers = listOf(
+        "New families feeling welcome",
+        "Daniel's dad in hospice",
+        "A host home for spring",
+    ).mapIndexed { index, prayer -> samplePrayer(index + 1L, prayer, "Small Group") }
+    val faces = prayers.chunked(prayersPerFace)
+    return PrayerSessionState(
+        cards = listOf(SessionCard(id = 1, title = "Small Group", collection = null, prayers = prayers)),
+        faces = faces.mapIndexed { index, items ->
+            PrayerSession.Face(cardIndex = 0, number = index + 1, count = faces.size, items = items)
+        },
+    )
+}
+
 @Composable
 private fun SessionPreview(state: PrayerSessionState) {
     PracticingPrayerTheme { PrayerSessionContent(state, PrayerSessionActions()) }
@@ -316,9 +362,13 @@ private fun LaterCardPreview() = SessionPreview(sampleSessionState(faceIndex = 1
 
 @FormFactorPreviews
 @Composable
+private fun ContinuedCardPreview() = SessionPreview(sampleContinuedState(if (isLargeText()) 1 else 2))
+
+@FormFactorPreviews
+@Composable
 private fun SessionEndPreview() = SessionPreview(sampleSessionState(faceIndex = 3))
 
 @FormFactorPreviews
 @Composable
 private fun RecordingFailurePreview() =
-    SessionPreview(sampleSessionState(failure = RecordingFailure("The disk is full", target = 1)))
+    SessionPreview(sampleSessionState(failure = RecordingFailure("The disk is full", card = null)))

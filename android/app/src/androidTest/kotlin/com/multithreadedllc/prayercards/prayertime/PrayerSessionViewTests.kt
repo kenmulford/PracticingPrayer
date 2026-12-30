@@ -264,7 +264,7 @@ class PrayerSessionViewTests {
 
     @Test
     fun aFailedWriteOffersAnotherTryOrMovingOnAndBackOrATapOutsideDismisses() {
-        val failure = RecordingFailure("The disk is full", target = 1)
+        val failure = RecordingFailure("The disk is full", card = null)
         show(sampleSessionState(failure = failure))
 
         compose.onNodeWithText(string(R.string.couldnt_record_prayer)).assertIsDisplayed()
@@ -374,6 +374,26 @@ class PrayerSessionViewTests {
 
         awaitNoPrayerTime()
         awaitHeader(R.string.last_prayed_today)
+    }
+
+    @Test
+    fun aLongCardSplitsFromItsPageAndNextShowsItsSecondFace() {
+        val services = openServices()
+        val name = testName.methodName
+        val card = services.addCard("Card $name")
+        repeat(30) { services.addPrayer(card, "Pray $it $name") }
+        compose.setContent { Themed { AppShell(services) } }
+        openCardFromHome("Card $name")
+
+        pray()
+
+        val session = checkNotNull(services.prayerSession.value)
+        compose.waitUntil(TIMEOUT_MILLIS) { session.state.value.faces.size > 1 }
+        val faces = session.state.value.faces.size
+        fun position(number: Int) = hasText(compose.activity.getString(R.string.position_of_total, number, faces))
+        compose.waitUntilAtLeastOneExists(position(1), TIMEOUT_MILLIS)
+        button(R.string.next).performClick()
+        compose.waitUntilAtLeastOneExists(position(2), TIMEOUT_MILLIS)
     }
 
     @Test

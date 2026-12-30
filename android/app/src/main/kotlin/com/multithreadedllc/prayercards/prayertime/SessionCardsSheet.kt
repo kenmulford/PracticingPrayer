@@ -60,7 +60,8 @@ private fun SessionCardsContent(state: PrayerSessionState, onSelect: (Int) -> Un
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                 .semantics { heading() },
         )
-        LazyColumn(state = rememberLazyListState(initialFirstVisibleItemIndex = state.faceIndex)) {
+        val currentIndex = state.face?.cardIndex
+        LazyColumn(state = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex ?: 0)) {
             itemsIndexed(state.cards, key = { _, card -> card.id }) { index, card ->
                 Column {
                     // In the item of the run's first card, so that the list opens at a card by its place.
@@ -74,7 +75,7 @@ private fun SessionCardsContent(state: PrayerSessionState, onSelect: (Int) -> Un
                                 .semantics { heading() },
                         )
                     }
-                    val isCurrent = index == state.faceIndex
+                    val isCurrent = index == currentIndex
                     ListItem(
                         headlineContent = { Text(card.title) },
                         modifier = Modifier.selectable(selected = isCurrent, onClick = { onSelect(index) }),

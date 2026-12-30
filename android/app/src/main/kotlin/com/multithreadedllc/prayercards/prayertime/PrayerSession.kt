@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import androidx.compose.ui.unit.IntSize
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
@@ -24,43 +25,83 @@ internal data class SessionCard(
     val prayers: List<PrayerListItem>,
 )
 
-/** A write that failed, and the place among the cards that its move was on the way to. */
-internal data class RecordingFailure(val message: String?, val target: Int)
+/** A write that failed, and the card its move was on the way to, or null for the next face. */
+internal data class RecordingFailure(val message: String?, val card: Int?)
 
 internal data class PrayerSessionState(
     val cards: List<SessionCard>,
-    /** The place of the card on screen, or the number of cards on the end screen. */
+    /** The cards' prayers in order, one face to a card until every height is measured. */
+    val faces: List<PrayerSession.Face> = cards.mapIndexed { index, card ->
+        PrayerSession.Face(cardIndex = index, number = 1, count = 1, items = card.prayers)
+    },
+    /** The place of the face on screen, or the number of faces on the end screen. */
     val faceIndex: Int = 0,
-    /** Counts the moves to another card. */
+    /** Counts the moves to another face. */
     val moves: Int = 0,
-    val shownCardIds: Set<Long> = setOfNotNull(cards.getOrNull(faceIndex)?.id),
+    val shownCardIds: Set<Long> = setOfNotNull(faces.getOrNull(faceIndex)?.let { cards[it.cardIndex].id }),
     val recordedIds: Set<Long> = emptySet(),
     val isRecording: Boolean = false,
     val recordingFailure: RecordingFailure? = null,
+    /**
+     * The first prayer of the face the last move showed, or null before any move and on the end screen.
+     * Every regrouping reads this one: taken from the face on screen, a grow and then a shrink would go
+     * back to prayers already recorded.
+     */
+    val movedToId: Long? = null,
+    /** The end screen has no buttons, so the faces split there are split again after going back. */
+    val measuredAtEnd: Boolean = false,
+    val showsLastFace: Boolean = false,
 ) {
     /** Null on the end screen. */
-    val card: SessionCard? get() = cards.getOrNull(faceIndex)
+    val face: PrayerSession.Face? get() = faces.getOrNull(faceIndex)
+
+    /** Null on the end screen. */
+    val card: SessionCard? get() = face?.let { cards[it.cardIndex] }
     val cardCount: Int get() = cards.size
     val isFirst: Boolean get() = faceIndex == 0
-    val isComplete: Boolean get() = faceIndex >= cards.size
+    val isComplete: Boolean get() = faceIndex >= faces.size
     val wasEveryCardShown: Boolean get() = cards.all { it.id in shownCardIds }
 
     /** True once every prayer on the card has been recorded in this session. */
     fun isPrayed(card: SessionCard): Boolean = card.prayers.all { it.record.id in recordedIds }
 
-    fun movedTo(index: Int): PrayerSessionState = copy(
-        faceIndex = index,
-        moves = moves + 1,
-        shownCardIds = shownCardIds + listOfNotNull(cards.getOrNull(index)?.id),
-        recordingFailure = null,
-    )
+    /** The place of the face that holds the prayer, or the end for no prayer. */
+    fun faceIndexHolding(prayerId: Long?): Int =
+        if (prayerId == null) faces.size else faces.indexOfFirst { prayerId in it }
+
+    fun movedTo(index: Int): PrayerSessionState {
+        val shown = faces.getOrNull(index)
+        return copy(
+            faceIndex = index,
+            moves = moves + 1,
+            shownCardIds = shownCardIds + listOfNotNull(shown?.let { cards[it.cardIndex].id }),
+            recordingFailure = null,
+            movedToId = shown?.id,
+            measuredAtEnd = false,
+            showsLastFace = false,
+        )
+    }
+
+    /**
+     * Shows [split] in place of the faces, at the face that holds the first prayer of the face last moved
+     * to. It records nothing and is no move.
+     */
+    fun regrouped(split: List<PrayerSession.Face>): PrayerSessionState {
+        if (split == faces) return this
+        val index = when {
+            isComplete -> split.size
+            showsLastFace -> split.lastIndex
+            else -> split.indexOfFirst { face -> movedToId?.let { it in face } == true }.coerceAtLeast(0)
+        }
+        return copy(faces = split, faceIndex = index)
+    }
 }
 
 /** What a session needs to open again after the system ends the app's process. */
 internal data class PrayerSessionSnapshot(
     val prayerIds: List<Long>,
-    /** The first prayer of the card on screen, or null on the end screen. */
-    val cardPrayerId: Long?,
+    val movedToId: Long?,
+    val showsEnd: Boolean,
     val shownCardIds: List<Long>,
     val recordedIds: List<Long>,
 ) : Serializable
@@ -73,27 +114,82 @@ internal class PrayerSession private constructor(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
 ) {
+    /** One card face: the prayers of a card that fit under its name. */
+    data class Face(
+        /** The card's place among the session's cards, from 0. */
+        val cardIndex: Int,
+        /** This face's place among its card's faces, from 1. */
+        val number: Int,
+        val count: Int,
+        val items: List<PrayerListItem>,
+    ) {
+        val id: Long get() = items.first().record.id
+
+        operator fun contains(prayerId: Long): Boolean = items.any { it.record.id == prayerId }
+    }
+
+    /**
+     * What the screen measures for the face split, in pixels. Name heights include the red rule and are
+     * keyed by card id, and prayer heights are keyed by prayer id.
+     */
+    data class FaceMeasurements(
+        /** The card inside its border. */
+        val faceSize: IntSize = IntSize.Zero,
+        /** The space the card and the buttons share, which alone tells of a new height on the end screen. */
+        val spaceHeight: Int = 0,
+        val spacing: Int = 0,
+        val isAccessibilitySize: Boolean = false,
+        val nameHeights: Map<Long, Int> = emptyMap(),
+        /** The name with the face number beside it, which can wrap a long name. */
+        val numberedNameHeights: Map<Long, Int> = emptyMap(),
+        val prayerHeights: Map<Long, Int> = emptyMap(),
+    )
+
     private val mutableState = MutableStateFlow(initial)
     val state: StateFlow<PrayerSessionState> = mutableState.asStateFlow()
 
-    fun next() = leaveCard(mutableState.value.faceIndex + 1)
+    fun next() = leaveFace(card = null)
 
-    /** Goes to the card at [cardIndex], recording the card left. The current card stays as it is. */
+    /** Goes to the first face of the card at [cardIndex], recording the face left. The current card stays as it is. */
     fun goTo(cardIndex: Int) {
-        if (cardIndex != mutableState.value.faceIndex) leaveCard(cardIndex)
+        val face = mutableState.value.face ?: return
+        if (cardIndex != face.cardIndex) leaveFace(cardIndex)
     }
 
     fun previous() {
-        mutableState.update { if (it.isRecording || it.isFirst) it else it.movedTo(it.faceIndex - 1) }
+        mutableState.update {
+            if (it.isRecording || it.isFirst) {
+                it
+            } else {
+                it.movedTo(it.faceIndex - 1).copy(showsLastFace = it.isComplete && it.measuredAtEnd)
+            }
+        }
     }
 
+    /** Splits the cards into faces again. Until the card's space and every height are in, it changes none. */
+    fun regroup(measurements: FaceMeasurements) {
+        mutableState.update { state ->
+            val seen = if (state.isComplete) state.copy(measuredAtEnd = true) else state
+            split(state.cards, measurements)?.let(seen::regrouped) ?: seen
+        }
+    }
+
+    /** The failed move again, from the face then on screen. */
     fun tryAgain() {
-        mutableState.value.recordingFailure?.let { leaveCard(it.target) }
+        val failure = mutableState.value.recordingFailure ?: return
+        if (failure.card == null) next() else goTo(failure.card)
     }
 
     /** Makes the failed move without a write, so a write that keeps failing strands nobody. */
     fun continueWithoutRecording() {
-        mutableState.update { state -> state.recordingFailure?.let { state.movedTo(it.target) } ?: state }
+        mutableState.update { state ->
+            val failure = state.recordingFailure
+            if (failure == null || state.face == null) return@update state
+            val card = failure.card
+            state.movedTo(
+                if (card == null) state.faceIndex + 1 else state.faces.indexOfFirst { it.cardIndex == card },
+            )
+        }
     }
 
     fun dismissRecordingFailure() {
@@ -103,37 +199,91 @@ internal class PrayerSession private constructor(
     fun snapshot(): PrayerSessionSnapshot = state.value.let { state ->
         PrayerSessionSnapshot(
             prayerIds = items.map { it.record.id },
-            cardPrayerId = state.card?.prayers?.first()?.record?.id,
+            movedToId = state.movedToId,
+            showsEnd = state.isComplete,
             shownCardIds = state.shownCardIds.toList(),
             recordedIds = state.recordedIds.toList(),
         )
     }
 
-    // One write at a time, so that a second tap neither records the card again nor moves past the next.
-    private fun leaveCard(target: Int) {
+    // One write at a time, so that a second tap neither records the face again nor moves past the next.
+    private fun leaveFace(card: Int?) {
         val before = mutableState.getAndUpdate {
-            if (it.card == null) it else it.copy(isRecording = true, recordingFailure = null)
+            if (it.face == null) it else it.copy(isRecording = true, recordingFailure = null)
         }
-        val card = before.card
-        if (card == null || before.isRecording) return
-        val ids = card.prayers.map { it.record.id }
+        val face = before.face
+        if (face == null || before.isRecording) return
+        val ids = face.items.map { it.record.id }
+        // Named by a prayer, because the cards can be split again while the write runs.
+        val target = if (card == null) {
+            before.faces.getOrNull(before.faceIndex + 1)?.id
+        } else {
+            before.faces.first { it.cardIndex == card }.id
+        }
         scope.launch(ioDispatcher) {
             try {
                 recordPrayed(ids)
                 mutableState.update {
-                    it.movedTo(target).copy(recordedIds = it.recordedIds + ids, isRecording = false)
+                    it.movedTo(it.faceIndexHolding(target))
+                        .copy(recordedIds = it.recordedIds + ids, isRecording = false)
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 mutableState.update {
-                    it.copy(isRecording = false, recordingFailure = RecordingFailure(error.localizedMessage, target))
+                    it.copy(isRecording = false, recordingFailure = RecordingFailure(error.localizedMessage, card))
                 }
             }
         }
     }
 
     companion object {
+        /** Fills faces with whole prayers in order. A prayer taller than a face has one to itself. */
+        fun faceRanges(
+            prayerHeights: List<Int>,
+            spacing: Int,
+            available: Int,
+            isAccessibilitySize: Boolean,
+        ): List<IntRange> {
+            if (isAccessibilitySize) return prayerHeights.indices.map { it..it }
+            val ranges = mutableListOf<IntRange>()
+            var start = 0
+            var used = 0
+            prayerHeights.forEachIndexed { index, height ->
+                if (index > start && used + spacing + height > available) {
+                    ranges += start until index
+                    start = index
+                    used = height
+                } else {
+                    used += if (index > start) spacing + height else height
+                }
+            }
+            if (start < prayerHeights.size) ranges += start until prayerHeights.size
+            return ranges
+        }
+
+        /** Null until the card's space and every height are measured. */
+        private fun split(cards: List<SessionCard>, measured: FaceMeasurements): List<Face>? {
+            if (measured.faceSize.height <= 0) return null
+            return cards.flatMapIndexed { cardIndex, card ->
+                val heights = card.prayers.map { measured.prayerHeights[it.record.id] ?: return null }
+                val name = measured.nameHeights[card.id] ?: return null
+                val numberedName = measured.numberedNameHeights[card.id] ?: return null
+
+                fun under(nameHeight: Int) = faceRanges(
+                    prayerHeights = heights,
+                    spacing = measured.spacing,
+                    available = measured.faceSize.height - nameHeight - measured.spacing,
+                    isAccessibilitySize = measured.isAccessibilitySize,
+                )
+
+                val ranges = under(name).let { if (it.size > 1) under(numberedName) else it }
+                ranges.mapIndexed { index, range ->
+                    Face(cardIndex, number = index + 1, count = ranges.size, items = card.prayers.slice(range))
+                }
+            }
+        }
+
         /**
          * Null when [items] is empty. The cards run by collection in the order of [cardList] and then by
          * name, or in the order of [items] with [keepsOrder]. [restoring] opens a session as it was left,
@@ -177,16 +327,16 @@ internal class PrayerSession private constructor(
         }
 
         private fun restored(cards: List<SessionCard>, snapshot: PrayerSessionSnapshot): PrayerSessionState {
-            val saved = snapshot.cardPrayerId
-            val faceIndex = if (saved == null) {
-                cards.size
+            val initial = PrayerSessionState(cards, movedToId = snapshot.movedToId)
+            val faceIndex = if (snapshot.showsEnd) {
+                initial.faces.size
             } else {
-                cards.indexOfFirst { card -> card.prayers.any { it.record.id == saved } }.coerceAtLeast(0)
+                snapshot.movedToId?.let(initial::faceIndexHolding)?.coerceAtLeast(0) ?: 0
             }
-            return PrayerSessionState(
-                cards = cards,
+            return initial.copy(
                 faceIndex = faceIndex,
-                shownCardIds = snapshot.shownCardIds.toSet() + setOfNotNull(cards.getOrNull(faceIndex)?.id),
+                shownCardIds = snapshot.shownCardIds.toSet() +
+                    setOfNotNull(initial.faces.getOrNull(faceIndex)?.let { cards[it.cardIndex].id }),
                 recordedIds = snapshot.recordedIds.toSet(),
             )
         }

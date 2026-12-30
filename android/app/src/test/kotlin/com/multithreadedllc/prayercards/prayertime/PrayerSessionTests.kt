@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import androidx.compose.ui.unit.IntSize
 import com.multithreadedllc.prayercards.collections.collection
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -53,6 +54,26 @@ private fun section(box: CardBoxRecord?, vararg cardIds: Long) = CardSection(
 )
 
 private fun list(vararg sections: CardSection) = CardList(sections.toList(), sections.sumOf { it.cards.size })
+
+/** A card for each count of prayers, numbered from 1, each prayer with the card's number as its tens. */
+private fun cardsOf(vararg counts: Int): List<PrayerListItem> = counts.flatMapIndexed { card, count ->
+    (1..count).map { prayer((card + 1) * 10L + it, card + 1L) }
+}
+
+/** Heights as the screen reports them: with the defaults, a face under its name has `faceHeight - 60`. */
+private fun PrayerSession.measured(faceHeight: Int, numberedName: Int = 50) = PrayerSession.FaceMeasurements(
+    faceSize = IntSize(440, faceHeight),
+    spacing = 10,
+    nameHeights = items.associate { it.record.prayerCardId to 50 },
+    numberedNameHeights = items.associate { it.record.prayerCardId to numberedName },
+    prayerHeights = items.associate { it.record.id to 100 },
+)
+
+private fun PrayerSession.regroup(faceHeight: Int) = regroup(measured(faceHeight))
+
+private val PrayerSession.faceIds get() = state.value.faces.map { face -> face.items.map { it.record.id } }
+
+private val PrayerSession.idsOnScreen get() = state.value.face?.items?.map { it.record.id }
 
 /** Card 1 has two prayers and cards 2 and 3 have one each, all in Loose Cards. */
 private val THREE_CARDS = listOf(prayer(11, 1), prayer(12, 1), prayer(21, 2), prayer(31, 3))
@@ -261,7 +282,7 @@ internal class PrayerSessionTests {
 
         session.settle { next() }
 
-        assertEquals(RecordingFailure("The disk is full", target = 1), session.now.recordingFailure)
+        assertEquals(RecordingFailure("The disk is full", card = null), session.now.recordingFailure)
         assertEquals(0, session.now.faceIndex)
         assertEquals(0, session.now.moves)
         assertFalse(session.now.isPrayed(session.now.cards[0]))
@@ -357,7 +378,8 @@ internal class PrayerSessionTests {
     fun aRestoredSessionWhoseCardIsGoneShowsTheFirstCard() {
         val snapshot = PrayerSessionSnapshot(
             prayerIds = listOf(11, 99),
-            cardPrayerId = 99,
+            movedToId = 99,
+            showsEnd = false,
             shownCardIds = listOf(1),
             recordedIds = emptyList(),
         )
@@ -365,5 +387,270 @@ internal class PrayerSessionTests {
         val restored = session(listOf(prayer(11, 1)), restoring = snapshot)!!
 
         assertEquals(1L, restored.now.card!!.id)
+    }
+
+    @Test
+    fun aFaceHoldsAsManyWholePrayersAsItsHeightAllows() {
+        fun ranges(available: Int) =
+            PrayerSession.faceRanges(listOf(100, 100, 100), spacing = 10, available, isAccessibilitySize = false)
+
+        assertEquals(listOf(0 until 3), ranges(320))
+        assertEquals(listOf(0 until 2, 2 until 3), ranges(319))
+        assertEquals(listOf(0 until 1, 1 until 2, 2 until 3), ranges(100))
+    }
+
+    @Test
+    fun aPrayerTallerThanAFaceHasOneToItself() {
+        assertEquals(
+            listOf(0 until 1, 1 until 2, 2 until 3),
+            PrayerSession.faceRanges(listOf(50, 500, 50), spacing = 10, available = 200, isAccessibilitySize = false),
+        )
+    }
+
+    @Test
+    fun atAccessibilitySizesAFaceHoldsOnePrayer() {
+        assertEquals(
+            listOf(0 until 1, 1 until 2),
+            PrayerSession.faceRanges(listOf(10, 10), spacing = 10, available = 1000, isAccessibilitySize = true),
+        )
+    }
+
+    @Test
+    fun aCardOnSeveralFacesNumbersThemUnderANameThatHoldsTheNumber() {
+        val session = session(cardsOf(3, 2))!!
+
+        session.regroup(session.measured(270, numberedName = 80))
+
+        assertEquals(listOf(listOf(11L), listOf(12L), listOf(13L), listOf(21L, 22L)), session.faceIds)
+        assertEquals(listOf(1, 2, 3, 1), session.now.faces.map { it.number })
+        assertEquals(listOf(3, 3, 3, 1), session.now.faces.map { it.count })
+        assertEquals(listOf(0, 0, 0, 1), session.now.faces.map { it.cardIndex })
+        assertEquals(2, session.now.cardCount)
+    }
+
+    @Test
+    fun eachCardIsOneFaceUntilItsSpaceAndEveryHeightAreIn() {
+        val session = session(cardsOf(2))!!
+        val all = session.measured(170)
+
+        session.regroup(all.copy(prayerHeights = all.prayerHeights - 12L))
+        session.regroup(all.copy(nameHeights = emptyMap()))
+        session.regroup(all.copy(numberedNameHeights = emptyMap()))
+        session.regroup(0)
+
+        assertEquals(listOf(listOf(11L, 12L)), session.faceIds)
+    }
+
+    @Test
+    fun nextAndPreviousGoOneFaceAcrossCardsAndRecordOnlyTheFaceLeft() {
+        val session = session(cardsOf(2, 1))!!
+        session.regroup(170)
+
+        session.settle { next() }
+        assertEquals(listOf(12L), session.idsOnScreen)
+        session.settle { next() }
+        assertEquals(listOf(21L), session.idsOnScreen)
+        session.settle { previous() }
+
+        assertEquals(listOf(12L), session.idsOnScreen)
+        assertEquals(listOf(listOf(11L), listOf(12L)), records)
+        assertEquals(3, session.now.moves)
+    }
+
+    @Test
+    fun aRegroupingKeepsTheFirstPrayerOnScreenRecordsNothingAndIsNoMove() {
+        val session = session(cardsOf(5))!!
+        session.regroup(270)
+        session.settle { next() }
+
+        session.regroup(160)
+        assertEquals(listOf(13L), session.idsOnScreen)
+        session.regroup(600)
+
+        assertEquals(0, session.now.faceIndex)
+        assertEquals(1, session.now.moves)
+        assertEquals(listOf(listOf(11L, 12L)), records)
+    }
+
+    @Test
+    fun aGrowAndThenAShrinkComeBackToTheFaceTheLastMoveShowed() {
+        val session = session(cardsOf(6))!!
+        session.regroup(380)
+        session.settle { next() }
+
+        session.regroup(720)
+        assertEquals(1, session.now.faces.size)
+        session.regroup(380)
+
+        assertEquals(listOf(14L, 15L, 16L), session.idsOnScreen)
+    }
+
+    @Test
+    fun aRegroupingBeforeAnyMoveShowsTheFirstFace() {
+        val session = session(cardsOf(3))!!
+
+        session.regroup(160)
+        session.regroup(270)
+
+        assertEquals(0, session.now.faceIndex)
+    }
+
+    @Test
+    fun aRegroupingWhileAWriteRunsStillGoesOnToTheFirstPrayerNotRecorded() {
+        val session = session(cardsOf(3))!!
+        session.regroup(270)
+
+        session.next()
+        session.regroup(160)
+        idle()
+
+        assertEquals(listOf(listOf(11L, 12L)), records)
+        assertEquals(listOf(13L), session.idsOnScreen)
+    }
+
+    @Test
+    fun aRegroupingOnTheCompletionScreenStaysThere() {
+        val session = session(cardsOf(3))!!
+        session.settle { next() }
+
+        session.regroup(160)
+
+        assertTrue(session.now.isComplete)
+        assertEquals(3, session.now.faceIndex)
+        assertEquals(1, session.now.moves)
+        assertEquals(listOf(listOf(11L, 12L, 13L)), records)
+    }
+
+    @Test
+    fun goingBackAfterAChangeOnTheCompletionScreenShowsTheLastFaceUntilTheNextMove() {
+        val session = session(cardsOf(5))!!
+        session.settle { next() }
+        session.regroup(370)
+
+        session.settle { previous() }
+        session.regroup(270)
+        assertEquals(listOf(15L), session.idsOnScreen)
+        session.regroup(720)
+        session.regroup(160)
+        assertEquals(listOf(15L), session.idsOnScreen)
+
+        session.settle { previous() }
+        session.regroup(270)
+        assertEquals(listOf(13L, 14L), session.idsOnScreen)
+    }
+
+    @Test
+    fun aRegroupingUnderTheFailureLeavesTryAgainTheFaceThenOnScreen() {
+        val session = session(cardsOf(3))!!
+        writeFailure = IllegalStateException()
+        session.settle { next() }
+
+        session.regroup(160)
+        assertEquals(RecordingFailure(null, card = null), session.now.recordingFailure)
+        writeFailure = null
+        session.settle { tryAgain() }
+
+        assertEquals(listOf(listOf(11L)), records)
+        assertEquals(1, session.now.faceIndex)
+    }
+
+    @Test
+    fun continueWithoutRecordingGoesOnOneFace() {
+        val session = session(cardsOf(3))!!
+        session.regroup(160)
+        writeFailure = IllegalStateException()
+        session.settle { next() }
+
+        session.settle { continueWithoutRecording() }
+
+        assertEquals(listOf(12L), session.idsOnScreen)
+        assertEquals(emptyList<List<Long>>(), records)
+    }
+
+    @Test
+    fun goingToACardShowsItsFirstFaceForwardOrBack() {
+        val session = session(cardsOf(2, 2))!!
+        session.regroup(170)
+
+        session.settle { goTo(1) }
+        assertEquals(listOf(21L), session.idsOnScreen)
+        session.settle { next() }
+        session.settle { goTo(0) }
+
+        assertEquals(listOf(11L), session.idsOnScreen)
+        assertEquals(listOf(listOf(11L), listOf(21L), listOf(22L)), records)
+        session.regroup(600)
+        assertEquals(0, session.now.faceIndex)
+    }
+
+    @Test
+    fun goingToTheCurrentCardStaysOnItsFaceAndRecordsNothing() {
+        val session = session(cardsOf(2, 1))!!
+        session.regroup(170)
+        session.settle { next() }
+
+        session.settle { goTo(0) }
+
+        assertEquals(1, session.now.faceIndex)
+        assertEquals(1, session.now.moves)
+        assertEquals(listOf(listOf(11L)), records)
+    }
+
+    @Test
+    fun aCardReadsPrayedOnceEveryFaceOfItIsRecorded() {
+        val session = session(cardsOf(2, 1))!!
+        session.regroup(170)
+
+        session.settle { next() }
+        assertFalse(session.now.isPrayed(session.now.cards[0]))
+        session.settle { next() }
+
+        assertTrue(session.now.isPrayed(session.now.cards[0]))
+        assertFalse(session.now.isPrayed(session.now.cards[1]))
+    }
+
+    @Test
+    fun theCollectionNameHoldsAcrossACardsFacesAndLeavesOnCompletion() {
+        val family = collection(5, "Family")
+        val session = session(cardsOf(2, 1), list(section(family, 2)))!!
+        session.regroup(170)
+        fun name() = session.now.card?.let { it.collection?.name ?: "Loose Cards" }
+
+        assertEquals("Loose Cards", name())
+        session.settle { next() }
+        assertEquals("Loose Cards", name())
+        session.settle { next() }
+        assertEquals("Family", name())
+        session.settle { next() }
+
+        assertNull(name())
+    }
+
+    @Test
+    fun aRestoredSessionShowsTheFaceThatHoldsThePrayerLastMovedTo() {
+        val first = session(cardsOf(5))!!
+        first.regroup(270)
+        first.settle { next() }
+        first.regroup(720)
+        val snapshot = first.snapshot()
+
+        val restored = session(first.items, restoring = snapshot)!!
+        assertEquals(1, restored.now.faces.size)
+        restored.regroup(270)
+
+        assertEquals(listOf(13L, 14L), restored.idsOnScreen)
+    }
+
+    @Test
+    fun aRestoredEndStaysAndGoingBackShowsTheLastFace() {
+        val first = session(cardsOf(3))!!
+        first.settle { next() }
+        val restored = session(first.items, restoring = first.snapshot())!!
+
+        restored.regroup(0)
+        restored.settle { previous() }
+        restored.regroup(160)
+
+        assertEquals(listOf(13L), restored.idsOnScreen)
     }
 }
