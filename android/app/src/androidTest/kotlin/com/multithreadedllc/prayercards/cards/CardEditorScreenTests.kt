@@ -48,6 +48,7 @@ import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
@@ -116,21 +117,23 @@ class CardEditorScreenTests {
         get() = checkNotNull(services.database)
 
     private val app: @Composable () -> Unit = {
-        CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-            PracticingPrayerTheme {
-                AppShell(
-                    phase = AppServices.Phase.Open,
-                    databaseGeneration = 0,
-                    onTryAgain = {},
-                    entries = { current ->
-                        navigator = current
-                        entry(AppTab.Home) {
-                            ListScaffold(state = ListContentState.Empty(title = HOME)) {}
-                        }
-                        entry<HomeRoute.Card> { Text(CARD_PAGE) }
-                        cardEditorEntry(services, current)
-                    },
-                )
+        WithoutKeyboard {
+            CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                PracticingPrayerTheme {
+                    AppShell(
+                        phase = AppServices.Phase.Open,
+                        databaseGeneration = 0,
+                        onTryAgain = {},
+                        entries = { current ->
+                            navigator = current
+                            entry(AppTab.Home) {
+                                ListScaffold(state = ListContentState.Empty(title = HOME)) {}
+                            }
+                            entry<HomeRoute.Card> { Text(CARD_PAGE) }
+                            cardEditorEntry(services, current)
+                        },
+                    )
+                }
             }
         }
     }

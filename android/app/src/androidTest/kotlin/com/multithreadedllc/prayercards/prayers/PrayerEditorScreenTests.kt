@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -37,7 +36,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation3.runtime.EntryProviderScope
@@ -53,6 +51,7 @@ import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.cards.SelectionSettings
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -157,14 +156,16 @@ class PrayerEditorScreenTests {
 
     @Composable
     private fun App() {
-        PracticingPrayerTheme {
-            CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-                AppShell(
-                    phase = AppServices.Phase.Open,
-                    databaseGeneration = 0,
-                    onTryAgain = {},
-                    entries = entries,
-                )
+        WithoutKeyboard {
+            PracticingPrayerTheme {
+                CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                    AppShell(
+                        phase = AppServices.Phase.Open,
+                        databaseGeneration = 0,
+                        onTryAgain = {},
+                        entries = entries,
+                    )
+                }
             }
         }
     }
@@ -386,8 +387,7 @@ class PrayerEditorScreenTests {
         open(cardId = cardId)
         awaitCardField(named("Card"))
 
-        // The keyboard of the new prayer can still be rising, which moves the row from under a touch.
-        tagsRow().performSemanticsAction(SemanticsActions.OnClick)
+        tagsRow().performScrollTo().performClick()
         await(named("Family"))
         compose.onNodeWithText(named("Family")).performClick()
         compose.onNode(hasSetTextAction() and hasText(string(R.string.search_or_create_tags)))
@@ -452,8 +452,6 @@ class PrayerEditorScreenTests {
         field(R.string.title).assertTextContains(named("Typed"))
         answeredRow().assertIsOn()
         pressBack()
-        // The first back can only hide the keyboard.
-        if (compose.onAllNodes(hasText(string(R.string.discard_changes))).fetchSemanticsNodes().isEmpty()) pressBack()
         compose.onNodeWithText(string(R.string.discard_changes)).assertIsDisplayed()
     }
 

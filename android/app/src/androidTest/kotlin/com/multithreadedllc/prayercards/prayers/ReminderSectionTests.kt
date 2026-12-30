@@ -67,6 +67,7 @@ import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.tapOutside
@@ -366,9 +367,6 @@ class ReminderSectionTests {
         compose.onNodeWithText(string(R.string.save_and_add_another)).performScrollTo().performClick()
         refusal().assertIsDisplayed()
         pressBack()
-        // The first back can only hide the keyboard.
-        val message = hasText(string(R.string.pick_future_reminder_time))
-        if (compose.onAllNodes(message).fetchSemanticsNodes().isNotEmpty()) pressBack()
         refusal().assertDoesNotExist()
 
         save().performClick()
@@ -481,14 +479,16 @@ class ReminderSectionTests {
 
     @Composable
     private fun App() {
-        PracticingPrayerTheme {
-            CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-                AppShell(
-                    phase = AppServices.Phase.Open,
-                    databaseGeneration = 0,
-                    onTryAgain = {},
-                    entries = entries,
-                )
+        WithoutKeyboard {
+            PracticingPrayerTheme {
+                CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                    AppShell(
+                        phase = AppServices.Phase.Open,
+                        databaseGeneration = 0,
+                        onTryAgain = {},
+                        entries = entries,
+                    )
+                }
             }
         }
     }

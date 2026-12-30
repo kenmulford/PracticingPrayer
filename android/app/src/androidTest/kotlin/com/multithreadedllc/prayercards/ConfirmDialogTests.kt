@@ -49,9 +49,10 @@ internal fun ComposeContentTestRule.pressSystemBack() {
 }
 
 /**
- * Shows [content] with no on-screen keyboard, for a test that types into a search field. The field holds
- * its text by value, and a keyboard still attaching sends its older copy back over text that a test set
- * meanwhile. A person types through the keyboard, so never meets this.
+ * Shows [content] with no on-screen keyboard. A keyboard rises on the system's time, which a test does not
+ * wait for. It can cover a row after the test has scrolled to it, so that the tap hits nothing, and a
+ * search field, which holds its text by value, can have its older copy sent back over text that a test
+ * set while the keyboard attached. A person types through the keyboard and sees it, so never meets either.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
