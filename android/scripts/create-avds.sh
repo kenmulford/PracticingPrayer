@@ -21,7 +21,8 @@ fail() {
 }
 
 command -v android >/dev/null 2>&1 || fail "the 'android' command line tool is not on the PATH"
-SDK="$(android info sdk)" && [ -d "$SDK" ] || fail "'android info sdk' names no Android SDK folder"
+# The UI tests take their emulator from ANDROID_HOME, which 'android info sdk' ignores.
+SDK="${ANDROID_HOME:-$(android info sdk)}" && [ -d "$SDK" ] || fail "no Android SDK folder at '$SDK' (ANDROID_HOME, or else 'android info sdk')"
 AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
 [ -x "$AVDMANAGER" ] || fail "avdmanager is missing at $AVDMANAGER (SDK package cmdline-tools/latest)"
 [ -x "$SDK/emulator/emulator" ] || fail "the emulator is missing at $SDK/emulator/emulator (SDK package emulator)"
@@ -50,7 +51,7 @@ for device in "${missing[@]}"; do
 done
 
 if [ ! -f "$SDK/$IMAGE/package.xml" ]; then
-  android sdk install "$IMAGE" && [ -f "$SDK/$IMAGE/package.xml" ] || fail "the system image '$IMAGE' cannot be installed"
+  android --sdk="$SDK" sdk install "$IMAGE" && [ -f "$SDK/$IMAGE/package.xml" ] || fail "the system image '$IMAGE' cannot be installed"
 fi
 
 for device in "${missing[@]}"; do
