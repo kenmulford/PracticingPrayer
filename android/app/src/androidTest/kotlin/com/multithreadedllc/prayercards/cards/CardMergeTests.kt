@@ -39,6 +39,8 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -87,7 +89,7 @@ class CardMergeTests {
     val testName = TestName()
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(SelectionSettings())
+    private val preferences = AppPreferences(MemoryStore())
     private val snackbar = AppSnackbar()
     private val now = LocalDateTime.of(2026, 3, 10, 9, 0)
     private lateinit var services: AppServices
@@ -113,7 +115,8 @@ class CardMergeTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { SelectionNoReminders },
+            reminderCenter = { NoReminders },
+            isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
     }

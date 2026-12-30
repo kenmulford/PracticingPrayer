@@ -173,6 +173,7 @@ class CardEditorModel(
     private val store: CardEditorStore,
     private val savedState: SavedStateHandle,
     private val announce: (message: Int) -> Unit,
+    private val reconcileReminders: () -> Unit,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
@@ -246,6 +247,7 @@ class CardEditorModel(
                     store.update(cardId, CardDraft(typed.trimmed(), current.boxId, mode), now)
                 }
             }
+            reconcileReminders()
             announce(R.string.card_saved)
             finish(CardEditorEnd.Saved)
         }
@@ -260,6 +262,7 @@ class CardEditorModel(
             withContext(ioDispatcher) {
                 store.create(CardDraft(typed.trimmed(), current.boxId), LocalDateTime.now())
             }
+            reconcileReminders()
             announce(R.string.card_saved)
             // A title typed while the save ran belongs to the next card.
             if (title.text.toString() == typed) title.empty()
@@ -281,6 +284,7 @@ class CardEditorModel(
         if (!state.value.canChangeStored) return
         perform {
             withContext(ioDispatcher) { write(id) }
+            reconcileReminders()
             finish(end)
         }
     }

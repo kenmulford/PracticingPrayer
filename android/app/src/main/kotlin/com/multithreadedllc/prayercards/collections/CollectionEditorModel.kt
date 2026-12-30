@@ -104,6 +104,7 @@ internal class CollectionEditorModel(
     private val savedState: SavedStateHandle,
     private val calls: CollectionCalls,
     private val ioDispatcher: CoroutineDispatcher,
+    private val reconcileReminders: () -> Unit,
     private val announce: (messageId: Int) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
@@ -159,6 +160,7 @@ internal class CollectionEditorModel(
             withContext(NonCancellable) {
                 try {
                     withContext(ioDispatcher) { write(current) }
+                    reconcileReminders()
                     announce(R.string.collection_saved)
                     // `isSaving` stays on, so that nothing is written again before the editor goes.
                     mutableState.update { it.copy(isClosed = true) }

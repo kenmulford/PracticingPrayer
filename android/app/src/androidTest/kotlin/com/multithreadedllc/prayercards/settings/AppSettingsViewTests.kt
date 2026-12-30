@@ -1,14 +1,17 @@
 package com.multithreadedllc.prayercards.settings
 
+import android.Manifest
 import android.content.Context
 import android.content.res.Configuration
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -52,11 +56,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
+import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
+import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.PermissionRequests
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.util.GregorianCalendar
 import org.junit.Assert.assertEquals
@@ -117,6 +126,12 @@ class AppSettingsViewTests {
 
     private var smallestWidth by mutableStateOf(400)
 
+    /** What was stored for Allow Notifications at each call for a rebuild. */
+    private val notificationRebuilds = mutableListOf<Boolean>()
+
+    private val notifications = FakeNotificationAuthorization()
+    private val requests = PermissionRequests()
+
     private fun seed(values: Map<String, Any?>) {
         val editor = stored.edit()
         values.forEach { (key, value) ->
@@ -138,7 +153,13 @@ class AppSettingsViewTests {
         density = LocalDensity.current.density
         // The phone rule reads this, so that it is the same on every destination.
         val configuration = Configuration(LocalConfiguration.current).apply { smallestScreenWidthDp = smallestWidth }
-        CompositionLocalProvider(LocalConfiguration provides configuration) {
+        // The app's own queue outlives a test, and one an earlier test left a message in shows no other.
+        val snackbar = remember { AppSnackbar() }
+        CompositionLocalProvider(
+            LocalConfiguration provides configuration,
+            LocalActivityResultRegistryOwner provides requests,
+            LocalAppSnackbar provides snackbar,
+        ) {
             PracticingPrayerTheme {
                 AppShell(
                     phase = AppServices.Phase.Open,
@@ -147,7 +168,16 @@ class AppSettingsViewTests {
                     entries = { current ->
                         navigator = current
                         settingsEntry(current)
-                        appSettingsEntry(preferences, current)
+                        appSettingsEntry(
+                            preferences,
+                            current,
+                            notifications,
+                            rebuildReminders = { notificationRebuilds += preferences.allowNotifications },
+                            turnNotificationsOff = {
+                                preferences.allowNotifications = false
+                                notificationRebuilds += preferences.allowNotifications
+                            },
+                        )
                     },
                 )
             }
@@ -311,6 +341,110 @@ class AppSettingsViewTests {
         timeField().assertTextContains(shown(7, 30))
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertIsDisplayed()
         assertEquals(true, settings()["AllowNotifications"])
+        compose.runOnIdle { assertEquals(listOf(false, true), notificationRebuilds) }
+        compose.runOnIdle { assertEquals(emptyList<String>(), requests.launched) }
+    }
+
+    private fun refusedNote() = compose.onNodeWithText(string(R.string.notifications_turned_off))
+
+    private fun openSettings() = compose.onNode(hasText(string(R.string.open_settings)) and hasClickAction())
+
+    private fun showAskingPermission() {
+        seed(mapOf("AllowNotifications" to false))
+        notifications.current = NotificationPermissionStatus.NotDetermined
+    }
+
+    private fun answer(granted: Boolean) = compose.runOnIdle {
+        notifications.current =
+            if (granted) NotificationPermissionStatus.Authorized else NotificationPermissionStatus.Denied
+        requests.answer(granted)
+    }
+
+    @Test
+    fun whileRefusedTheNoteAndOpenSettingsTakeTheDefaultTimeNotesPlace() {
+        notifications.current = NotificationPermissionStatus.Denied
+        show()
+
+        refusedNote().assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertDoesNotExist()
+        openSettings().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+
+        toggle(R.string.allow_notifications)
+
+        refusedNote().assertIsDisplayed()
+        openSettings().assertIsDisplayed()
+    }
+
+    @Test
+    fun turningOnWhileUndecidedAsksAndAllowingStoresTrueAndRebuilds() {
+        showAskingPermission()
+        show()
+        openSettings().assertDoesNotExist()
+
+        toggle(R.string.allow_notifications)
+
+        switchRow(R.string.allow_notifications).assertIsOn()
+        compose.runOnIdle { assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), requests.launched) }
+        assertEquals(false, settings()["AllowNotifications"])
+        refusedNote().assertDoesNotExist()
+
+        answer(granted = true)
+
+        switchRow(R.string.allow_notifications).assertIsOn()
+        assertEquals(true, settings()["AllowNotifications"])
+        compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(true), notificationRebuilds) }
+    }
+
+    @Test
+    fun aRefusalTurnsTheSwitchBackOffStoresFalseAndSaysSo() {
+        showAskingPermission()
+        show()
+        toggle(R.string.allow_notifications)
+
+        answer(granted = false)
+
+        switchRow(R.string.allow_notifications).assertIsOff()
+        assertEquals(false, settings()["AllowNotifications"])
+        // The note on the page and the snackbar.
+        compose.onAllNodes(hasText(string(R.string.notifications_turned_off))).assertCountEquals(2)
+        openSettings().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(emptyList<Boolean>(), notificationRebuilds) }
+    }
+
+    @Test
+    fun theAnswerReachesAPageBuiltAgain() {
+        showAskingPermission()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, 800.dp))) { Shell() }
+        }
+        openFromHome()
+        toggle(R.string.allow_notifications)
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        assertEquals(SettingsRoute.AppSettings, shownKey())
+        switchRow(R.string.allow_notifications).assertIsOn()
+        answer(granted = true)
+        assertEquals(true, settings()["AllowNotifications"])
+        compose.runOnIdle { assertEquals(listOf(true), notificationRebuilds) }
+    }
+
+    @Test
+    fun atTheLargestTextTheRefusedNoteAndOpenSettingsShowInFull() {
+        notifications.current = NotificationPermissionStatus.Denied
+        setShell(
+            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                DeviceConfigurationOverride.FontScale(2f),
+        )
+        openFromHome()
+
+        listOf(string(R.string.notifications_turned_off), string(R.string.open_settings))
+            .forEach(::assertWrapsInFull)
+        refusedNote().performScrollTo().assertIsDisplayed()
+        openSettings().performScrollTo().assertIsDisplayed()
     }
 
     @Test

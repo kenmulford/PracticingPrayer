@@ -18,7 +18,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class PracticingPrayerApplication : Application() {
+open class PracticingPrayerApplication : Application() {
+    /** Only the instrumented tests' application holds the tour back. */
+    open val isOnboardingSuppressed = false
+
     private val scope = CoroutineScope(SupervisorJob())
 
     private val diagnosticLog by lazy { DiagnosticLog(filesDir) }
@@ -30,6 +33,7 @@ class PracticingPrayerApplication : Application() {
             preferences = AppPreferences(SharedPreferencesKeyValueStore.defaultFile(this)),
             diagnosticLog = diagnosticLog,
             reminderCenter = { prayerIds -> SystemReminderCenter(this, prayerIds) },
+            isOnboardingSuppressed = isOnboardingSuppressed,
         )
     }
 

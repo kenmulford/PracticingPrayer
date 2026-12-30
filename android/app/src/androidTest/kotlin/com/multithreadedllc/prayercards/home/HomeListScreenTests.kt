@@ -48,7 +48,9 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -60,9 +62,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.pressSystemBack
@@ -109,34 +108,6 @@ private val TITLES = mapOf(
 
 private val IS_HEADING = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
-/** In memory, so that no test writes the app's settings. */
-private class HomeListStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object NoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-}
-
 private fun flat(vararg items: PrayerListItem) =
     HomeListUiState(HomeListRows.Loaded(listOf(HomeListSection(0, null, items.toList()))))
 
@@ -167,12 +138,13 @@ class HomeListScreenTests {
         onDismissDelete = { calls += "dismiss" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPray = { calls += "pray" },
     )
     private var scopeShown by mutableStateOf(HomeListScope.Unanswered)
     private var state by mutableStateOf(HomeListUiState())
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(HomeListStore())
+    private val preferences = AppPreferences(MemoryStore())
     private var services: AppServices? = null
     private lateinit var navigator: Navigator
 
@@ -339,6 +311,8 @@ class HomeListScreenTests {
             .assertIsDisplayed()
         heading("Church").assertIsDisplayed()
         heading("Small Group").assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.pray)) and hasClickAction()).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf("pray"), calls) }
         assertTrue(top("Church") < top("Small Group"))
         rowNode("Today").assert(hasText(string(R.string.last_prayed_today)))
         rowNode("Yesterday").assert(hasText(string(R.string.last_prayed_yesterday)))

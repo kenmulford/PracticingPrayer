@@ -48,7 +48,9 @@ import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.editorEntry
@@ -62,9 +64,6 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
@@ -99,7 +98,7 @@ class CardsViewTests {
     val testName = TestName()
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(CollectionsListSettings())
+    private val preferences = AppPreferences(MemoryStore())
     private val snackbar = AppSnackbar()
     private val now = LocalDateTime.of(2026, 3, 10, 9, 0)
     private lateinit var services: AppServices
@@ -145,7 +144,7 @@ class CardsViewTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { CollectionsListNoReminders },
+            reminderCenter = { NoReminders },
         )
         runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
     }
@@ -615,30 +614,4 @@ class CardsViewTests {
         const val FAVORITE = "Favorite"
         const val TIMEOUT = 10_000L
     }
-}
-
-private class CollectionsListSettings : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-private object CollectionsListNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
 }

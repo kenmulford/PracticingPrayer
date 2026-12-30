@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,14 @@ class SystemReminderCenterTests {
 
     private fun center() = SystemReminderCenter(context, prayerIds = { emptyList() }, recordName = recordName)
 
+    private fun center(canScheduleExact: () -> Boolean) =
+        SystemReminderCenter(context, { emptyList() }, recordName, canScheduleExact)
+
+    private val alarmType = "type=RTC_WAKEUP"
+
+    private fun flags(details: String) =
+        Regex("flags=0x([0-9a-f]+)").find(details)!!.groupValues[1].toInt(16)
+
     private fun pending(prayerId: Long): PendingIntent? = PendingIntent.getBroadcast(
         context,
         prayerId.toInt(),
@@ -54,18 +63,62 @@ class SystemReminderCenterTests {
 
     @Test
     fun addSetsOneInexactAlarmThatWakesTheDeviceAndFiresWhileItIsIdle() {
-        center().add(ReminderRequest(910_001, tomorrow))
+        center { false }.add(ReminderRequest(910_001, tomorrow))
 
         val alarms = pendingAlarms(RECEIVER)
         assertEquals(listOf(tomorrow.toEpochMilli()), alarms.map { it.fireAtMillis })
         val details = alarms.single().details
-        assertTrue(details, details.contains("type=RTC_WAKEUP"))
+        assertTrue(details, details.contains(alarmType))
         // A window of 0 is an exact alarm.
         assertTrue(details, !details.contains("window=0 ") && !details.contains("exactAllowReason"))
         // FLAG_ALLOW_WHILE_IDLE, or the flag Android swaps it for on an inexact alarm.
-        val flags = Regex("flags=0x([0-9a-f]+)").find(details)!!.groupValues[1].toInt(16)
-        assertTrue(details, flags and (0x4 or 0x20) != 0)
+        assertTrue(details, flags(details) and (0x4 or 0x20) != 0)
         assertNotNull(pending(910_001))
+    }
+
+    @Test
+    fun whereExactAlarmsAreAllowedAddSetsAnExactAlarmThatFiresWhileTheDeviceIsIdle() {
+        allowExactAlarms()
+
+        // With the default check, which is the one the app runs.
+        center().add(ReminderRequest(910_007, tomorrow))
+
+        val alarms = pendingAlarms(RECEIVER)
+        assertEquals(listOf(tomorrow.toEpochMilli()), alarms.map { it.fireAtMillis })
+        val details = alarms.single().details
+        assertTrue(details, details.contains(alarmType))
+        assertTrue(details, details.contains("window=0 "))
+        // FLAG_ALLOW_WHILE_IDLE.
+        assertTrue(details, flags(details) and 0x4 != 0)
+    }
+
+    @Test
+    fun anAlarmThatAndroidRefusesLeavesNoRecord() {
+        val center = center { throw SecurityException("refused") }
+
+        assertThrows(SecurityException::class.java) { center.add(ReminderRequest(910_008, tomorrow)) }
+
+        assertEquals(emptyMap<String, Any>(), record.all)
+        assertEquals(emptyList<ReminderRequest>(), center.recordedRequests())
+    }
+
+    @Test
+    fun theRecordedRequestsAreTheAlarmsSetAndNotYetPosted() {
+        val first = ReminderRequest(910_009, tomorrow)
+        val second = ReminderRequest(910_010, tomorrow.plusSeconds(60))
+        center().add(first)
+        center().add(second)
+
+        assertEquals(setOf(first, second), center().recordedRequests().toSet())
+
+        try {
+            center().post(first.prayerId, "Time to pray")
+
+            assertEquals(listOf(second), center().recordedRequests())
+            assertEquals(listOf(second.fireAt.toEpochMilli()), fireTimes())
+        } finally {
+            context.getSystemService(NotificationManager::class.java).cancel(first.prayerId.toInt())
+        }
     }
 
     @Test
@@ -107,26 +160,6 @@ class SystemReminderCenterTests {
 
         center().add(ReminderRequest(910_005, tomorrow))
 
-        assertEquals(mapOf("910005" to true), record.all)
-    }
-
-    @Test
-    fun aFiredAlarmShowsNothing() {
-        val notifications = context.getSystemService(NotificationManager::class.java)
-        val shown = notifications.activeNotifications.size
-
-        center().add(ReminderRequest(910_006, Instant.ofEpochMilli(System.currentTimeMillis())))
-        assertEquals("the alarm was not set", 1, fireTimes().size)
-
-        // Android holds a new alarm for a few seconds before it fires one that is already due.
-        val deadline = System.currentTimeMillis() + 60_000
-        while (pendingAlarms(RECEIVER).isNotEmpty() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(1_000)
-        }
-        assertEquals(emptyList<Long>(), fireTimes())
-        // The receiver runs on the main thread of this process, so a crash in it ends the run.
-        Thread.sleep(2_000)
-        instrumentation.waitForIdleSync()
-        assertEquals(shown, notifications.activeNotifications.size)
+        assertEquals(mapOf("910005" to tomorrow.toEpochMilli()), record.all)
     }
 }

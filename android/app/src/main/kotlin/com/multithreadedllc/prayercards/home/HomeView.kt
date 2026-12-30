@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -54,7 +56,18 @@ import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.onboarding.TourTooltip
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherContent
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherModel
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScreens
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeSheet
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -85,6 +98,32 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
+    val launcher = viewModel {
+        PrayerTimeLauncherModel(
+            savedState = createSavedStateHandle(),
+            activePrayers = {
+                PrayerStore(checkNotNull(services.database)).prayers(
+                    segment = PrayerSegment.Active,
+                    isSessionUnlocked = false,
+                    includesArchived = false,
+                )
+            },
+            tagOptions = { PrayerTimeLauncher(checkNotNull(services.database)).tagOptions() },
+            collectionOptions = { PrayerTimeLauncher(checkNotNull(services.database)).collectionOptions() },
+            items = { PrayerTimeLauncher(checkNotNull(services.database)).items(it) },
+            startSession = { services.showPrayerTime(it) },
+        )
+    }
+    val sheet by launcher.sheet.collectAsStateWithLifecycle()
+    val failure by launcher.failure.collectAsStateWithLifecycle()
+    val rows by launcher.rows.collectAsStateWithLifecycle()
+    val selectedTagIds by launcher.selectedTagIds.collectAsStateWithLifecycle()
+    val selectedCollectionId by launcher.selectedCollectionId.collectAsStateWithLifecycle()
+    val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
+    // On the sheet and not on the tap, because a tap that cannot start Prayer Time leaves the tour here.
+    LaunchedEffect(sheet) {
+        if (sheet == PrayerTimeSheet.Choice) services.onboarding.advance(OnboardingStage.PrayerTime)
+    }
     val list = rememberLazyListState()
     val topBar = rememberTopAppBarState()
 
@@ -93,6 +132,7 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         model.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, model::reload)
     ScrollToTopEffect(navigator, AppTab.Home) {
         list.scrollToItem(0)
         topBar.heightOffset = 0f
@@ -108,6 +148,39 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         modifier = modifier,
         list = list,
         topBarState = topBar,
+        prayerTime = {
+            TourTooltip(
+                isShown = onboarding.activeTip == OnboardingStage.PrayerTime,
+                title = stringResource(R.string.prayer_time),
+                message = stringResource(R.string.pray_one_by_one),
+                onClose = { services.onboarding.advance(OnboardingStage.PrayerTime) },
+            ) {
+                PrayerTimeButton(onClick = launcher::openChoices)
+            }
+        },
+    )
+    // Outside the list, so that scrolling or folding never drops an open sheet or screen.
+    PrayerTimeLauncherContent(
+        sheet = sheet,
+        failure = failure,
+        onStart = launcher::start,
+        onChooseCards = launcher::chooseCards,
+        eligibleCards = {
+            PrayerTimeLauncher(checkNotNull(services.database)).eligibleCards(it, isSessionUnlocked = false)
+        },
+        onDismissSheet = launcher::dismissSheet,
+        onDismissFailure = launcher::dismissFailure,
+        rows = rows,
+        onOpen = launcher::openScreen,
+        screens = PrayerTimeScreens(
+            tags = launcher.tags,
+            collections = launcher.collections,
+            selectedTagIds = selectedTagIds,
+            selectedCollectionId = selectedCollectionId,
+            onToggleTag = launcher::toggleTag,
+            onChooseCollection = launcher::chooseCollection,
+            onRetry = launcher::load,
+        ),
     )
 }
 
@@ -259,7 +332,9 @@ private val previewNow = LocalDateTime.of(2026, 12, 26, 9, 0)
 
 @Composable
 private fun HomePreview(values: HomeValues) {
-    PracticingPrayerTheme { HomeContent(HomeUiState(previewNow, values), HomeActions()) }
+    PracticingPrayerTheme {
+        HomeContent(HomeUiState(previewNow, values), HomeActions(), prayerTime = { PrayerTimeButton(onClick = {}) })
+    }
 }
 
 @FormFactorPreviews

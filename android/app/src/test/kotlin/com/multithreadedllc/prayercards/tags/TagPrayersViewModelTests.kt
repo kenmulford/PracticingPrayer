@@ -59,6 +59,7 @@ private class FakeStores {
     var tagReadFailure: Exception? = null
     var readFailure: Exception? = null
     var writeFailure: Exception? = null
+    var rebuilds = 0
 
     /** Runs inside a read, before it returns. */
     var duringRead: (Read) -> Unit = {}
@@ -113,6 +114,7 @@ class TagPrayersViewModelTests {
         markActive = { id, now -> store.write("active $id $now") },
         delete = { id -> store.write("delete $id") },
         deleteTag = { id -> store.write("deleteTag $id") },
+        reconcileReminders = { store.rebuilds++ },
         dispatcher = io,
         now = { NOW },
     )
@@ -202,6 +204,7 @@ class TagPrayersViewModelTests {
 
         assertEquals("active 2 $NOW", store.writes.last())
         assertEquals(R.string.prayer_marked_active, model.state.value.result)
+        assertEquals(2, store.rebuilds)
     }
 
     @Test
@@ -214,6 +217,7 @@ class TagPrayersViewModelTests {
         model.confirmDelete()
         advanceUntilIdle()
         assertEquals(emptyList<String>(), store.writes)
+        assertEquals(0, store.rebuilds)
 
         model.requestDelete(2)
         store.items = listOf(prayer(1))
@@ -221,6 +225,7 @@ class TagPrayersViewModelTests {
         advanceUntilIdle()
 
         assertEquals(listOf("delete 2"), store.writes)
+        assertEquals(1, store.rebuilds)
         assertNull(model.state.value.deletingId)
         assertEquals(listOf(prayer(1)), model.items)
         assertEquals(R.string.prayer_deleted, model.state.value.result)
@@ -253,6 +258,8 @@ class TagPrayersViewModelTests {
 
         assertEquals(emptyList<Read>(), store.reads)
         assertEquals(emptyList<Boolean>(), store.tagReads)
+        // A tag holds no reminder.
+        assertEquals(0, store.rebuilds)
     }
 
     @Test
@@ -300,6 +307,7 @@ class TagPrayersViewModelTests {
         )
         assertNull(model.state.value.result)
         assertEquals(2, store.reads.size)
+        assertEquals(0, store.rebuilds)
     }
 
     @Test

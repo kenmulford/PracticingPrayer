@@ -48,6 +48,9 @@ class Navigator internal constructor(
 
     internal fun stack(destination: AppTab): List<NavKey> = stacks.getValue(destination)
 
+    /** Whether an editor is on top of the destination that shows. */
+    internal val showsEditor: Boolean get() = stacks.getValue(tab).lastOrNull() is EditorRoute
+
     /** Opens a page or an editor over the screens of the destination that shows. */
     fun open(key: NavKey) {
         // A second tap can arrive before the screen that the first one opened covers its row.

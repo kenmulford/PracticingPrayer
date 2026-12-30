@@ -84,19 +84,20 @@ import java.time.LocalDateTime
 private val PageWidth = 632.dp
 
 /** Registers the prayer's page under each destination's own key, so that its links stay in that destination. */
-internal fun EntryProviderScope<NavKey>.prayerDetailEntries(database: () -> PrayerDatabase, navigator: Navigator) {
-    entry<HomeRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, HomeRoute::Card, HomeRoute::TagPrayers)
-    }
-    entry<CardsRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, CardsRoute::Card, CardsRoute::TagPrayers)
-    }
-    entry<PrayersRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, PrayersRoute::Card, PrayersRoute::TagPrayers)
-    }
-    entry<TagsRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, TagsRoute::Card, TagsRoute::OpenedTag)
-    }
+internal fun EntryProviderScope<NavKey>.prayerDetailEntries(
+    database: () -> PrayerDatabase,
+    navigator: Navigator,
+    afterPrayerTime: @Composable (reload: () -> Unit) -> Unit = {},
+    reconcile: suspend () -> Unit,
+) {
+    @Composable
+    fun Page(prayerId: Long, key: NavKey, cardKey: (Long) -> NavKey, tagKey: (Long) -> NavKey) =
+        PrayerDetailEntry(database(), prayerId, navigator, reconcile, afterPrayerTime, key, cardKey, tagKey)
+
+    entry<HomeRoute.Prayer> { Page(it.id, it, HomeRoute::Card, HomeRoute::TagPrayers) }
+    entry<CardsRoute.Prayer> { Page(it.id, it, CardsRoute::Card, CardsRoute::TagPrayers) }
+    entry<PrayersRoute.Prayer> { Page(it.id, it, PrayersRoute::Card, PrayersRoute::TagPrayers) }
+    entry<TagsRoute.Prayer> { Page(it.id, it, TagsRoute::Card, TagsRoute::OpenedTag) }
 }
 
 @Composable
@@ -104,6 +105,8 @@ private fun PrayerDetailEntry(
     database: PrayerDatabase,
     prayerId: Long,
     navigator: Navigator,
+    reconcile: suspend () -> Unit,
+    afterPrayerTime: @Composable (reload: () -> Unit) -> Unit,
     key: NavKey,
     cardKey: (Long) -> NavKey,
     tagKey: (Long) -> NavKey,
@@ -111,6 +114,8 @@ private fun PrayerDetailEntry(
     PrayerDetailScreen(
         prayerId = prayerId,
         database = database,
+        reconcile = reconcile,
+        afterPrayerTime = afterPrayerTime,
         onNavigateUp = { navigator.goBack(key) },
         onEdit = { navigator.open(EditorRoute.PrayerEditor(prayerId, cardId = null)) },
         onOpenCard = { navigator.open(cardKey(it)) },
@@ -122,11 +127,13 @@ private fun PrayerDetailEntry(
 fun PrayerDetailScreen(
     prayerId: Long,
     database: PrayerDatabase,
+    reconcile: suspend () -> Unit,
     onNavigateUp: () -> Unit,
     onEdit: () -> Unit,
     onOpenCard: (Long) -> Unit,
     onOpenTag: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    afterPrayerTime: @Composable (reload: () -> Unit) -> Unit = {},
 ) {
     val model = viewModel {
         val prayers = PrayerStore(database)
@@ -145,6 +152,7 @@ fun PrayerDetailScreen(
             writeAnswered = { id, now -> prayers.markAnswered(id, now = now) },
             writeActive = prayers::markActive,
             writeDelete = prayers::delete,
+            reconcile = reconcile,
             savedState = createSavedStateHandle(),
         )
     }
@@ -159,6 +167,7 @@ fun PrayerDetailScreen(
         model.load()
         onPauseOrDispose {}
     }
+    afterPrayerTime(model::load)
     LaunchedEffect(model, state.result) {
         val result = state.result ?: return@LaunchedEffect
         snackbar.show(resources.getString(result.message))

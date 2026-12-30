@@ -57,7 +57,9 @@ import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.assertOnScreen
@@ -75,9 +77,6 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -159,7 +158,7 @@ class CollectionsViewTests {
     )
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(CollectionsPageSettings())
+    private val preferences = AppPreferences(MemoryStore())
     private val now = LocalDateTime.of(2026, 3, 10, 9, 0)
     private var services: AppServices? = null
     private lateinit var navigator: Navigator
@@ -447,7 +446,7 @@ class CollectionsViewTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { CollectionsPageNoReminders },
+            reminderCenter = { NoReminders },
         )
         runBlocking { withTimeout(TIMEOUT) { opened.open().join() } }
         services = opened
@@ -768,32 +767,4 @@ class CollectionsViewTests {
         const val SETTINGS = "Collections page test settings"
         const val TIMEOUT = 10_000L
     }
-}
-
-/** In memory, so that no test writes the app's settings. */
-private class CollectionsPageSettings : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object CollectionsPageNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
 }

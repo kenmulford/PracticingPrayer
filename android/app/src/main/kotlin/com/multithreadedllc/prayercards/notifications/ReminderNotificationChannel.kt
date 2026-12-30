@@ -7,7 +7,7 @@ import android.os.Build
 import com.multithreadedllc.prayercards.R
 
 // 1.7.2's channel ID. Android keys each person's sound and importance choices to it.
-private const val REMINDERS_CHANNEL_ID = "prayer_reminders"
+internal const val REMINDERS_CHANNEL_ID = "prayer_reminders"
 
 /**
  * Safe on every launch, because Android keeps the importance and sound of a channel that already

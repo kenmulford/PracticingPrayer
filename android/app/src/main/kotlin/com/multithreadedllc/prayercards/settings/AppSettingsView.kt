@@ -28,10 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -41,21 +43,44 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TimeField
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.collections.rememberAnnouncer
+import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
+import com.multithreadedllc.prayercards.notifications.openNotificationSettings
+import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
+import com.multithreadedllc.prayercards.notifications.rememberNotificationStatus
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalTime
 
 /** Registers App Settings apart from the other screens, so that a UI test can show it over its own settings. */
-internal fun EntryProviderScope<NavKey>.appSettingsEntry(preferences: AppPreferences, navigator: Navigator) {
-    entry<SettingsRoute.AppSettings> { key -> AppSettingsView(preferences, onNavigateUp = { navigator.goBack(key) }) }
+internal fun EntryProviderScope<NavKey>.appSettingsEntry(
+    preferences: AppPreferences,
+    navigator: Navigator,
+    notifications: NotificationAuthorization,
+    rebuildReminders: () -> Unit,
+    turnNotificationsOff: (clearShown: () -> Unit) -> Unit,
+) {
+    entry<SettingsRoute.AppSettings> { key ->
+        AppSettingsView(
+            preferences,
+            notifications,
+            onNavigateUp = { navigator.goBack(key) },
+            rebuildReminders = rebuildReminders,
+            turnNotificationsOff = turnNotificationsOff,
+        )
+    }
 }
 
 /** The counts that minus and plus store. 1.7.2 set no upper limit, so a stored count can exceed it. */
@@ -87,12 +112,68 @@ internal data class AppSettingsActions(
     val onReminderTime: (LocalTime) -> Unit = {},
     val onStepDays: (Int) -> Unit = {},
     val onLandscapeMode: (Boolean) -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
 )
 
+/**
+ * Turns Allow Notifications on. It is true when the system's dialog has to answer first, and then nothing
+ * is stored yet.
+ */
+internal fun notificationsTurnedOn(
+    status: NotificationPermissionStatus,
+    preferences: AppPreferences,
+    rebuild: () -> Unit,
+    announce: (Int) -> Unit,
+): Boolean {
+    if (status == NotificationPermissionStatus.NotDetermined) return true
+    val granted = status == NotificationPermissionStatus.Authorized
+    notificationsAnswered(granted, status, isOn = true, preferences, rebuild, announce)
+    return false
+}
+
+/** Android's answer to the switch, which counts only while the switch is still on. */
+internal fun notificationsAnswered(
+    granted: Boolean,
+    status: NotificationPermissionStatus,
+    isOn: Boolean,
+    preferences: AppPreferences,
+    rebuild: () -> Unit,
+    announce: (Int) -> Unit,
+) {
+    if (!isOn) return
+    preferences.allowNotifications = granted
+    if (granted) {
+        rebuild()
+    } else if (status == NotificationPermissionStatus.Denied) {
+        announce(R.string.notifications_turned_off)
+    }
+}
+
+/**
+ * [rebuildReminders] runs once Allow Notifications is stored on. [turnNotificationsOff] stores it off and
+ * calls what it is given to take down the shown notifications.
+ */
 @Composable
-internal fun AppSettingsView(preferences: AppPreferences, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AppSettingsView(
+    preferences: AppPreferences,
+    notifications: NotificationAuthorization,
+    onNavigateUp: () -> Unit,
+    rebuildReminders: () -> Unit,
+    turnNotificationsOff: (clearShown: () -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // Not saved, so that a page built again shows what is stored by then.
     var settings by remember(preferences) { mutableStateOf(preferences.appSettings()) }
+    // Saved, because the dialog's answer can reach a page built again.
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    val status = rememberNotificationStatus(notifications)
+    val announce = rememberAnnouncer()
+    val context = LocalContext.current
+    val request = rememberNotificationRequest(notifications) { granted ->
+        notificationsAnswered(granted, status.refresh(), isAsking, preferences, rebuildReminders, announce)
+        isAsking = false
+        settings = preferences.appSettings()
+    }
 
     // One key for each change, so that no tap rewrites a value that the person did not touch.
     fun store(write: AppPreferences.() -> Unit) {
@@ -101,15 +182,28 @@ internal fun AppSettingsView(preferences: AppPreferences, onNavigateUp: () -> Un
     }
 
     AppSettingsContent(
-        settings = settings,
+        settings = if (isAsking) settings.copy(allowNotifications = true) else settings,
         actions = AppSettingsActions(
             onNavigateUp = onNavigateUp,
-            onAllowNotifications = { isOn -> store { allowNotifications = isOn } },
+            onAllowNotifications = { isOn ->
+                if (!isOn) {
+                    isAsking = false
+                    // The application's, because the removal can outlive the activity.
+                    val app = context.applicationContext
+                    turnNotificationsOff { NotificationManagerCompat.from(app).cancelAll() }
+                } else if (notificationsTurnedOn(status.refresh(), preferences, rebuildReminders, announce)) {
+                    isAsking = true
+                    request()
+                }
+                settings = preferences.appSettings()
+            },
             onReminderTime = { time -> store { defaultReminderTime = time } },
             onStepDays = { step -> store { overdueDayThreshold = steppedDays(overdueDayThreshold, step) } },
             onLandscapeMode = { isOn -> store { prayerTimeLandscape = isOn } },
+            onOpenSettings = { openNotificationSettings(context) },
         ),
         showPrayerTime = isPhoneSized(),
+        isRefused = !isAsking && status.current == NotificationPermissionStatus.Denied,
         modifier = modifier,
     )
 }
@@ -125,9 +219,11 @@ internal fun AppSettingsContent(
     actions: AppSettingsActions,
     showPrayerTime: Boolean,
     modifier: Modifier = Modifier,
+    isRefused: Boolean = false,
 ) {
     Scaffold(
         modifier = modifier,
+        snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_settings)) },
@@ -159,6 +255,13 @@ internal fun AppSettingsContent(
                     onTimeChange = actions.onReminderTime,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
+            }
+            if (isRefused) {
+                NotificationsRefusedNote(
+                    onOpenSettings = actions.onOpenSettings,
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
+                )
+            } else if (settings.allowNotifications) {
                 Note(R.string.default_reminder_time_note)
             }
             GroupHeading(R.string.been_a_while)
@@ -253,15 +356,21 @@ private fun StepButton(
 }
 
 @Composable
-private fun AppSettingsPreview(allowNotifications: Boolean, overdueDays: Int) {
+private fun AppSettingsPreview(allowNotifications: Boolean, overdueDays: Int, isRefused: Boolean = false) {
     PracticingPrayerTheme {
         AppSettingsContent(
             settings = AppSettings(allowNotifications, LocalTime.of(9, 0), overdueDays, landscapeMode = true),
             actions = AppSettingsActions(),
             showPrayerTime = isPhoneSized(),
+            isRefused = isRefused,
         )
     }
 }
+
+@FormFactorPreviews
+@Composable
+private fun AppSettingsRefusedPreview() =
+    AppSettingsPreview(allowNotifications = false, overdueDays = 30, isRefused = true)
 
 @FormFactorPreviews
 @Composable

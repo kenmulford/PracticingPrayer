@@ -38,6 +38,13 @@ private const val MIGRATED = "NativeRemindersMigrated"
 
 private val noon = instant(date(2025, 3, 1, 12))
 
+/** An unknown frequency, a missing title and an invalid date, each with the class of its decoding error. */
+private val damages = listOf(
+    "PrayerFrequency = 9" to "UnknownEnumValue",
+    "Title = NULL" to "InvalidValue",
+    "CreatedAt = 'Heal'" to "InvalidDate",
+)
+
 private fun request(prayerId: Long, fireAt: LocalDateTime) = ReminderRequest(prayerId, instant(fireAt))
 
 private class Rig(val file: File, val database: PrayerDatabase) {
@@ -352,23 +359,78 @@ class ReminderSchedulerTests {
     }
 
     @Test
-    fun aFailedDatabaseReadThrowsBeforeAnyNativeRequestChanges() {
-        val damage = listOf(
-            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
-            "ALTER TABLE PrayerCard RENAME COLUMN BoxId TO Renamed",
-        )
-        for (sql in damage) {
+    fun aDamagedPrayerIsSkippedAndEveryOtherPrayerIsScheduledAndTagged() {
+        for ((damage, error) in damages) {
+            withCopy(FRESH) {
+                val first = insertPrayer(hour = 8)
+                val damaged = insertPrayer(hour = 9)
+                val last = insertPrayer(hour = 10)
+                execute("UPDATE PrayerRequest SET Details = 'Heal my sister', $damage WHERE Id = $damaged")
+                val row = prayerRow(damaged)
+                tagLink(tagId = 1, prayerId = damaged)
+
+                reconcile()
+
+                assertEquals(
+                    damage,
+                    listOf(request(first, date(2025, 3, 2, 8)), request(last, date(2025, 3, 2, 10))),
+                    center.pending,
+                )
+                assertEquals(damage, listOf(first, last), tagged(1))
+                assertEquals(damage, row, prayerRow(damaged))
+                assertEquals(damage, listOf("Reading prayer $damaged failed: $error"), messages)
+
+                messages.clear()
+                assertEquals(damage, center.pending, pendingRequests())
+                assertEquals(damage, listOf("Reading prayer $damaged failed: $error"), messages)
+            }
+        }
+    }
+
+    @Test
+    fun withOnlyDamagedPrayersEachIsSkippedAndNoAlarmIsLeftPending() = withCopy(FRESH) {
+        val ids = damages.map { (damage, _) ->
+            insertPrayer().also { execute("UPDATE PrayerRequest SET $damage WHERE Id = $it") }
+        }
+        center.pending += ReminderRequest(99, noon)
+        tagLink(tagId = 1, prayerId = ids.first())
+
+        reconcile()
+
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(emptyList<Long>(), tagged(1))
+        assertEquals(ids.zip(damages) { id, (_, error) -> "Reading prayer $id failed: $error" }, messages)
+        assertEquals(emptyList<ReminderRequest>(), pendingRequests())
+    }
+
+    @Test
+    fun aFailedDatabaseReadThrowsBeforeAnyNativeRequestChanges() = withCopy(LONG_UPGRADED) {
+        store.values[MIGRATED] = true
+        store.values["ArchivedFolderId"] = 2
+        center.pending += ReminderRequest(99, noon)
+        execute("ALTER TABLE PrayerCard RENAME COLUMN BoxId TO Renamed")
+        assertThrows(RuntimeException::class.java) { reconcile() }
+        assertThrows(RuntimeException::class.java) { pendingRequests() }
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(listOf(ReminderRequest(99, noon)), center.pending)
+    }
+
+    // A missing column reads as a decoding error on every row, so skipping those rows would remove every alarm.
+    @Test
+    fun aMissingPrayerColumnThrowsBeforeAnyNativeRequestChanges() {
+        var columns = emptyList<String>()
+        withCopy(LONG_UPGRADED) {
+            columns = rows("SELECT name FROM pragma_table_info('PrayerRequest')").map { it.single()!! }
+        }
+        // NotifyDate may be absent, which `aDatabaseWithoutNotifyDateStillPlansItsReminders` covers.
+        for (column in columns - "NotifyDate") {
             withCopy(LONG_UPGRADED) {
-                store.values[MIGRATED] = true
-                store.values["ArchivedFolderId"] = 2
                 center.pending += ReminderRequest(99, noon)
-                execute(sql)
-                val expected =
-                    if ("PrayerFrequency" in sql) RecordDecodingError::class.java else RuntimeException::class.java
-                assertThrows(sql, expected) { reconcile() }
-                assertThrows(sql, expected) { pendingRequests() }
-                assertEquals(sql, emptyList<String>(), center.calls)
-                assertEquals(sql, listOf(ReminderRequest(99, noon)), center.pending)
+                execute("ALTER TABLE PrayerRequest RENAME COLUMN $column TO Renamed")
+                assertThrows(column, Exception::class.java) { reconcile() }
+                assertThrows(column, Exception::class.java) { pendingRequests() }
+                assertEquals(column, emptyList<String>(), center.calls)
+                assertEquals(column, listOf(ReminderRequest(99, noon)), center.pending)
             }
         }
     }
@@ -400,13 +462,69 @@ class ReminderSchedulerTests {
             withCopy(LONG_UPGRADED) {
                 store.values["AllowNotifications"] = allowNotifications
                 center.legacy += "legacy"
-                execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
+                execute("ALTER TABLE PrayerRequest RENAME COLUMN Title TO Renamed")
                 assertThrows(RecordDecodingError::class.java) { reconcile() }
-                assertEquals(emptyList<String>(), center.calls)
-                assertEquals(setOf("legacy"), center.legacy)
-                assertEquals(false, preferences.nativeRemindersMigrated)
+                assertEquals(
+                    if (allowNotifications) emptyList() else listOf("removeLegacyRequests", "removeAllPendingRequests"),
+                    center.calls,
+                )
+                assertEquals(if (allowNotifications) setOf("legacy") else emptySet(), center.legacy)
+                assertEquals(!allowNotifications, preferences.nativeRemindersMigrated)
             }
         }
+    }
+
+    @Test
+    fun withNotificationsOffAFailedReadLeavesNoAlarmPending() {
+        // The read of the prayers fails on the first, the read of the archived cards on the second.
+        for (column in listOf("PrayerRequest RENAME COLUMN Title", "PrayerCard RENAME COLUMN BoxId")) {
+            for (migrated in listOf(false, true)) {
+                withCopy(LONG_UPGRADED) {
+                    val case = "$column, migrated $migrated"
+                    store.values["AllowNotifications"] = false
+                    store.values["ArchivedFolderId"] = 2
+                    store.values[MIGRATED] = migrated
+                    if (!migrated) center.legacy += "legacy"
+                    center.pending += ReminderRequest(99, noon)
+                    tagLink(tagId = 6, prayerId = 5)
+                    val links = rows("SELECT * FROM PrayerCardTag ORDER BY Id")
+                    execute("ALTER TABLE $column TO Renamed")
+
+                    assertThrows(case, Exception::class.java) { reconcile() }
+
+                    assertEquals(case, emptyList<ReminderRequest>(), center.pending)
+                    assertEquals(case, emptySet<String>(), center.legacy)
+                    assertEquals(
+                        case,
+                        listOfNotNull("removeLegacyRequests".takeUnless { migrated }, "removeAllPendingRequests"),
+                        center.calls,
+                    )
+                    assertEquals(case, links, rows("SELECT * FROM PrayerCardTag ORDER BY Id"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun withNotificationsOffARebuildWithNothingPendingAndNoNotifyingPrayerAddsNothing() = withCopy(FRESH) {
+        store.values["AllowNotifications"] = false
+        reconcile()
+        assertEquals(listOf("removeLegacyRequests", "removeAllPendingRequests"), center.calls)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+    }
+
+    @Test
+    fun withNotificationsOffAFailedRecomputeLeavesNoAlarmPending() = withCopy(LONG_UPGRADED) {
+        store.values["AllowNotifications"] = false
+        center.legacy += "legacy"
+        center.pending += ReminderRequest(99, noon)
+        execute(
+            "CREATE TRIGGER RefuseLink BEFORE INSERT ON PrayerCardTag BEGIN SELECT RAISE(ABORT, 'Heal'); END",
+        )
+        reconcile()
+        assertEquals(emptySet<String>(), center.legacy)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(listOf("Recently Notified recompute failed: SQLiteException"), messages)
     }
 
     @Test
@@ -529,6 +647,206 @@ class ReminderSchedulerTests {
         assertEquals(listOf("Recently Notified recompute failed: SQLiteException"), messages)
     }
 
+    /** As an alarm set earlier that was not posted leaves it. */
+    private fun Rig.setAlarm(prayerId: Long, fireAt: LocalDateTime) {
+        center.pending += request(prayerId, fireAt)
+    }
+
+    @Test
+    fun `A due reminder is posted before its next alarm replaces it`() = withCopy(FRESH) {
+        store.values[MIGRATED] = true
+        val id = insertPrayer()
+        setAlarm(id, date(2025, 3, 1, 9))
+        reconcile()
+        assertEquals(listOf(id to "Heal"), center.posted)
+        assertEquals(listOf("post $id", "removeAllPendingRequests", "add $id"), center.calls)
+        assertEquals(listOf(request(id, date(2025, 3, 2, 9))), center.pending)
+    }
+
+    @Test
+    fun `An alarm is due from its fire time through the 24th hour after it`() {
+        val cases = listOf(
+            noon.plusMillis(1) to false,
+            noon to true,
+            noon.minusSeconds(24 * 60 * 60) to true,
+            noon.minusSeconds(24 * 60 * 60).minusMillis(1) to false,
+        )
+        for ((fireAt, isDue) in cases) {
+            withCopy(FRESH) {
+                val id = insertPrayer(hour = 13)
+                center.pending += ReminderRequest(id, fireAt)
+                reconcile()
+                assertEquals("$fireAt", if (isDue) listOf(id to "Heal") else emptyList(), center.posted)
+                assertEquals("$fireAt", listOf(request(id, date(2025, 3, 1, 13))), center.pending)
+            }
+        }
+    }
+
+    @Test
+    fun `A reminder missed while the phone was off is posted by the first rebuild and only once`() =
+        withCopy(FRESH) {
+            val id = insertPrayer()
+            reconcile(instant(date(2025, 2, 28, 12)))
+            reconcile()
+            reconcile()
+            reconcile(noon.plusSeconds(60))
+            assertEquals(listOf(id to "Heal"), center.posted)
+        }
+
+    @Test
+    fun `Reminders due at the same minute each post once`() = withCopy(FRESH) {
+        val ids = List(3) { insertPrayer() }
+        ids.forEach { setAlarm(it, date(2025, 3, 1, 9)) }
+        reconcile()
+        reconcile()
+        assertEquals(ids.map { it to "Heal" }, center.posted)
+    }
+
+    @Test
+    fun `A one-time reminder posts once and sets no next alarm`() = withCopy(FRESH) {
+        val id = insertPrayer(frequency = PrayerFrequency.OneTime, notifyDate = date(2025, 3, 1))
+        setAlarm(id, date(2025, 3, 1, 9))
+        reconcile()
+        reconcile()
+        assertEquals(listOf(id to "Heal"), center.posted)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+    }
+
+    @Test
+    fun `A monthly reminder on day 31 is set for the last day of a shorter month after it posts`() =
+        withCopy(FRESH) {
+            val id = insertPrayer(frequency = PrayerFrequency.Monthly, dayOfMonth = 31)
+            setAlarm(id, date(2025, 3, 31, 9))
+            reconcile(instant(date(2025, 3, 31, 9, 1)))
+            assertEquals(listOf(id to "Heal"), center.posted)
+            assertEquals(listOf(request(id, date(2025, 4, 30, 9))), center.pending)
+        }
+
+    @Test
+    fun `A posted daily, weekly, monthly or yearly reminder gets the next fire time`() {
+        val cases = listOf(
+            PrayerFrequency.Daily to date(2025, 3, 2, 9),
+            // Created on Wednesday 2025-01-01, so it stays on Wednesdays.
+            PrayerFrequency.Weekly to date(2025, 3, 5, 9),
+            PrayerFrequency.Monthly to date(2025, 4, 1, 9),
+            PrayerFrequency.Yearly to date(2026, 1, 1, 9),
+        )
+        for ((frequency, next) in cases) {
+            withCopy(FRESH) {
+                val id = insertPrayer(frequency = frequency)
+                setAlarm(id, date(2025, 3, 1, 9))
+                reconcile()
+                assertEquals("$frequency", listOf(id to "Heal"), center.posted)
+                assertEquals("$frequency", listOf(request(id, next)), center.pending)
+            }
+        }
+    }
+
+    @Test
+    fun `Notifications off posts nothing and turning them on posts nothing that came due`() = withCopy(FRESH) {
+        store.values["AllowNotifications"] = false
+        val id = insertPrayer()
+        setAlarm(id, date(2025, 3, 1, 9))
+        reconcile()
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+
+        store.values["AllowNotifications"] = true
+        reconcile()
+        assertEquals(emptyList<Pair<Long, String>>(), center.posted)
+        assertEquals(listOf(request(id, date(2025, 3, 2, 9))), center.pending)
+    }
+
+    @Test
+    fun `A gone, answered or silenced prayer posts nothing and the others keep their alarms`() {
+        for (setup in listOf("DELETE FROM PrayerRequest", "UPDATE PrayerRequest SET IsAnswered = 1",
+            "UPDATE PrayerRequest SET CanNotify = 0")) {
+            withCopy(FRESH) {
+                val without = insertPrayer()
+                val other = insertPrayer(hour = 13)
+                setAlarm(without, date(2025, 3, 1, 9))
+                execute("$setup WHERE Id = $without")
+                reconcile()
+                assertEquals(setup, emptyList<Pair<Long, String>>(), center.posted)
+                assertEquals(setup, listOf(request(other, date(2025, 3, 1, 13))), center.pending)
+            }
+        }
+    }
+
+    @Test
+    fun `A card protected after its alarm was set posts the generic text and no title`() {
+        val protections = listOf(
+            "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1",
+            "UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 1",
+            "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = 1 WHERE Id = 1",
+        )
+        for (protection in protections) {
+            withCopy(FRESH) {
+                val id = insertPrayer()
+                reconcile(instant(date(2025, 2, 28, 12)))
+                execute(protection)
+                reconcile()
+                assertEquals(protection, listOf(id to "Time to pray"), center.posted)
+                assertEquals(protection, emptyList<String>(), messages.filter { "Heal" in it })
+            }
+        }
+    }
+
+    @Test
+    fun `A notification that cannot be posted is logged and the rest goes on`() = withCopy(FRESH) {
+        val refused = insertPrayer()
+        val other = insertPrayer()
+        listOf(refused, other).forEach { setAlarm(it, date(2025, 3, 1, 9)) }
+        center.unpostableIds += refused
+        reconcile()
+        assertEquals(listOf(other to "Heal"), center.posted)
+        assertEquals(listOf("Posting prayer $refused failed: IllegalStateException"), messages)
+        assertEquals(listOf(refused, other), center.pending.map { it.prayerId })
+    }
+
+    @Test
+    fun `A due reminder whose text cannot be read posts nothing and changes no alarm`() =
+        withCopy(LONG_UPGRADED) {
+            store.values[MIGRATED] = true
+            setAlarm(7, date(2025, 3, 1, 9))
+            // The plan reads no collection, so only the due reminder's text fails.
+            execute("ALTER TABLE CardBox RENAME TO Renamed")
+            assertThrows(Exception::class.java) { reconcile() }
+            assertEquals(emptyList<String>(), center.calls)
+            assertEquals(listOf(request(7, date(2025, 3, 1, 9))), center.pending)
+        }
+
+    @Test
+    fun `A damaged due prayer posts nothing and the others are still posted`() {
+        for ((damage, error) in damages) {
+            withCopy(FRESH) {
+                val damaged = insertPrayer()
+                val other = insertPrayer()
+                listOf(damaged, other).forEach { setAlarm(it, date(2025, 3, 1, 9)) }
+                execute("UPDATE PrayerRequest SET $damage WHERE Id = $damaged")
+
+                reconcile()
+
+                assertEquals(damage, listOf(other to "Heal"), center.posted)
+                assertEquals(damage, listOf(request(other, date(2025, 3, 2, 9))), center.pending)
+                // Once for the plan and once for the due reminder.
+                assertEquals(damage, List(2) { "Reading prayer $damaged failed: $error" }, messages)
+            }
+        }
+    }
+
+    @Test
+    fun `A due reminder of a damaged card posts no title and the alarms are still set`() =
+        withCopy(LONG_UPGRADED) {
+            setAlarm(7, date(2025, 3, 1, 9))
+            execute("UPDATE PrayerCard SET ProtectionMode = 9 WHERE Id = 3")
+
+            reconcile()
+
+            assertEquals(emptyList<Pair<Long, String>>(), center.posted)
+            assertEquals(listOf(request(7, date(2025, 4, 1, 9))), center.pending)
+            assertEquals(listOf("Reading prayer 7 failed: UnknownEnumValue"), messages)
+        }
+
     private fun bodyAfter(setup: String): String? {
         var body: String? = null
         withCopy(FRESH) {
@@ -612,8 +930,7 @@ class ReminderSchedulerTests {
 
     @Test
     fun aFailedReadThrowsInsteadOfGivingATitle() {
-        val damage = listOf(
-            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
+        val damage = damages.map { (damage, _) -> "UPDATE PrayerRequest SET $damage WHERE Id = 7" } + listOf(
             "UPDATE PrayerCard SET ProtectionMode = 9 WHERE Id = 3",
             "ALTER TABLE CardBox RENAME TO Renamed",
         )

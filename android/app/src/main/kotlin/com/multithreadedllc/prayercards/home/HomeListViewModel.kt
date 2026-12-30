@@ -14,10 +14,12 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.items
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +91,14 @@ data class HomeListUiState(
     val deleting: PrayerListItem?
         get() = (rows as? HomeListRows.Loaded)?.sections
             ?.firstNotNullOfOrNull { section -> section.items.firstOrNull { it.record.id == deletingId } }
+
+    /** What "Pray" takes, in the order listed, and null unless It's Been a While lists a prayer. */
+    internal val prayScope: PrayerTimeScope?
+        get() {
+            val loaded = (rows as? HomeListRows.Loaded)?.takeIf { it.overdue != null } ?: return null
+            val listed = PrayerTimeScope.activePrayers(loaded.sections.flatMap { it.items })
+            return (listed as? PrayerTimeScope.Prayers)?.let { PrayerTimeScope.Overdue(it.ids) }
+        }
 }
 
 /** One of the lists that Home opens. The calls into the stores block, so each runs on [dispatcher]. */
@@ -106,6 +116,7 @@ class HomeListViewModel(
     private val markAnswered: (id: Long, now: LocalDateTime) -> Unit,
     private val markActive: (id: Long, now: LocalDateTime) -> Unit,
     private val delete: (id: Long) -> Unit,
+    private val reconcileReminders: () -> Unit,
     private val overdueDayThreshold: () -> Int,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
@@ -231,7 +242,11 @@ class HomeListViewModel(
     private fun change(@StringRes result: Int, write: () -> Unit) {
         viewModelScope.launch {
             try {
-                withContext(dispatcher) { write() }
+                // A screen that closes at once must still ask for the rebuild.
+                withContext(NonCancellable + dispatcher) {
+                    write()
+                    reconcileReminders()
+                }
                 mutableState.update { it.copy(result = result) }
             } catch (error: CancellationException) {
                 throw error

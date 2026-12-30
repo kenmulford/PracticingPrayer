@@ -32,7 +32,7 @@ internal fun legacyAlarmFlags(sdk: Int): Int =
 
 /**
  * Cancels the alarms 1.7.2 left pending and removes the plugin's lists of them. [run] blocks, and
- * throws when it could not finish.
+ * throws when it could not finish, after cancelling what it could.
  */
 class LegacyReminderCleanup(
     private val context: Context,
@@ -43,14 +43,27 @@ class LegacyReminderCleanup(
     fun run() {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val store = context.getSharedPreferences(storeName, Context.MODE_PRIVATE)
-        // The database too, because the plugin drops an alarm from its lists before the alarm is gone.
-        val ids = buildSet {
-            STORED_LISTS.forEach { addAll(notificationIds(store.all[it] as? String)) }
+        val ids = STORED_LISTS.flatMapTo(mutableSetOf()) { notificationIds(store.all[it] as? String) }
+        try {
+            // The database too, because the plugin drops an alarm from its lists before the alarm is gone.
             for (prayerId in prayerIds()) {
-                add(prayerId.toInt())
-                repeat(MONTHLY_ALARMS) { add((MONTHLY_ID_OFFSET + prayerId * 100 + it).toInt()) }
+                ids.add(prayerId.toInt())
+                repeat(MONTHLY_ALARMS) { ids.add((MONTHLY_ID_OFFSET + prayerId * 100 + it).toInt()) }
             }
+        } finally {
+            // Also after a failed read, which must not leave an alarm that needs no read to find.
+            cancel(alarms, ids)
         }
+        // Not reached after a failed read, so that the lists are there for the next run.
+        // Only where there is a list to remove, because a commit creates a file that is absent.
+        if (STORED_LISTS.any(store::contains)) {
+            val editor = store.edit()
+            STORED_LISTS.forEach(editor::remove)
+            check(editor.commit()) { "The stored reminder lists were not removed" }
+        }
+    }
+
+    private fun cancel(alarms: AlarmManager, ids: Set<Int>) {
         val intent = Intent().setClassName(context.packageName, LEGACY_ALARM_RECEIVER)
         val flags = legacyAlarmFlags(Build.VERSION.SDK_INT)
         for (id in ids) {
@@ -60,12 +73,6 @@ class LegacyReminderCleanup(
         }
         if (cancelUnknownAlarms && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             alarms.cancelAll()
-        }
-        // Only where there is a list to remove, because a commit creates a file that is absent.
-        if (STORED_LISTS.any(store::contains)) {
-            val editor = store.edit()
-            STORED_LISTS.forEach(editor::remove)
-            check(editor.commit()) { "The stored reminder lists were not removed" }
         }
     }
 

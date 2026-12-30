@@ -21,6 +21,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -55,6 +57,8 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -64,9 +68,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
@@ -99,34 +100,6 @@ private val ANSWERED_ON = LocalDate.of(2026, 12, 3)
 private val ACTIVE = samplePrayer(1, "Peace for Eli", "Sarah Mitchell")
 private val IMPORTED = samplePrayer(2, "Safe travel", "Small Group", isImported = true)
 private val ANSWERED = samplePrayer(3, "Knee surgery", "Sarah Mitchell", answeredOn = ANSWERED_ON)
-
-/** In memory, so that no test writes the app's settings. */
-private class MemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object NoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-}
 
 private fun loaded(
     vararg items: PrayerListItem,
@@ -166,6 +139,8 @@ class PrayersScreenTests {
         onDismissDelete = { calls += "dismiss" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPrayerTime = { calls += "prayerTime" },
+        onPray = { calls += "pray $it" },
     )
     private var state by mutableStateOf(PrayersUiState())
     private var searchText by mutableStateOf("")
@@ -279,7 +254,7 @@ class PrayersScreenTests {
         assertTrue(field.bottom <= active.top + 1f)
         assertTrue(active.left < answered.left && answered.left < all.left)
         assertTrue(active.bottom <= rowNode(ACTIVE.record.title).fetchSemanticsNode().boundsInRoot.top + 1f)
-        listOf("Prayer Time", "Pray", "Share", "Show confidential cards").forEach {
+        listOf("Pray", "Share", "Show confidential cards").forEach {
             compose.onNode(hasText(it) or hasContentDescription(it)).assertDoesNotExist()
         }
     }
@@ -387,7 +362,7 @@ class PrayersScreenTests {
 
         val labels = { item: PrayerListItem -> customActions(item.record.title).map { it.label } }
         assertEquals(
-            listOf(R.string.mark_answered, R.string.edit, R.string.delete).map(::string),
+            listOf(R.string.pray, R.string.mark_answered, R.string.edit, R.string.delete).map(::string),
             labels(ACTIVE),
         )
         assertEquals(
@@ -494,18 +469,43 @@ class PrayersScreenTests {
         longPress(title)
         menuItem(R.string.delete).performClick()
         compose.waitForIdle()
+        longPress(title)
+        menuItem(R.string.pray).performClick()
+        compose.waitForIdle()
 
-        assertEquals(listOf("edit 1", "answered 1 true", "askDelete 1"), calls)
+        assertEquals(listOf("edit 1", "answered 1 true", "askDelete 1", "pray 1"), calls)
     }
 
     @Test
-    fun anAnsweredRowsMenuOffersToMarkItActive() {
+    fun anAnsweredRowsMenuOffersToMarkItActiveAndNotToPrayIt() {
         show(loaded(ANSWERED, segment = PrayerSegment.Answered))
 
         longPress(ANSWERED.record.title)
+        menuItem(R.string.pray).assertIsNotEnabled()
         menuItem(R.string.mark_active).performClick()
 
         assertEquals(listOf("answered 3 false"), calls)
+    }
+
+    @Test
+    fun prayerTimeStandsInTheBarAndIsOffWhenNoActivePrayerIsListed() {
+        show(loaded(ACTIVE))
+        val button = compose.onNodeWithContentDescription(string(R.string.prayer_time))
+
+        button.assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("prayerTime"), calls) }
+
+        listOf(
+            loaded(ANSWERED, segment = PrayerSegment.Answered),
+            loaded(),
+            loaded(searchText = "zz"),
+            PrayersUiState(),
+            PrayersUiState(rows = PrayerRows.Failed),
+        ).forEach {
+            state = it
+            compose.waitForIdle()
+            button.assertIsNotEnabled()
+        }
     }
 
     @Test
@@ -603,6 +603,7 @@ class PrayersScreenTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }
         services = opened

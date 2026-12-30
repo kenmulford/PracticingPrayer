@@ -54,6 +54,8 @@ import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.onboarding.TourTooltip
+import com.multithreadedllc.prayercards.onboarding.showsCollectionsTip
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
@@ -63,7 +65,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingState
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -78,6 +83,8 @@ internal data class CardsActions(
     val onOpenCard: (cardId: Long) -> Unit = {},
     val onNewCard: () -> Unit = {},
     val onNewCollection: () -> Unit = {},
+    val onCloseAddCardTip: () -> Unit = {},
+    val onCloseCollectionsTip: () -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.cardsEntry(services: AppServices, navigator: Navigator) {
@@ -97,9 +104,11 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
             readTags = { isSessionUnlocked ->
                 TagStore(checkNotNull(services.database)).tags(isSessionUnlocked).map { it.tag }
             },
+            preferences = services.preferences,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
     // Above the loading branch, so that a restored position waits there for the first read.
     val collections = rememberLazyListState()
     val results = rememberLazyListState()
@@ -110,6 +119,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         viewModel.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, viewModel::reload)
     ScrollToTopEffect(navigator, AppTab.Cards) {
         val isNarrowed = (viewModel.state.value.rows as? CardsState.Loaded)?.isNarrowed == true
         (if (isNarrowed) results else collections).scrollToItem(0)
@@ -125,13 +135,19 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
             onRetry = viewModel::reload,
             onOpenCollection = { navigator.open(CardsRoute.Collection(it)) },
             onOpenCard = { navigator.open(CardsRoute.Card(it)) },
-            onNewCard = { navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = null)) },
+            onNewCard = {
+                services.onboarding.advance(OnboardingStage.AddCard)
+                navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = null))
+            },
             onNewCollection = { navigator.open(EditorRoute.CollectionEditor(collectionId = null)) },
+            onCloseAddCardTip = { services.onboarding.advance(OnboardingStage.AddCard) },
+            onCloseCollectionsTip = viewModel::dismissCollectionsTip,
         ),
         modifier = modifier,
         collections = collections,
         results = results,
         topBarState = topBar,
+        onboarding = onboarding,
     )
 }
 
@@ -145,6 +161,7 @@ internal fun CardsContent(
     collections: LazyListState = rememberLazyListState(),
     results: LazyListState = rememberLazyListState(),
     topBarState: TopAppBarState = rememberTopAppBarState(),
+    onboarding: OnboardingState = OnboardingState(OnboardingStage.Complete, isDeepLinkSession = false),
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     // Restored tag choices wait for the tag read, so that the line naming them is there with the first
@@ -196,7 +213,28 @@ internal fun CardsContent(
                 placeholder = stringResource(R.string.search_cards),
             )
         },
-        floatingActionButton = { AddMenu(actions.onNewCard, actions.onNewCollection) },
+        floatingActionButton = {
+            AddMenu(actions.onNewCard, actions.onNewCollection) { button ->
+                TourTooltip(
+                    isShown = onboarding.activeTip == OnboardingStage.AddCard,
+                    title = stringResource(R.string.create_first_prayer_card),
+                    message = stringResource(R.string.give_it_a_name),
+                    onClose = actions.onCloseAddCardTip,
+                ) {
+                    TourTooltip(
+                        isShown = showsCollectionsTip(
+                            isDismissed = state.isCollectionsTipDismissed,
+                            onboarding = onboarding,
+                            showsRows = content == ListContentState.Content,
+                        ),
+                        title = stringResource(R.string.collections),
+                        message = stringResource(R.string.collections_help),
+                        onClose = actions.onCloseCollectionsTip,
+                        content = button,
+                    )
+                }
+            }
+        },
     ) { contentPadding ->
         if (loaded != null) {
             if (loaded.isNarrowed) {
@@ -305,15 +343,21 @@ private fun ResultRows(
 }
 
 @Composable
-private fun AddMenu(onNewCard: () -> Unit, onNewCollection: () -> Unit) {
+private fun AddMenu(
+    onNewCard: () -> Unit,
+    onNewCollection: () -> Unit,
+    tips: @Composable (button: @Composable () -> Unit) -> Unit,
+) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box {
-        FloatingActionButton(
-            onClick = { isOpen = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ) {
-            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_a_card_or_a_collection))
+        tips {
+            FloatingActionButton(
+                onClick = { isOpen = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_a_card_or_a_collection))
+            }
         }
         DropdownMenu(
             expanded = isOpen,

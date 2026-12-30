@@ -97,7 +97,7 @@ class HelpViewTests {
                 onTryAgain = {},
                 entries = { current ->
                     navigator = current
-                    helpEntry(current)
+                    helpEntry(current, onReplayTour = {})
                 },
             )
         }

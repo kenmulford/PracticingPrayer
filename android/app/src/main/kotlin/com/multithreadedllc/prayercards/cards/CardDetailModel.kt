@@ -125,6 +125,9 @@ internal data class CardDetail(
     /** A page only ever holds a card that it may show. */
     val actions: List<CardRowAction>
         get() = CardRowActionModel(card.isFavorite, isArchived, card.isSystem == true, isMasked = false).menuActions
+
+    /** Whether the card has a prayer for Prayer Time, whatever a search of the page shows. */
+    val canPray: Boolean get() = prayers.any { !it.record.isAnswered }
 }
 
 internal sealed interface CardContent {
@@ -188,6 +191,7 @@ internal class CardDetailModel(
     private val cardId: Long,
     private val savedState: SavedStateHandle,
     private val calls: CardDetailCalls,
+    private val reconcileReminders: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -270,17 +274,17 @@ internal class CardDetailModel(
         if (isBusy) return
         dismissMoveTo()
         val time = now()
-        change({ CardResult.Moved(it.collectionName) }) { calls.move(cardId, boxId, time) }
+        change({ CardResult.Moved(it.collectionName) }, rebuilding { calls.move(cardId, boxId, time) })
     }
 
     fun archive() {
         val time = now()
-        closingChange(CardResult.Archived) { calls.archive(cardId, time) }
+        closingChange(CardResult.Archived, rebuilding { calls.archive(cardId, time) })
     }
 
     fun unarchive() {
         val time = now()
-        change({ CardResult.Unarchived }) { calls.unarchive(cardId, time) }
+        change({ CardResult.Unarchived }, rebuilding { calls.unarchive(cardId, time) })
     }
 
     fun requestDelete() {
@@ -292,15 +296,15 @@ internal class CardDetailModel(
     fun confirmDelete() {
         if (!state.value.isDeletingCard) return
         dismissDelete()
-        closingChange(CardResult.Deleted) { calls.delete(cardId) }
+        closingChange(CardResult.Deleted, rebuilding { calls.delete(cardId) })
     }
 
     fun setAnswered(prayerId: Long, answered: Boolean) {
         val time = now()
         if (answered) {
-            change({ CardResult.PrayerAnswered }) { calls.markAnswered(prayerId, time) }
+            change({ CardResult.PrayerAnswered }, rebuilding { calls.markAnswered(prayerId, time) })
         } else {
-            change({ CardResult.PrayerActive }) { calls.markActive(prayerId, time) }
+            change({ CardResult.PrayerActive }, rebuilding { calls.markActive(prayerId, time) })
         }
     }
 
@@ -313,7 +317,7 @@ internal class CardDetailModel(
     fun confirmDeletePrayer() {
         val id = state.value.deletingPrayerId ?: return
         dismissDeletePrayer()
-        change({ CardResult.PrayerDeleted }) { calls.deletePrayer(id) }
+        change({ CardResult.PrayerDeleted }, rebuilding { calls.deletePrayer(id) })
     }
 
     fun resultShown() {
@@ -421,6 +425,12 @@ internal class CardDetailModel(
             savedState[MOVING] = false
             mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
         }
+    }
+
+    /** [write], then the request for the rebuild, which a failed write never reaches. */
+    private fun rebuilding(write: () -> Unit): () -> Unit = {
+        write()
+        reconcileReminders()
     }
 
     /** A change that keeps the page, which [result] names from what the page reads afterwards. */

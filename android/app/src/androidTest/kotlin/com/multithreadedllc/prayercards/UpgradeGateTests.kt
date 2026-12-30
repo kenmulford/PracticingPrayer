@@ -8,6 +8,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.confidential.PinRecord
+import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinHasher
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.rowCounts
@@ -106,6 +107,9 @@ class UpgradeGateTests {
     /** The destinations show only once the database opened. */
     private fun checkScreen() {
         val home = hasText(context.getString(R.string.home)) and isSelectable()
+        // The seeded reminders would otherwise bring up the system's dialog.
+        val services = (context.applicationContext as PracticingPrayerApplication).services
+        services.notificationAuthorization = FakeNotificationAuthorization()
         ActivityScenario.launch(MainActivity::class.java).use {
             try {
                 compose.waitUntil(SCREEN_TIMEOUT_MILLIS) {

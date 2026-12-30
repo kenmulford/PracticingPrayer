@@ -5,6 +5,8 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +38,24 @@ private fun tag(id: Long) =
 /** A list that tells which read gave it, with [count] cards as far as the screen asks. */
 private fun listOfBox(boxId: Long, count: Int = 1) =
     CardList(listOf(CardSection(boxId, box = null, cards = emptyList())), totalMatchCount = count)
+
+internal class MemoryKeyValueStore : KeyValueStore {
+    val values = mutableMapOf<String, Any>()
+
+    override fun get(key: String): Any? = values[key]
+
+    override fun putBoolean(key: String, value: Boolean) {
+        values[key] = value
+    }
+
+    override fun putInt(key: String, value: Int) {
+        values[key] = value
+    }
+
+    override fun putString(key: String, value: String) {
+        values[key] = value
+    }
+}
 
 /** Stands for the database, and records each read of it. */
 private class FakeCards {
@@ -83,7 +103,7 @@ class CardsViewModelTests {
     fun resetMain() = Dispatchers.resetMain()
 
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) =
-        CardsViewModel(savedState, store::read, store::readTags, io)
+        CardsViewModel(savedState, store::read, store::readTags, AppPreferences(MemoryKeyValueStore()), io)
 
     private fun TestScope.loaded(savedState: SavedStateHandle = SavedStateHandle()): CardsViewModel {
         val model = model(savedState)

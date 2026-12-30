@@ -26,12 +26,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -63,7 +65,9 @@ import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -77,9 +81,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.samplePrayer
@@ -116,34 +117,6 @@ private val PEACE = samplePrayer(1, "Peace for Eli", NAME)
 private val WISDOM = samplePrayer(2, "Wisdom for her mother", NAME)
 private val KNEE = samplePrayer(3, "Knee surgery", NAME, answeredOn = LocalDate.of(2026, 12, 3))
 private val JOB = samplePrayer(4, "A new job", NAME, answeredOn = LocalDate.of(2026, 11, 28), isImported = true)
-
-/** In memory, so that no test writes the app's settings. */
-private class MemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object NoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-}
 
 private fun card(title: String = NAME, isFavorite: Boolean = false, isSystem: Boolean = false, boxId: Long = 0) =
     PrayerCardRecord(
@@ -232,6 +205,7 @@ class CardDetailScreenTests {
         onRetry = { calls += "retry" },
         onResultShown = { calls += "resultShown" },
         onFailureShown = { calls += "failureShown" },
+        onPrayPrayer = { calls += "pray $it" },
         onClose = { calls += "close" },
     )
     private var state by mutableStateOf(CardDetailState())
@@ -290,6 +264,11 @@ class CardDetailScreenTests {
     private fun button(description: Int) = compose.onNodeWithContentDescription(string(description))
 
     private fun menuItem(id: Int) = compose.onNode(hasText(string(id)) and hasClickAction())
+
+    // The page's own button says "Pray" too.
+    private fun prayMenuItem() = compose.onNode(
+        hasText(compose.activity.getString(R.string.pray)) and hasClickAction() and hasAnyAncestor(isPopup()),
+    )
 
     private fun answeredLine(count: Int) =
         compose.onNode(hasText(compose.activity.getString(R.string.answered_count, count)) and hasClickAction())
@@ -393,16 +372,14 @@ class CardDetailScreenTests {
     }
 
     @Test
-    fun theBarHoldsItsFourControlsInOrderWithNoTitlePrayOrShare() {
+    fun theBarHoldsItsFourControlsInOrderWithNoTitleOrShare() {
         show(loaded())
         val controls = listOf(R.string.navigate_up, R.string.new_prayer, R.string.edit_card, R.string.more_options)
 
         val lefts = controls.map { button(it).fetchSemanticsNode().boundsInRoot.left }
         assertEquals(lefts.sorted(), lefts)
         compose.onNodeWithTag("card-bar-title").assertDoesNotExist()
-        listOf("Pray", "Share").forEach {
-            compose.onNode(hasText(it) or hasContentDescription(it)).assertDoesNotExist()
-        }
+        compose.onNode(hasText("Share") or hasContentDescription("Share")).assertDoesNotExist()
         button(R.string.navigate_up).performClick()
         button(R.string.new_prayer).performClick()
         button(R.string.edit_card).performClick()
@@ -496,16 +473,23 @@ class CardDetailScreenTests {
         runAction(title, R.string.edit)
         runAction(title, R.string.delete)
         runAction(KNEE.record.title, R.string.mark_active)
+        runAction(title, R.string.pray)
+        val answeredActions = rowNode(KNEE.record.title).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertFalse(answeredActions.any { it.label == compose.activity.getString(R.string.pray) })
         longPress(title)
         menuItem(R.string.edit).performClick()
         compose.waitForIdle()
+        longPress(title)
+        prayMenuItem().performClick()
+        compose.waitForIdle()
         longPress(KNEE.record.title)
+        prayMenuItem().assertIsNotEnabled()
         menuItem(R.string.mark_active).performClick()
 
         assertEquals(
             listOf(
                 "open 1", "answered 1 true", "askDeletePrayer 1", "answered 1 true", "edit 1",
-                "askDeletePrayer 1", "answered 3 false", "edit 1", "answered 3 false",
+                "askDeletePrayer 1", "answered 3 false", "pray 1", "edit 1", "pray 1", "answered 3 false",
             ),
             calls,
         )

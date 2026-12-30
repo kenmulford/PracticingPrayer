@@ -52,6 +52,10 @@ import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.DeletePrayerDialog
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayBar
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
+import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -69,6 +73,7 @@ data class HomeListActions(
     val onDismissDelete: () -> Unit = {},
     val onResultShown: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
+    val onPray: () -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.homeListEntries(services: AppServices, navigator: Navigator) {
@@ -88,6 +93,7 @@ internal fun HomeListScreen(
 ) {
     val viewModel = viewModel { homeListViewModel(scope, createSavedStateHandle(), services) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val prayerTime = prayerTimeStartModel(services)
     // Above the loading branch, so that a restored position waits there for the first read.
     val list = rememberLazyListState()
 
@@ -96,6 +102,7 @@ internal fun HomeListScreen(
         viewModel.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, viewModel::reload)
     HomeListContent(
         scope = scope,
         state = state,
@@ -109,10 +116,12 @@ internal fun HomeListScreen(
             onDismissDelete = viewModel::dismissDelete,
             onResultShown = viewModel::resultShown,
             onFailureShown = viewModel::failureShown,
+            onPray = { state.prayScope?.let(prayerTime::start) },
         ),
         modifier = modifier,
         list = list,
     )
+    PrayerTimeStartDialog(prayerTime)
 }
 
 private fun homeListViewModel(
@@ -139,6 +148,7 @@ private fun homeListViewModel(
         markAnswered = { id, now -> store().markAnswered(id, now = now) },
         markActive = { id, now -> store().markActive(id, now) },
         delete = { id -> store().delete(id) },
+        reconcileReminders = { services.reconcileReminders() },
         overdueDayThreshold = { services.preferences.overdueDayThreshold },
     )
 }
@@ -164,6 +174,7 @@ internal fun HomeListContent(
         state = contentState(scope, state.rows, actions.onRetry),
         modifier = modifier,
         topBar = { HomeListTopBar(scope, actions.onNavigateUp) },
+        bottomBar = { if (state.prayScope != null) PrayBar(enabled = true, onPray = actions.onPray) },
     ) { contentPadding ->
         val loaded = state.rows as? HomeListRows.Loaded
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {

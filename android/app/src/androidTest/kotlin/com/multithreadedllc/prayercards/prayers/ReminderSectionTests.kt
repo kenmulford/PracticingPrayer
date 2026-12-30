@@ -1,7 +1,9 @@
 package com.multithreadedllc.prayercards.prayers
 
+import android.Manifest
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -70,6 +72,8 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
+import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.PermissionRequests
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -82,6 +86,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -151,6 +156,10 @@ class ReminderSectionTests {
     )
     private var enabled by mutableStateOf(true)
     private var fontScale by mutableFloatStateOf(1f)
+    private var isRefused by mutableStateOf(false)
+    private var settingsOpens = 0
+    private val notifications = FakeNotificationAuthorization()
+    private val requests = PermissionRequests()
 
     @Before
     fun createDatabase() {
@@ -182,6 +191,8 @@ class ReminderSectionTests {
                             onChange = { reminder = it },
                             // The side padding of the editor's fields, which the row reaches over.
                             modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                            areNotificationsRefused = isRefused,
+                            onOpenSettings = { settingsOpens++ },
                         )
                     }
                 }
@@ -459,6 +470,109 @@ class ReminderSectionTests {
         compose.assertOnScreen(compose.onNodeWithText(string(R.string.ok)))
     }
 
+    private fun refusedNote() = compose.onNodeWithText(string(R.string.notifications_turned_off))
+
+    private fun openSettings() = compose.onNode(hasText(string(R.string.open_settings)) and hasClickAction())
+
+    @Test
+    fun whileRefusedTheNoteAndItsButtonShowWithTheSwitchOnOrOff() {
+        show()
+        refusedNote().assertDoesNotExist()
+        openSettings().assertDoesNotExist()
+
+        compose.runOnIdle { isRefused = true }
+        listOf(true, false).forEach { isOn ->
+            compose.runOnIdle { reminder = reminder.copy(isOn = isOn) }
+            refusedNote().performScrollTo().assertIsDisplayed()
+            openSettings().performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        }
+
+        openSettings().performClick()
+        compose.runOnIdle { assertEquals(1, settingsOpens) }
+    }
+
+    @LargestSizes
+    @Test
+    fun theRefusedNoteAndItsButtonShowInFullAtTheLargestSizes() {
+        isRefused = true
+        show()
+
+        refusedNote().performScrollTo()
+        compose.assertOnScreen(refusedNote())
+        openSettings().performScrollTo()
+        compose.assertOnScreen(openSettings())
+    }
+
+    private fun openNewReminder(status: NotificationPermissionStatus, title: String) {
+        notifications.current = status
+        open(cardId = card())
+        awaitCardField(named("Card"))
+        editorField(R.string.title).performTextInput(named(title))
+    }
+
+    private fun answer(granted: Boolean) = compose.runOnIdle {
+        notifications.current =
+            if (granted) NotificationPermissionStatus.Authorized else NotificationPermissionStatus.Denied
+        requests.answer(granted)
+    }
+
+    @Test
+    fun theControlsAreDisabledWhileTheDialogIsUpAndAllowingLeavesTheSwitchOn() {
+        openNewReminder(NotificationPermissionStatus.NotDetermined, "Asked")
+
+        remindRow().performScrollTo().performClick()
+
+        compose.runOnIdle { assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), requests.launched) }
+        remindRow().assertIsOn().assertIsNotEnabled()
+        listOf(R.string.repeat, R.string.date, R.string.time).forEach { field(it).assertIsNotEnabled() }
+        refusedNote().assertDoesNotExist()
+
+        answer(granted = true)
+
+        remindRow().assertIsOn().assertIsEnabled()
+        field(R.string.repeat).assertIsEnabled()
+        refusedNote().assertDoesNotExist()
+    }
+
+    @Test
+    fun refusingTheDialogTurnsRemindMeOffKeepsTheTextAndShowsTheNote() {
+        openNewReminder(NotificationPermissionStatus.NotDetermined, "Refused")
+        remindRow().performScrollTo().performClick()
+
+        answer(granted = false)
+
+        remindRow().assertIsOff().assertIsEnabled()
+        field(R.string.repeat).assertDoesNotExist()
+        refusedNote().performScrollTo().assertIsDisplayed()
+        openSettings().performScrollTo().assertIsDisplayed()
+        editorField(R.string.title).assertTextContains(named("Refused"))
+    }
+
+    @Test
+    fun whileRefusedTurningRemindMeOnShowsNoDialogAndStaysOff() {
+        openNewReminder(NotificationPermissionStatus.Denied, "Denied")
+
+        remindRow().performScrollTo().performClick()
+
+        remindRow().assertIsOff()
+        refusedNote().performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(emptyList<String>(), requests.launched) }
+    }
+
+    @Test
+    fun withNotificationsAllowedTheSwitchTurnsOnAndOffWithNoDialogOrNote() {
+        openNewReminder(NotificationPermissionStatus.Authorized, "Allowed")
+
+        remindRow().performScrollTo().performClick()
+        remindRow().assertIsOn()
+        remindRow().performClick()
+        remindRow().assertIsOff()
+
+        refusedNote().assertDoesNotExist()
+        compose.runOnIdle { assertEquals(emptyList<String>(), requests.launched) }
+    }
+
     private fun dayCell(date: String) = compose.onNode(hasText(date, substring = true))
 
     private fun card(): Long =
@@ -469,7 +583,7 @@ class ReminderSectionTests {
     private val entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = { current ->
         navigator = current
         entry(AppTab.Home) { HomeStandIn() }
-        prayerEditorEntry(current, preferences) { database }
+        prayerEditorEntry(current, reconcile = {}, preferences, notifications) { database }
     }
 
     @Composable
@@ -481,7 +595,10 @@ class ReminderSectionTests {
     private fun App() {
         WithoutKeyboard {
             PracticingPrayerTheme {
-                CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                CompositionLocalProvider(
+                    LocalAppSnackbar provides snackbar,
+                    LocalActivityResultRegistryOwner provides requests,
+                ) {
                     AppShell(
                         phase = AppServices.Phase.Open,
                         databaseGeneration = 0,

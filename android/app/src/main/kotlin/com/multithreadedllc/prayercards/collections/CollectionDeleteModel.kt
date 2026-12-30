@@ -42,6 +42,7 @@ internal sealed interface CollectionDeleteState {
 internal class CollectionDeleteModel(
     private val calls: CollectionCalls,
     private val ioDispatcher: CoroutineDispatcher,
+    private val reconcileReminders: () -> Unit,
     private val announce: (messageId: Int) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<CollectionDeleteState>(CollectionDeleteState.Idle)
@@ -93,6 +94,7 @@ internal class CollectionDeleteModel(
 
     private suspend fun deleted(id: Long, option: CollectionDeleteOption): CollectionDeleteState = try {
         withContext(ioDispatcher) { calls.delete(id, option, ownerVerified = false, isSessionUnlocked = false) }
+        reconcileReminders()
         announce(R.string.collection_deleted)
         CollectionDeleteState.Ended(id, isDeleted = true)
     } catch (error: CancellationException) {

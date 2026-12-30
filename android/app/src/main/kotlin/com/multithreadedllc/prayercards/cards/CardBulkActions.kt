@@ -16,7 +16,7 @@ internal data class CardBulkResult(val succeeded: Set<Long>, val error: Exceptio
 /**
  * Changes several cards. A move, archive or delete goes one card at a time in ascending ID order, and
  * the first failure stops it, which leaves the cards already changed as they are. A merge is one write.
- * Every function blocks.
+ * An action that changed a card asks for one rebuild of the reminders. Every function blocks.
  */
 internal class CardBulkActions(
     private val moveCard: (id: Long, boxId: Long) -> Unit,
@@ -24,6 +24,7 @@ internal class CardBulkActions(
     private val deleteCard: (id: Long) -> Unit,
     private val mergeCards: (ids: List<Long>, title: String) -> Unit,
     private val planMerge: (ids: List<Long>) -> CardMergePlan,
+    private val reconcileReminders: () -> Unit,
 ) {
     /** [boxId] 0 is Loose Cards. */
     fun move(ids: Set<Long>, boxId: Long): CardBulkResult = run(ids) { moveCard(it, boxId) }
@@ -35,6 +36,7 @@ internal class CardBulkActions(
     /** [ids] are in the order they were selected. */
     fun merge(ids: List<Long>, title: String): CardBulkResult = try {
         mergeCards(ids, title)
+        reconcileReminders()
         CardBulkResult(ids.toSet(), error = null)
     } catch (error: CancellationException) {
         throw error
@@ -46,22 +48,29 @@ internal class CardBulkActions(
 
     private fun run(ids: Set<Long>, work: (Long) -> Unit): CardBulkResult {
         val succeeded = mutableSetOf<Long>()
+        var failure: Exception? = null
         for (id in ids.sorted()) {
             try {
                 work(id)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                return CardBulkResult(succeeded, error)
+                failure = error
+                break
             }
             succeeded += id
         }
-        return CardBulkResult(succeeded, error = null)
+        if (succeeded.isNotEmpty()) reconcileReminders()
+        return CardBulkResult(succeeded, failure)
     }
 }
 
 /** The writes into the store. [database] is asked on each, so that one that replaced the open one is used. */
-internal fun storeCardBulkActions(database: () -> PrayerDatabase, preferences: AppPreferences): CardBulkActions {
+internal fun storeCardBulkActions(
+    database: () -> PrayerDatabase,
+    preferences: AppPreferences,
+    reconcileReminders: () -> Unit,
+): CardBulkActions {
     fun mutations() = CardMutations(database(), preferences)
     // Nothing unlocks a session yet, so a change that would lower a card's protection is refused.
     return CardBulkActions(
@@ -70,5 +79,6 @@ internal fun storeCardBulkActions(database: () -> PrayerDatabase, preferences: A
         deleteCard = { mutations().delete(it) },
         mergeCards = { ids, title -> mutations().merge(ids, title, LocalDateTime.now()) },
         planMerge = { mutations().mergePlan(it) },
+        reconcileReminders = reconcileReminders,
     )
 }

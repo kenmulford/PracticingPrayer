@@ -1,23 +1,28 @@
 package com.multithreadedllc.prayercards.prayerkit.reminders
 
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.execute
+import com.multithreadedllc.prayercards.prayerkit.data.long
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.logging.Logger
 
 /**
- * Rebuilds the pending alarms and the Recently Notified links from the database; safe to run on
- * every launch. Every call blocks, and the caller runs one rebuild at a time.
+ * Posts the reminders that came due, and rebuilds the pending alarms and the Recently Notified links
+ * from the database; safe to run on every launch. Every call blocks, and the caller runs one rebuild
+ * at a time.
  */
 class ReminderScheduler(
     private val database: PrayerDatabase,
@@ -27,15 +32,28 @@ class ReminderScheduler(
     private val log: (String) -> Unit = ::logError,
 ) {
     fun reconcile(now: Instant) {
-        // The read and the whole plan first, so that a failed read leaves every pending alarm,
-        // 1.7.2's included, and the next rebuild starts again.
+        if (!preferences.allowNotifications) {
+            // Before the read, so that a failed read leaves no alarm of a reminder turned off.
+            removePendingRequests()
+            // Still recomputed, because the tag lists the due prayers in the app.
+            recomputeRecentlyNotified(notifyingPrayers(), now)
+            return
+        }
+        // Every read and the whole plan first, so that a failed read with notifications on posts
+        // nothing and leaves every pending alarm, 1.7.2's included, and the next rebuild starts again.
         val records = notifyingPrayers()
-        // Also with AllowNotifications off, because the tag lists the due prayers in the app.
         recomputeRecentlyNotified(records, now)
         val requests = plan(records, now)
-        // Also with AllowNotifications off, so that no 1.7.2 leftover survives that rebuild.
-        if (!preferences.nativeRemindersMigrated) clearLegacyRequests()
-        center.removeAllPendingRequests()
+        val due = dueReminders(now)
+        // Before the removal, which forgets the alarms that came due.
+        for ((prayerId, body) in due) {
+            try {
+                center.post(prayerId, body)
+            } catch (error: Exception) {
+                logFailure("Posting prayer $prayerId", error)
+            }
+        }
+        removePendingRequests()
         for (request in requests) {
             try {
                 center.add(request)
@@ -59,8 +77,9 @@ class ReminderScheduler(
     fun notificationBody(prayerId: Long): String? {
         val archivedBoxId = preferences.archivedFolderId
         return database.read { connection ->
-            val record = notifyingRecords(connection, "AND Id = ?", prayerId).firstOrNull()
-                ?: return@read null
+            val record = queryNotifying(connection, "AND Id = ?", prayerId) { row ->
+                if (row.step()) PrayerRequestRecord(row) else null
+            } ?: return@read null
             val card = PrayerCardRecord.fetch(connection, record.prayerCardId)
             if (archivedBoxId != 0 && card?.boxId == archivedBoxId.toLong()) return@read null
             val blocked = ProtectionPolicy.blockedCardIds(
@@ -76,7 +95,21 @@ class ReminderScheduler(
         if (!preferences.allowNotifications) return emptyList()
         return records
             .mapNotNull { request(it, now) }
-            .sortedWith(compareBy(ReminderRequest::fireAt, ReminderRequest::prayerId))
+            .sortedWith(soonestFirst)
+    }
+
+    /** The prayer and text of each alarm that came due in the last 24 hours and was not posted. */
+    private fun dueReminders(now: Instant): List<Pair<Long, String>> = center.recordedRequests()
+        .filter { it.fireAt <= now && Duration.between(it.fireAt, now) <= ReminderTrigger.recentWindow }
+        .sortedWith(soonestFirst)
+        .mapNotNull { dueReminder(it.prayerId) }
+
+    // A damaged record posts no text, and does not stop every other reminder.
+    private fun dueReminder(prayerId: Long): Pair<Long, String>? = try {
+        notificationBody(prayerId)?.let { prayerId to it }
+    } catch (error: RecordDecodingError) {
+        logFailure("Reading prayer $prayerId", error)
+        null
     }
 
     // One transaction, so that a failure keeps the links as they were.
@@ -118,6 +151,11 @@ class ReminderScheduler(
         }
     }
 
+    private fun removePendingRequests() {
+        if (!preferences.nativeRemindersMigrated) clearLegacyRequests()
+        center.removeAllPendingRequests()
+    }
+
     private fun clearLegacyRequests() {
         try {
             center.removeLegacyRequests()
@@ -132,7 +170,10 @@ class ReminderScheduler(
     private fun notifyingPrayers(): List<PrayerRequestRecord> {
         val archivedBoxId = preferences.archivedFolderId
         return database.read { connection ->
-            val records = notifyingRecords(connection)
+            val records = queryNotifying(connection) { row ->
+                requireDecodedColumns(row)
+                buildList { while (row.step()) decodeOrSkip(row)?.let { add(it) } }
+            }
             // Named by the archived cards, so that a prayer whose card row is missing still counts.
             val archivedCardIds = if (archivedBoxId == 0) {
                 emptySet()
@@ -149,19 +190,44 @@ class ReminderScheduler(
     // Filtered here, so that a row no alarm needs is never decoded and cannot stop the plan.
     // 1.6.0 to 1.6.2 made no NotifyDate column: a record reads the first column of a name,
     // so the appended NULL counts only where `*` holds none.
-    private fun notifyingRecords(
+    private fun <T> queryNotifying(
         connection: SQLiteConnection,
         condition: String = "",
         vararg values: Long,
-    ): List<PrayerRequestRecord> = connection
+        block: (SQLiteStatement) -> T,
+    ): T = connection
         .prepare(
             "SELECT *, NULL AS NotifyDate FROM ${PrayerRequestRecord.databaseTableName} " +
                 "WHERE CanNotify != 0 AND IFNULL(IsAnswered, 0) = 0 $condition",
         )
         .use { row ->
             values.forEachIndexed { index, value -> row.bindLong(index + 1, value) }
-            buildList { while (row.step()) add(PrayerRequestRecord(row)) }
+            block(row)
         }
+
+    // A missing column fails every row, and skipping every row would remove every alarm.
+    private fun requireDecodedColumns(row: SQLiteStatement) {
+        val found = List(row.getColumnCount()) { row.getColumnName(it) }
+        for (column in decodedColumns) {
+            if (found.none { it.equals(column, ignoreCase = true) }) {
+                throw RecordDecodingError.InvalidValue(PrayerRequestRecord.databaseTableName, column)
+            }
+        }
+    }
+
+    // A damaged prayer is left out, so that it does not stop every other reminder.
+    private fun decodeOrSkip(row: SQLiteStatement): PrayerRequestRecord? = try {
+        PrayerRequestRecord(row)
+    } catch (error: RecordDecodingError) {
+        logFailure("Reading prayer ${readableId(row) ?: "with no readable ID"}", error)
+        null
+    }
+
+    private fun readableId(row: SQLiteStatement): Long? = try {
+        row.long("Id", PrayerRequestRecord.databaseTableName)
+    } catch (_: RecordDecodingError) {
+        null
+    }
 
     private fun request(record: PrayerRequestRecord, now: Instant): ReminderRequest? = try {
         val hour = record.notifyHour?.toInt() ?: preferences.defaultNotifyHour
@@ -178,6 +244,15 @@ class ReminderScheduler(
 
     companion object {
         const val protectedBody = "Time to pray"
+
+        // Each column that `PrayerRequestRecord` decodes.
+        private val decodedColumns = listOf(
+            "Id", "PrayerCardId", "Title", "Details", "CanNotify", "PrayerFrequency", "IsAnswered",
+            "AnsweredAt", "NotifyHour", "NotifyMinute", "NotifyDayOfWeek", "NotifyDayOfMonth",
+            "NotifyDate", "IsImported", "CreatedAt", "UpdatedAt",
+        )
+
+        private val soonestFirst = compareBy(ReminderRequest::fireAt, ReminderRequest::prayerId)
 
         fun logError(message: String) =
             Logger.getLogger("PrayerKit.Reminders").severe(message)

@@ -60,6 +60,10 @@ import com.multithreadedllc.prayercards.prayers.label
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
+import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -82,6 +86,7 @@ data class TagPrayersActions(
     val onDismissDelete: () -> Unit = {},
     val onResultShown: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
+    val onPray: (Long) -> Unit = {},
 )
 
 /** Registers the tag's page under each destination's own key, so that its links stay in that destination. */
@@ -115,6 +120,7 @@ internal fun TagPrayersScreen(
 ) {
     val viewModel = viewModel { tagPrayersViewModel(tagId, createSavedStateHandle(), services) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val prayerTime = prayerTimeStartModel(services)
     // Above the loading branch, so that a restored position waits there for the first read.
     val list = rememberLazyListState()
 
@@ -123,6 +129,7 @@ internal fun TagPrayersScreen(
         viewModel.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, viewModel::reload)
     TagPrayersContent(
         state = state,
         searchText = viewModel.searchText,
@@ -143,10 +150,12 @@ internal fun TagPrayersScreen(
             onDismissDelete = viewModel::dismissDelete,
             onResultShown = viewModel::resultShown,
             onFailureShown = viewModel::failureShown,
+            onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
         ),
         modifier = modifier,
         list = list,
     )
+    PrayerTimeStartDialog(prayerTime)
     // After the content, so that the result is queued before the page goes.
     LaunchedEffect(state.isClosed) {
         if (state.isClosed) navigator.close(key)
@@ -172,6 +181,7 @@ private fun tagPrayersViewModel(
         markActive = { id, now -> prayers().markActive(id, now) },
         delete = { id -> prayers().delete(id) },
         deleteTag = { id -> tags().deleteTag(id) },
+        reconcileReminders = { services.reconcileReminders() },
     )
 }
 
@@ -221,6 +231,7 @@ internal fun TagPrayersContent(
                     onSetAnswered = { actions.onSetAnswered(id, it) },
                     onDelete = { actions.onRequestDelete(id) },
                     onEdit = { actions.onEdit(id) },
+                    onPray = { actions.onPray(id) },
                 )
             }
         }

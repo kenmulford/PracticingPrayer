@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,12 +33,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -47,7 +54,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
@@ -61,14 +71,24 @@ import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
 import com.multithreadedllc.prayercards.cards.cardsEntry
 import com.multithreadedllc.prayercards.cards.collectionCardsEntry
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
 import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.home.homeListEntries
+import com.multithreadedllc.prayercards.notifications.NotifiedPrayersDialog
+import com.multithreadedllc.prayercards.notifications.answerLaunchAsk
+import com.multithreadedllc.prayercards.notifications.isClearForLaunchAsk
+import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
+import com.multithreadedllc.prayercards.onboarding.WelcomeSheet
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPromptPolicy
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.quickAddEntry
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
+import com.multithreadedllc.prayercards.prayertime.PrayerSessionView
 import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.appSettingsEntry
 import com.multithreadedllc.prayercards.settings.helpEntry
@@ -78,6 +98,9 @@ import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Above this the labels of the navigation bar no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
@@ -92,32 +115,200 @@ internal val EditorWindowMetadata = DialogSceneStrategy.dialog(EditorWindowPrope
 fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val phase by services.phase.collectAsStateWithLifecycle()
     val databaseGeneration by services.databaseGeneration.collectAsStateWithLifecycle()
+    val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
+    // Made here, because a tapped reminder's question waits for the editor that it holds.
+    val navigator = rememberNavigator()
     AppShell(
         phase = phase,
         databaseGeneration = databaseGeneration,
         onTryAgain = { services.open() },
         modifier = modifier,
-        entries = { navigator -> screenEntries(services, navigator) },
+        showsWelcome = onboarding.showsWelcome,
+        onGetStarted = { services.onboarding.getStarted() },
+        onSkipTour = { services.onboarding.skip() },
+        navigator = navigator,
+        entries = { current -> screenEntries(services, current) },
+    )
+    // Outside the launch states, so that what it saves is kept while the database opens again.
+    PrayerTime(services, phase, onboarding.showsWelcome, navigator.showsEditor)
+}
+
+/** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
+@Composable
+private fun PrayerTime(
+    services: AppServices,
+    phase: AppServices.Phase,
+    showsWelcome: Boolean,
+    showsEditor: Boolean,
+) {
+    val session by services.prayerSession.collectAsStateWithLifecycle()
+    // The session is read as the state is saved, so that the saved copy is never behind it.
+    val kept = rememberSaveable(
+        saver = Saver<MutableState<PrayerSessionSnapshot?>, PrayerSessionSnapshot>(
+            save = { services.prayerSession.value?.snapshot() ?: it.value },
+            restore = { mutableStateOf(it) },
+        ),
+    ) { mutableStateOf<PrayerSessionSnapshot?>(null) }
+    // Empty for an error with no message.
+    var startFailure by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // A saved session with none open is one whose process the system ended.
+    LaunchedEffect(phase) {
+        val snapshot = kept.value
+        if (snapshot == null || phase != AppServices.Phase.Open || services.prayerSession.value != null) {
+            return@LaunchedEffect
+        }
+        try {
+            if (!withContext(Dispatchers.IO) { services.restorePrayerTime(snapshot) }) kept.value = null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            kept.value = null
+            startFailure = error.localizedMessage.orEmpty()
+        }
+    }
+
+    session?.let { open ->
+        val close = {
+            kept.value = null
+            services.closePrayerTime()
+        }
+        Dialog(onDismissRequest = close, properties = EditorWindowProperties) {
+            DialogSystemBars()
+            PrayerSessionView(open, services.preferences, onClose = close)
+        }
+    }
+    startFailure?.let {
+        CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_start_prayer_time),
+            message = it.ifEmpty { null },
+            onDismiss = { startFailure = null },
+        )
+    }
+    val tapState by services.tapHandler.state.collectAsStateWithLifecycle()
+    val reminderTap by services.reminderTap.collectAsStateWithLifecycle()
+    val isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(Lifecycle.State.RESUMED)
+    fun isClear(holdsReminderTap: Boolean) = isClearForLaunchAsk(
+        isResumed = isResumed,
+        phase = phase,
+        isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
+        showsStartFailure = startFailure != null,
+        showsWelcome = showsWelcome,
+        holdsReminderTap = holdsReminderTap,
+    )
+    ReminderTapQuestion(
+        services = services,
+        // A sheet, a dialog or a menu is a window of its own, which takes the focus from this one.
+        isScreenClear = isClear(holdsReminderTap = false) && !showsEditor &&
+            LocalWindowInfo.current.isWindowFocused,
+        hasPendingTap = tapState.hasPendingTap,
+        tap = reminderTap,
+    )
+    LaunchNotificationAsk(
+        services = services,
+        isClear = isClear(tapState.hasPendingTap || reminderTap != AppServices.ReminderTap.None),
     )
 }
 
-/** The database's launch states, and the destinations once it is open. */
+/** Asks about the prayers of a tapped reminder, once nothing covers the screen. */
+@Composable
+private fun ReminderTapQuestion(
+    services: AppServices,
+    isScreenClear: Boolean,
+    hasPendingTap: Boolean,
+    tap: AppServices.ReminderTap,
+) {
+    LaunchedEffect(isScreenClear, hasPendingTap, tap) { services.advanceReminderTap(isScreenClear) }
+    when (tap) {
+        is AppServices.ReminderTap.Asking -> NotifiedPrayersDialog(
+            onPrayNow = { services.prayForTappedReminder() },
+            onCancel = { services.closeReminderTap() },
+        )
+        is AppServices.ReminderTap.StartFailed -> CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_start_prayer_time),
+            message = tap.message.ifEmpty { null },
+            onDismiss = { services.closeReminderTap() },
+        )
+        else -> Unit
+    }
+}
+
+/**
+ * Asks for the notification permission, once, of a person whose reminders were set before the app
+ * could ask, as after an update from 1.7.2.
+ */
+@Composable
+private fun LaunchNotificationAsk(services: AppServices, isClear: Boolean) {
+    val notifications = services.notificationAuthorization
+    val activity = LocalActivity.current ?: return
+    var showedRationale by rememberSaveable { mutableStateOf(false) }
+    // Composed whatever the state, so that an answer finds it after the activity is built again.
+    val request = rememberNotificationRequest(notifications) { granted ->
+        answerLaunchAsk(
+            granted = granted,
+            showedRationale = showedRationale,
+            showsRationale = notifications.showsRationale(activity),
+            preferences = services.preferences,
+            rebuild = { services.reconcileReminders() },
+        )
+    }
+    LaunchedEffect(isClear) {
+        if (!isClear) return@LaunchedEffect
+        val status = notifications.status(activity)
+        val asks = withContext(Dispatchers.IO) {
+            NotificationPromptPolicy.shouldRequest(
+                status = status,
+                allowNotifications = services.preferences.allowNotifications,
+                hasReminder = { NotificationPromptPolicy.hasReminder(checkNotNull(services.database)) },
+                isPresentationClear = true,
+            )
+        }
+        if (asks) {
+            showedRationale = notifications.showsRationale(activity)
+            request()
+        }
+    }
+}
+
+/**
+ * The database's launch states, and the destinations once it is open, which Welcome takes the place
+ * of while [showsWelcome].
+ */
 @Composable
 fun AppShell(
     phase: AppServices.Phase,
     databaseGeneration: Int,
     onTryAgain: () -> Unit,
     modifier: Modifier = Modifier,
+    showsWelcome: Boolean = false,
+    onGetStarted: () -> Unit = {},
+    onSkipTour: () -> Unit = {},
+    navigator: Navigator = rememberNavigator(),
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
-    val navigator = rememberNavigator()
     LaunchedEffect(navigator, databaseGeneration) { navigator.onDatabaseGeneration(databaseGeneration) }
     Surface(modifier.fillMaxSize()) {
         when (phase) {
             AppServices.Phase.Opening -> OpeningState()
             AppServices.Phase.Failed -> FailedState(onTryAgain)
             AppServices.Phase.Open, AppServices.Phase.Restoring -> {
-                Destinations(navigator, entries)
+                // Above the branch, so that each screen keeps its saved state and ViewModel while
+                // Welcome shows.
+                val shellEntries = rememberShellEntries(navigator, entries)
+                if (showsWelcome) {
+                    WelcomeSheet(
+                        getStarted = {
+                            // Only from another destination, because choosing the one that shows
+                            // cuts its stack, which a second tap must not do.
+                            if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
+                            onGetStarted()
+                        },
+                        skip = onSkipTour,
+                    )
+                } else {
+                    Destinations(navigator, shellEntries)
+                }
                 if (phase == AppServices.Phase.Restoring) RestoringOverlay()
             }
         }
@@ -132,13 +323,28 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
     settingsEntry(navigator)
-    appSettingsEntry(services.preferences, navigator)
-    prayerEditorEntry(navigator) { checkNotNull(services.database) }
+    appSettingsEntry(
+        services.preferences,
+        navigator,
+        services.notificationAuthorization,
+        rebuildReminders = { services.reconcileReminders() },
+        turnNotificationsOff = { clearShown -> services.turnNotificationsOff(clearShown) },
+    )
+    // The prayer editor and page wait for the rebuild, so that they can say it failed.
+    val reconcile: suspend () -> Unit = { services.reminders.reconcile() }
+    prayerEditorEntry(navigator, reconcile, notifications = services.notificationAuthorization) {
+        checkNotNull(services.database)
+    }
     cardDetailEntries(services, navigator)
-    helpEntry(navigator)
+    helpEntry(navigator, onReplayTour = { services.onboarding.replay() })
     collectionEditorEntry(services, navigator)
     tagEditorEntry(services, navigator)
-    prayerDetailEntries({ checkNotNull(services.database) }, navigator)
+    prayerDetailEntries(
+        { checkNotNull(services.database) },
+        navigator,
+        afterPrayerTime = { reload -> AfterPrayerTime(services, reload) },
+        reconcile = reconcile,
+    )
     collectionCardsEntry(services, navigator)
     cardEditorEntry(services, navigator)
     tagPrayersEntries(services, navigator)
@@ -165,20 +371,14 @@ internal fun EditorWindow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Destinations(
-    navigator: Navigator,
-    entries: EntryProviderScope<NavKey>.(Navigator) -> Unit,
-) {
-    val provider = remember(navigator, entries) {
-        entryProvider<NavKey>(fallback = ::fallbackEntry) { entries(navigator) }
-    }
+private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>) {
     Scaffold(
         modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
         bottomBar = { DestinationBar(selected = navigator.tab, onSelect = navigator::select) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         NavDisplay(
-            entries = rememberShellEntries(navigator, provider),
+            entries = entries,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -193,8 +393,11 @@ private fun Destinations(
 @Composable
 private fun rememberShellEntries(
     navigator: Navigator,
-    provider: (NavKey) -> NavEntry<NavKey>,
+    entries: EntryProviderScope<NavKey>.(Navigator) -> Unit,
 ): List<NavEntry<NavKey>> {
+    val provider = remember(navigator, entries) {
+        entryProvider<NavKey>(fallback = ::fallbackEntry) { entries(navigator) }
+    }
     val byDestination = AppTab.entries.associateWith { destination ->
         key(destination) {
             val keys = navigator.stack(destination).toList()

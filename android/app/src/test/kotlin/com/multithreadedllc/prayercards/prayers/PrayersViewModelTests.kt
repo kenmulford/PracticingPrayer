@@ -5,6 +5,8 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,7 @@ private class FakePrayers {
     var items = listOf(prayer(1), prayer(2))
     var readFailure: Exception? = null
     var writeFailure: Exception? = null
+    var rebuilds = 0
 
     /** The session of each tag read. */
     val tagReads = mutableListOf<Boolean>()
@@ -107,6 +110,7 @@ class PrayersViewModelTests {
         markAnswered = { id, now -> store.write("answered $id $now") },
         markActive = { id, now -> store.write("active $id $now") },
         delete = { id -> store.write("delete $id") },
+        reconcileReminders = { store.rebuilds++ },
         dispatcher = io,
         now = { NOW },
     )
@@ -203,6 +207,7 @@ class PrayersViewModelTests {
 
         assertEquals("active 2 $NOW", store.writes.last())
         assertEquals(R.string.prayer_marked_active, model.state.value.result)
+        assertEquals(2, store.rebuilds)
     }
 
     @Test
@@ -215,6 +220,7 @@ class PrayersViewModelTests {
         advanceUntilIdle()
         assertNull(model.state.value.deleting)
         assertEquals(emptyList<String>(), store.writes)
+        assertEquals(0, store.rebuilds)
 
         model.requestDelete(2)
         store.items = listOf(prayer(1))
@@ -222,6 +228,7 @@ class PrayersViewModelTests {
         advanceUntilIdle()
 
         assertEquals(listOf("delete 2"), store.writes)
+        assertEquals(1, store.rebuilds)
         assertNull(model.state.value.deletingId)
         assertEquals(listOf(prayer(1)), model.items)
         assertEquals(R.string.prayer_deleted, model.state.value.result)
@@ -259,6 +266,7 @@ class PrayersViewModelTests {
 
         assertEquals(ChangeFailure(null), model.state.value.failure)
         assertNull(model.state.value.result)
+        assertEquals(0, store.rebuilds)
     }
 
     @Test
@@ -271,6 +279,26 @@ class PrayersViewModelTests {
 
         assertNull(model.state.value.failure)
         assertNull(model.state.value.result)
+    }
+
+    @Test
+    fun prayerTimeTakesTheActivePrayersTheListShows() = runTest(main) {
+        val answered = samplePrayer(3, "Prayer 3", "Card", answeredOn = LocalDate.of(2026, 12, 1))
+        store.items = listOf(prayer(2), answered, prayer(1))
+
+        val model = loaded()
+
+        assertEquals(PrayerTimeScope.Prayers(listOf(2, 1)), model.state.value.prayScope)
+    }
+
+    @Test
+    fun prayerTimeTakesNothingBeforeAReadAfterAFailedOneOrWithNoActivePrayer() {
+        val answered = samplePrayer(3, "Prayer 3", "Card", answeredOn = LocalDate.of(2026, 12, 1))
+
+        assertNull(PrayersUiState().prayScope)
+        assertNull(PrayersUiState(rows = PrayerRows.Failed).prayScope)
+        assertNull(PrayersUiState(rows = PrayerRows.Loaded(emptyList())).prayScope)
+        assertNull(PrayersUiState(rows = PrayerRows.Loaded(listOf(answered))).prayScope)
     }
 
     @Test

@@ -16,4 +16,10 @@ interface ReminderCenter {
     fun removeAllPendingRequests()
 
     fun add(request: ReminderRequest)
+
+    /** The alarms set and not yet posted, with their fire times. */
+    fun recordedRequests(): List<ReminderRequest>
+
+    /** Shows the prayer's notification, and then forgets its alarm. */
+    fun post(prayerId: Long, body: String)
 }

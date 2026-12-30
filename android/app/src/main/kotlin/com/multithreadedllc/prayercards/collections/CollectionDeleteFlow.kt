@@ -43,7 +43,12 @@ fun CollectionDeleteFlow(
     if (collectionId == null) return
     val announce = rememberAnnouncer()
     val model = viewModel {
-        CollectionDeleteModel(StoreCollectionCalls { checkNotNull(services.database) }, Dispatchers.IO, announce)
+        CollectionDeleteModel(
+            calls = StoreCollectionCalls { checkNotNull(services.database) },
+            ioDispatcher = Dispatchers.IO,
+            reconcileReminders = { services.reconcileReminders() },
+            announce = announce,
+        )
     }
     val state by model.state.collectAsStateWithLifecycle()
     val dismiss by rememberUpdatedState(onDismiss)

@@ -7,12 +7,14 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -223,6 +225,62 @@ class CollectionCardsViewModelTests {
         main.idle()
         watcher.cancel()
         return states
+    }
+
+    @Test
+    fun aCollectionOfThePersonIsPrayedAsACollection() {
+        collections = listOf(collection(7, "Church"))
+        cardsOf[7] = listOf(listItem("Sarah", id = 1, active = 2))
+
+        assertEquals(PrayerTimeScope.Collection(7), read(7).state.value.prayScope)
+    }
+
+    @Test
+    fun looseCardsSystemAndArchivedCardsPrayEveryCardTheyList() {
+        collections = listOf(
+            collection(1, "System", isSystem = true),
+            collection(2, "Archived Cards").copy(systemKey = "archived"),
+        )
+        val quickAdd = listItem("Quick Add", id = 1, active = 1).let { it.copy(card = it.card.copy(isSystem = true)) }
+
+        for (box in listOf(LOOSE_CARDS_ID, 1L, 2L)) {
+            cardsOf[box] = listOf(quickAdd, listItem("Masked", id = 2, isMasked = true))
+
+            assertEquals(PrayerTimeScope.Cards(setOf(1, 2)), read(box).state.value.prayScope)
+        }
+    }
+
+    @Test
+    fun aPageWithNothingToPrayOffersNoScope() {
+        collections = listOf(collection(7, "Church"))
+        val quickAdd = listItem("Quick Add", active = 1).let { it.copy(card = it.card.copy(isSystem = true)) }
+        val nothing = listOf(
+            emptyList(),
+            listOf(sarah),
+            listOf(listItem("Masked", active = 1, isMasked = true)),
+        )
+
+        for (cards in nothing + listOf(listOf(quickAdd))) {
+            cardsOf[7] = cards
+            assertNull(read(7).state.value.prayScope)
+        }
+        for (cards in nothing) {
+            cardsOf[LOOSE_CARDS_ID] = cards
+            assertNull(read(LOOSE_CARDS_ID).state.value.prayScope)
+        }
+    }
+
+    @Test
+    fun aFailedReadTakesTheScopeAway() {
+        collections = listOf(collection(7, "Church"))
+        cardsOf[7] = listOf(listItem("Sarah", active = 1))
+        val model = read(7)
+
+        cardFailure = IllegalStateException("Disk")
+        model.reload()
+        main.idle()
+
+        assertNull(model.state.value.prayScope)
     }
 
     @Test

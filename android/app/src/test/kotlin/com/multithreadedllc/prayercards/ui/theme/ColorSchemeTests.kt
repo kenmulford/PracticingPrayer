@@ -217,6 +217,9 @@ class ColorSchemeTests {
             assertContrast("$name star on paper", 3f, theme.extras.favoriteStar, theme.extras.paper)
             assertContrast("$name outline on the page", 3f, s.outline, s.surface)
             assertContrast("$name outline on paper", 3f, s.outline, theme.extras.paper)
+            // The "I Prayed" hands, unchecked and then checked with their check.
+            assertContrast("$name unchecked hands on paper", 3f, s.onSurfaceVariant, theme.extras.paper)
+            assertContrast("$name checked hands on paper", 3f, s.primary, theme.extras.paper)
         }
     }
 

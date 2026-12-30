@@ -1,0 +1,201 @@
+package com.multithreadedllc.prayercards.onboarding
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.MutatorMutex
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RichTooltip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** A window lower than this holds a tip's lines at a large text size only when the tip is wider. */
+private val ShortWindowHeight = 480.dp
+private val ShortWindowTipWidth = 480.dp
+
+/**
+ * A tip at the control in [content], open for as long as [isShown]. Only its Close button calls [onClose]:
+ * a tap outside it or a long press on the control leaves it open.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TourTooltip(
+    isShown: Boolean,
+    title: String,
+    message: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var isScrolledAway by remember { mutableStateOf(false) }
+    val shows = isShown && !isScrolledAway
+    // Each tip has its own lock, because under the shared one a tip that opens closes every other.
+    val lock = remember { MutatorMutex() }
+    val state = rememberTooltipState(
+        // A preview draws before the effect has opened the tip.
+        initialIsVisible = shows && LocalInspectionMode.current,
+        isPersistent = true,
+        mutatorMutex = lock,
+    )
+    LaunchedEffect(state, shows) { if (shows) state.show() else state.dismiss() }
+    // Read here, because inside the tip the window is the tip's own.
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+
+    // A popup stays on screen after its anchor scrolls away. The caller's modifier goes here too, because
+    // TooltipBox hands its own to an inner box.
+    Box(modifier.onGloballyPositioned { isScrolledAway = it.boundsInWindow().isEmpty }) {
+        TooltipBox(
+            positionProvider = rememberInWindowPositionProvider(),
+            tooltip = {
+                RichTooltip(
+                    title = { Text(title) },
+                    action = {
+                        TextButton(onClick = onClose, colors = accentTextButtonColors()) {
+                            Text(stringResource(R.string.close))
+                        }
+                    },
+                    caretShape = TooltipDefaults.caretShape(),
+                    maxWidth = if (windowHeight < ShortWindowHeight) {
+                        ShortWindowTipWidth
+                    } else {
+                        TooltipDefaults.richTooltipMaxWidth
+                    },
+                ) { Text(message) }
+            },
+            state = state,
+            // Stands in for the dismissal a tap outside would otherwise make.
+            onDismissRequest = {},
+            focusable = false,
+            enableUserInput = false,
+            hasAction = true,
+            content = content,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberInWindowPositionProvider(): PopupPositionProvider {
+    val above = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above)
+    val spacing = with(LocalDensity.current) { 4.dp.roundToPx() }
+    return remember(above, spacing) { InWindowPositionProvider(above, spacing) }
+}
+
+// Material puts a tip below its anchor where there is no room above, and lets it run off the bottom where
+// there is none below either, as at a large text size on a short window. It goes beside the anchor then, so
+// that the control still takes a tap.
+private class InWindowPositionProvider(
+    private val preferred: PopupPositionProvider,
+    private val spacing: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val position = preferred.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+        var x = position.x
+        if (position.y > maxY) {
+            val before = anchorBounds.left - spacing - popupContentSize.width
+            val after = anchorBounds.right + spacing
+            if (before >= 0) x = before else if (after <= maxX) x = after
+        }
+        return IntOffset(x.coerceIn(0, maxX), position.y.coerceIn(0, maxY))
+    }
+}
+
+@Composable
+private fun TipPreview(
+    alignment: Alignment,
+    @StringRes title: Int,
+    @StringRes message: Int,
+    anchor: @Composable () -> Unit,
+) {
+    PracticingPrayerTheme {
+        Surface(Modifier.fillMaxSize()) {
+            Box(Modifier.padding(16.dp), contentAlignment = alignment) {
+                TourTooltip(
+                    isShown = true,
+                    title = stringResource(title),
+                    message = stringResource(message),
+                    onClose = {},
+                    content = anchor,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewAddButton() {
+    FloatingActionButton(
+        onClick = {},
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    ) {
+        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_a_card_or_a_collection))
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun AddCardTipPreview() =
+    TipPreview(Alignment.BottomEnd, R.string.create_first_prayer_card, R.string.give_it_a_name) {
+        PreviewAddButton()
+    }
+
+@FormFactorPreviews
+@Composable
+private fun CollectionsTipPreview() =
+    TipPreview(Alignment.BottomEnd, R.string.collections, R.string.collections_help) { PreviewAddButton() }
+
+@FormFactorPreviews
+@Composable
+private fun NewPrayerTipPreview() = TipPreview(Alignment.TopEnd, R.string.add_a_prayer, R.string.add_first_prayer) {
+    IconButton(onClick = {}) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_prayer)) }
+}
+
+@FormFactorPreviews
+@Composable
+private fun PrayerTimeTipPreview() = TipPreview(Alignment.Center, R.string.prayer_time, R.string.pray_one_by_one) {
+    PrayerTimeButton(onClick = {})
+}

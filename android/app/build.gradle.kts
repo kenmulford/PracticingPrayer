@@ -36,7 +36,7 @@ android {
         // The offset keeps the code above every MAUI build's, which was the bare commit count.
         versionCode = 2_000_000 + commitCount()
         versionName = "2.0.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.multithreadedllc.prayercards.PrayerTestRunner"
     }
 
     compileOptions {
@@ -59,10 +59,17 @@ android {
     }
 }
 
-// StringResourcesTest reads this file from the source tree. Without the input, Gradle reuses the last
-// result after a change to a value alone.
+// StringResourcesTest reads this file from the source tree, and the tests of Prayer Time read the shared
+// databases. Without the inputs, Gradle reuses the last result after a change to either alone.
 tasks.withType<Test>().configureEach {
     inputs.file("src/main/res/values/strings.xml").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("../../contracts/db").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// The Android build of the SQLite driver loads a library that only a device has, and its classes would
+// hide those of the desktop build on the JVM.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "androidx.sqlite", module = "sqlite-bundled-android")
 }
 
 dependencies {
@@ -77,6 +84,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.androidx.window.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -85,6 +93,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // The driver's desktop build, which the tests open a database with.
+    testImplementation(libs.androidx.sqlite.bundled.jvm)
 
     // What `android preview render` draws the previews with.
     debugImplementation(libs.androidx.compose.ui.tooling)

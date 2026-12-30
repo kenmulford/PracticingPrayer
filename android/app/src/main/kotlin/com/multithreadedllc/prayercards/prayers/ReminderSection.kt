@@ -32,7 +32,10 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TimeField
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -40,7 +43,8 @@ import java.time.format.TextStyle
 /**
  * The reminder of the prayer editor: a switch, and while it is on the fields that the repeat uses.
  * [firstDay] is the first day the date picker of a Never reminder offers. It sits in the editor's side
- * padding, which its switch row reaches over.
+ * padding, which its switch row reaches over. The switch calls [onRemindMeChange], which asks for the
+ * permission where one is needed.
  */
 @Composable
 fun ReminderSection(
@@ -49,9 +53,12 @@ fun ReminderSection(
     enabled: Boolean,
     onChange: (ReminderValues) -> Unit,
     modifier: Modifier = Modifier,
+    onRemindMeChange: (Boolean) -> Unit = { onChange(reminder.copy(isOn = it)) },
+    areNotificationsRefused: Boolean = false,
+    onOpenSettings: () -> Unit = {},
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        RemindMeRow(reminder.isOn, enabled, onChange = { onChange(reminder.copy(isOn = it)) })
+        RemindMeRow(reminder.isOn, enabled, onChange = onRemindMeChange)
         if (reminder.isOn) {
             ChoiceField(
                 label = stringResource(R.string.repeat),
@@ -64,7 +71,20 @@ fun ReminderSection(
             )
             DayAndTime(reminder, firstDay, enabled, onChange)
         }
+        if (areNotificationsRefused) NotificationsRefusedNote(onOpenSettings)
     }
+}
+
+@FormFactorPreviews
+@Composable
+private fun ReminderSectionRefusedPreview() = PreviewPage {
+    ReminderSection(
+        reminder = ReminderValues(minuteOfDay = 9 * 60),
+        firstDay = LocalDate.of(2026, 3, 9),
+        enabled = true,
+        onChange = {},
+        areNotificationsRefused = true,
+    )
 }
 
 @Composable

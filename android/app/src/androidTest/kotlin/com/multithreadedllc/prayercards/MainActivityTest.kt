@@ -36,14 +36,14 @@ class MainActivityTest {
         InstrumentationRegistry.getInstrumentation().targetContext.filesDir.resolve("prayer_app.db")
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    // The activity opens the app's own database as it launches, so the file goes before that.
+    // The activity opens the app's own database as it launches, so the file goes before that. Not
+    // once the process has it open, because a removed file refuses the later writes of other tests.
     private val noDatabase = object : ExternalResource() {
         override fun before() {
-            SQLiteDatabase.deleteDatabase(databaseFile)
-        }
-
-        override fun after() {
-            SQLiteDatabase.deleteDatabase(databaseFile)
+            val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+            if ((application as PracticingPrayerApplication).services.database == null) {
+                SQLiteDatabase.deleteDatabase(databaseFile)
+            }
         }
     }
 

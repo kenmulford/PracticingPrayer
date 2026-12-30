@@ -62,10 +62,16 @@ import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.openNotificationSettings
+import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
+import com.multithreadedllc.prayercards.notifications.rememberNotificationStatus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.settings.SharedPreferencesKeyValueStore
 import com.multithreadedllc.prayercards.tags.TagPicker
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -79,11 +85,13 @@ internal val EditorSidePadding = 16.dp
 
 /**
  * Registers the prayer editor apart from the other screens, so that a UI test can show it alone.
- * [preferences] is null for the app's own settings file.
+ * [preferences] is null for the app's own settings file, and [notifications] for Android's own answer.
  */
 internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
     navigator: Navigator,
+    reconcile: suspend () -> Unit,
     preferences: AppPreferences? = null,
+    notifications: NotificationAuthorization? = null,
     database: () -> PrayerDatabase,
 ) {
     editorEntry<EditorRoute.PrayerEditor> { key ->
@@ -93,7 +101,9 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
             cardId = key.cardId,
             // Only while the editor is on top, so that a second close never takes the screen under it.
             onClose = { navigator.goBack(key) },
+            reconcile = reconcile,
             preferences = preferences,
+            notifications = notifications,
         )
     }
 }
@@ -105,11 +115,14 @@ fun PrayerEditorScreen(
     prayerId: Long?,
     cardId: Long?,
     onClose: () -> Unit,
+    reconcile: suspend () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     preferences: AppPreferences? = null,
+    notifications: NotificationAuthorization? = null,
 ) {
     val announce = rememberAnnouncer()
-    val context = LocalContext.current.applicationContext
+    val screenContext = LocalContext.current
+    val context = screenContext.applicationContext
     val model = viewModel {
         PrayerEditorModel(
             prayerId = prayerId,
@@ -118,12 +131,19 @@ fun PrayerEditorScreen(
             savedState = createSavedStateHandle(),
             announce = announce,
             preferences = preferences ?: AppPreferences(SharedPreferencesKeyValueStore.defaultFile(context)),
+            reconcile = reconcile,
             ioDispatcher = ioDispatcher,
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
     var isPickingCard by rememberSaveable { mutableStateOf(false) }
     var isPickingTags by rememberSaveable { mutableStateOf(false) }
+    val authorization = remember(notifications) { notifications ?: SystemNotificationAuthorization() }
+    val status = rememberNotificationStatus(authorization)
+    val requestNotifications = rememberNotificationRequest(authorization) { granted ->
+        status.refresh()
+        model.answerNotificationRequest(granted)
+    }
 
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isFinished) { if (state.isFinished) onClose() }
@@ -144,6 +164,9 @@ fun PrayerEditorScreen(
         onDismissRefusal = model::dismissRefusal,
         onDismissFailure = model::dismissFailure,
         onClose = onClose,
+        areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
+        onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
+        onOpenSettings = { openNotificationSettings(screenContext) },
     )
     if (isPickingCard) {
         CardPickerView(
@@ -182,6 +205,9 @@ internal fun PrayerEditorContent(
     onDismissFailure: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    areNotificationsRefused: Boolean = false,
+    onRemindMeChange: (Boolean) -> Unit = { onReminderChange(state.reminder.copy(isOn = it)) },
+    onOpenSettings: () -> Unit = {},
 ) {
     val canSave by remember(state, title) { derivedStateOf { state.canSave(title.text) } }
     val isChanged by remember(state, title, details) {
@@ -222,8 +248,11 @@ internal fun PrayerEditorContent(
                 ReminderSection(
                     reminder = state.reminder,
                     firstDay = state.firstReminderDay,
-                    enabled = !state.isBusy,
+                    enabled = !state.isBusy && !state.isAuthorizing,
                     onChange = onReminderChange,
+                    onRemindMeChange = onRemindMeChange,
+                    areNotificationsRefused = areNotificationsRefused,
+                    onOpenSettings = onOpenSettings,
                 )
                 AnsweredRow(state.isAnswered, onAnsweredChange)
                 if (state.isAnswered) {

@@ -221,6 +221,10 @@ object BackupArchive {
 
     private fun leftoverFile(databaseURL: File): File = databaseURL.resolveSibling(BACKUP_NAME)
 
+    /** Whether there is a database, or a leftover that [recoverLeftover] can put back. */
+    fun hasDatabaseToOpen(databaseURL: File): Boolean =
+        databaseURL.exists() || leftoverFile(databaseURL).exists()
+
     /**
      * Run before anything opens or creates the database. A leftover replaces the current database
      * only when that is missing, or holds nothing the person added while the leftover does.

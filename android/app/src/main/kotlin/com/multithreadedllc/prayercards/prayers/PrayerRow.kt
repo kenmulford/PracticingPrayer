@@ -53,8 +53,10 @@ import kotlinx.coroutines.launch
  * The row never removes itself, so the caller reads its list again after a change.
  *
  * [onSetAnswered] takes the state to set. [onDelete] asks first, with [DeletePrayerDialog]. With no
- * [onEdit] the menu and the screen reader's actions leave "Edit" out. [form] says where the row sits.
- * [secondLine] takes the card name's place under the title of a row in a list.
+ * [onEdit] the menu and the screen reader's actions leave "Edit" out. With [onPray] the menu offers
+ * "Pray" first, which an answered prayer cannot take, and a screen reader offers it on an active one.
+ * [form] says where the row sits. [secondLine] takes the card name's place under the title of a row in
+ * a list.
  */
 @Composable
 fun PrayerRow(
@@ -66,8 +68,10 @@ fun PrayerRow(
     onEdit: (() -> Unit)? = null,
     form: PrayerRowForm = PrayerRowForm.InList,
     secondLine: String? = null,
+    onPray: (() -> Unit)? = null,
 ) {
     val isAnswered = item.record.isAnswered
+    val prayLabel = stringResource(R.string.pray)
     val markLabel = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)
     val markIcon = if (isAnswered) R.drawable.ic_undo else R.drawable.ic_check_circle
     val editLabel = stringResource(R.string.edit)
@@ -112,6 +116,12 @@ fun PrayerRow(
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = listOfNotNull(
+                            onPray?.takeUnless { isAnswered }?.let { pray ->
+                                CustomAccessibilityAction(prayLabel) {
+                                    pray()
+                                    true
+                                }
+                            },
                             CustomAccessibilityAction(markLabel) {
                                 mark()
                                 true
@@ -134,6 +144,9 @@ fun PrayerRow(
                     menuOpen = false
                     action()
                 }
+                if (onPray != null) {
+                    MenuItem(prayLabel, R.drawable.ic_folded_hands, enabled = !isAnswered) { choose(onPray) }
+                }
                 MenuItem(markLabel, markIcon) { choose(mark) }
                 if (onEdit != null) MenuItem(editLabel, R.drawable.ic_edit) { choose(onEdit) }
                 MenuItem(deleteLabel, R.drawable.ic_delete) { choose(onDelete) }
@@ -153,11 +166,12 @@ fun DeletePrayerDialog(title: String, onDelete: () -> Unit, onDismiss: () -> Uni
 }
 
 @Composable
-private fun MenuItem(label: String, @DrawableRes icon: Int, onClick: () -> Unit) {
+private fun MenuItem(label: String, @DrawableRes icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(label) },
         onClick = onClick,
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
+        enabled = enabled,
     )
 }
 

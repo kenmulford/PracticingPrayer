@@ -18,6 +18,7 @@ import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,6 +75,7 @@ class TagPrayersViewModel(
     private val markActive: (id: Long, now: LocalDateTime) -> Unit,
     private val delete: (id: Long) -> Unit,
     private val deleteTag: (id: Long) -> Unit,
+    private val reconcileReminders: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -211,7 +213,11 @@ class TagPrayersViewModel(
     private fun change(@StringRes result: Int, write: () -> Unit) {
         viewModelScope.launch {
             try {
-                withContext(dispatcher) { write() }
+                // A screen that closes at once must still ask for the rebuild.
+                withContext(NonCancellable + dispatcher) {
+                    write()
+                    reconcileReminders()
+                }
                 mutableState.update { it.copy(result = result) }
             } catch (error: CancellationException) {
                 throw error

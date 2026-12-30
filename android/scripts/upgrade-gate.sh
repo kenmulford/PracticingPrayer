@@ -29,7 +29,7 @@ NATIVE_ALARM_SECONDS=60
 # Time for a launch to crash or to finish its rebuild.
 SETTLE_SECONDS=5
 TEST_CLASS="$APP_ID.UpgradeGateTests"
-TEST_RUNNER="$APP_ID.test/androidx.test.runner.AndroidJUnitRunner"
+TEST_RUNNER="$APP_ID.test/$APP_ID.PrayerTestRunner"
 # The seeded reminders, one of each kind.
 REMINDER_COUNT=5
 TABLES=(PrayerCard PrayerRequest PrayerTag CardBox)
