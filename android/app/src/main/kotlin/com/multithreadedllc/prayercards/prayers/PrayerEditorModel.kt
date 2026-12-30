@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.FormCardPicker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
@@ -24,6 +25,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderTrigger
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
@@ -186,11 +188,10 @@ data class PrayerEditorState(
             !isBusy && !isFinished
 }
 
-/** What has to survive process death, beside the two text fields. */
+/** What has to survive process death, beside the two text fields. A card's name is read again instead. */
 @Serializable
 private data class Kept(
     val cardId: Long?,
-    val cardName: String?,
     val isAnswered: Boolean,
     val answeredDay: Long,
     val tagIds: Set<Long>,
@@ -212,6 +213,7 @@ private data class TagsAndPrayer(
     val tags: List<PrayerTagRecord>,
     val prayer: PrayerListItem?,
     val passedCardName: String?,
+    val keptCardName: String?,
 )
 
 /** Null for ticks that hold no date, whose field then keeps today's value. */
@@ -262,11 +264,23 @@ class PrayerEditorModel(
      */
     private var sentReminder = restored?.sentReminder ?: false
 
+    /** A restored prayer may be one that a locked session must not show, so it is read again. */
+    private val needsRecheck = prayerId != null && restored?.isLoaded == true && !session.isUnlocked.value
+
     private val mutableState = MutableStateFlow(initialState())
     val state: StateFlow<PrayerEditorState> = mutableState.asStateFlow()
 
     private var isStarted = false
     private var reading: Job? = null
+
+    internal val picker = FormCardPicker(
+        savedState = savedState,
+        scope = viewModelScope,
+        session = session,
+        readTitle = { store.cardName(it, isSessionUnlocked = true) },
+        onPick = ::selectCard,
+        ioDispatcher = ioDispatcher,
+    )
 
     /**
      * Reads the tags, and the prayer or the passed card, once, so that a later lock or unlock writes over
@@ -275,8 +289,9 @@ class PrayerEditorModel(
     fun load() {
         if (isStarted) return
         isStarted = true
-        val needsPrayer = prayerId != null && !isLoaded
+        val needsPrayer = prayerId != null && (!isLoaded || needsRecheck)
         val needsCard = prayerId == null && cardId != null && !isCardResolved
+        val keptCardId = restored?.cardId
         reading = viewModelScope.launch {
             try {
                 val read = readInSession { isSessionUnlocked ->
@@ -288,14 +303,19 @@ class PrayerEditorModel(
                         } else {
                             null
                         },
+                        keptCardName = keptCardId?.let { store.cardName(it, isSessionUnlocked) },
                     )
                 }
-                if (needsPrayer) show(read.prayer)
+                if (needsRecheck) recheck(read.prayer) else if (needsPrayer) show(read.prayer)
                 if (needsCard) preselect(read.passedCardName)
+                if (keptCardId != null) nameKeptCard(keptCardId, read.keptCardName)
                 mutableState.update { it.copy(tags = read.tags) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                // A restored prayer that cannot be checked may be a protected one.
+                if (needsRecheck) dropRestored()
+                if (keptCardId != null) nameKeptCard(keptCardId, name = null)
                 mutableState.update {
                     it.copy(
                         phase = if (needsPrayer) PrayerEditorPhase.NotFound else it.phase,
@@ -596,6 +616,33 @@ class PrayerEditorModel(
         }
     }
 
+    /** Keeps the restored edits of a prayer that may still be shown, and drops them of one that may not. */
+    private fun recheck(item: PrayerListItem?) {
+        if (item == null) dropRestored() else mutableState.update { it.copy(phase = PrayerEditorPhase.Ready) }
+    }
+
+    private fun dropRestored() {
+        title.empty()
+        details.empty()
+        isLoaded = false
+        picker.close()
+        change {
+            val reminder = newReminder()
+            PrayerEditorState(
+                answeredOn = today,
+                phase = PrayerEditorPhase.NotFound,
+                tags = it.tags,
+                reminder = reminder,
+                opened = PrayerEditorValues(answeredDay = today.toEpochDay(), reminder = reminder),
+            )
+        }
+    }
+
+    private fun nameKeptCard(id: Long, name: String?) = mutableState.update {
+        // A card picked while the read ran has its name already.
+        if (it.cardId == id) it.copy(cardName = name ?: ProtectionPolicy.maskedTitle) else it
+    }
+
     /** A passed card counts as no change, and a pick made before this read stays. */
     private fun preselect(name: String?) {
         isCardResolved = true
@@ -609,7 +656,8 @@ class PrayerEditorModel(
     }
 
     private fun initialState(): PrayerEditorState {
-        val phase = if (prayerId != null && !isLoaded) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
+        val isUnread = prayerId != null && (!isLoaded || needsRecheck)
+        val phase = if (isUnread) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
         val kept = restored
         if (kept == null) {
             val reminder = newReminder()
@@ -624,7 +672,6 @@ class PrayerEditorModel(
             answeredOn = LocalDate.ofEpochDay(kept.answeredDay),
             phase = phase,
             cardId = kept.cardId,
-            cardName = kept.cardName,
             isAnswered = kept.isAnswered,
             tagIds = kept.tagIds,
             reminder = kept.reminder,
@@ -646,7 +693,6 @@ class PrayerEditorModel(
         savedState[KEPT_KEY] = Json.encodeToString(
             Kept(
                 cardId = current.cardId,
-                cardName = current.cardName,
                 isAnswered = current.isAnswered,
                 answeredDay = current.answeredOn.toEpochDay(),
                 tagIds = current.tagIds,

@@ -1,8 +1,6 @@
 package com.multithreadedllc.prayercards.cards
 
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,18 +17,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -43,11 +44,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -63,9 +66,15 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.Serializable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The test tag of the chosen card's check, which TalkBack passes over. */
@@ -90,8 +99,15 @@ internal fun pickerSections(list: CardList, isSessionUnlocked: Boolean): List<Pi
 internal sealed interface CardPickerState {
     data object Loading : CardPickerState
 
-    /** [searchText] is what [sections] were read with, which the field can be ahead of. */
-    data class Loaded(val sections: List<PickerSection>, val searchText: String = "") : CardPickerState
+    /**
+     * [searchText] is what [sections] were read with, which the field can be ahead of, and
+     * [isSessionUnlocked] the lock state of that read.
+     */
+    data class Loaded(
+        val sections: List<PickerSection>,
+        val searchText: String = "",
+        val isSessionUnlocked: Boolean = false,
+    ) : CardPickerState
 
     data object Failed : CardPickerState
 }
@@ -103,17 +119,24 @@ private data class CardKey(val id: Long) : Serializable
 
 /**
  * The "Select Card" picker, in a full-screen dialog over its caller. A tap on a card calls [onSelect]
- * and then [onDismiss], and closing without a choice calls [onDismiss] alone. The caller holds whether
- * the picker shows, in saveable state.
+ * and then [onDismiss], and closing without a choice calls [onDismiss] alone. A tap on a masked card
+ * calls [onMaskedSelect] alone, and [isPickFailed] says that its card could not be read after the
+ * unlock. The caller holds whether the picker shows, in saveable state.
  */
 @Composable
 fun CardPickerView(
     database: PrayerDatabase,
+    session: ConfidentialSession,
     selectedCardId: Long?,
     onSelect: (cardId: Long, title: String) -> Unit,
+    onMaskedSelect: (cardId: Long) -> Unit,
     onDismiss: () -> Unit,
+    isPickFailed: Boolean = false,
+    onRetryPick: () -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    // Not tied to the lifecycle, because the lock comes as the app stops and no name may wait for the return.
+    val isUnlocked by session.isUnlocked.collectAsState()
     var searchText by rememberSaveable { mutableStateOf("") }
     // Above the loading branch, so that a restored position waits there for the first read.
     val listState = rememberLazyListState()
@@ -122,12 +145,13 @@ fun CardPickerView(
     // Two fingers can tap two rows before the caller takes the picker away.
     var isPicked by remember { mutableStateOf(false) }
 
-    LaunchedEffect(database, searchText, attempt) {
+    LaunchedEffect(database, searchText, attempt, isUnlocked) {
         val query = searchText
+        val isSessionUnlocked = isUnlocked
         val result = try {
             withContext(ioDispatcher) {
-                val list = database.cardList(CardListFilter(searchText = query), isSessionUnlocked = false)
-                CardPickerState.Loaded(pickerSections(list, isSessionUnlocked = false), query)
+                val list = database.cardList(CardListFilter(searchText = query), isSessionUnlocked)
+                CardPickerState.Loaded(pickerSections(list, isSessionUnlocked), query, isSessionUnlocked)
             }
         } catch (error: CancellationException) {
             throw error
@@ -138,6 +162,8 @@ fun CardPickerView(
             Log.w("CardPickerView", "Could not read the cards: ${error.javaClass.simpleName}")
             CardPickerState.Failed
         }
+        // A read of the unlocked names can end after a lock.
+        if (isSessionUnlocked && !session.isUnlocked.value) return@LaunchedEffect
         val shown = state as? CardPickerState.Loaded
         // The list would otherwise hold on to its first row, with the rows of a wider search above it.
         if (shown != null && shown.searchText != query) listState.requestScrollToItem(0)
@@ -150,7 +176,7 @@ fun CardPickerView(
     ) {
         EditorWindow {
             CardPickerContent(
-                state = state,
+                state = if (isPickFailed) CardPickerState.Failed else state,
                 searchText = searchText,
                 selectedCardId = selectedCardId,
                 onSearchTextChange = { searchText = it },
@@ -161,9 +187,14 @@ fun CardPickerView(
                         onDismiss()
                     }
                 },
-                onRetry = { attempt++ },
+                onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
+                onRetry = {
+                    onRetryPick()
+                    attempt++
+                },
                 onNavigateUp = onDismiss,
                 listState = listState,
+                isSessionUnlocked = isUnlocked,
             )
         }
     }
@@ -177,18 +208,23 @@ internal fun CardPickerContent(
     selectedCardId: Long?,
     onSearchTextChange: (String) -> Unit,
     onPick: (cardId: Long, title: String) -> Unit,
+    onPickMasked: (cardId: Long) -> Unit,
     onRetry: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    isSessionUnlocked: Boolean = false,
 ) {
-    val content = when (state) {
+    // The locked read starts after this composition and can be slow or fail, so it cannot be what hides them.
+    val isStale = state is CardPickerState.Loaded && state.isSessionUnlocked && !isSessionUnlocked
+    val shown = if (isStale) CardPickerState.Loading else state
+    val content = when (shown) {
         CardPickerState.Loading -> ListContentState.Loading
         CardPickerState.Failed -> ListContentState.Error(stringResource(R.string.cant_load_cards), onRetry)
         is CardPickerState.Loaded -> when {
-            state.sections.isNotEmpty() -> ListContentState.Content
-            state.searchText.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
-            else -> ListContentState.NoResults(state.searchText)
+            shown.sections.isNotEmpty() -> ListContentState.Content
+            shown.searchText.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
+            else -> ListContentState.NoResults(shown.searchText)
         }
     }
     ListScaffold(
@@ -216,7 +252,7 @@ internal fun CardPickerContent(
             )
         },
     ) { contentPadding ->
-        val sections = (state as? CardPickerState.Loaded)?.sections.orEmpty()
+        val sections = (shown as? CardPickerState.Loaded)?.sections.orEmpty()
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
             sections.forEach { (section, isLocked) ->
                 item(key = CollectionKey(section.boxId), contentType = "header") {
@@ -227,7 +263,9 @@ internal fun CardPickerContent(
                     CardRow(
                         item = item,
                         isChosen = item.card.id == selectedCardId,
-                        onClick = { onPick(item.card.id, item.card.title) },
+                        onClick = {
+                            if (item.isMasked) onPickMasked(item.card.id) else onPick(item.card.id, item.card.title)
+                        },
                     )
                 }
             }
@@ -242,24 +280,21 @@ internal fun CollectionHeader(
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
-    val lockedDescription = stringResource(R.string.name_locked, name)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                heading()
-                if (isLocked) contentDescription = lockedDescription
-            }
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isLocked) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = color)
-        Text(name, color = color, style = style)
+    CompositionLocalProvider(LocalContentColor provides color) {
+        ProvideTextStyle(style) {
+            CollectionNameLabel(
+                name = name,
+                isLocked = isLocked,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { heading() }
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+        }
     }
 }
 
-/** A Locked card's row never draws the card's name, and cannot be picked. */
+/** A Locked card's row never draws the card's name, and a tap on it asks to unlock. */
 @Composable
 private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) {
     val lockedDescription = stringResource(R.string.protected_locked)
@@ -268,7 +303,7 @@ private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) 
             Text(if (item.isMasked) stringResource(R.string.protected_label) else item.card.title)
         },
         modifier = Modifier
-            .selectable(selected = isChosen, enabled = !item.isMasked, onClick = onClick)
+            .selectable(selected = isChosen, onClick = onClick)
             .semantics { if (item.isMasked) contentDescription = lockedDescription },
         leadingContent = if (item.isMasked) {
             { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) }
@@ -287,6 +322,77 @@ private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) 
             null
         },
     )
+}
+
+/**
+ * Asks for the device owner and reads the name of the masked card [cardId] with [readTitle], which blocks.
+ * Null when nothing may be picked. A failed read is thrown.
+ */
+internal suspend fun unlockedTitle(
+    session: ConfidentialSession,
+    cardId: Long,
+    readTitle: (cardId: Long) -> String?,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+): String? {
+    if (!session.authenticate(R.string.open_protected_card)) return null
+    val title = withContext(ioDispatcher) { readTitle(cardId) }
+    // The app can have locked again while the prompt was ending or the card was being read.
+    return title.takeIf { session.isUnlocked.value }
+}
+
+private const val OPEN_KEY = "isPickingCard"
+
+/**
+ * The card picker of a form: whether it shows, and the unlock that a tap on a masked card asks for. The
+ * form's model holds it, so that a rotation while the prompt is up loses no pick. [readTitle] blocks.
+ */
+internal class FormCardPicker(
+    private val savedState: SavedStateHandle,
+    private val scope: CoroutineScope,
+    private val session: ConfidentialSession,
+    private val readTitle: (cardId: Long) -> String?,
+    private val onPick: (cardId: Long, title: String) -> Unit,
+    private val ioDispatcher: CoroutineDispatcher,
+) {
+    val isOpen: StateFlow<Boolean> = savedState.getStateFlow(OPEN_KEY, false)
+
+    private val mutableHasFailed = MutableStateFlow(false)
+
+    /** The card could not be read after the unlock. */
+    val hasFailed: StateFlow<Boolean> = mutableHasFailed.asStateFlow()
+
+    private var asking: Job? = null
+
+    fun open() {
+        savedState[OPEN_KEY] = true
+    }
+
+    /** A prompt that is still up then picks nothing. */
+    fun close() {
+        asking?.cancel()
+        mutableHasFailed.value = false
+        savedState[OPEN_KEY] = false
+    }
+
+    fun retry() {
+        mutableHasFailed.value = false
+    }
+
+    fun pickMasked(cardId: Long) {
+        if (asking?.isActive == true) return
+        asking = scope.launch {
+            try {
+                val title = unlockedTitle(session, cardId, readTitle, ioDispatcher) ?: return@launch
+                onPick(cardId, title)
+                close()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                mutableHasFailed.value = true
+            }
+        }
+    }
 }
 
 private fun sampleCard(id: Long, title: String, isMasked: Boolean = false) = CardListItem(
@@ -360,6 +466,7 @@ private fun CardPickerPreview() {
             selectedCardId = 1,
             onSearchTextChange = {},
             onPick = { _, _ -> },
+            onPickMasked = {},
             onRetry = {},
             onNavigateUp = {},
         )

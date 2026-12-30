@@ -22,9 +22,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -59,6 +59,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -74,6 +76,7 @@ import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,7 +120,7 @@ private class HeldDispatcher : CoroutineDispatcher() {
 }
 
 /**
- * The picker over a stand-in caller, because no screen opens it yet. Each test has a database of its own,
+ * The picker over a stand-in caller. Each test has a database of its own,
  * with cards and collections named for it, so none reads or changes the app's data.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -143,6 +146,11 @@ class CardPickerViewTests {
     private var dispatcher: CoroutineDispatcher = Dispatchers.IO
     private val picked = mutableListOf<Pair<Long, String>>()
     private var dismissals = 0
+    private val masked = mutableListOf<Long>()
+    private var isPickFailed by mutableStateOf(false)
+    private var pickRetries = 0
+    private val session =
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(Dispatchers.Main), announce = {})
 
     @Before
     fun createDatabase() {
@@ -180,11 +188,18 @@ class CardPickerViewTests {
             if (isOpen) {
                 CardPickerView(
                     database = database,
+                    session = session,
                     selectedCardId = chosen,
                     onSelect = { id, title -> picked += id to title },
+                    onMaskedSelect = { masked += it },
                     onDismiss = {
                         dismissals++
                         isOpen = false
+                    },
+                    isPickFailed = isPickFailed,
+                    onRetryPick = {
+                        pickRetries++
+                        isPickFailed = false
                     },
                     ioDispatcher = dispatcher,
                 )
@@ -357,7 +372,7 @@ class CardPickerViewTests {
     }
 
     @Test
-    fun aLockedCardShowsProtectedAndCannotBePicked() {
+    fun aLockedCardShowsProtectedAndATapAsksForItAlone() {
         card("Locked before")
         chosen = card("Locked middle secret", mode = CardProtectionMode.LockedVisible)
         cards.setFavorite(card("Locked z favorite"), isFavorite = true, now)
@@ -367,7 +382,7 @@ class CardPickerViewTests {
 
         compose.onNodeWithText("Locked middle secret").assertDoesNotExist()
         val locked = compose.onNode(hasContentDescription(LOCKED_ROW))
-        locked.assert(hasText("Protected")).assertIsNotEnabled().assertIsSelected()
+        locked.assert(hasText("Protected")).assertIsEnabled().assertHasClickAction().assertIsSelected()
         checks().assertCountEquals(1)
         row("Locked before").assertIsEnabled()
         // The stored name places it, between "before" and "zz after".
@@ -380,9 +395,88 @@ class CardPickerViewTests {
 
         compose.onNodeWithText("Select Card").assertIsDisplayed()
         compose.runOnIdle {
+            assertEquals(listOf(chosen), masked)
             assertEquals(emptyList<Pair<Long, String>>(), picked)
             assertEquals(0, dismissals)
         }
+    }
+
+    @Test
+    fun unlockedProtectedCardsAreListedByNameAndALockDropsThemAtOnce() {
+        val hidden = collection("Relock hidden box", CardProtectionMode.Hidden)
+        card("Relock in hidden", hidden)
+        card("Relock locked", mode = CardProtectionMode.LockedVisible)
+        card("Relock open")
+        val held = HeldDispatcher()
+        dispatcher = held
+        fun runRead() {
+            compose.waitUntil(TIMEOUT_MILLIS) { held.held.isNotEmpty() }
+            held.runNewestFirst()
+            compose.waitForIdle()
+        }
+        setPicker()
+        runRead()
+        await("Relock open")
+        compose.onNodeWithText("Relock locked").assertDoesNotExist()
+
+        compose.runOnUiThread { session.toggle() }
+        runRead()
+        await("Relock in hidden")
+        row("Relock locked").assertIsDisplayed()
+        lockedRows().assertCountEquals(0)
+        type("Relock")
+        runRead()
+
+        compose.runOnUiThread { session.relock() }
+
+        // The locked read is held, as a slow one would be.
+        awaitGone("Relock locked")
+        compose.onNodeWithText("Relock in hidden").assertDoesNotExist()
+        compose.onNodeWithText("Relock open").assertDoesNotExist()
+        indicator().assertIsDisplayed()
+        compose.onNode(field).assertTextContains("Relock")
+
+        runRead()
+
+        await("Relock open")
+        compose.onNodeWithText("Relock locked").assertDoesNotExist()
+        compose.onNodeWithText("Relock in hidden").assertDoesNotExist()
+    }
+
+    @Test
+    fun rowsReadUnlockedAreNotDrawnOnceLocked() {
+        card("Stale row")
+        setContent(CardPickerState.Loaded(sectionsOnDisk(), isSessionUnlocked = true))
+
+        indicator().assertIsDisplayed()
+        compose.onNodeWithText("Stale row").assertDoesNotExist()
+    }
+
+    @Test
+    fun aPickThatCouldNotBeReadShowsCantLoadCardsUntilRetry() {
+        card("Unread pick")
+        setPicker()
+        await("Unread pick")
+
+        isPickFailed = true
+
+        await("Can't Load Cards")
+        compose.onNodeWithText("Unread pick").assertDoesNotExist()
+        compose.onNodeWithText("Retry").performClick()
+        await("Unread pick")
+        compose.runOnIdle { assertEquals(1, pickRetries) }
+    }
+
+    @Test
+    fun atTheLargestTextALockedRowShowsProtectedInFull() {
+        card("Largest secret", mode = CardProtectionMode.LockedVisible)
+        setContent(
+            CardPickerState.Loaded(sectionsOnDisk()),
+            override = DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                DeviceConfigurationOverride.FontScale(2f),
+        )
+
+        assertShowsInFull("Protected")
     }
 
     @Test
@@ -619,6 +713,7 @@ class CardPickerViewTests {
                     selectedCardId = null,
                     onSearchTextChange = {},
                     onPick = { _, _ -> },
+                    onPickMasked = {},
                     onRetry = onRetry,
                     onNavigateUp = {},
                     modifier = Modifier.testTag(SCREEN),
@@ -644,14 +739,16 @@ class CardPickerViewTests {
         }
     }
 
-    private fun assertWrapsInFull(text: String) {
+    private fun assertWrapsInFull(text: String) = assertTrue(text, assertShowsInFull(text).lineCount > 1)
+
+    private fun assertShowsInFull(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         val node: SemanticsNodeInteraction = compose.onNodeWithText(text, useUnmergedTree = true)
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertTrue(text, layout.lineCount > 1)
         assertFalse(text, layout.didOverflowHeight)
         (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
         assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        return layout
     }
 }

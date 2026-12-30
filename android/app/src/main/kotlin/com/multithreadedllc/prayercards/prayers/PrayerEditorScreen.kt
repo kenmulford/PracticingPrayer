@@ -141,7 +141,8 @@ fun PrayerEditorScreen(
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
-    var isPickingCard by rememberSaveable { mutableStateOf(false) }
+    val isPickingCard by model.picker.isOpen.collectAsStateWithLifecycle()
+    val isPickFailed by model.picker.hasFailed.collectAsStateWithLifecycle()
     var isPickingTags by rememberSaveable { mutableStateOf(false) }
     val authorization = remember(notifications) { notifications ?: SystemNotificationAuthorization() }
     val status = rememberNotificationStatus(authorization)
@@ -158,7 +159,7 @@ fun PrayerEditorScreen(
         title = model.title,
         details = model.details,
         isNew = prayerId == null,
-        onPickCard = { isPickingCard = true },
+        onPickCard = model.picker::open,
         onPickTags = { isPickingTags = true },
         onAnsweredChange = model::setAnswered,
         onAnsweredOnChange = model::setAnsweredOn,
@@ -176,9 +177,13 @@ fun PrayerEditorScreen(
     if (isPickingCard) {
         CardPickerView(
             database = database,
+            session = session,
             selectedCardId = state.cardId,
             onSelect = model::selectCard,
-            onDismiss = { isPickingCard = false },
+            onMaskedSelect = model.picker::pickMasked,
+            onDismiss = model.picker::close,
+            isPickFailed = isPickFailed,
+            onRetryPick = model.picker::retry,
             ioDispatcher = ioDispatcher,
         )
     }
@@ -278,7 +283,8 @@ internal fun PrayerEditorContent(
         }
     }
 
-    if (isAskingDelete) {
+    // Its text quotes the title, which only a prayer that is shown may give.
+    if (isAskingDelete && state.phase == PrayerEditorPhase.Ready) {
         DeletePrayerDialog(
             title = title.text.toString(),
             onDelete = {

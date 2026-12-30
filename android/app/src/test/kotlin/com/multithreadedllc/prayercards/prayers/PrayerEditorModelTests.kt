@@ -173,7 +173,9 @@ class PrayerEditorModelTests {
     private val rebuilds = mutableListOf<List<String>>()
     private var rebuildFailure: Exception? = null
 
-    private val session = ConfidentialSession(
+    private val session = newSession()
+
+    private fun newSession() = ConfidentialSession(
         authenticator = { DeviceOwnerAuthOutcome.Success },
         scope = CoroutineScope(dispatcher),
         announce = {},
@@ -189,6 +191,7 @@ class PrayerEditorModelTests {
         prayerId: Long? = null,
         cardId: Long? = null,
         savedState: SavedStateHandle = SavedStateHandle(),
+        session: ConfidentialSession = this.session,
     ) = PrayerEditorModel(
         prayerId = prayerId,
         cardId = cardId,
@@ -209,7 +212,8 @@ class PrayerEditorModelTests {
         prayerId: Long? = null,
         cardId: Long? = null,
         savedState: SavedStateHandle = SavedStateHandle(),
-    ) = unloaded(prayerId, cardId, savedState).also {
+        session: ConfidentialSession = this.session,
+    ) = unloaded(prayerId, cardId, savedState, session).also {
         it.load()
         settle()
     }
@@ -749,5 +753,78 @@ class PrayerEditorModelTests {
         assertEquals("Typed", model.title.text.toString())
         assertEquals("Typed notes", model.details.text.toString())
         assertEquals(reads, store.sessionFlags.size)
+    }
+
+    @Test
+    fun aRestoredEditorOfAProtectedPrayerIsNotFoundWithNothingRestored() {
+        val id = stored("Protected", "Notes", tagIds = listOf(2))
+        store.protectedCards += CARD
+        unlock()
+        val savedState = SavedStateHandle()
+        val model = editor(prayerId = id, savedState = savedState)
+        model.setAnswered(true)
+        assertFalse(savedState.get<String>("editor")!!.contains("Sarah Mitchell"))
+
+        // Process death ends the unlocked session with the process.
+        val restored = unloaded(prayerId = id, savedState = savedState, session = newSession())
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        assertNull(restored.current.cardName)
+        restored.load()
+        settle()
+
+        assertEquals(PrayerEditorPhase.NotFound, restored.current.phase)
+        assertNull(restored.current.cardId)
+        assertNull(restored.current.cardName)
+        assertFalse(restored.current.isAnswered)
+        assertEquals(emptySet<Long>(), restored.current.tagIds)
+        assertEquals("", restored.title.text.toString())
+        assertEquals("", restored.details.text.toString())
+        restored.type("Typed over it")
+        assertFalse(restored.canSave)
+        assertFalse(restored.isChanged)
+    }
+
+    @Test
+    fun aRestoredEditorThatCannotBeCheckedShowsNoRestoredField() {
+        val id = stored("Stored")
+        val savedState = SavedStateHandle()
+        editor(prayerId = id, savedState = savedState)
+        store.readFailure = IOException("Unreadable")
+
+        val restored = editor(prayerId = id, savedState = savedState)
+
+        assertEquals(PrayerEditorPhase.NotFound, restored.current.phase)
+        assertEquals(ChangeFailure("Unreadable"), restored.current.failure)
+        assertNull(restored.current.cardName)
+    }
+
+    @Test
+    fun aRestoredNewPrayerNamesNoProtectedCard() {
+        store.protectedCards += CARD
+        unlock()
+        val savedState = SavedStateHandle()
+        editor(cardId = CARD, savedState = savedState)
+
+        val restored = editor(cardId = CARD, savedState = savedState, session = newSession())
+
+        assertEquals(CARD, restored.current.cardId)
+        assertEquals("Protected", restored.current.cardName)
+    }
+
+    @Test
+    fun aMaskedTapPicksTheCardByNameAndKeepsTheTypedText() {
+        store.protectedCards += 3
+        val model = editor(cardId = CARD)
+        model.type("Typed", "Typed notes")
+        model.picker.open()
+
+        model.picker.pickMasked(3)
+        settle()
+
+        assertEquals(3L, model.current.cardId)
+        assertEquals("Church", model.current.cardName)
+        assertEquals("Typed", model.title.text.toString())
+        assertEquals("Typed notes", model.details.text.toString())
+        assertFalse(model.picker.isOpen.value)
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -290,6 +291,26 @@ class PrayerEditorScreenTests {
 
         assertCardField(string(R.string.select_card))
         save().assertIsNotEnabled()
+    }
+
+    @Test
+    fun anUnlockFromSelectCardPicksTheLockedCardAndKeepsTheTypedText() {
+        val cardId = card(CardProtectionMode.LockedVisible)
+        open()
+        await(string(R.string.new_prayer))
+        field(R.string.title).performTextInput(named("Typed"))
+
+        cardField().performClick()
+        val row = hasContentDescription(string(R.string.protected_locked)) and isSelectable()
+        compose.waitUntilAtLeastOneExists(row, TIMEOUT_MILLIS)
+        compose.onNodeWithText(named("Card")).assertDoesNotExist()
+        compose.onNode(row).performClick()
+
+        awaitCardField(named("Card"))
+        field(R.string.title).assertTextContains(named("Typed"))
+        save().assertIsEnabled().performClick()
+        awaitClosed(R.string.new_prayer)
+        assertEquals(named("Typed"), storedOn(cardId).single().record.title)
     }
 
     @Test
