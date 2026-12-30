@@ -22,6 +22,7 @@ import com.multithreadedllc.prayercards.MainActivity
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.notifications.ACTION_REMINDER_TAP
+import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -70,6 +71,7 @@ class ReminderDeliveryTests {
 
     private val prayers = mutableListOf<Long>()
     private val cards = mutableListOf<Long>()
+    private val authorization = services.notificationAuthorization
 
     private fun Job.await() = runBlocking { withTimeout(10_000) { join() } }
 
@@ -131,6 +133,7 @@ class ReminderDeliveryTests {
         allowExactAlarms()
         // Before any alarm of a test is set, because a rebuild removes every alarm.
         services.openIfNeeded().await()
+        services.notificationAuthorization = FakeNotificationAuthorization()
     }
 
     @After
@@ -143,6 +146,7 @@ class ReminderDeliveryTests {
         database.write { connection -> cards.forEach { connection.execSQL("DELETE FROM PrayerCard WHERE Id = $it") } }
         // Removes the alarms that were set for the prayers.
         services.reconcileReminders().await()
+        services.notificationAuthorization = authorization
     }
 
     @Test

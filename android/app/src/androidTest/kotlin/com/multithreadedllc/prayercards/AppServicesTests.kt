@@ -514,6 +514,44 @@ class AppServicesTests {
     }
 
     @Test
+    fun turningNotificationsOffStoresFalseAndRemovesThePendingAndTheShownOnes() {
+        copyFixtureDatabase()
+        val services = services()
+        services.open().await()
+        center.calls.clear()
+        val cleared = AtomicInteger()
+
+        services.turnNotificationsOff { cleared.incrementAndGet() }.await()
+
+        assertEquals(false, store.values["AllowNotifications"])
+        // The rebuild's removal, between the one before it is waited for and the one after.
+        assertEquals(List(3) { "removeAllPendingRequests" }, center.calls)
+        assertEquals(2, cleared.get())
+    }
+
+    @Test
+    fun aRebuildAlreadyRunningCannotBringBackWhatTurningOffRemoved() {
+        copyFixtureDatabase()
+        val services = services()
+        services.open().await()
+        center.calls.clear()
+        center.removals.drainPermits()
+        val release = CountDownLatch(1)
+        center.hold = release
+        val running = services.reconcileReminders()
+        assertARebuildStarts()
+
+        val off = services.turnNotificationsOff {}
+        assertARebuildStarts()
+        release.countDown()
+        running.await()
+        off.await()
+
+        assertEquals(1, center.calls.count { it == "add 7" })
+        assertTrue(center.calls.lastIndexOf("removeAllPendingRequests") > center.calls.indexOf("add 7"))
+    }
+
+    @Test
     fun aBroadcastRebuildOpensTheDatabaseAndFinishesAfterTheRebuild() {
         copyFixtureDatabase()
         val release = CountDownLatch(1)

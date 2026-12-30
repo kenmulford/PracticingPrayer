@@ -1,6 +1,8 @@
 package com.multithreadedllc.prayercards
 
 import android.util.Log
+import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
 import com.multithreadedllc.prayercards.prayerkit.backup.LeftoverRecovery
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -79,6 +81,9 @@ class AppServices(
 
     /** Prayer Time shows while this holds a session. */
     internal val prayerSession: StateFlow<PrayerSession?> = mutablePrayerSession.asStateFlow()
+
+    /** A UI test replaces it before it shows the app, so that no test meets the system's dialog. */
+    var notificationAuthorization: NotificationAuthorization = SystemNotificationAuthorization()
 
     private val center = reminderCenter { checkNotNull(database).prayerIds() }
 
@@ -171,6 +176,33 @@ class AppServices(
             throw error
         } catch (_: Exception) {
             // Logged where it failed.
+        }
+    }
+
+    /**
+     * Stores Allow Notifications off and removes every pending alarm and, by [clearShown], every shown
+     * notification. It runs in the app's scope, so that leaving the page does not stop it.
+     */
+    fun turnNotificationsOff(clearShown: () -> Unit): Job {
+        preferences.allowNotifications = false
+        // Queues behind a rebuild that is already running.
+        val rebuilding = reconcileReminders()
+        return scope.launch(ioDispatcher) {
+            removeNotifications(clearShown)
+            rebuilding.join()
+            // A rebuild that read the preference before it went off can have set alarms since.
+            removeNotifications(clearShown)
+        }
+    }
+
+    private fun removeNotifications(clearShown: () -> Unit) {
+        // Turned on again meanwhile, whose rebuild is the one that counts.
+        if (preferences.allowNotifications) return
+        try {
+            center.removeAllPendingRequests()
+            clearShown()
+        } catch (error: Exception) {
+            Log.e("AppServices", "Removing the notifications failed: ${error.javaClass.simpleName}")
         }
     }
 

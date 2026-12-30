@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +53,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
@@ -71,7 +75,11 @@ import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
 import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.home.homeListEntries
+import com.multithreadedllc.prayercards.notifications.answerLaunchAsk
+import com.multithreadedllc.prayercards.notifications.isClearForLaunchAsk
+import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
 import com.multithreadedllc.prayercards.onboarding.WelcomeSheet
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPromptPolicy
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
@@ -117,12 +125,12 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         entries = { navigator -> screenEntries(services, navigator) },
     )
     // Outside the launch states, so that what it saves is kept while the database opens again.
-    PrayerTime(services, phase)
+    PrayerTime(services, phase, onboarding.showsWelcome)
 }
 
 /** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
 @Composable
-private fun PrayerTime(services: AppServices, phase: AppServices.Phase) {
+private fun PrayerTime(services: AppServices, phase: AppServices.Phase, showsWelcome: Boolean) {
     val session by services.prayerSession.collectAsStateWithLifecycle()
     // The session is read as the state is saved, so that the saved copy is never behind it.
     val kept = rememberSaveable(
@@ -166,6 +174,54 @@ private fun PrayerTime(services: AppServices, phase: AppServices.Phase) {
             message = it.ifEmpty { null },
             onDismiss = { startFailure = null },
         )
+    }
+    LaunchNotificationAsk(
+        services = services,
+        isClear = isClearForLaunchAsk(
+            isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+                .isAtLeast(Lifecycle.State.RESUMED),
+            phase = phase,
+            isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
+            showsStartFailure = startFailure != null,
+            showsWelcome = showsWelcome,
+        ),
+    )
+}
+
+/**
+ * Asks for the notification permission, once, of a person whose reminders were set before the app
+ * could ask, as after an update from 1.7.2.
+ */
+@Composable
+private fun LaunchNotificationAsk(services: AppServices, isClear: Boolean) {
+    val notifications = services.notificationAuthorization
+    val activity = LocalActivity.current ?: return
+    var showedRationale by rememberSaveable { mutableStateOf(false) }
+    // Composed whatever the state, so that an answer finds it after the activity is built again.
+    val request = rememberNotificationRequest(notifications) { granted ->
+        answerLaunchAsk(
+            granted = granted,
+            showedRationale = showedRationale,
+            showsRationale = notifications.showsRationale(activity),
+            preferences = services.preferences,
+            rebuild = { services.reconcileReminders() },
+        )
+    }
+    LaunchedEffect(isClear) {
+        if (!isClear) return@LaunchedEffect
+        val status = notifications.status(activity)
+        val asks = withContext(Dispatchers.IO) {
+            NotificationPromptPolicy.shouldRequest(
+                status = status,
+                allowNotifications = services.preferences.allowNotifications,
+                hasReminder = { NotificationPromptPolicy.hasReminder(checkNotNull(services.database)) },
+                isPresentationClear = true,
+            )
+        }
+        if (asks) {
+            showedRationale = notifications.showsRationale(activity)
+            request()
+        }
     }
 }
 
@@ -221,10 +277,18 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
     settingsEntry(navigator)
-    appSettingsEntry(services.preferences, navigator) { services.reconcileReminders() }
+    appSettingsEntry(
+        services.preferences,
+        navigator,
+        services.notificationAuthorization,
+        rebuildReminders = { services.reconcileReminders() },
+        turnNotificationsOff = { clearShown -> services.turnNotificationsOff(clearShown) },
+    )
     // The prayer editor and page wait for the rebuild, so that they can say it failed.
     val reconcile: suspend () -> Unit = { services.reminders.reconcile(Instant.now()) }
-    prayerEditorEntry(navigator, reconcile) { checkNotNull(services.database) }
+    prayerEditorEntry(navigator, reconcile, notifications = services.notificationAuthorization) {
+        checkNotNull(services.database)
+    }
     cardDetailEntries(services, navigator)
     helpEntry(navigator, onReplayTour = { services.onboarding.replay() })
     collectionEditorEntry(services, navigator)

@@ -40,6 +40,7 @@ import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
+import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import org.junit.Assert.assertEquals
@@ -86,7 +87,13 @@ class SettingsViewTests {
                 entries = { current ->
                     navigator = current
                     settingsEntry(current)
-                    appSettingsEntry(preferences, current) {}
+                    appSettingsEntry(
+                        preferences,
+                        current,
+                        FakeNotificationAuthorization(),
+                        rebuildReminders = {},
+                        turnNotificationsOff = {},
+                    )
                     helpEntry(current, onReplayTour = {})
                 },
             )

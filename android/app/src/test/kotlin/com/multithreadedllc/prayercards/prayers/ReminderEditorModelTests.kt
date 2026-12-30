@@ -12,6 +12,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
@@ -536,6 +537,96 @@ class ReminderEditorModelTests {
         assertEquals(opening.copy(isOn = true, dayOfMonth = 20), restored.reminder)
         assertEquals(opening, restored.state.value.opened.reminder)
         assertTrue(restored.state.value.isRefused)
+    }
+
+    private val PrayerEditorModel.isAuthorizing get() = state.value.isAuthorizing
+
+    @Test
+    fun theFirstTurnOnAsksAndAllowingLeavesANeverReminderOn() {
+        val model = editor()
+
+        assertTrue(model.setRemindMe(true, NotificationPermissionStatus.NotDetermined))
+        assertTrue(model.isAuthorizing)
+        assertTrue(model.reminder.isOn)
+        model.answerNotificationRequest(granted = true)
+
+        assertFalse(model.isAuthorizing)
+        assertTrue(model.reminder.isOn)
+        assertEquals(PrayerFrequency.OneTime, model.reminder.frequency)
+    }
+
+    @Test
+    fun aRefusedRequestTurnsRemindMeBackOffAndKeepsTheTypedText() {
+        val model = editor()
+        model.setRemindMe(true, NotificationPermissionStatus.NotDetermined)
+
+        model.answerNotificationRequest(granted = false)
+
+        assertFalse(model.isAuthorizing)
+        assertFalse(model.reminder.isOn)
+        assertEquals("Typed", model.title.text.toString())
+    }
+
+    @Test
+    fun whileRefusedRemindMeStaysOffWithNoRequest() {
+        val model = editor()
+
+        assertFalse(model.setRemindMe(true, NotificationPermissionStatus.Denied))
+
+        assertFalse(model.reminder.isOn)
+        assertFalse(model.isAuthorizing)
+    }
+
+    @Test
+    fun withNotificationsAllowedOrAllowNotificationsOffRemindMeTurnsOnWithNoRequest() {
+        val allowed = editor()
+        assertFalse(allowed.setRemindMe(true, NotificationPermissionStatus.Authorized))
+        assertTrue(allowed.reminder.isOn)
+
+        preferences.allowNotifications = false
+        listOf(NotificationPermissionStatus.NotDetermined, NotificationPermissionStatus.Denied).forEach {
+            val model = editor()
+
+            assertFalse(model.setRemindMe(true, it))
+
+            assertTrue(model.reminder.isOn)
+        }
+    }
+
+    @Test
+    fun turningRemindMeOffNeverAsks() {
+        NotificationPermissionStatus.entries.forEach {
+            val model = opened(record())
+
+            assertFalse(model.setRemindMe(false, it))
+
+            assertFalse(model.reminder.isOn)
+            assertFalse(model.isAuthorizing)
+        }
+    }
+
+    @Test
+    fun anAnswerThatArrivesAfterTheSwitchWentOffChangesNothing() {
+        val model = editor()
+        model.setRemindMe(true, NotificationPermissionStatus.NotDetermined)
+        model.setRemindMe(false, NotificationPermissionStatus.NotDetermined)
+
+        model.answerNotificationRequest(granted = true)
+
+        assertFalse(model.reminder.isOn)
+    }
+
+    @Test
+    fun aPendingRequestSurvivesProcessDeathAndItsAnswerAppliesOnce() {
+        val savedState = SavedStateHandle()
+        editor(savedState = savedState).setRemindMe(true, NotificationPermissionStatus.NotDetermined)
+
+        val restored = editor(savedState = savedState)
+        assertTrue(restored.isAuthorizing)
+        restored.answerNotificationRequest(granted = false)
+        restored.answerNotificationRequest(granted = true)
+
+        assertFalse(restored.reminder.isOn)
     }
 
     @Test

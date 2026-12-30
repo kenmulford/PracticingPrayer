@@ -23,6 +23,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderTrigger
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import java.time.Clock
@@ -144,6 +145,8 @@ data class PrayerEditorState(
     val today: LocalDate = answeredOn,
     /** A save was stopped because its Never reminder is not in the future. */
     val isRefused: Boolean = false,
+    /** The system's notification dialog is up for Remind Me. */
+    val isAuthorizing: Boolean = false,
     /** What the editor opened with, which the fields are compared with. */
     val opened: PrayerEditorValues = PrayerEditorValues(answeredDay = answeredOn.toEpochDay()),
     /** A save or a delete is running. */
@@ -197,6 +200,7 @@ private data class Kept(
     val reminder: ReminderValues,
     val isRefused: Boolean,
     val sentReminder: Boolean,
+    val isAuthorizing: Boolean,
 )
 
 private const val KEPT_KEY = "editor"
@@ -318,6 +322,25 @@ class PrayerEditorModel(
     fun dismissFailure() = mutableState.update { it.copy(failure = null) }
 
     fun setReminder(reminder: ReminderValues) = change { it.copy(reminder = reminder) }
+
+    /**
+     * The Remind Me switch. It is true when the system's dialog has to answer first, which
+     * [answerNotificationRequest] then takes.
+     */
+    fun setRemindMe(isOn: Boolean, status: NotificationPermissionStatus): Boolean {
+        // With Allow Notifications off nothing is posted, so there is no permission to ask about.
+        val needsPermission = isOn && preferences.allowNotifications
+        val asks = needsPermission && status == NotificationPermissionStatus.NotDetermined
+        val isDenied = needsPermission && status == NotificationPermissionStatus.Denied
+        change { it.copy(reminder = it.reminder.copy(isOn = isOn && !isDenied), isAuthorizing = asks) }
+        return asks
+    }
+
+    /** Counts only while [setRemindMe] still waits for it. */
+    fun answerNotificationRequest(granted: Boolean) {
+        if (!state.value.isAuthorizing) return
+        change { it.copy(reminder = it.reminder.copy(isOn = granted), isAuthorizing = false) }
+    }
 
     fun dismissRefusal() = change { it.copy(isRefused = false) }
 
@@ -581,6 +604,7 @@ class PrayerEditorModel(
             reminder = kept.reminder,
             today = today,
             isRefused = kept.isRefused,
+            isAuthorizing = kept.isAuthorizing,
             opened = kept.opened,
             clearings = kept.clearings,
         )
@@ -609,6 +633,7 @@ class PrayerEditorModel(
                 reminder = current.reminder,
                 isRefused = current.isRefused,
                 sentReminder = sentReminder,
+                isAuthorizing = current.isAuthorizing,
             ),
         )
     }

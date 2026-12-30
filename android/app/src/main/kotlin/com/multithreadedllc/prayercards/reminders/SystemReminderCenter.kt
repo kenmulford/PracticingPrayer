@@ -34,11 +34,15 @@ class SystemReminderCenter(
 
     override fun removeLegacyRequests() = legacy.run()
 
+    // Synchronized with `add`, because an alarm set between the cancels and the clear would lose its
+    // record, and turning notifications off removes the requests while a rebuild may still be adding.
+    @Synchronized
     override fun removeAllPendingRequests() {
         record.all.keys.forEach { cancel(it.toLong()) }
         check(record.edit().clear().commit()) { "The alarm record was not emptied" }
     }
 
+    @Synchronized
     override fun add(request: ReminderRequest) {
         // Committed before the alarm is set, so that a process killed between the two leaves no
         // alarm that a later rebuild cannot find.
