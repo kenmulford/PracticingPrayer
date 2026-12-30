@@ -72,8 +72,8 @@ internal class ProtectedContent(private val database: PrayerDatabase?) {
         else -> hides(route)
     }
 
-    // Loose Cards has no record to protect.
-    private fun shutsCollection(id: Long): Boolean =
+    /** Whether a locked session does not open the collection [id]. Loose Cards has no record to protect. */
+    fun shutsCollection(id: Long): Boolean =
         id != LOOSE_CARDS_ID && lockedStateOf(id) != CollectionRootState.Normal
 
     /** What a locked session makes of the collection, or null when it is missing or can't be read. */

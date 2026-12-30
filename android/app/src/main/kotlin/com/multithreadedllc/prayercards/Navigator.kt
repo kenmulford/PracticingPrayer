@@ -14,6 +14,9 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.serialization.NavKeySerializer
+import com.multithreadedllc.prayercards.cards.CardsPlace
+import com.multithreadedllc.prayercards.cards.CardsState
+import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.tags.TagRows
 import java.util.UUID
 import kotlinx.coroutines.flow.filter
@@ -34,12 +37,25 @@ internal data class Reset(val process: String = "", val generation: Int = 0, val
 @Serializable
 internal data class SeenLock(val process: String = "", val count: Int = 0, val isUnlocked: Boolean = false)
 
+/** What Cards holds beside its stack, as IDs and flags only. */
+@Serializable
+internal data class CardsHeld(
+    /** The collection that two panes show, chosen or filled in. */
+    val collectionId: Long? = null,
+    /** The collections last listed with [collectionId] among them, in their order. */
+    val listedIds: List<Long> = emptyList(),
+    val place: CardsPlace = CardsPlace(),
+    /** Whether Cards was last laid out in two panes, which a new activity must know too. */
+    val isInTwoPanes: Boolean = false,
+)
+
 /** One back stack for each destination and the destination that shows, all of which survive process death. */
 class Navigator internal constructor(
     private val selected: MutableState<NavKey>,
     private val stacks: Map<AppTab, NavBackStack<NavKey>>,
     private val reset: MutableState<Reset>,
     private val seenLock: MutableState<SeenLock> = mutableStateOf(SeenLock()),
+    private val cardsHeld: MutableState<CardsHeld> = mutableStateOf(CardsHeld()),
 ) {
     /** The destination that shows. */
     val tab: AppTab get() = selected.value as AppTab
@@ -91,8 +107,23 @@ class Navigator internal constructor(
         return card >= 0 && pages.lastIndexOf(key) == card
     }
 
+    internal val heldCollectionId: Long? get() = cardsHeld.value.collectionId
+
+    internal val cardsPlace: CardsPlace get() = cardsHeld.value.place
+
+    /** Whether the second pane of Cards, with no collection on it, has none to open. Not before the first read. */
+    internal var hasNoCollectionToOpen by mutableStateOf(false)
+        private set
+
+    /** The person did something on Cards, which makes a collection that the app filled in their own choice. */
+    internal fun cardsTapped() {
+        cardsHeld.value = cardsHeld.value.copy(place = cardsPlace.personTapped())
+    }
+
     /** Shows the collection [id] in place of every page of Cards, or keeps them when it is open already. */
     internal fun openCollection(id: Long) {
+        hold(id)
+        cardsTapped()
         if (openCollectionId == id) return
         closeAllCardsPages()
         stacks.getValue(AppTab.Cards).add(CardsRoute.Collection(id))
@@ -103,6 +134,7 @@ class Navigator internal constructor(
      * are that card's.
      */
     internal fun openCollectionCard(id: Long) {
+        cardsTapped()
         if (openCardId == id) return
         closeCardPages()
         stacks.getValue(AppTab.Cards).add(CardsRoute.Card(id))
@@ -125,6 +157,80 @@ class Navigator internal constructor(
         if (card < 0) return
         val closed = pages.drop(card).toSet()
         stacks.getValue(AppTab.Cards).removeAll { it in closed }
+        cardsTapped()
+    }
+
+    /** The open card and the pages opened from it. */
+    internal fun openCardPages(): List<CardsRoute> = cardsPages().dropWhile { it !is CardsRoute.Card }
+
+    /** Takes the collection [id], when it is the open one, off Cards with every page over it, and leaves an editor. */
+    internal fun closeCollection(id: Long) {
+        if (openCollectionId == id) closeAllCardsPages()
+    }
+
+    /**
+     * Writes on Cards the collection that the second pane shows while Collections is alone there, and closes the
+     * open one once no card is left. [read] is a read of every card, which no search or tag filter narrows.
+     */
+    internal fun fillCollectionPane(read: CardsState) {
+        if (openCardId != null) return
+        val stack = stacks.getValue(AppTab.Cards)
+        // An editor over the pages keeps them as they are.
+        if (stack.lastOrNull() is EditorRoute) return
+        if (read is CardsState.Failed && stack.size == 1) hasNoCollectionToOpen = true
+        if (read !is CardsState.Loaded) return
+        val hasCards = read.list.totalMatchCount > 0
+        val rows = if (hasCards) {
+            CollectionProtection.rootSections(read.list.sections, read.isSessionUnlocked).let { it.user + it.system }
+        } else {
+            emptyList()
+        }
+        if (!hasCards) closeAllCardsPages()
+        val held = cardsHeld.value
+        val listedIds = rows.map { it.boxId }
+        if (stack.size > 1) {
+            if (held.collectionId in listedIds) cardsHeld.value = held.copy(listedIds = listedIds)
+            return
+        }
+        val pick = CollectionProtection.selection(rows, held.listedIds, held.collectionId, read.isSessionUnlocked)
+        cardsHeld.value = held.copy(
+            collectionId = pick,
+            listedIds = if (pick == null) held.listedIds else listedIds,
+            place = if (pick == held.collectionId) held.place else held.place.appSelectedCollection(),
+        )
+        if (pick != null) stack.add(CardsRoute.Collection(pick))
+        hasNoCollectionToOpen = pick == null
+    }
+
+    /** Whether one pane follows two, so that the stack of Cards is not yet what one pane shows. */
+    internal fun awaitsFold(isOnePane: Boolean): Boolean = isOnePane && cardsHeld.value.isInTwoPanes
+
+    internal fun laidOutInTwoPanes() {
+        cardsHeld.value = cardsHeld.value.copy(isInTwoPanes = true)
+    }
+
+    /** Cuts Cards to what one pane shows after two, and keeps the stack for a null [shown]. */
+    internal fun foldCards(shown: CardsPlace.Shown?) {
+        val stack = stacks.getValue(AppTab.Cards)
+        val held = heldCollectionId
+        when (shown) {
+            CardsPlace.Shown.Collection -> if (held != null) {
+                val collection = CardsRoute.Collection(held)
+                stack.removeAll { it is CardsRoute && it != collection }
+                // Under an editor that is open.
+                if (collection !in stack) stack.add(1, collection)
+            }
+            CardsPlace.Shown.List -> {
+                closeAllCardsPages()
+                hold(null)
+            }
+            CardsPlace.Shown.Page, null -> Unit
+        }
+        cardsHeld.value = cardsHeld.value.copy(isInTwoPanes = false)
+    }
+
+    private fun hold(collectionId: Long?) {
+        cardsHeld.value = cardsHeld.value.copy(collectionId = collectionId)
     }
 
     /** Opens [mergedId] in place of the open card when a merge took that one, or nothing for a null [mergedId]. */
@@ -234,12 +340,16 @@ class Navigator internal constructor(
             return
         }
         cutToFirstScreen(destination)
+        // One pane shows Collections now, as after Back, so no collection stays chosen.
+        if (destination == AppTab.Cards && !cardsHeld.value.isInTwoPanes) hold(null)
         pendingTop = destination
     }
 
     /** Takes [key]'s page off its destination, wherever it sits, because a screen can be on top of it by then. */
     fun close(key: NavKey) {
         stacks.values.forEach { stack -> stack.removeAll { it == key } }
+        // A card's page closes after the person deleted or archived it, which uncovers the collection.
+        if (key is CardsRoute.Card) cardsTapped()
     }
 
     /** The keys that a lock can take away, which are those of every destination but Settings. */
@@ -270,10 +380,41 @@ class Navigator internal constructor(
         seenLock.value = seen.copy(isUnlocked = isUnlocked)
     }
 
-    /** Goes up one screen, or from another destination's first screen to Home. */
+    // NavDisplay calls goBack once for each page that the previous scene lacks, which for a collection beside
+    // Collections is two. The first call leaves for Home and the second must take nothing off Home.
+    private var spareBack = false
+
+    /**
+     * Goes up one screen, or to Home from another destination's first screen, or from a collection that two
+     * panes show beside Collections, whose pages stay.
+     */
     fun goBack() {
+        if (spareBack) {
+            spareBack = false
+            return
+        }
         val stack = stacks.getValue(tab)
-        if (stack.size > 1) stack.removeAt(stack.lastIndex) else selected.value = AppTab.Home
+        val isCards = tab == AppTab.Cards
+        val isBesideList = isCards && cardsHeld.value.isInTwoPanes &&
+            stack.size == 2 && stack.last() is CardsRoute.Collection
+        when {
+            isBesideList -> {
+                spareBack = true
+                selected.value = AppTab.Home
+            }
+            stack.size > 1 -> {
+                val left = stack.removeAt(stack.lastIndex)
+                if (isCards) leftCardsPage(left)
+            }
+            else -> selected.value = AppTab.Home
+        }
+    }
+
+    // In one pane, Back to Collections leaves no collection chosen.
+    private fun leftCardsPage(left: NavKey) {
+        if (left is CardsRoute.Card) cardsTapped()
+        val isResult = left is CardsRoute.Card && stacks.getValue(AppTab.Cards).size == 1
+        if (!cardsHeld.value.isInTwoPanes && (left is CardsRoute.Collection || isResult)) hold(null)
     }
 
     /** Goes up from [from]'s page, and does nothing once it left the top, as after a second tap. */
@@ -299,6 +440,8 @@ class Navigator internal constructor(
         AppTab.entries.forEach(::cutToFirstScreen)
         selected.value = AppTab.Home
         pendingTop = null
+        cardsHeld.value = CardsHeld()
+        hasNoCollectionToOpen = false
         reset.value = Reset(PROCESS, generation, reset.value.epoch + 1)
     }
 
@@ -316,7 +459,8 @@ internal fun rememberNavigator(): Navigator {
     val stacks = AppTab.entries.associateWith { rememberNavBackStack(it) }
     val reset = rememberSerializable(stateSerializer = Reset.serializer()) { mutableStateOf(Reset()) }
     val seenLock = rememberSerializable(stateSerializer = SeenLock.serializer()) { mutableStateOf(SeenLock()) }
-    return remember(selected, reset, seenLock) { Navigator(selected, stacks, reset, seenLock) }
+    val cardsHeld = rememberSerializable(stateSerializer = CardsHeld.serializer()) { mutableStateOf(CardsHeld()) }
+    return remember(selected, reset, seenLock, cardsHeld) { Navigator(selected, stacks, reset, seenLock, cardsHeld) }
 }
 
 /**

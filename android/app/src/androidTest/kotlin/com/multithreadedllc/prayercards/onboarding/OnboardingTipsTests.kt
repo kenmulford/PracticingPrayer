@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -68,6 +69,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -369,6 +371,42 @@ class OnboardingTipsTests {
         compose.pressSystemBack()
         touch(compose.onNode(destination(R.string.home)))
         compose.onNode(destination(R.string.home)).assertIsSelected()
+    }
+
+    private fun assertTipInFirstHalf(title: Int) {
+        val tip = inTip(hasText(string(title))).fetchSemanticsNode()
+        val center = tip.positionOnScreen.x + tip.size.width / 2
+        val width = compose.activity.resources.displayMetrics.widthPixels
+        assertTrue("The tip is in the second half: $center of $width", center < width / 2)
+    }
+
+    @Test
+    fun withTwoPanesTheAddCardTipIsOnCollectionsUntilACardHidesThemAndNoneShowsInASelection() {
+        assumeTrue(compose.activity.resources.configuration.screenWidthDp >= 840)
+        start(STEP to "CreateCard")
+        seedCard()
+        show()
+        open(R.string.cards)
+        compose.waitUntilAtLeastOneExists(cardOnPage(card), TIMEOUT_MILLIS)
+
+        assertTip(R.string.create_first_prayer_card, R.string.give_it_a_name)
+        // The first pane is Collections', and the collection that the app filled in has the second.
+        assertTipInFirstHalf(R.string.create_first_prayer_card)
+
+        tap(compose.onNode(cardOnPage(card)))
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            compose.onAllNodes(hasContentDescription(string(R.string.add_a_card_or_a_collection)))
+                .fetchSemanticsNodes().isEmpty()
+        }
+
+        assertTip(R.string.create_first_prayer_card, R.string.give_it_a_name)
+        assertTipInFirstHalf(R.string.create_first_prayer_card)
+
+        compose.onNode(cardOnPage(card)).performTouchInput { longClick() }
+        val oneSelected = compose.activity.getString(R.string.selected_count, 1)
+        compose.waitUntilAtLeastOneExists(hasText(oneSelected), TIMEOUT_MILLIS)
+
+        assertNoTip()
     }
 
     @Test

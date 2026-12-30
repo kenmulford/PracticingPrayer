@@ -145,6 +145,24 @@ internal class CardsViewModel(
         query.update { it.copy(reload = it.reload + 1) }
     }
 
+    /**
+     * Every card by the lock state now, whatever the search and the tags narrow [state] to. [CardsState.Loading]
+     * is a read that a lock overtook.
+     */
+    suspend fun readEveryCard(): CardsState {
+        val isSessionUnlocked = session.isUnlocked.value
+        val rows = try {
+            val list = withContext(ioDispatcher) { readCards(CardListFilter(), isSessionUnlocked) }
+            CardsState.Loaded(list, isSessionUnlocked = isSessionUnlocked)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            CardsState.Failed
+        }
+        return if (session.isOutdated(isSessionUnlocked)) CardsState.Loading else rows
+    }
+
     private suspend fun read(query: Query) {
         val isSessionUnlocked = query.isSessionUnlocked
         val rows = try {

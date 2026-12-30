@@ -182,7 +182,9 @@ class ProtectedCardsTests {
 
     @Test
     fun aCancelledUnlockLeavesTheScreenAsItWas() {
-        card(named("Plain card"), LOOSE_CARDS_ID)
+        // Two panes open the first collection beside the results, which must not be the one that holds the card.
+        collection(named("Bare church"))
+        card(named("Plain card"), collection(named("Plain church")))
         protect(collection(named("Locked box")), CardProtectionMode.LockedVisible)
         outcome = DeviceOwnerAuthOutcome.Failed
         showCollections()

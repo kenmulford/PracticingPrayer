@@ -97,6 +97,8 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
 import com.multithreadedllc.prayercards.backup.BackupPresentation
 import com.multithreadedllc.prayercards.backup.RestoreFlow
@@ -104,7 +106,9 @@ import com.multithreadedllc.prayercards.backup.RestorePresentation
 import com.multithreadedllc.prayercards.backup.RestoreResultDialog
 import com.multithreadedllc.prayercards.backup.backupEntry
 import com.multithreadedllc.prayercards.cards.CardsPanes
+import com.multithreadedllc.prayercards.cards.CardsPlace
 import com.multithreadedllc.prayercards.cards.CardsPlaceholder
+import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.UpperCardsPlaceholder
 import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
@@ -127,6 +131,8 @@ import com.multithreadedllc.prayercards.notifications.isClearForLaunchAsk
 import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
 import com.multithreadedllc.prayercards.`import`.confirmImportEntry
 import com.multithreadedllc.prayercards.onboarding.WelcomeSheet
+import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.cards.effectiveProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPromptPolicy
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
@@ -157,7 +163,12 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long [CardsFold] waits to be told of a hinge. */
+private const val HINGE_WAIT_MILLIS = 500L
 
 /** Above this the labels of the navigation bar and rail no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
@@ -202,6 +213,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         isCutPending = isCutPending,
         areSavedPagesChecked = areSavedPagesChecked,
         beside = {
+            CardsFold(services, phase, navigator)
             PrayerTime(
                 services = services,
                 phase = phase,
@@ -311,7 +323,58 @@ private suspend fun closeProtectedContent(
         keptPrayerTime.value = null
         services.closePrayerTime()
     }
-    navigator.cut(navigator.pagesHidden(content::hides), count)
+    val hidden = navigator.pagesHidden(content::hides)
+    // Read before the cut, so that the pages go in one step and none over the collection is drawn without it.
+    val shut = navigator.openCollectionId?.takeIf { withContext(Dispatchers.IO) { content.shutsCollection(it) } }
+    navigator.cut(hidden, count)
+    shut?.let(navigator::closeCollection)
+}
+
+/** After two panes, cuts Cards' stack to what one pane shows, by [CardsPlace.shownOnFolding]. */
+@Composable
+private fun CardsFold(services: AppServices, phase: AppServices.Phase, navigator: Navigator) {
+    val activity = LocalActivity.current ?: return
+    val layout = LocalFoldLayout.current
+    val isOnePane = layout.arrangement == FoldLayout.Arrangement.OneColumn
+    LaunchedEffect(navigator, phase, isOnePane) {
+        if (!isOnePane) {
+            navigator.laidOutInTwoPanes()
+            return@LaunchedEffect
+        }
+        if (phase != AppServices.Phase.Open || !navigator.awaitsFold(isOnePane = true)) return@LaunchedEffect
+        // The hinge is told after a new activity's first frame, and without it an unfolded device can read as
+        // one pane. A device that tells of none within the wait has none.
+        val features = withTimeoutOrNull(HINGE_WAIT_MILLIS) {
+            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).first().displayFeatures
+        }.orEmpty()
+        val foldParts = features.filterIsInstance<FoldingFeature>().any {
+            it.orientation == FoldingFeature.Orientation.VERTICAL || it.state == FoldingFeature.State.HALF_OPENED
+        }
+        if (foldParts) return@LaunchedEffect
+        val pages = navigator.openCardPages()
+        val collection = navigator.heldCollectionId
+        val place = navigator.cardsPlace
+        val shown = try {
+            withContext(Dispatchers.IO) {
+                val database = checkNotNull(services.database)
+                val isSessionUnlocked = services.confidential.isUnlocked.value
+                val sections = database.cardList(isSessionUnlocked = isSessionUnlocked).sections
+                place.shownOnFolding(
+                    pages = pages,
+                    collection = collection,
+                    rows = CollectionProtection.rootSections(sections, isSessionUnlocked).let { it.user + it.system },
+                    protectionMode = database::effectiveProtectionMode,
+                    isSessionUnlocked = isSessionUnlocked,
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Collections says that it cannot read, so the stack stays as it is.
+            null
+        }
+        navigator.foldCards(shown)
+    }
 }
 
 /** The Prayer Time session to open again after the system ended the process. */
@@ -643,6 +706,7 @@ fun AppShell(
                     // Above the branch, so that each screen keeps its saved state and ViewModel while
                     // Welcome shows or a restore runs.
                     val shellEntries = rememberShellEntries(navigator, entries)
+                    val isOnePane = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.OneColumn
                     if (showsWelcome) {
                         OnePaneColumn {
                             WelcomeSheet(
@@ -665,8 +729,10 @@ fun AppShell(
                             // Not while Restoring, so that no screen reads the closed database, as one does
                             // on resume. Not before the stacks are cleared, so that no screen of replaced
                             // data shows, nor before they are cut for a lock, so that no protected screen does.
+                            // Nor, on Cards, between two panes and the stack that one pane shows.
                             showsScreens = phase == AppServices.Phase.Open &&
-                                navigator.isClearedFor(databaseGeneration) && !isCutPending,
+                                navigator.isClearedFor(databaseGeneration) && !isCutPending &&
+                                !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane)),
                         )
                     }
                     if (phase == AppServices.Phase.Restoring) RestoringOverlay()
@@ -807,7 +873,7 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
                         sceneStrategies = listOf(
                             remember { DialogSceneStrategy() },
                             rememberCardsSplitScene(maxHeight) {
-                                UpperCardsPlaceholder(it, navigator::closeCardPages)
+                                UpperCardsPlaceholder(navigator.hasNoCollectionToOpen)
                             },
                             rememberListDetailScene(maxHeight),
                         ),
@@ -931,7 +997,7 @@ private fun rememberShellEntries(
                 val panes = if (destination == AppTab.Cards) cardsPanes(keys, arrangement) else null
                 keys.map { navKey ->
                     val entry = provider(navKey).withPrefix(navKey, prefix)
-                    if (panes == null) entry else entry.inCardsPanes(navKey, panes, arrangement)
+                    if (panes == null) entry else entry.inCardsPanes(navKey, keys, navigator, panes, arrangement)
                 }
             }
             // Home's pages lie under every other destination's.
@@ -970,6 +1036,8 @@ private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<N
 // registered.
 private fun NavEntry<NavKey>.inCardsPanes(
     key: NavKey,
+    stack: List<NavKey>,
+    navigator: Navigator,
     panes: CardsPanes,
     arrangement: FoldLayout.Arrangement,
 ): NavEntry<NavKey> {
@@ -977,12 +1045,15 @@ private fun NavEntry<NavKey>.inCardsPanes(
     val isFirst = key == panes.first
     val paneMetadata: Map<String, Any> = when {
         arrangement == FoldLayout.Arrangement.SplitAboveAndBelow -> cardsSplitMetadata(key)
-        isFirst -> listPaneMetadata(AppTab.Cards) { CardsPlaceholder() }
+        isFirst -> listPaneMetadata(AppTab.Cards) { CardsPlaceholder(navigator.hasNoCollectionToOpen) }
         key != AppTab.Cards -> detailPaneMetadata(AppTab.Cards)
         // Collections while the open collection holds the first pane.
         else -> emptyMap()
     }
-    return NavEntry(key = key, contentKey = contentKey, metadata = metadata + paneMetadata) {
+    // The collection directly on Collections is part of that screen for system back.
+    val backMetadata =
+        if (stack.size == 2 && key is CardsRoute.Collection) BackLeavesPanesMetadata else emptyMap()
+    return NavEntry(key = key, contentKey = contentKey, metadata = metadata + paneMetadata + backMetadata) {
         if (isFirst) ListPaneContent { Content() } else DetailPaneContent { Content() }
     }
 }

@@ -97,6 +97,28 @@ class TipVisibilityTests {
         }
     }
 
+    private fun addCardButton(
+        stage: OnboardingStage,
+        isCollectionsHidden: Boolean = false,
+        isSelecting: Boolean = false,
+    ) = addCardTipButton(state(stage), isCollectionsHidden, isSelecting)
+
+    @Test
+    fun theAddCardTipIsOnCollectionsUntilAnOpenCardHidesItAndThenOnNewCard() {
+        assertEquals(AddCardButton.Collections, addCardButton(OnboardingStage.AddCard))
+        assertEquals(AddCardButton.Collections, addCardButton(OnboardingStage.AddCard, isSelecting = true))
+        assertEquals(AddCardButton.NewCard, addCardButton(OnboardingStage.AddCard, isCollectionsHidden = true))
+    }
+
+    @Test
+    fun noButtonHoldsTheAddCardTipOutsideItsStageOrWhileSelectionTakesNewCard() {
+        assertNull(addCardButton(OnboardingStage.AddCard, isCollectionsHidden = true, isSelecting = true))
+        OnboardingStage.entries.filter { it != OnboardingStage.AddCard }.forEach {
+            assertNull(it.name, addCardButton(it))
+            assertNull(it.name, addCardButton(it, isCollectionsHidden = true))
+        }
+    }
+
     @Test
     fun closingEachTourTipMovesToTheNextStageAndTheThirdCompletes() {
         settings.putString(STEP, "CreateCard")

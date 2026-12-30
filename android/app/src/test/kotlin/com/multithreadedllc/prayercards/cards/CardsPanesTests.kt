@@ -45,9 +45,9 @@ internal class CardsPanesTests {
     }
 
     @Test
-    fun aCardWithNoCollectionStandsBesideCollectionsOrBelowThePlaceholder() {
+    fun aCardWithNoCollectionStandsBesideOrBelowCollections() {
         assertEquals(CardsPanes(first = AppTab.Cards, second = CARD), sideBySide(CARD))
-        assertEquals(CardsPanes(first = null, second = CARD), aboveAndBelow(CARD))
+        assertEquals(CardsPanes(first = AppTab.Cards, second = CARD), aboveAndBelow(CARD))
     }
 
     @Test
@@ -55,7 +55,7 @@ internal class CardsPanesTests {
         assertEquals(CardsPanes(first = COLLECTION, second = PRAYER), sideBySide(COLLECTION, CARD, PRAYER))
         assertEquals(CardsPanes(first = COLLECTION, second = TAG), aboveAndBelow(COLLECTION, CARD, PRAYER, TAG))
         assertEquals(CardsPanes(first = AppTab.Cards, second = PRAYER), sideBySide(CARD, PRAYER))
-        assertEquals(CardsPanes(first = null, second = PRAYER), aboveAndBelow(CARD, PRAYER))
+        assertEquals(CardsPanes(first = AppTab.Cards, second = PRAYER), aboveAndBelow(CARD, PRAYER))
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -306,7 +307,8 @@ class CardMergeTests {
         compose.waitUntilAtLeastOneExists(hasText("Cards") and isSelectable(), TIMEOUT)
         compose.onNode(hasText("Cards") and isSelectable()).performClick()
         compose.waitUntilAtLeastOneExists(hasText(name), TIMEOUT)
-        compose.onNodeWithText(name).performClick()
+        // The row and not the title of the pane beside it, which two panes fill with a collection.
+        compose.onNode(hasText(name) and hasClickAction()).performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription(NEW_CARD), TIMEOUT)
         compose.waitUntilDoesNotExist(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate), TIMEOUT)
     }

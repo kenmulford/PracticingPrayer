@@ -260,7 +260,8 @@ class CardsViewTests {
 
         compose.onNode(row("Open church", "0 cards")).performClick()
         compose.waitUntilAtLeastOneExists(hasText("Collection page $id"), TIMEOUT)
-        back()
+        // Two panes keep Collections beside the collection, where Back would leave Cards.
+        if (compose.onAllNodes(row("Loose Cards", "1 card")).fetchSemanticsNodes().isEmpty()) back()
         compose.waitUntilAtLeastOneExists(row("Loose Cards", "1 card"), TIMEOUT)
         compose.onNode(row("Loose Cards", "1 card")).performClick()
 

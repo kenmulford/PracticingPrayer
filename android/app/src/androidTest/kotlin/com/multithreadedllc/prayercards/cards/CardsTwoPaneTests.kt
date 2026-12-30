@@ -76,6 +76,9 @@ class CardsTwoPaneTests {
 
     private val knee get() = "Knee ${testName.methodName}"
 
+    // The seeded rule's own, which Loose Cards lists first of the collections.
+    private val looseCard get() = "Card ${testName.methodName}"
+
     private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
     private fun addCollections() {
@@ -156,10 +159,12 @@ class CardsTwoPaneTests {
     }
 
     @Test
-    fun theEmptyPaneAsksForACollectionAndTheOpenCollectionsRowIsMarked() {
+    fun theFirstCollectionFillsThePaneAndTheOpenCollectionsRowIsMarked() {
         startWithTwoPanes()
-        await(placeholder)
-        compose.onNode(placeholder).assertIsDisplayed()
+        await(card(looseCard))
+        compose.onNode(markedRow(string(R.string.loose_cards))).assertIsDisplayed()
+        compose.onNode(placeholder).assertDoesNotExist()
+        assertNavigateUps(0)
 
         openCollection(church, sarah)
 
@@ -220,12 +225,12 @@ class CardsTwoPaneTests {
 
         compose.pressSystemBack()
 
-        await(placeholder)
-        compose.onNode(markedRow(church)).assertDoesNotExist()
-
-        compose.pressSystemBack()
-
         await(app.destination(R.string.home) and isSelected())
+
+        click(app.destination(R.string.cards))
+
+        await(markedRow(church))
+        compose.onNode(card(sarah)).assertIsDisplayed()
     }
 
     @Test
@@ -323,9 +328,9 @@ class CardsTwoPaneTests {
         val above = fold.bounds.exactCenterY() - margin + 1
         val below = fold.bounds.exactCenterY() + margin - 1
 
-        val empty = bounds(placeholder)
+        val filled = bounds(card(looseCard))
         val collectionRow = bounds(row(church))
-        assertTrue("The placeholder is at the fold: $empty, $above", empty.bottom <= above)
+        assertTrue("The filled-in collection is at the fold: $filled, $above", filled.bottom <= above)
         assertTrue("Collections are at the fold: $collectionRow, $below", collectionRow.top >= below)
         assertNavigateUps(0)
 

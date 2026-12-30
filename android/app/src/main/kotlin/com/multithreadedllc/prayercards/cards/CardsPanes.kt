@@ -14,7 +14,7 @@ internal data class CardsPanes(val first: NavKey?, val second: NavKey?)
 /**
  * What two panes show of [stack], Cards' back stack, or null with one pane. Side by side the open collection
  * moves to the first pane for its open card. Above and below it stays on top, with Collections under it until a
- * card is open.
+ * card is open. A card with no collection open, which is one of the results, is beside or under Collections.
  */
 internal fun cardsPanes(stack: List<NavKey>, arrangement: FoldLayout.Arrangement): CardsPanes? {
     val pages = stack.filterIsInstance<CardsRoute>()
@@ -28,6 +28,10 @@ internal fun cardsPanes(stack: List<NavKey>, arrangement: FoldLayout.Arrangement
         } else {
             CardsPanes(AppTab.Cards, fromCard ?: collection)
         }
-        FoldLayout.Arrangement.SplitAboveAndBelow -> CardsPanes(collection, fromCard ?: AppTab.Cards)
+        FoldLayout.Arrangement.SplitAboveAndBelow -> if (collection == null && fromCard != null) {
+            CardsPanes(AppTab.Cards, fromCard)
+        } else {
+            CardsPanes(collection, fromCard ?: AppTab.Cards)
+        }
     }
 }

@@ -3,6 +3,11 @@ package com.multithreadedllc.prayercards
 import androidx.compose.runtime.mutableStateOf
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.cards.CardsPlace
+import com.multithreadedllc.prayercards.cards.CardsState
+import com.multithreadedllc.prayercards.collections.collection
+import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -125,6 +130,125 @@ class NavigatorTests {
     }
 
     private fun cards(vararg pages: NavKey): List<NavKey> = listOf(AppTab.Cards, *pages)
+
+    private fun read(vararg collectionIds: Long, cardCount: Int = 1) = CardsState.Loaded(
+        CardList(
+            collectionIds.map { CardSection(boxId = it, box = collection(it, "Collection $it"), cards = emptyList()) },
+            totalMatchCount = cardCount,
+        ),
+    )
+
+    private fun inTwoPanes() {
+        navigator.select(AppTab.Cards)
+        navigator.laidOutInTwoPanes()
+    }
+
+    @Test
+    fun aCollectionThatTheAppFillsInIsNotThePersonsAndLeavesWithOnePane() {
+        inTwoPanes()
+
+        navigator.fillCollectionPane(read(7, 8))
+
+        assertEquals(cards(CardsRoute.Collection(7)), navigator.stack(AppTab.Cards))
+        assertTrue(navigator.cardsPlace.isCollectionAutomatic)
+
+        navigator.foldCards(CardsPlace.Shown.List)
+
+        assertEquals(cards(), navigator.stack(AppTab.Cards))
+        assertNull(navigator.heldCollectionId)
+    }
+
+    @Test
+    fun theNextCollectionTakesThePlaceOfADeletedOneAndTheLastCardsDeleteLeavesNone() {
+        inTwoPanes()
+        navigator.openCollection(8)
+        navigator.fillCollectionPane(read(7, 8, 9))
+
+        navigator.closeCollection(8)
+        navigator.fillCollectionPane(read(7, 9))
+
+        assertEquals(cards(CardsRoute.Collection(9)), navigator.stack(AppTab.Cards))
+        assertTrue(navigator.cardsPlace.isCollectionAutomatic)
+
+        navigator.fillCollectionPane(read(7, 9, cardCount = 0))
+
+        assertEquals(cards(), navigator.stack(AppTab.Cards))
+        assertNull(navigator.heldCollectionId)
+    }
+
+    @Test
+    fun aFailedReadChangesNoOpenCollection() {
+        inTwoPanes()
+        navigator.openCollection(8)
+
+        navigator.fillCollectionPane(CardsState.Failed)
+
+        assertEquals(cards(CardsRoute.Collection(8)), navigator.stack(AppTab.Cards))
+        assertFalse(navigator.hasNoCollectionToOpen)
+    }
+
+    @Test
+    fun backFromCollectionsBesideACollectionGoesHomeAndKeepsBothPanes() {
+        navigator.open(HomeRoute.Overdue)
+        inTwoPanes()
+        navigator.openCollection(8)
+
+        // NavDisplay asks once for each of the two pages that the previous scene lacks.
+        navigator.goBack()
+        navigator.goBack()
+
+        assertEquals(AppTab.Home, navigator.tab)
+        assertEquals(listOf<NavKey>(AppTab.Home, HomeRoute.Overdue), navigator.stack(AppTab.Home))
+        assertEquals(cards(CardsRoute.Collection(8)), navigator.stack(AppTab.Cards))
+        assertEquals(8L, navigator.heldCollectionId)
+
+        navigator.goBack()
+
+        assertEquals(listOf<NavKey>(AppTab.Home), navigator.stack(AppTab.Home))
+    }
+
+    @Test
+    fun backToCollectionsInOnePaneLeavesNoCollectionChosen() {
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(8)
+
+        navigator.goBack()
+
+        assertEquals(cards(), navigator.stack(AppTab.Cards))
+        assertNull(navigator.heldCollectionId)
+
+        navigator.openCollection(8)
+        navigator.openFoundCard(3)
+        navigator.goBack()
+
+        assertNull(navigator.heldCollectionId)
+    }
+
+    @Test
+    fun aResultsCardInTwoPanesClosesToTheCollectionThatWasOpen() {
+        inTwoPanes()
+        navigator.openCollection(8)
+
+        navigator.openFoundCard(3)
+        navigator.goBack()
+        navigator.fillCollectionPane(read(7, 8))
+
+        assertEquals(cards(CardsRoute.Collection(8)), navigator.stack(AppTab.Cards))
+        assertFalse(navigator.cardsPlace.isCollectionAutomatic)
+    }
+
+    @Test
+    fun aCollectionThatGoesTakesEveryPageOverItAndLeavesAnEditor() {
+        val editor = EditorRoute.PrayerEditor(prayerId = null, cardId = 3)
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(8)
+        navigator.openCollectionCard(3)
+        navigator.open(editor)
+
+        navigator.closeCollection(8)
+
+        assertEquals(cards(editor), navigator.stack(AppTab.Cards))
+    }
 
     @Test
     fun anotherCardsRowReplacesTheOpenCardAndItsPagesAndTheOpenCardsRowKeepsThem() {

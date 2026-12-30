@@ -148,19 +148,33 @@ private val AdaptStrategies = ListDetailPaneScaffoldDefaults.adaptStrategies(
 @Composable
 internal fun <T : Any> rememberListDetailScene(areaHeight: Dp): SceneStrategy<T> {
     val panes = paneLayout(LocalFoldLayout.current, areaHeight, LocalDensity.current)
-    val strategy = rememberListDetailSceneStrategy<T>(
-        shouldHandleSinglePaneLayout = panes.directive.maxVerticalPartitions > 1,
-        // The default goes back past every page that the other pane's page opened.
-        backNavigationBehavior = BackNavigationBehavior.PopLatest,
-        directive = panes.directive,
-        adaptStrategies = AdaptStrategies,
-    )
-    return remember(strategy, panes.bottomPadding) {
+    // The default goes back past every page that the other pane's page opened.
+    val strategy = rememberPanesStrategy<T>(panes, BackNavigationBehavior.PopLatest)
+    // No page of the list changes what the panes show, so this goes back past them all, and NavDisplay
+    // previews the screen under them.
+    val leaving = rememberPanesStrategy<T>(panes, BackNavigationBehavior.PopUntilScaffoldValueChange)
+    return remember(strategy, leaving, panes.bottomPadding) {
         SceneStrategy<T> { entries ->
-            with(strategy) { calculateScene(entries) }?.let { PaddedScene(it, panes.bottomPadding) }
+            val chosen = if (entries.last().metadata[BACK_LEAVES_PANES] == null) strategy else leaving
+            with(chosen) { calculateScene(entries) }?.let { PaddedScene(it, panes.bottomPadding) }
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun <T : Any> rememberPanesStrategy(panes: PaneLayout, back: BackNavigationBehavior) =
+    rememberListDetailSceneStrategy<T>(
+        shouldHandleSinglePaneLayout = panes.directive.maxVerticalPartitions > 1,
+        backNavigationBehavior = back,
+        directive = panes.directive,
+        adaptStrategies = AdaptStrategies,
+    )
+
+private const val BACK_LEAVES_PANES = "back-leaves-panes"
+
+/** The metadata of a top entry from which system back leaves the list's page and this one together. */
+internal val BackLeavesPanesMetadata: Map<String, Any> = mapOf(BACK_LEAVES_PANES to true)
 
 private class PaddedScene<T : Any>(private val scene: Scene<T>, private val bottom: Dp) : Scene<T> by scene {
     override val content: @Composable () -> Unit = {
@@ -195,12 +209,12 @@ internal fun cardsSplitMetadata(key: NavKey): Map<String, Any> = mapOf(CARDS_KEY
  * The scene of Cards above and below a level fold, for a `NavDisplay` whose area is [areaHeight] high and whose
  * Cards entries take [cardsSplitMetadata]. The list-detail scene would put what its list opens under the list,
  * and here the open collection is over Collections and over the card opened from it. [placeholder] stands for
- * the upper half while no collection is open, and is told whether a card is open under it.
+ * the upper half while no collection is open.
  */
 @Composable
 internal fun <T : Any> rememberCardsSplitScene(
     areaHeight: Dp,
-    placeholder: @Composable (isCardOpen: Boolean) -> Unit,
+    placeholder: @Composable () -> Unit,
 ): SceneStrategy<T> {
     val layout = LocalFoldLayout.current
     val panes = paneLayout(layout, areaHeight, LocalDensity.current)
@@ -215,11 +229,10 @@ internal fun <T : Any> rememberCardsSplitScene(
             CardsSplitScene(
                 upper = pages.first?.let(::entryOf),
                 lower = entryOf(checkNotNull(pages.second)),
-                isCardOpen = keys.any { it is CardsRoute.Card },
-                previousEntries = entries.dropLast(1),
+                previousEntries = entries.dropLast(if (entries.last().metadata[BACK_LEAVES_PANES] == null) 1 else 2),
                 bottom = panes.bottomPadding,
                 lowerHeight = panes.directive.defaultPanePreferredHeight,
-                placeholder = { latestPlaceholder(it) },
+                placeholder = { latestPlaceholder() },
             )
         }
     }
@@ -228,11 +241,10 @@ internal fun <T : Any> rememberCardsSplitScene(
 private class CardsSplitScene<T : Any>(
     private val upper: NavEntry<T>?,
     private val lower: NavEntry<T>,
-    private val isCardOpen: Boolean,
     override val previousEntries: List<NavEntry<T>>,
     private val bottom: Dp,
     private val lowerHeight: Dp,
-    private val placeholder: @Composable (isCardOpen: Boolean) -> Unit,
+    private val placeholder: @Composable () -> Unit,
 ) : Scene<T> {
     override val key: Any = AppTab.Cards
 
@@ -243,7 +255,7 @@ private class CardsSplitScene<T : Any>(
             Column(Modifier.fillMaxSize().padding(bottom = bottom)) {
                 Box(Modifier.weight(1f).fillMaxWidth(), propagateMinConstraints = true) {
                     if (upper == null) {
-                        ListPaneContent { placeholder(isCardOpen) }
+                        ListPaneContent { placeholder() }
                     } else {
                         key(upper.contentKey) { upper.Content() }
                     }
@@ -257,10 +269,10 @@ private class CardsSplitScene<T : Any>(
     }
 
     override fun equals(other: Any?): Boolean = other is CardsSplitScene<*> &&
-        other.upper == upper && other.lower == lower && other.isCardOpen == isCardOpen &&
+        other.upper == upper && other.lower == lower &&
         other.previousEntries == previousEntries && other.bottom == bottom && other.lowerHeight == lowerHeight
 
-    override fun hashCode(): Int = listOf(upper, lower, isCardOpen, previousEntries, bottom, lowerHeight).hashCode()
+    override fun hashCode(): Int = listOf(upper, lower, previousEntries, bottom, lowerHeight).hashCode()
 }
 
 /** Whether this screen is one of two panes. */

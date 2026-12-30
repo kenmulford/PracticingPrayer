@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,14 +19,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,12 +66,13 @@ import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
-import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.onboarding.AddCardButton
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
+import com.multithreadedllc.prayercards.onboarding.addCardTipButton
 import com.multithreadedllc.prayercards.onboarding.showsCollectionsTip
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -153,6 +152,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
     }
     ReloadOnWrite(navigator.cardsPanes.revision, viewModel::reload)
     val isInPanes = isInTwoPanes()
+    if (isInPanes) FillCollectionPane(viewModel, navigator, state.rows)
     OpenWhenUnlocked(viewModel.protectedOpen, navigator::openCollection)
     CardsContent(
         state = state,
@@ -164,6 +164,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
             onOpenCollection = navigator::openCollection,
             onOpenCard = navigator::openFoundCard,
             onNewCard = {
+                navigator.cardsTapped()
                 services.onboarding.advance(OnboardingStage.AddCard)
                 navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = null))
             },
@@ -183,37 +184,35 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
     )
 }
 
-/** The pane of the open collection while none is open. */
+/**
+ * Picks the collection of the second pane again after each read of Collections, each write and each change to
+ * Cards' stack. It reads for itself, because the rows can predate a delete in the other pane.
+ */
 @Composable
-internal fun CardsPlaceholder() {
-    PanePlaceholder(stringResource(R.string.select_a_collection), R.drawable.ic_folder, isShown = true)
+private fun FillCollectionPane(viewModel: CardsViewModel, navigator: Navigator, rows: CardsState) {
+    val revision = navigator.cardsPanes.revision
+    val pages = navigator.stack(AppTab.Cards).size
+    val held = navigator.heldCollectionId
+    LaunchedEffect(rows, revision, pages, held) {
+        navigator.fillCollectionPane(if (rows is CardsState.Loaded) viewModel.readEveryCard() else rows)
+    }
 }
 
-/**
- * [CardsPlaceholder] above a level fold, where it takes the collection page's place: the way up from the card
- * under it, and the messages of both halves.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The pane of the open collection while none is open, blank until [isShown]. */
 @Composable
-internal fun UpperCardsPlaceholder(isCardOpen: Boolean, onNavigateUp: () -> Unit) {
+internal fun CardsPlaceholder(isShown: Boolean) {
+    PanePlaceholder(stringResource(R.string.select_a_collection), R.drawable.ic_folder, isShown)
+}
+
+/** [CardsPlaceholder] above a level fold, where it takes the collection page's place and the messages of both halves. */
+@Composable
+internal fun UpperCardsPlaceholder(isShown: Boolean) {
     PageScaffold(
-        topBar = {
-            if (isCardOpen) {
-                TopAppBar(
-                    title = {},
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
-                        }
-                    },
-                )
-            }
-        },
         snackbarHost = { AppSnackbarHost() },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         Box(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding), propagateMinConstraints = true) {
-            CardsPlaceholder()
+            CardsPlaceholder(isShown)
         }
     }
 }
@@ -291,7 +290,9 @@ internal fun CardsContent(
             Box(Modifier.focusRequester(rows.fallback)) {
                 AddMenu(actions.onNewCard, actions.onNewCollection) { button ->
                     TourTooltip(
-                        isShown = onboarding.activeTip == OnboardingStage.AddCard,
+                        // Composed only while Collections is on screen.
+                        isShown = addCardTipButton(onboarding, isCollectionsHidden = false, isSelecting = false) ==
+                            AddCardButton.Collections,
                         title = stringResource(R.string.create_first_prayer_card),
                         message = stringResource(R.string.give_it_a_name),
                         onClose = actions.onCloseAddCardTip,
@@ -547,7 +548,7 @@ private fun sampleSection(
 
 private fun sampleList(vararg sections: CardSection) = CardList(sections.toList(), sections.sumOf { it.cards.size })
 
-private val sampleCollections = sampleList(
+internal val sampleCollections = sampleList(
     sampleSection(0, name = null, cards = 1),
     sampleSection(1, "Church", cards = 5),
     sampleSection(2, "Family", cards = 2),
@@ -582,7 +583,7 @@ private fun MarkedCollectionPreview() = PracticingPrayerTheme {
 @FormFactorPreviews
 @Composable
 private fun UpperCardsPlaceholderPreview() = PracticingPrayerTheme {
-    UpperCardsPlaceholder(isCardOpen = true, onNavigateUp = {})
+    UpperCardsPlaceholder(isShown = true)
 }
 
 @FormFactorPreviews

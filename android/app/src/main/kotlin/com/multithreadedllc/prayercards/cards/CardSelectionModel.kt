@@ -83,6 +83,8 @@ internal data class CardSelectionState(
     val mergeFailure: ChangeFailure? = null,
     /** The last merge, until the page has acted on it. */
     val merged: MergedCards? = null,
+    /** The cards of the last archive, until the page has acted on it. */
+    val archived: Set<Long> = emptySet(),
     /** Rises after each action on the selection, so that the other pane reads again. */
     val writes: Int = 0,
 ) {
@@ -248,7 +250,11 @@ internal class CardSelectionModel(
         perform(
             announcement = { CardBulkAnnouncement.Archived(it) },
             lowers = { actions.archiveRequiresOwnerVerification(ids) },
-        ) { verified -> actions.archive(ids, verified) }
+        ) { verified ->
+            actions.archive(ids, verified).also { result ->
+                mutableState.update { it.copy(archived = result.succeeded) }
+            }
+        }
     }
 
     fun requestDelete() {
@@ -308,6 +314,10 @@ internal class CardSelectionModel(
 
     fun mergedShown() {
         mutableState.update { it.copy(merged = null) }
+    }
+
+    fun archivedShown() {
+        mutableState.update { it.copy(archived = emptySet()) }
     }
 
     // A locked session opens no protected card.
