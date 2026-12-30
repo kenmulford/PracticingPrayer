@@ -350,6 +350,11 @@ object BackupArchive {
         if (!sound || !required.all { name -> tables.any { it.equals(name, ignoreCase = true) } }) {
             throw BackupArchiveError.InvalidBackup()
         }
+        // A trigger or a view in a crafted file would run the file's SQL on later reads and writes. What is
+        // allowed is named, because SQLite reads the stored type only up to a NUL, so `trigger` with a byte
+        // after one still runs.
+        val extra = "SELECT 1 FROM sqlite_master WHERE lower(type) NOT IN ('table', 'index')"
+        if (db.prepare(extra).use { it.step() }) throw BackupArchiveError.InvalidBackup()
     }
 
     private fun SQLiteConnection.texts(sql: String): List<String> =

@@ -140,6 +140,9 @@ class BackupExporterTests {
     @Test
     fun unencryptedExportHoldsOnlyDatabase() {
         val database = fixture(protectCard = true)
+        database.read { it.execSQL("PRAGMA user_version = 7") }
+        val rows = database.read { it.everyRow() }
+        val bytes = live.readBytes()
 
         val file = export(database, null, acknowledgingPlaintext = true)
 
@@ -147,9 +150,45 @@ class BackupExporterTests {
         assertEquals(setOf("prayer_app.db"), entries.keys)
         assertEquals(BackupArchive.fileName(now), file.name)
         val copy = entries.getValue("prayer_app.db")
-        assertArrayEquals(live.readBytes(), copy)
         assertTrue(copy.holds("Fixture details 1."))
-        assertEquals(database.read { it.everyRow() }, readEntry(copy) { it.everyRow() })
+        assertEquals(rows, readEntry(copy) { it.everyRow() })
+        assertEquals("7", readEntry(copy) { it.single("PRAGMA user_version") })
+        assertEquals("delete", readEntry(copy) { it.single("PRAGMA journal_mode") })
+        assertArrayEquals(bytes, live.readBytes())
+        assertNoScrubFiles()
+    }
+
+    @Test
+    fun aByteSearchOfTheUnencryptedCopyFindsNoDeletedText() {
+        val needles = listOf("GONETITLE-", "gonedetail-", "GONEHIDDEN-", "gonesecret-")
+        for (mode in listOf("delete", "wal")) {
+            val source = contractDb("long-upgraded.db").copyTo(File(folder.root, "$mode.db"))
+            val database = open(source)
+            database.read {
+                it.execSQL("PRAGMA journal_mode = $mode")
+                // This driver zeroes what it deletes, and not every SQLite that writes a file does.
+                it.execSQL("PRAGMA secure_delete = OFF")
+            }
+            database.write { db ->
+                db.protectCard(2)
+                repeat(100) {
+                    db.insertPrayer(3, "GONETITLE-$it", "gonedetail-$it ".repeat(20))
+                    db.insertPrayer(2, "GONEHIDDEN-$it", "gonesecret-$it ".repeat(20))
+                }
+            }
+            database.write { it.execSQL("DELETE FROM PrayerRequest WHERE Title LIKE 'GONE%'") }
+
+            val copy = BackupArchive.entries(export(database, null, acknowledgingPlaintext = true))
+                .getValue("prayer_app.db")
+
+            val live = source.readBytes()
+            for (needle in needles) {
+                assertTrue("live $mode $needle", live.holds(needle))
+                assertFalse("copy $mode $needle", copy.holds(needle))
+            }
+            assertEquals(mode, readEntry(copy) { it.single("PRAGMA journal_mode") })
+            assertNoScrubFiles()
+        }
     }
 
     @Test
@@ -298,7 +337,7 @@ class BackupExporterTests {
             it.execSQL("DELETE FROM PrayerRequest")
         }
 
-        assertTrue(export(database, null).isFile)
+        BackupArchive.prepare(export(database, null), live, availableBytes = Long.MAX_VALUE)
         val entries = BackupArchive.entries(export(database, passphrase))
 
         assertEquals(setOf("prayer_app.db", "confidential.enc"), entries.keys)
@@ -384,7 +423,7 @@ class BackupExporterTests {
         val database = fixture()
         val inside = CountDownLatch(1)
         val finish = CountDownLatch(1)
-        // The export calls `mkdirs` on its folder before it reads the database file into the archive.
+        // The export calls `mkdirs` on its folder before it reads its copy into the archive.
         val paused = object : File(exports.path) {
             override fun mkdirs(): Boolean {
                 inside.countDown()
@@ -444,6 +483,9 @@ class BackupExporterTests {
         }
         assertThrows(IOException::class.java) {
             BackupExporter.export(database, passphrase, exports, taken, now = now)
+        }
+        assertThrows(IOException::class.java) {
+            BackupExporter.export(database, null, exports, taken, acknowledgingPlaintext = true, now = now)
         }
         assertOnlyOldBackup(old)
         assertNoScrubFiles()
