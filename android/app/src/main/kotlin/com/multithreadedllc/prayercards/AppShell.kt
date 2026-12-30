@@ -84,6 +84,7 @@ import com.multithreadedllc.prayercards.cards.collectionCardsEntry
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
+import com.multithreadedllc.prayercards.confidential.PinSheetHost
 import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.home.homeListEntries
 import com.multithreadedllc.prayercards.notifications.NotifiedPrayersDialog
@@ -149,6 +150,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         // The result is set just before the restore ends.
         if (phase != AppServices.Phase.Restoring) RestoreResultDialog(it, onDismiss = services::closeRestoreResult)
     }
+    PinSheetHost(services.pinFlow)
 }
 
 // Owned by the activity, so that leaving the page does not stop a backup.

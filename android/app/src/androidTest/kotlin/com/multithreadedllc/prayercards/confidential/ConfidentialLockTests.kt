@@ -18,8 +18,11 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.defaultAppSnackbar
 import com.multithreadedllc.prayercards.instrumentation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,8 +42,10 @@ class ConfidentialLockTests {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
 
-    private val session
-        get() = (instrumentation.targetContext.applicationContext as PracticingPrayerApplication).services.confidential
+    private val services
+        get() = (instrumentation.targetContext.applicationContext as PracticingPrayerApplication).services
+
+    private val session get() = services.confidential
 
     private fun string(id: Int) = instrumentation.targetContext.getString(id)
 
@@ -57,7 +62,10 @@ class ConfidentialLockTests {
 
     @After
     fun lockAndGiveTheSystemPromptBack() {
-        compose.runOnUiThread { session.relock() }
+        compose.runOnUiThread {
+            services.pinFlow.cancel()
+            session.relock()
+        }
         StubDeviceOwnerAuthenticator.testOutcome = null
         clearMessages()
     }
@@ -99,11 +107,14 @@ class ConfidentialLockTests {
     }
 
     @Test
-    fun withNoScreenLockAndNoPinTheSessionStaysLocked() {
+    fun withNoScreenLockAndNoPinClosingSetPinLeavesTheSessionLocked() {
         StubDeviceOwnerAuthenticator.testOutcome = DeviceOwnerAuthOutcome.PasscodeNotSet
+        val answer = MainScope().async { session.authenticate(R.string.show_confidential_cards) }
+        compose.waitUntilAtLeastOneExists(hasText(string(R.string.set_pin)), TIMEOUT_MILLIS)
 
-        assertFalse(authenticate())
+        compose.onNodeWithContentDescription(string(R.string.close)).performClick()
 
+        assertFalse(runBlocking { withTimeout(TIMEOUT_MILLIS) { answer.await() } })
         assertFalse(session.isUnlocked.value)
         assertNoMessage()
     }

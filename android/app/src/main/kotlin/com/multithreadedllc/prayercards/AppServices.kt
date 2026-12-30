@@ -8,6 +8,7 @@ import com.multithreadedllc.prayercards.backup.RestoreResult
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
+import com.multithreadedllc.prayercards.confidential.PinFallbackFlow
 import com.multithreadedllc.prayercards.confidential.secureWindowState
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
@@ -91,11 +92,19 @@ class AppServices(
         bootCount = bootCount,
     )
 
+    /** The PIN screens, which open when the device has no screen lock. */
+    internal val pinFlow = PinFallbackFlow(
+        pinRecord,
+        pinAttempts,
+        CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        ioDispatcher,
+    )
+
     val confidential = ConfidentialSession(
         authenticator,
         CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
         announce,
-    )
+    ).apply { pinFallback = pinFlow::run }
 
     /** Lazy, so that the app's start reads no settings. */
     val onboarding: OnboardingCoordinator by lazy {
