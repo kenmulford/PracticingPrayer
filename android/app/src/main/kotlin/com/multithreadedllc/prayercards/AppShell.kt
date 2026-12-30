@@ -94,6 +94,7 @@ import com.multithreadedllc.prayercards.notifications.NotifiedPrayersDialog
 import com.multithreadedllc.prayercards.notifications.answerLaunchAsk
 import com.multithreadedllc.prayercards.notifications.isClearForLaunchAsk
 import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
+import com.multithreadedllc.prayercards.`import`.confirmImportEntry
 import com.multithreadedllc.prayercards.onboarding.WelcomeSheet
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPromptPolicy
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
@@ -493,6 +494,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     tagPrayersEntries(services, navigator)
     homeListEntries(services, navigator)
     quickAddEntry(services, navigator)
+    confirmImportEntry(services, navigator)
     entry<SettingsRoute.About> { key -> AboutView(services.diagnosticLog, onNavigateUp = { navigator.goBack(key) }) }
 }
 

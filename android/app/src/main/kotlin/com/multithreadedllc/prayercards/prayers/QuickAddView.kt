@@ -4,16 +4,23 @@ import android.content.Context
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -32,12 +39,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -111,7 +118,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
 
 // The model keeps this past the screen, so it holds no activity.
 @Composable
-private fun rememberSavedAnnouncer(): (Int) -> Unit {
+internal fun rememberSavedAnnouncer(): (Int) -> Unit {
     val context = LocalContext.current.applicationContext
     val snackbar = LocalAppSnackbar.current
     return remember(context, snackbar) { { count -> snackbar.show(savedMessage(context, count)) } }
@@ -123,7 +130,10 @@ private fun savedMessage(context: Context, count: Int): String = if (count == 1)
     context.getString(R.string.prayers_saved, count)
 }
 
-/** The form of [model] under [title], in the window its caller gives it. */
+/**
+ * The form of [model] under [title], in the window its caller gives it. [extra] adds items between the last
+ * prayer and "Add Prayer".
+ */
 @Composable
 internal fun QuickAddView(
     database: PrayerDatabase,
@@ -132,6 +142,7 @@ internal fun QuickAddView(
     model: QuickAddModel,
     onClose: () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    extra: LazyListScope.(QuickAddState) -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val isPickingCard by model.picker.isOpen.collectAsStateWithLifecycle()
@@ -153,6 +164,7 @@ internal fun QuickAddView(
         onDismissSaveFailure = model::dismissSaveFailure,
         onDismissReadFailure = model::dismissReadFailure,
         onClose = onClose,
+        extra = extra,
     )
     if (isPickingCard) {
         CardPickerView(
@@ -185,6 +197,7 @@ internal fun QuickAddContent(
     onDismissReadFailure: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    extra: LazyListScope.(QuickAddState) -> Unit = {},
 ) {
     val canSave by remember(state, cardTitle) { derivedStateOf { state.canSave(cardTitle.text) } }
     val isChanged by remember(state, cardTitle) { derivedStateOf { state.isChanged(cardTitle.text) } }
@@ -200,52 +213,68 @@ internal fun QuickAddContent(
             onSave = onSave,
             onClose = onClose,
             snackbarHost = { AppSnackbarHost() },
+            scrolls = false,
         ) {
-            AddTo(state.addTo, enabled, onAddToChange)
-            when (state.addTo) {
-                QuickAddTo.NewCard -> {
-                    NameField(
-                        state = cardTitle,
-                        label = stringResource(R.string.card_title),
-                        enabled = enabled,
-                        labelPosition = labelPosition,
-                    )
-                    CollectionField(
-                        choices = collectionChoices(state.collections),
-                        selectedId = state.collectionId,
-                        onSelect = onCollectionChange,
-                        enabled = enabled,
-                        labelPosition = labelPosition,
-                    )
-                }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = rememberLazyListState(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "target") {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        AddTo(state.addTo, enabled, onAddToChange)
+                        when (state.addTo) {
+                            QuickAddTo.NewCard -> {
+                                NameField(
+                                    state = cardTitle,
+                                    label = stringResource(R.string.card_title),
+                                    enabled = enabled,
+                                    labelPosition = labelPosition,
+                                )
+                                CollectionField(
+                                    choices = collectionChoices(state.collections),
+                                    selectedId = state.collectionId,
+                                    onSelect = onCollectionChange,
+                                    enabled = enabled,
+                                    labelPosition = labelPosition,
+                                )
+                            }
 
-                QuickAddTo.ExistingCard -> CardField(
-                    name = if (state.targetsSystemCard) {
-                        state.systemCardTitle ?: stringResource(R.string.quick_add)
-                    } else {
-                        state.pickedCardTitle ?: stringResource(R.string.none)
-                    },
-                    enabled = enabled,
-                    labelPosition = labelPosition,
-                    onClick = onPickCard,
-                )
-            }
-            state.entries.forEachIndexed { index, entry ->
-                key(entry.id) {
-                    PrayerFields(
-                        entry = entry,
-                        number = index + 1,
-                        enabled = enabled,
-                        labelPosition = labelPosition,
-                        onRemove = if (state.entries.size > 1) {
-                            { onRemovePrayer(entry.id) }
-                        } else {
-                            null
-                        },
-                    )
+                            QuickAddTo.ExistingCard -> CardField(
+                                name = if (state.targetsSystemCard) {
+                                    state.systemCardTitle ?: stringResource(R.string.quick_add)
+                                } else {
+                                    state.pickedCardTitle ?: stringResource(R.string.none)
+                                },
+                                enabled = enabled,
+                                labelPosition = labelPosition,
+                                onClick = onPickCard,
+                            )
+                        }
+                    }
                 }
+                itemsIndexed(state.entries, key = { _, entry -> entry.id }) { index, entry ->
+                    Column(
+                        Modifier.testTag(prayerTestTag(entry.id)),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        PrayerFields(
+                            entry = entry,
+                            number = index + 1,
+                            enabled = enabled,
+                            labelPosition = labelPosition,
+                            onRemove = if (state.entries.size > 1) {
+                                { onRemovePrayer(entry.id) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                extra(state)
+                item(key = "add-prayer") { AddPrayerButton(enabled, onAddPrayer) }
             }
-            AddPrayerButton(enabled, onAddPrayer)
         }
         if (state.isSaving) CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
@@ -258,8 +287,11 @@ internal fun QuickAddContent(
     }
 }
 
+/** The tag of the fields of the prayer with the entry ID [id], by which a test tells them apart. */
+internal fun prayerTestTag(id: Int): String = "prayer-$id"
+
 @Composable
-private fun SectionHeading(text: String, modifier: Modifier = Modifier) {
+internal fun SectionHeading(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         modifier = modifier.semantics { heading() },

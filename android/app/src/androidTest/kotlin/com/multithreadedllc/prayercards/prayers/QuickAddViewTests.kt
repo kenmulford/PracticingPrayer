@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,7 +17,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -251,11 +255,12 @@ class QuickAddViewTests {
         type(TITLE, named("Second"), at = 1)
         compose.onNodeWithContentDescription("Delete Prayer 2").assertExists()
 
+        scrollTo(0)
         compose.onNodeWithContentDescription("Delete Prayer 1").performScrollTo().performClick()
 
         compose.onNodeWithText("Prayer 2").assertDoesNotExist()
         compose.onNodeWithContentDescription("Delete Prayer 1").assertDoesNotExist()
-        assertEquals(named("Second"), text(TITLE))
+        assertEquals(named("Second"), text(TITLE, at = 1))
     }
 
     @Test
@@ -331,6 +336,7 @@ class QuickAddViewTests {
         compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").assertIsNotEnabled()
         // A disabled field offers no text action, so it is found by its text.
         compose.onNodeWithText("Typed").assertIsNotEnabled()
+        scrollTo("add-prayer")
         compose.onNodeWithText(ADD_PRAYER).assertIsNotEnabled()
     }
 
@@ -348,11 +354,13 @@ class QuickAddViewTests {
         // The two choices are one button with a menu at this size.
         compose.onNode(hasText(EXISTING_CARD) and hasClickAction()).performScrollTo().performClick()
         compose.onNode(hasText(NEW_CARD) and hasAnyAncestor(isPopup())).performClick()
-        compose.onNode(field(CARD_TITLE)).performScrollTo().assertIsDisplayed()
+        field(CARD_TITLE).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(COLLECTION_FIELD).performScrollTo().assertIsDisplayed()
         addPrayer()
+        scrollTo(1)
         compose.onNodeWithContentDescription("Delete Prayer 2").performScrollTo().assertIsDisplayed()
-        compose.onAllNodes(field(DETAILS))[1].performScrollTo().assertIsDisplayed()
+        field(DETAILS, at = 1).performScrollTo().assertIsDisplayed()
+        scrollTo("add-prayer")
         compose.onNodeWithText(ADD_PRAYER).performScrollTo().assertIsDisplayed()
     }
 
@@ -396,7 +404,7 @@ class QuickAddViewTests {
 
     private fun open() {
         compose.runOnIdle { navigator.open(EditorRoute.QuickAdd) }
-        compose.waitUntilAtLeastOneExists(hasSetTextAction(), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasText(ADD_TO), TIMEOUT)
         compose.waitForIdle()
     }
 
@@ -406,20 +414,32 @@ class QuickAddViewTests {
     }
 
     private fun addPrayer() {
+        scrollTo("add-prayer")
         compose.onNodeWithText(ADD_PRAYER).performScrollTo().performClick()
         compose.waitForIdle()
     }
 
-    private fun field(label: String) = hasSetTextAction() and hasText(label)
+    private fun scrollTo(key: Any) = compose.onNode(hasScrollToKeyAction()).performScrollToKey(key)
+
+    /** The field [label] of the target, or of the prayer with the entry ID [at], which the list scrolls to. */
+    private fun field(label: String, at: Int = 0): SemanticsNodeInteraction {
+        val field = hasSetTextAction() and hasText(label)
+        if (label == CARD_TITLE) {
+            scrollTo("target")
+            return compose.onNode(field)
+        }
+        scrollTo(at)
+        return compose.onNode(field and hasAnyAncestor(hasTestTag(prayerTestTag(at))))
+    }
 
     /** Sets the text with no focus, so that no keyboard takes the next Back. */
     private fun type(label: String, text: String, at: Int = 0) {
-        compose.onAllNodes(field(label))[at].performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
+        field(label, at).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
         compose.waitForIdle()
     }
 
     private fun text(label: String, at: Int = 0): String =
-        compose.onAllNodes(field(label))[at].fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        field(label, at).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     private fun close() = compose.onNodeWithContentDescription("Close").performClick()
 

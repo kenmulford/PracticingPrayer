@@ -116,4 +116,8 @@ sealed interface EditorRoute : NavKey {
 
     @Serializable
     data object QuickAdd : EditorRoute
+
+    /** What was shared, checked before it is saved. [draftId] names the draft that holds its text. */
+    @Serializable
+    data class ConfirmImport(val draftId: String) : EditorRoute
 }

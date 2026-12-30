@@ -11,6 +11,7 @@ import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
 import com.multithreadedllc.prayercards.confidential.PinFallbackFlow
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.secureWindowState
+import com.multithreadedllc.prayercards.`import`.ConfirmImportDrafts
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
@@ -83,7 +84,12 @@ class AppServices(
     announce: (message: Int) -> Unit = {},
     /** The queue of result messages, which a lock takes those that name a Hidden collection out of. */
     snackbar: AppSnackbar = defaultAppSnackbar,
+    /** The app passes its no-backup folder, so that no backup carries shared text off the device. */
+    draftFolder: () -> File = { checkNotNull(File(databasePath).absoluteFile.parentFile) },
 ) {
+    /** The text of the open Confirm Import screen, which outlives the screen's activity and the process. */
+    val importDrafts = ConfirmImportDrafts(draftFolder, scope, ioDispatcher)
+
     /** Its reads and writes block, so callers run them on a background dispatcher. */
     val pinRecord = PinRecord(pinStore)
 

@@ -61,6 +61,7 @@ open class PracticingPrayerApplication : Application() {
             bootCount = { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT) },
             authenticator = selectedAuthenticator(systemAuthenticator),
             announce = { message -> defaultAppSnackbar.show(getString(message)) },
+            draftFolder = { noBackupFilesDir },
         )
     }
 
