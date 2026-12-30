@@ -80,7 +80,7 @@ private val PHONE = DpSize(400.dp, 800.dp)
 private val LANDSCAPE_PHONE = DpSize(891.dp, 411.dp)
 
 /** In memory, so that no test writes the app's settings. */
-private class MemoryStore : KeyValueStore {
+internal class MemoryStore : KeyValueStore {
     private val values = mutableMapOf<String, Any>()
 
     override fun get(key: String): Any? = values[key]
@@ -99,7 +99,7 @@ private class MemoryStore : KeyValueStore {
 }
 
 /** So that no test sets an alarm. */
-private object NoReminders : ReminderCenter {
+internal object NoReminders : ReminderCenter {
     override fun removeLegacyRequests() = Unit
 
     override fun removeAllPendingRequests() = Unit

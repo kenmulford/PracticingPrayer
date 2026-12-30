@@ -11,7 +11,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.prayertime.PrayerSession.BarControl
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,10 +81,12 @@ private val PrayerSession.idsOnScreen get() = state.value.face?.items?.map { it.
 /** Card 1 has two prayers and cards 2 and 3 have one each, all in Loose Cards. */
 private val THREE_CARDS = listOf(prayer(11, 1), prayer(12, 1), prayer(21, 2), prayer(31, 3))
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class PrayerSessionTests {
     private val dispatcher = StandardTestDispatcher()
     private val records = mutableListOf<List<Long>>()
     private var writeFailure: Exception? = null
+    private var writes = 0
 
     private fun session(
         items: List<PrayerListItem> = THREE_CARDS,
@@ -92,6 +97,7 @@ internal class PrayerSessionTests {
         items = items,
         cardList = cards,
         recordPrayed = { ids ->
+            writes++
             writeFailure?.let { throw it }
             records += ids
         },
@@ -111,6 +117,22 @@ internal class PrayerSessionTests {
     private val PrayerSession.now get() = state.value
 
     private val PrayerSession.cardIds get() = now.cards.map { it.id }
+
+    private fun pass(seconds: Int) {
+        dispatcher.scheduler.advanceTimeBy(seconds * 1_000L)
+        dispatcher.scheduler.runCurrent()
+    }
+
+    // What the screen runs while the countdown does.
+    private fun PrayerSession.runCountdown() {
+        CoroutineScope(dispatcher).launch { countDown() }
+        dispatcher.scheduler.runCurrent()
+    }
+
+    private fun PrayerSession.startAuto() {
+        setAuto(true)
+        runCountdown()
+    }
 
     @Test
     fun anEmptyListOpensNoSession() {
@@ -663,5 +685,244 @@ internal class PrayerSessionTests {
         restored.regroup(160)
 
         assertEquals(listOf(13L), restored.idsOnScreen)
+    }
+
+    @Test
+    fun aStoredIntervalThatIsNotOfferedReadsAs30() {
+        listOf(30, 60, 120).forEach { assertEquals(it, PrayerSession.autoInterval(stored = it)) }
+        listOf(0, 45, 300).forEach { assertEquals(30, PrayerSession.autoInterval(stored = it)) }
+    }
+
+    @Test
+    fun aFailurePausesAutoAdvanceOnlyWhileItRuns() {
+        assertTrue(PrayerSession.isPaused(isPaused = false, isAuto = true, recordingFailed = true))
+        assertFalse(PrayerSession.isPaused(isPaused = false, isAuto = false, recordingFailed = true))
+        assertFalse(PrayerSession.isPaused(isPaused = false, isAuto = true, recordingFailed = false))
+        assertTrue(PrayerSession.isPaused(isPaused = true, isAuto = true, recordingFailed = false))
+    }
+
+    @Test
+    fun theBottomRowHoldsPauseOnlyWhileAutoAdvanceIsOn() {
+        val session = session()!!
+
+        assertEquals(listOf(BarControl.Previous, BarControl.Next), session.now.barControls(isAuto = false))
+        assertEquals(
+            listOf(BarControl.Previous, BarControl.PauseResume, BarControl.Next),
+            session.now.barControls(isAuto = true),
+        )
+    }
+
+    @Test
+    fun aSessionStartsWithAutoAdvanceOffAndRunsNoCountdown() {
+        val session = session()!!
+
+        session.runCountdown()
+        pass(600)
+
+        assertFalse(session.now.isAuto)
+        assertEquals(30, session.now.interval)
+        assertEquals(0, writes)
+    }
+
+    @Test
+    fun aPassedIntervalRecordsTheCardAndMovesAsNextDoes() {
+        val session = session()!!
+        session.startAuto()
+
+        pass(29)
+        assertEquals(0, session.now.faceIndex)
+        pass(1)
+
+        assertEquals(listOf(listOf(11L, 12L)), records)
+        assertEquals(1, session.now.faceIndex)
+        assertEquals(30, session.now.secondsRemaining)
+        assertTrue(session.now.isAuto)
+        assertFalse(session.now.isPaused)
+    }
+
+    @Test
+    fun aMoveStartsAFullInterval() {
+        val session = session()!!
+        session.settle { next() }
+        session.startAuto()
+        pass(20)
+
+        session.previous()
+
+        assertEquals(30, session.now.secondsRemaining)
+        pass(29)
+        assertEquals(0, session.now.faceIndex)
+        pass(1)
+        assertEquals(1, session.now.faceIndex)
+    }
+
+    @Test
+    fun aNewIntervalStartsInFullAndTheOneItHasChangesNothing() {
+        val session = session()!!
+        session.startAuto()
+        pass(20)
+
+        session.setInterval(30)
+        assertEquals(10, session.now.secondsRemaining)
+        session.setInterval(60)
+
+        assertEquals(60, session.now.secondsRemaining)
+        pass(59)
+        assertEquals(0, session.now.faceIndex)
+        pass(1)
+        assertEquals(1, session.now.faceIndex)
+    }
+
+    @Test
+    fun pauseStopsTheCountdownAndResumeStartsAFullInterval() {
+        val session = session()!!
+        session.startAuto()
+        pass(20)
+
+        session.pause()
+        pass(600)
+
+        assertTrue(session.now.isPaused)
+        assertEquals(0, writes)
+
+        session.resume()
+        session.runCountdown()
+        pass(29)
+        assertEquals(0, session.now.faceIndex)
+        pass(1)
+        assertEquals(1, session.now.faceIndex)
+    }
+
+    @Test
+    fun whilePausedPreviousNextAndANewIntervalWorkAndItStaysPaused() {
+        val session = session()!!
+        session.startAuto()
+        session.pause()
+
+        session.settle { next() }
+        session.settle { previous() }
+        session.setInterval(120)
+
+        assertEquals(0, session.now.faceIndex)
+        assertEquals(120, session.now.interval)
+        assertTrue(session.now.isAuto)
+        assertTrue(session.now.isPaused)
+    }
+
+    @Test
+    fun turningItOffStopsTheCountdownAndClearsThePause() {
+        val session = session()!!
+        session.startAuto()
+        session.pause()
+
+        session.setAuto(false)
+        pass(600)
+
+        assertFalse(session.now.isAuto)
+        assertFalse(session.now.isPaused)
+        assertEquals(0, writes)
+    }
+
+    @Test
+    fun pauseWhileAutoAdvanceIsOffChangesNothing() {
+        val session = session()!!
+
+        session.pause()
+
+        assertFalse(session.now.isPaused)
+    }
+
+    @Test
+    fun aFailedRecordingFromTheTimerPausesAndTheTimerMakesNoSecondTry() {
+        val session = session()!!
+        writeFailure = IllegalStateException("The disk is full")
+        session.startAuto()
+
+        pass(30)
+        pass(600)
+
+        assertEquals(1, writes)
+        assertTrue(session.now.isPaused)
+        assertEquals("The disk is full", session.now.recordingFailure?.message)
+
+        writeFailure = null
+        session.settle { tryAgain() }
+
+        assertEquals(1, session.now.faceIndex)
+        assertTrue(session.now.isAuto)
+        assertTrue(session.now.isPaused)
+    }
+
+    @Test
+    fun aFailedRecordingFromNextPausesAndStaysPausedAfterContinuingWithoutIt() {
+        val session = session()!!
+        writeFailure = IllegalStateException()
+        session.startAuto()
+
+        session.settle { next() }
+        session.settle { continueWithoutRecording() }
+
+        assertEquals(1, session.now.faceIndex)
+        assertTrue(session.now.isPaused)
+    }
+
+    @Test
+    fun aFailedRecordingWhileOffLeavesItOffAndTurningItOnThenRuns() {
+        val session = session()!!
+        writeFailure = IllegalStateException()
+        session.settle { next() }
+        session.settle { dismissRecordingFailure() }
+        assertFalse(session.now.isAuto)
+        assertFalse(session.now.isPaused)
+
+        writeFailure = null
+        session.startAuto()
+        pass(30)
+
+        assertEquals(1, session.now.faceIndex)
+    }
+
+    @Test
+    fun theEndTurnsAutoAdvanceOffAndGoingBackShowsTheFaceWithItOff() {
+        val session = session()!!
+        session.settle { goTo(2) }
+        session.startAuto()
+
+        pass(30)
+
+        assertTrue(session.now.isComplete)
+        assertFalse(session.now.isAuto)
+        assertFalse(session.now.isPaused)
+        assertFalse(session.now.canAutoAdvance)
+        assertEquals(emptyList<BarControl>(), session.now.barControls(isAuto = true))
+        session.setAuto(true)
+        assertFalse(session.now.isAuto)
+
+        session.settle { previous() }
+
+        assertFalse(session.now.isAuto)
+        assertTrue(session.now.canAutoAdvance)
+        assertEquals(listOf(BarControl.Previous, BarControl.Next), session.now.barControls(isAuto = false))
+    }
+
+    @Test
+    fun aRestoredSessionThatWasAdvancingIsOnAndPaused() {
+        val first = session()!!
+        first.setAuto(true)
+
+        val restored = session(first.items, restoring = first.snapshot())!!
+
+        assertTrue(restored.now.isAuto)
+        assertTrue(restored.now.isPaused)
+    }
+
+    @Test
+    fun aRestoredSessionThatWasNotAdvancingStaysOff() {
+        val first = session()!!
+
+        val restored = session(first.items, restoring = first.snapshot())!!
+
+        assertFalse(restored.now.isAuto)
+        assertFalse(restored.now.isPaused)
     }
 }

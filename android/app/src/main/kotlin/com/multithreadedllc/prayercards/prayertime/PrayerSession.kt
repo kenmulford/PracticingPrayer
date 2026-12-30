@@ -7,13 +7,16 @@ import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import java.io.Serializable
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 /** One of a session's cards, with its prayers in session order. */
@@ -51,6 +54,11 @@ internal data class PrayerSessionState(
     /** The end screen has no buttons, so the faces split there are split again after going back. */
     val measuredAtEnd: Boolean = false,
     val showsLastFace: Boolean = false,
+    val isAuto: Boolean = false,
+    val isPaused: Boolean = false,
+    /** The seconds auto advance gives each face. */
+    val interval: Int = PrayerSession.DEFAULT_INTERVAL,
+    val secondsRemaining: Int = interval,
 ) {
     /** Null on the end screen. */
     val face: PrayerSession.Face? get() = faces.getOrNull(faceIndex)
@@ -61,9 +69,18 @@ internal data class PrayerSessionState(
     val isFirst: Boolean get() = faceIndex == 0
     val isComplete: Boolean get() = faceIndex >= faces.size
     val wasEveryCardShown: Boolean get() = cards.all { it.id in shownCardIds }
+    val canAutoAdvance: Boolean get() = !isComplete
+    val isCountingDown: Boolean get() = isAuto && !isPaused && !isComplete
 
     /** True once every prayer on the card has been recorded in this session. */
     fun isPrayed(card: SessionCard): Boolean = card.prayers.all { it.record.id in recordedIds }
+
+    /** The buttons under the card, which the end screen has none of. */
+    fun barControls(isAuto: Boolean): List<PrayerSession.BarControl> = when {
+        isComplete -> emptyList()
+        isAuto -> PrayerSession.BarControl.entries
+        else -> listOf(PrayerSession.BarControl.Previous, PrayerSession.BarControl.Next)
+    }
 
     /** The place of the face that holds the prayer, or the end for no prayer. */
     fun faceIndexHolding(prayerId: Long?): Int =
@@ -79,6 +96,9 @@ internal data class PrayerSessionState(
             movedToId = shown?.id,
             measuredAtEnd = false,
             showsLastFace = false,
+            isAuto = isAuto && shown != null,
+            isPaused = isPaused && shown != null,
+            secondsRemaining = interval,
         )
     }
 
@@ -105,6 +125,7 @@ internal data class PrayerSessionSnapshot(
     val shownCardIds: List<Long>,
     val recordedIds: List<Long>,
     val holdsLandscape: Boolean? = null,
+    val isAuto: Boolean = false,
 ) : Serializable
 
 /** One Prayer Time. Its moves are asked for on the main thread, and its writes run on [ioDispatcher]. */
@@ -203,6 +224,42 @@ internal class PrayerSession private constructor(
         mutableState.update { it.copy(recordingFailure = null) }
     }
 
+    /** Turns auto advance on, running with a full interval ahead, or off. */
+    fun setAuto(isOn: Boolean) {
+        mutableState.update {
+            if (isOn && !it.canAutoAdvance) it else it.copy(isAuto = isOn, isPaused = false, secondsRemaining = it.interval)
+        }
+    }
+
+    fun pause() {
+        mutableState.update { if (it.isAuto) it.copy(isPaused = true) else it }
+    }
+
+    fun resume() {
+        mutableState.update { if (it.isPaused) it.copy(isPaused = false, secondsRemaining = it.interval) else it }
+    }
+
+    /** The interval the session already has restarts nothing. */
+    fun setInterval(seconds: Int) {
+        mutableState.update { if (seconds == it.interval) it else it.copy(interval = seconds, secondsRemaining = seconds) }
+    }
+
+    /**
+     * Counts the seconds left down and, when none is left, does what [next] does. It returns after that
+     * or once auto advance stops running, and the screen starts it again for each face.
+     */
+    suspend fun countDown() {
+        while (true) {
+            delay(1.seconds)
+            // Read after each wait, because a stopped app composes nothing and so cancels nothing.
+            val now = mutableState.updateAndGet {
+                if (it.isCountingDown) it.copy(secondsRemaining = it.secondsRemaining - 1) else it
+            }
+            if (!now.isCountingDown) return
+            if (now.secondsRemaining <= 0) return next()
+        }
+    }
+
     fun snapshot(): PrayerSessionSnapshot = state.value.let { state ->
         PrayerSessionSnapshot(
             prayerIds = items.map { it.record.id },
@@ -211,6 +268,7 @@ internal class PrayerSession private constructor(
             shownCardIds = state.shownCardIds.toList(),
             recordedIds = state.recordedIds.toList(),
             holdsLandscape = holdsLandscape,
+            isAuto = state.isAuto,
         )
     }
 
@@ -239,13 +297,29 @@ internal class PrayerSession private constructor(
                 throw error
             } catch (error: Exception) {
                 mutableState.update {
-                    it.copy(isRecording = false, recordingFailure = RecordingFailure(error.localizedMessage, card))
+                    it.copy(
+                        isRecording = false,
+                        recordingFailure = RecordingFailure(error.localizedMessage, card),
+                        isPaused = isPaused(it.isPaused, it.isAuto, recordingFailed = true),
+                    )
                 }
             }
         }
     }
 
+    enum class BarControl { Previous, PauseResume, Next }
+
     companion object {
+        const val DEFAULT_INTERVAL = 30
+        val AUTO_INTERVALS = listOf(DEFAULT_INTERVAL, 60, 120)
+
+        /** The interval a stored value stands for. */
+        fun autoInterval(stored: Int): Int = if (stored in AUTO_INTERVALS) stored else DEFAULT_INTERVAL
+
+        /** A failed recording pauses a running auto advance, so that the timer makes no second try. */
+        fun isPaused(isPaused: Boolean, isAuto: Boolean, recordingFailed: Boolean): Boolean =
+            isPaused || (isAuto && recordingFailed)
+
         /** Fills faces with whole prayers in order. A prayer taller than a face has one to itself. */
         fun faceRanges(
             prayerHeights: List<Int>,
@@ -342,11 +416,15 @@ internal class PrayerSession private constructor(
             } else {
                 snapshot.movedToId?.let(initial::faceIndexHolding)?.coerceAtLeast(0) ?: 0
             }
+            val isAuto = snapshot.isAuto && !snapshot.showsEnd
             return initial.copy(
                 faceIndex = faceIndex,
                 shownCardIds = snapshot.shownCardIds.toSet() +
                     setOfNotNull(initial.faces.getOrNull(faceIndex)?.let { cards[it.cardIndex].id }),
                 recordedIds = snapshot.recordedIds.toSet(),
+                isAuto = isAuto,
+                // Paused, because nobody may be looking when the app comes back.
+                isPaused = isAuto,
             )
         }
     }

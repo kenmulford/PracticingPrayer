@@ -157,7 +157,7 @@ private fun PrayerTime(services: AppServices, phase: AppServices.Phase) {
         }
         Dialog(onDismissRequest = close, properties = EditorWindowProperties) {
             DialogSystemBars()
-            PrayerSessionView(open, onClose = close)
+            PrayerSessionView(open, services.preferences, onClose = close)
         }
     }
     startFailure?.let {

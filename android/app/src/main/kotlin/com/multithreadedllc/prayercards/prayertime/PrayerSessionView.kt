@@ -1,9 +1,14 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -25,11 +29,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,14 +61,22 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.AppServices
@@ -70,6 +87,7 @@ import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -78,6 +96,9 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 private val TitleSidePadding = 56.dp
 
 private val CardSideMargin = 16.dp
+
+/** The words of [PrayerSession.AUTO_INTERVALS], in its order. */
+private val IntervalWords = listOf(R.string.thirty_seconds, R.string.one_minute, R.string.two_minutes)
 
 /** What a person does on [PrayerSessionContent]. */
 internal data class PrayerSessionActions(
@@ -89,6 +110,10 @@ internal data class PrayerSessionActions(
     val onTryAgain: () -> Unit = {},
     val onContinueWithoutRecording: () -> Unit = {},
     val onDismissFailure: () -> Unit = {},
+    val onAutoChange: (isOn: Boolean) -> Unit = {},
+    val onInterval: (seconds: Int) -> Unit = {},
+    val onPause: () -> Unit = {},
+    val onResume: () -> Unit = {},
 )
 
 /** Calls [reload] when Prayer Time closes, because its dialog leaves the page under it resumed. */
@@ -105,10 +130,24 @@ internal fun AfterPrayerTime(services: AppServices, reload: () -> Unit) {
 }
 
 @Composable
-internal fun PrayerSessionView(session: PrayerSession, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PrayerSessionView(
+    session: PrayerSession,
+    preferences: AppPreferences,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val state by session.state.collectAsStateWithLifecycle()
     val close by rememberUpdatedState(onClose)
-    val actions = remember(session) {
+    LaunchedEffect(session, preferences) {
+        session.setInterval(PrayerSession.autoInterval(preferences.autoModeIntervalSeconds))
+    }
+    // Not ON_PAUSE, because the app can lose the focus while it stays in sight. A rotation, a fold or a
+    // resize stops the activity too, with the app in sight all along.
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) session.pause()
+    }
+    val actions = remember(session, preferences) {
         PrayerSessionActions(
             onClose = { close() },
             onNext = session::next,
@@ -118,17 +157,28 @@ internal fun PrayerSessionView(session: PrayerSession, onClose: () -> Unit, modi
             onTryAgain = session::tryAgain,
             onContinueWithoutRecording = session::continueWithoutRecording,
             onDismissFailure = session::dismissRecordingFailure,
+            onAutoChange = session::setAuto,
+            onInterval = {
+                preferences.autoModeIntervalSeconds = it
+                session.setInterval(it)
+            },
+            onPause = session::pause,
+            onResume = session::resume,
         )
     }
-    PrayerSessionContent(state, actions, modifier)
+    PrayerSessionContent(state, actions, modifier, countDown = session::countDown)
 }
 
-/** The inside of Prayer Time's window: the face of a card on screen, or the end of the session. */
+/**
+ * The inside of Prayer Time's window: the face of a card on screen, or the end of the session.
+ * [countDown] runs while auto advance does, from the start again after each move and each new interval.
+ */
 @Composable
 internal fun PrayerSessionContent(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
     modifier: Modifier = Modifier,
+    countDown: suspend () -> Unit = {},
 ) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
     var measurements by remember { mutableStateOf(PrayerSession.FaceMeasurements()) }
@@ -137,6 +187,11 @@ internal fun PrayerSessionContent(
     var buttonsHeight by remember { mutableIntStateOf(0) }
     val border = with(LocalDensity.current) { IndexCardBorderWidth.roundToPx() }
     LaunchedEffect(actions.onRegroup, measurements) { actions.onRegroup(measurements) }
+    // Held while the sheet of cards is open, so that nothing moves or is recorded behind it.
+    val isCountingDown = state.isCountingDown && !isChoosing
+    LaunchedEffect(isCountingDown, state.moves, state.interval) {
+        if (isCountingDown) countDown()
+    }
     Surface(
         modifier = modifier.fillMaxSize(),
         color = PracticingPrayerTheme.colors.prayerTimeBackground,
@@ -146,7 +201,7 @@ internal fun PrayerSessionContent(
             val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 IndexCardRuler(state.cards, faceHeight, CardSideMargin, onMeasured = { measurements = it })
-                SessionTopRow(state, actions.onClose, onChoose = { isChoosing = true })
+                SessionTopRow(state, actions, onChoose = { isChoosing = true })
                 val isTight = isShort && isLargeText()
                 SessionFaces(
                     state = state,
@@ -163,11 +218,7 @@ internal fun PrayerSessionContent(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
                 if (state.card != null) {
-                    MoveButtons(
-                        isFirst = state.isFirst,
-                        actions = actions,
-                        modifier = Modifier.onSizeChanged { buttonsHeight = it.height },
-                    )
+                    MoveButtons(state, actions, Modifier.onSizeChanged { buttonsHeight = it.height })
                 }
             }
         }
@@ -276,13 +327,13 @@ private fun Modifier.extendedDown(extra: () -> Int): Modifier = layout { measura
 }
 
 @Composable
-private fun SessionTopRow(state: PrayerSessionState, onClose: () -> Unit, onChoose: () -> Unit) {
+private fun SessionTopRow(state: PrayerSessionState, actions: PrayerSessionActions, onChoose: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp)) {
-        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+        IconButton(onClick = actions.onClose, modifier = Modifier.align(Alignment.CenterStart)) {
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_prayer_time))
         }
         val card = state.card ?: return@Box
-        // As far from each side, so that the name centers on the screen and not beside the close button.
+        // As far from each side, so that the name centers on the screen and not between the two buttons.
         val title = Modifier.align(Alignment.Center).padding(horizontal = TitleSidePadding - 4.dp)
         val name = card.collection?.name ?: stringResource(R.string.loose_cards)
         if (state.cardCount > 1) {
@@ -296,6 +347,79 @@ private fun SessionTopRow(state: PrayerSessionState, onClose: () -> Unit, onChoo
             }
         } else {
             CollectionName(name, title)
+        }
+        AutoAdvanceMenu(
+            isAuto = state.isAuto,
+            interval = state.interval,
+            onAutoChange = actions.onAutoChange,
+            onInterval = actions.onInterval,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+}
+
+/** The auto advance button and its menu. */
+@Composable
+private fun AutoAdvanceMenu(
+    isAuto: Boolean,
+    interval: Int,
+    onAutoChange: (Boolean) -> Unit,
+    onInterval: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    // A box of its own, so that the menu opens at the button.
+    Box(modifier) {
+        val on = stringResource(R.string.on)
+        IconButton(
+            onClick = { isOpen = true },
+            modifier = Modifier.semantics { if (isAuto) stateDescription = on },
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_timer),
+                contentDescription = stringResource(R.string.auto_advance_description),
+                tint = if (isAuto) PracticingPrayerTheme.colors.accentText else LocalContentColor.current,
+            )
+        }
+        DropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.auto_advance)) },
+                onClick = {
+                    isOpen = false
+                    onAutoChange(!isAuto)
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(isAuto)
+                },
+                trailingIcon = { Switch(checked = isAuto, onCheckedChange = null) },
+            )
+            PrayerSession.AUTO_INTERVALS.zip(IntervalWords).forEach { (seconds, words) ->
+                val isChosen = seconds == interval
+                DropdownMenuItem(
+                    text = { Text(stringResource(words)) },
+                    onClick = {
+                        isOpen = false
+                        onInterval(seconds)
+                    },
+                    modifier = Modifier.semantics {
+                        role = Role.RadioButton
+                        selected = isChosen
+                    },
+                    // Every row keeps the room, so that the intervals line up.
+                    leadingIcon = {
+                        if (isChosen) {
+                            Icon(painterResource(R.drawable.ic_check), contentDescription = null)
+                        } else {
+                            Spacer(Modifier.size(24.dp))
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -312,35 +436,74 @@ private fun CollectionName(name: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MoveButtons(isFirst: Boolean, actions: PrayerSessionActions, modifier: Modifier = Modifier) {
-    // Both as tall as the one whose word wraps.
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+private fun MoveButtons(state: PrayerSessionState, actions: PrayerSessionActions, modifier: Modifier = Modifier) {
+    val hasPause = PrayerSession.BarControl.PauseResume in state.barControls(state.isAuto)
+    // A row of its own at large text, where a third of the width cannot hold its word.
+    val isPauseAbove = isLargeText()
+    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    Column(
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
-        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-        FilledTonalButton(onClick = actions.onPrevious, modifier = size, enabled = !isFirst, contentPadding = padding) {
-            Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = null, Modifier.size(22.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(
-                stringResource(R.string.previous),
-                modifier = Modifier.weight(1f, fill = false),
-                textAlign = TextAlign.Center,
-            )
+        if (hasPause && isPauseAbove) {
+            PauseResumeButton(state.isPaused, actions, padding, Modifier.fillMaxWidth().heightIn(min = 56.dp))
         }
-        Button(onClick = actions.onNext, modifier = size, contentPadding = padding) {
-            Text(
-                stringResource(R.string.next),
-                modifier = Modifier.weight(1f, fill = false),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, Modifier.size(22.dp))
+        // All as tall as the one whose word wraps.
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
+            FilledTonalButton(
+                onClick = actions.onPrevious,
+                modifier = size,
+                enabled = !state.isFirst,
+                contentPadding = padding,
+            ) {
+                ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+            }
+            if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
+            Button(onClick = actions.onNext, modifier = size, contentPadding = padding) {
+                ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
+            }
         }
+    }
+}
+
+@Composable
+private fun PauseResumeButton(
+    isPaused: Boolean,
+    actions: PrayerSessionActions,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = if (isPaused) actions.onResume else actions.onPause,
+        modifier = modifier,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = contentPadding,
+    ) {
+        ButtonLabel(
+            if (isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+            if (isPaused) R.string.resume else R.string.pause,
+        )
+    }
+}
+
+/** A button's symbol and word, on two lines where one cannot hold both, so that no word is broken. */
+@Composable
+private fun ButtonLabel(@DrawableRes symbol: Int, @StringRes word: Int, isSymbolLast: Boolean = false) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        val icon: @Composable () -> Unit = {
+            Icon(painterResource(symbol), contentDescription = null, Modifier.size(22.dp))
+        }
+        if (!isSymbolLast) icon()
+        Text(stringResource(word), textAlign = TextAlign.Center)
+        if (isSymbolLast) icon()
     }
 }
 
@@ -463,6 +626,10 @@ private fun LaterCardPreview() = SessionPreview(sampleSessionState(faceIndex = 1
 @FormFactorPreviews
 @Composable
 private fun ContinuedCardPreview() = SessionPreview(sampleContinuedState(if (isLargeText()) 1 else 2))
+
+@FormFactorPreviews
+@Composable
+private fun AutoAdvancePreview() = SessionPreview(sampleSessionState(faceIndex = 1).copy(isAuto = true))
 
 @FormFactorPreviews
 @Composable
