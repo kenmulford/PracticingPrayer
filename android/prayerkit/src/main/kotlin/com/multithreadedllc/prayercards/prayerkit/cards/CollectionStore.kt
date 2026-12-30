@@ -83,10 +83,15 @@ class CollectionStore(private val database: PrayerDatabase) {
         }
     }
 
-    fun delete(id: Long, option: CollectionDeleteOption, ownerVerified: Boolean) {
+    fun delete(id: Long, option: CollectionDeleteOption, ownerVerified: Boolean, isSessionUnlocked: Boolean = false) {
         database.write { connection ->
             val stored = changeable(id, connection) ?: return@write
             if (ProtectionPolicy.collectionMode(stored) != CardProtectionMode.Unprotected && !ownerVerified) {
+                throw ProtectionError.OwnerVerificationRequired()
+            }
+            if (option == CollectionDeleteOption.DeleteAll && !ownerVerified && !isSessionUnlocked &&
+                holdsProtectedCard(id, connection)
+            ) {
                 throw ProtectionError.OwnerVerificationRequired()
             }
             when (option) {
@@ -138,6 +143,17 @@ class CollectionStore(private val database: PrayerDatabase) {
     private fun storeName(id: Long, name: String, ticks: Long, connection: SQLiteConnection) {
         connection.execute("UPDATE CardBox SET Name = ?, UpdatedAt = ? WHERE Id = ?", listOf(name, ticks, id))
     }
+
+    // A card's own protection, which its collection does not give it. An archived card counts for the
+    // collection it came from, and `PreArchiveBoxId` is stale on a card that has since left Archived.
+    private fun holdsProtectedCard(boxId: Long, connection: SQLiteConnection): Boolean =
+        connection.prepare(
+            "SELECT 1 FROM PrayerCard WHERE ProtectionMode != 0 AND (BoxId = ?1 OR (PreArchiveBoxId = ?1 " +
+                "AND BoxId IN (SELECT Id FROM CardBox WHERE SystemKey = 'archived')))",
+        ).use {
+            it.bindLong(1, boxId)
+            it.step()
+        }
 
     private fun cardIds(boxId: Long, connection: SQLiteConnection): List<Long> =
         connection.prepare("SELECT Id FROM PrayerCard WHERE BoxId = ? ORDER BY Id").use { row ->

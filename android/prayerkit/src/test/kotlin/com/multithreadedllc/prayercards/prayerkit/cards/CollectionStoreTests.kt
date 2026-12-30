@@ -460,6 +460,83 @@ class CollectionStoreTests {
     }
 
     @Test
+    fun `Delete All refuses a collection with a protected card while locked`() {
+        for (mode in protectedModes) {
+            for (archived in listOf(false, true)) {
+                withCopy("long-upgraded.db") { database, store ->
+                    val id = store.create("Temp", now).id
+                    database.execute(
+                        "UPDATE PrayerCard SET BoxId = $id WHERE Id IN (2, 3)",
+                        "UPDATE PrayerCard SET ProtectionMode = ${mode.rawValue} WHERE Id = 3",
+                    )
+                    // An archived card sits in the Archived collection, which keeps where it came from.
+                    if (archived) database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = $id WHERE Id = 3")
+                    val before = database.storedRows()
+
+                    assertNeedsOwner { store.delete(id, CollectionDeleteOption.DeleteAll, ownerVerified = false) }
+
+                    assertEquals(before, database.storedRows())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `Delete All takes a protected card once the session is unlocked or the owner verified`() {
+        for ((ownerVerified, isSessionUnlocked) in listOf(false to true, true to false)) {
+            withCopy("long-upgraded.db") { database, store ->
+                val id = store.create("Temp", now).id
+                database.execute(
+                    "UPDATE PrayerCard SET BoxId = $id WHERE Id IN (2, 3)",
+                    "UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 3",
+                )
+
+                store.delete(id, CollectionDeleteOption.DeleteAll, ownerVerified, isSessionUnlocked)
+
+                assertNull(database.box(id))
+                assertEquals(0, database.count("PrayerCard", "Id IN (2, 3)"))
+            }
+        }
+    }
+
+    @Test
+    fun `Unassign Cards keeps a protected card with no owner check`() = withCopy("long-upgraded.db") { database, store ->
+        val id = store.create("Temp", now).id
+        database.execute("UPDATE PrayerCard SET BoxId = $id, ProtectionMode = 2 WHERE Id = 3")
+
+        store.delete(id, CollectionDeleteOption.UnassignCards, ownerVerified = false)
+
+        assertNull(database.box(id))
+        assertEquals(0L, database.card(3).boxId)
+        assertEquals(CardProtectionMode.Hidden, database.card(3).protectionMode)
+    }
+
+    @Test
+    fun `A card archived from elsewhere or moved out of Archived does not hold up Delete All`() =
+        withCopy("long-upgraded.db") { database, store ->
+            val id = store.create("Temp", now).id
+            database.execute(
+                "UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 999, ProtectionMode = 2 WHERE Id = 2",
+                // Move To leaves the old collection behind on a card that was archived from it.
+                "UPDATE PrayerCard SET BoxId = 0, PreArchiveBoxId = $id, ProtectionMode = 2 WHERE Id = 3",
+            )
+
+            store.delete(id, CollectionDeleteOption.DeleteAll, ownerVerified = false)
+
+            assertNull(database.box(id))
+            assertEquals(4, database.count("PrayerCard"))
+        }
+
+    @Test
+    fun `A session unlock does not delete a protected collection`() = withCopy { database, store ->
+        val id = hiddenCollection(database, store, "Private").id
+
+        assertNeedsOwner {
+            store.delete(id, CollectionDeleteOption.DeleteAll, ownerVerified = false, isSessionUnlocked = true)
+        }
+    }
+
+    @Test
     fun aModeThatProtectAllCardsDoesNotApplyNeedsNoOwner() {
         for (option in CollectionDeleteOption.entries) {
             withCopy { database, store ->
