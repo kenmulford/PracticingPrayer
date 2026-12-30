@@ -185,6 +185,7 @@
     <string name="delete_color">Delete Color</string>
     <string name="delete_prayer">Delete Prayer</string>
     <string name="delete_prayer_number">Delete Prayer %1$d</string>
+    <string name="delete_protected_cards">Delete protected cards</string>
     <string name="delete_protected_collection">Delete protected collection</string>
     <string name="delete_tag">Delete Tag</string>
     <string name="delete_ellipsis">Delete…</string>
@@ -434,7 +435,6 @@
     <string name="backup_includes_confidential_cards">This backup includes confidential cards</string>
     <string name="backup_needs_passphrase">This backup includes protected cards. Enter its passphrase to restore everything.</string>
     <string name="card_has_no_prayers">This card has no prayers.</string>
-    <string name="collection_has_protected_cards">This collection has protected cards. Unlock them first, or choose Unassign Cards.</string>
     <string name="earlier_data_damaged">This earlier data is damaged and can\'t be opened. Your data wasn\'t changed.</string>
     <string name="invalid_backup_file">This file doesn\'t appear to be a valid Practicing Prayer backup.</string>
     <string name="quick_add_card_note">This is the Quick Add card, so it can\'t be edited, favorited, archived, or deleted.</string>

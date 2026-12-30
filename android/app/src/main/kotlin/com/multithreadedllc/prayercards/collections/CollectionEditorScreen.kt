@@ -1,10 +1,13 @@
 package com.multithreadedllc.prayercards.collections
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +22,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -34,7 +40,11 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayers.EditorSidePadding
+import com.multithreadedllc.prayercards.prayers.overSidePadding
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +64,7 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
             collectionId = collectionId,
             savedState = createSavedStateHandle(),
             calls = StoreCollectionCalls { checkNotNull(services.database) },
+            session = services.confidential,
             ioDispatcher = Dispatchers.IO,
             reconcileReminders = { services.reconcileReminders() },
             announce = announce,
@@ -69,6 +80,8 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
         state = state,
         isDeleting = deletingId != null,
         onNameChange = model::changeName,
+        onProtectAllChange = model::changeProtectAllCards,
+        onProtectionModeChange = model::changeProtectionMode,
         onSave = model::save,
         onClose = onClose,
         onDelete = { deletingId = collectionId },
@@ -89,6 +102,8 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
 internal fun CollectionEditorContent(
     state: CollectionEditorState,
     onNameChange: (String) -> Unit,
+    onProtectAllChange: (Boolean) -> Unit,
+    onProtectionModeChange: (CardProtectionMode) -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
     onDelete: () -> Unit,
@@ -109,7 +124,14 @@ internal fun CollectionEditorContent(
     ) {
         when {
             state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            state.isRead -> CollectionFields(state, isBusy, onNameChange, onDelete)
+            state.isRead -> CollectionFields(
+                state = state,
+                isBusy = isBusy,
+                onNameChange = onNameChange,
+                onProtectAllChange = onProtectAllChange,
+                onProtectionModeChange = onProtectionModeChange,
+                onDelete = onDelete,
+            )
         }
     }
     state.error?.let { CollectionEditorErrorDialog(it, onDismissError) }
@@ -120,12 +142,37 @@ private fun ColumnScope.CollectionFields(
     state: CollectionEditorState,
     isBusy: Boolean,
     onNameChange: (String) -> Unit,
+    onProtectAllChange: (Boolean) -> Unit,
+    onProtectionModeChange: (CardProtectionMode) -> Unit,
     onDelete: () -> Unit,
 ) {
     val name = rememberTextFieldState(state.name)
     val report by rememberUpdatedState(onNameChange)
     LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { report(it) } }
     NameField(name, stringResource(R.string.name), imeAction = ImeAction.Done)
+
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.protect_all_cards)) },
+        modifier = Modifier
+            .overSidePadding(EditorSidePadding)
+            .toggleable(value = state.protectAllCards, role = Role.Switch, onValueChange = onProtectAllChange),
+        trailingContent = { Switch(checked = state.protectAllCards, onCheckedChange = null) },
+    )
+    if (state.protectAllCards) {
+        val protection = stringResource(R.string.protection)
+        SegmentButtons(
+            choices = listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden),
+            selected = state.protectionMode,
+            onSelect = onProtectionModeChange,
+            label = { stringResource(if (it == CardProtectionMode.Hidden) R.string.hidden else R.string.locked) },
+            modifier = Modifier.semantics { contentDescription = protection },
+        )
+    }
+    Text(
+        stringResource(R.string.inherited_protection_note),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 
     if (!state.isNew) {
         TextButton(
@@ -166,6 +213,8 @@ private fun CollectionEditorPreview(state: CollectionEditorState) {
             CollectionEditorContent(
                 state = state,
                 onNameChange = {},
+                onProtectAllChange = {},
+                onProtectionModeChange = {},
                 onSave = {},
                 onClose = {},
                 onDelete = {},
@@ -186,3 +235,17 @@ private fun EditCollectionPreview() {
     val name = "Neighbors and friends who asked us to keep praying"
     CollectionEditorPreview(CollectionEditorState(isNew = false, name = name, openedName = name, isRead = true))
 }
+
+@FormFactorPreviews
+@Composable
+private fun ProtectedCollectionPreview() = CollectionEditorPreview(
+    CollectionEditorState(
+        isNew = false,
+        name = "Counseling",
+        openedName = "Counseling",
+        protectAllCards = true,
+        openedProtectAllCards = true,
+        storedMode = CardProtectionMode.LockedVisible,
+        isRead = true,
+    ),
+)

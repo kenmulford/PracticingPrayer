@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +35,28 @@ data class RowCount(val value: Int, @param:PluralsRes val unit: Int)
 @Composable
 fun CountRow(
     name: String,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    secondLine: String? = null,
+    count: RowCount? = null,
+    onLongClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) = CountRow(
+    nameContent = { Text(name) },
+    onClick = onClick,
+    modifier = modifier,
+    secondLine = secondLine,
+    count = count,
+    onLongClick = onLongClick,
+    leading = leading,
+    trailing = trailing,
+)
+
+/** A [CountRow] whose name is more than a string. [nameContent] takes the name's color and style. */
+@Composable
+fun CountRow(
+    nameContent: @Composable () -> Unit,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     secondLine: String? = null,
@@ -66,7 +89,9 @@ fun CountRow(
     ) {
         CompositionLocalProvider(LocalContentColor provides secondaryColor) { leading?.invoke() }
         Column(Modifier.weight(1f)) {
-            Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                ProvideTextStyle(MaterialTheme.typography.bodyLarge, nameContent)
+            }
             if (secondLine != null) {
                 Text(secondLine, color = secondaryColor, style = secondaryStyle)
             }

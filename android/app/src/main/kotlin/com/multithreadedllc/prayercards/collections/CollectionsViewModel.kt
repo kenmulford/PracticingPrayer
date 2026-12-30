@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.ListedCollection
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,6 +31,8 @@ internal sealed interface CollectionsState {
     data class Loaded(
         val collections: List<ListedCollection>,
         val counts: Map<Long, Int> = emptyMap(),
+        /** The session state of the read that gave the rows. */
+        val isSessionUnlocked: Boolean = false,
     ) : CollectionsState
 }
 
@@ -37,25 +40,37 @@ internal sealed interface CollectionsState {
 internal class CollectionsViewModel(
     private val readCollections: () -> List<CardBoxRecord>,
     private val readCards: (isSessionUnlocked: Boolean) -> CardList,
+    private val session: ConfidentialSession,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<CollectionsState>(CollectionsState.Loading)
     val state: StateFlow<CollectionsState> = mutableState.asStateFlow()
 
-    private val reloads = MutableStateFlow(0)
+    private data class Request(val reload: Int, val isSessionUnlocked: Boolean)
+
+    private val requests = MutableStateFlow(Request(reload = 0, session.isUnlocked.value))
 
     init {
-        viewModelScope.launch { reloads.collectLatest { read() } }
+        viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
+        viewModelScope.launch { requests.collectLatest { read(it.isSessionUnlocked) } }
     }
 
     /** Reads again, keeping the shown rows until the new ones arrive. */
     fun reload() {
-        reloads.update { it + 1 }
+        requests.update { it.copy(reload = it.reload + 1) }
     }
 
-    private suspend fun read() {
-        mutableState.value = try {
-            withContext(ioDispatcher) { loaded() }
+    // Here and not in the read, so that nothing read unlocked stays up while the locked read runs or after
+    // it fails.
+    private fun sessionChanged(isSessionUnlocked: Boolean) {
+        val isExposed = !isSessionUnlocked && (mutableState.value as? CollectionsState.Loaded)?.isSessionUnlocked == true
+        if (isExposed) mutableState.value = CollectionsState.Loading
+        requests.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
+    }
+
+    private suspend fun read(isSessionUnlocked: Boolean) {
+        val next = try {
+            withContext(ioDispatcher) { loaded(isSessionUnlocked) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -63,13 +78,15 @@ internal class CollectionsViewModel(
             currentCoroutineContext().ensureActive()
             CollectionsState.Failed
         }
+        // An unlocked read can return after the lock, before the newer read has replaced it.
+        if (isSessionUnlocked && !session.isUnlocked.value) return
+        mutableState.value = next
     }
 
-    private fun loaded(): CollectionsState.Loaded {
-        // Nothing unlocks a session yet.
-        val isSessionUnlocked = false
+    private fun loaded(isSessionUnlocked: Boolean): CollectionsState.Loaded {
         val collections = CollectionProtection.listed(readCollections(), isSessionUnlocked)
         val sections = readCards(isSessionUnlocked).sections
-        return CollectionsState.Loaded(collections, sections.associate { it.boxId to it.cards.size })
+        val counts = sections.associate { it.boxId to it.cards.size }
+        return CollectionsState.Loaded(collections, counts, isSessionUnlocked)
     }
 }
