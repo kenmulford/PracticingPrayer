@@ -62,6 +62,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import com.multithreadedllc.prayercards.settings.helpEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -111,6 +112,7 @@ fun AppShell(
 
 /** Where each screen registers its keys, an editor's through [editorEntry]. */
 private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navigator: Navigator) {
+    helpEntry(navigator)
 }
 
 /** Registers an editor, which covers the navigation bar in a full-screen dialog that the shell owns. */
