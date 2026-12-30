@@ -1,8 +1,8 @@
 package com.multithreadedllc.prayercards.settings
 
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -11,24 +11,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppSettingsTests {
-    private val values = mutableMapOf<String, Any>()
-    private val preferences = AppPreferences(
-        object : KeyValueStore {
-            override fun get(key: String): Any? = values[key]
-
-            override fun putBoolean(key: String, value: Boolean) {
-                values[key] = value
-            }
-
-            override fun putInt(key: String, value: Int) {
-                values[key] = value
-            }
-
-            override fun putString(key: String, value: String) {
-                values[key] = value
-            }
-        },
-    )
+    private val settings = MemoryKeyValueStore()
+    private val values = settings.values
+    private val preferences = AppPreferences(settings)
 
     @Test
     fun reminderTimeWritesHourAndMinute() {

@@ -1,12 +1,12 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
@@ -28,31 +28,13 @@ private const val SYSTEM_CARD = 4L
 
 private val NOW = LocalDateTime.of(2026, 12, 3, 9, 30)
 
-private class OptionsMemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
 internal class PrayerTimeOptionsTests {
     // Gradle runs a module's tests from the module's directory.
     private val file = File.createTempFile("options", ".db").also {
         File("../../contracts/db/long-upgraded.db").copyTo(it, overwrite = true)
     }
     private val database = PrayerDatabase(file.path)
-    private val preferences = AppPreferences(OptionsMemoryStore()).also { it.archivedFolderId = ARCHIVED_BOX.toInt() }
+    private val preferences = AppPreferences(MemoryKeyValueStore()).also { it.archivedFolderId = ARCHIVED_BOX.toInt() }
     private val launcher = PrayerTimeLauncher(database)
     private val cards = CardMutations(database, preferences)
     private val collections = CollectionStore(database)

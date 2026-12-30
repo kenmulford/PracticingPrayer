@@ -3,12 +3,12 @@ package com.multithreadedllc.prayercards.prayers
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
@@ -44,24 +44,6 @@ private const val CARD = 2L
 
 /** A tick count that holds no date. */
 private const val UNREADABLE = -1L
-
-private class MapStore : KeyValueStore {
-    val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
 
 /** The store's calls for one stored prayer and the ones a test creates. */
 private class ReminderStore : PrayerEditorStore {
@@ -150,7 +132,7 @@ private fun values(
 class ReminderEditorModelTests {
     private val dispatcher = StandardTestDispatcher()
     private val store = ReminderStore()
-    private val settings = MapStore()
+    private val settings = MemoryKeyValueStore()
     private val preferences = AppPreferences(settings)
     private val announced = mutableListOf<Int>()
     private var rebuilds = 0
