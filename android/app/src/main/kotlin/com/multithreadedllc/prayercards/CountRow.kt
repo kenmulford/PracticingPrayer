@@ -31,6 +31,7 @@ data class RowCount(val value: Int, @param:PluralsRes val unit: Int)
 /**
  * A list row with a count at its end. At large text the count goes under the other lines with its
  * unit, because the name needs the width. A null [onClick] makes a row that cannot be tapped or held.
+ * [isMarked] marks the row whose page the other pane shows.
  */
 @Composable
 fun CountRow(
@@ -42,6 +43,7 @@ fun CountRow(
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    isMarked: Boolean = false,
 ) = CountRow(
     nameContent = { Text(name) },
     onClick = onClick,
@@ -51,6 +53,7 @@ fun CountRow(
     onLongClick = onLongClick,
     leading = leading,
     trailing = trailing,
+    isMarked = isMarked,
 )
 
 /** A [CountRow] whose name is more than a string. [nameContent] takes the name's color and style. */
@@ -64,12 +67,27 @@ fun CountRow(
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    isMarked: Boolean = false,
 ) {
     val large = isLargeText()
     val countWithUnit = count?.let { pluralStringResource(it.unit, it.value, it.value) }
     val twoLines = secondLine != null || (large && count != null)
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
+    val nameColor = if (isMarked) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val marked = if (isMarked) {
+        Modifier.markedRow(
+            fill = MaterialTheme.colorScheme.secondaryContainer,
+            outline = MaterialTheme.colorScheme.outline.takeIf { isContrastRaised() },
+        )
+    } else {
+        Modifier
+    }
+    val margin = if (isMarked) MarkedRowMargin else 0.dp
 
     // A row that cannot be tapped is still read as one item.
     val interaction = if (onClick == null) {
@@ -81,15 +99,16 @@ fun CountRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(marked)
             .then(interaction)
             .heightIn(min = if (twoLines) 64.dp else 56.dp)
-            .padding(start = 16.dp, top = 8.dp, end = 20.dp, bottom = 8.dp),
+            .padding(start = 16.dp - margin, top = 8.dp, end = 20.dp - margin, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides secondaryColor) { leading?.invoke() }
         Column(Modifier.weight(1f)) {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            CompositionLocalProvider(LocalContentColor provides nameColor) {
                 ProvideTextStyle(MaterialTheme.typography.bodyLarge, nameContent)
             }
             if (secondLine != null) {

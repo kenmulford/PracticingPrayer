@@ -56,6 +56,7 @@ import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -112,10 +113,10 @@ internal fun EntryProviderScope<NavKey>.tagPrayersEntries(services: AppServices,
     entry<PrayersRoute.TagPrayers>(metadata = detailPaneMetadata(AppTab.Prayers)) {
         TagPrayersScreen(services, navigator, it.id, it, PrayersRoute::Prayer)
     }
-    entry<TagsRoute.TagPrayers> {
+    entry<TagsRoute.TagPrayers>(metadata = detailPaneMetadata(AppTab.Tags)) {
         TagPrayersScreen(services, navigator, it.id, it, TagsRoute::Prayer)
     }
-    entry<TagsRoute.OpenedTag> {
+    entry<TagsRoute.OpenedTag>(metadata = detailPaneMetadata(AppTab.Tags)) {
         TagPrayersScreen(services, navigator, it.id, it, TagsRoute::Prayer)
     }
 }
@@ -143,8 +144,9 @@ internal fun TagPrayersScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
-    val panes = navigator.prayersPanes.takeIf { key is PrayersRoute }
+    val panes = navigator.panesOf(key)
     ReloadOnWrite(panes?.revision ?: 0, viewModel::reload)
+    val isOnPaneList = isInTwoPanes() && navigator.isOverTagsList(key)
     ShareSheetEffect(state.share.pending, viewModel::shareOpened)
     TagPrayersContent(
         state = state,
@@ -175,6 +177,7 @@ internal fun TagPrayersScreen(
         ),
         modifier = modifier,
         list = list,
+        showsNavigateUp = !isOnPaneList,
     )
     PrayerTimeStartDialog(prayerTime)
     // After the content, so that the result is queued before the page goes.
@@ -217,6 +220,7 @@ internal fun TagPrayersContent(
     actions: TagPrayersActions,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
+    showsNavigateUp: Boolean = true,
 ) {
     val snackbar = LocalAppSnackbar.current
     val result = state.result?.let { stringResource(it) }
@@ -230,7 +234,7 @@ internal fun TagPrayersContent(
     ListScaffold(
         state = contentState(state.rows, actions.onRetry),
         modifier = modifier,
-        topBar = { TagTopBar(state.tag, state.canDelete, actions) },
+        topBar = { TagTopBar(state.tag, state.canDelete, actions, showsNavigateUp) },
         header = {
             SearchBar(
                 text = searchText,
@@ -282,7 +286,12 @@ internal fun TagPrayersContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TagTopBar(tag: PrayerTagRecord?, canDelete: Boolean, actions: TagPrayersActions) {
+private fun TagTopBar(
+    tag: PrayerTagRecord?,
+    canDelete: Boolean,
+    actions: TagPrayersActions,
+    showsNavigateUp: Boolean,
+) {
     val large = isLargeText()
     val height = topBarHeight(large)
     TopAppBar(
@@ -298,8 +307,10 @@ private fun TagTopBar(tag: PrayerTagRecord?, canDelete: Boolean, actions: TagPra
             }
         },
         navigationIcon = {
-            IconButton(onClick = actions.onNavigateUp) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+            if (showsNavigateUp) {
+                IconButton(onClick = actions.onNavigateUp) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+                }
             }
         },
         actions = {

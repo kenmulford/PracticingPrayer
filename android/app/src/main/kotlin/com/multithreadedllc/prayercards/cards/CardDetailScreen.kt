@@ -176,7 +176,9 @@ internal fun EntryProviderScope<NavKey>.cardDetailEntries(services: AppServices,
     entry<PrayersRoute.Card>(metadata = detailPaneMetadata(AppTab.Prayers)) {
         CardDetailScreen(services, navigator, it, it.id, PrayersRoute::Prayer)
     }
-    entry<TagsRoute.Card> { CardDetailScreen(services, navigator, it, it.id, TagsRoute::Prayer) }
+    entry<TagsRoute.Card>(metadata = detailPaneMetadata(AppTab.Tags)) {
+        CardDetailScreen(services, navigator, it, it.id, TagsRoute::Prayer)
+    }
 }
 
 /** One opened card. [route] is the page's own key, which it takes off the back stack when it closes. */
@@ -213,7 +215,7 @@ private fun CardDetailScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, model::reload)
-    val panes = navigator.prayersPanes.takeIf { route is PrayersRoute }
+    val panes = navigator.panesOf(route)
     ReloadOnWrite(panes?.revision ?: 0, model::reload)
     ShareSheetEffect(state.share.pending, model::shareOpened)
     CardDetailContent(

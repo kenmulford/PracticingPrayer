@@ -880,8 +880,8 @@ private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<N
         when {
             // Home and what opens over it keep one pane at every width.
             key == AppTab.Home || key is HomeRoute -> OnePaneColumn { Content() }
-            key == AppTab.Prayers -> ListPaneContent { Content() }
-            key is PrayersRoute -> DetailPaneContent { Content() }
+            key == AppTab.Prayers || key == AppTab.Tags -> ListPaneContent { Content() }
+            key is PrayersRoute || key is TagsRoute -> DetailPaneContent { Content() }
             else -> Content()
         }
     }

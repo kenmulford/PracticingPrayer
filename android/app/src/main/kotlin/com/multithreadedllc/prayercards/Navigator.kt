@@ -14,6 +14,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.serialization.NavKeySerializer
+import com.multithreadedllc.prayercards.tags.TagRows
 import java.util.UUID
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -58,6 +59,20 @@ class Navigator internal constructor(
     internal val openPrayerId: Long?
         get() = stacks.getValue(AppTab.Prayers).firstNotNullOfOrNull { (it as? PrayersRoute.Prayer)?.id }
 
+    /** What the two panes of Tags tell each other. */
+    internal val tagsPanes = PaneLink()
+
+    /** The tag chosen in the Tags list, whose page lies on the list. */
+    internal val openTagId: Long?
+        get() = (stacks.getValue(AppTab.Tags).getOrNull(1) as? TagsRoute.TagPrayers)?.id
+
+    /** What the two panes of [key]'s destination tell each other, where it has two. */
+    internal fun panesOf(key: NavKey): PaneLink? = when (key) {
+        is PrayersRoute -> prayersPanes
+        is TagsRoute -> tagsPanes
+        else -> null
+    }
+
     // What another process saved says nothing now, because the session's count restarts at zero with it.
     private val seen: SeenLock
         get() = seenLock.value.takeIf { it.process == PROCESS } ?: SeenLock(PROCESS)
@@ -101,6 +116,33 @@ class Navigator internal constructor(
     // An editor over the pages stays.
     private fun closePrayerPages() {
         stacks.getValue(AppTab.Prayers).removeAll { it is PrayersRoute }
+    }
+
+    /**
+     * Shows the page of the tag [id] over the Tags list in place of the pages there, or keeps them when they
+     * are that tag's.
+     */
+    internal fun openTagFromList(id: Long) {
+        if (openTagId == id) return
+        closeTagPages()
+        stacks.getValue(AppTab.Tags).add(TagsRoute.TagPrayers(id))
+    }
+
+    /**
+     * Takes every page off the Tags list when a read that worked no longer holds the open tag. The tag's own
+     * page cannot do it while another page is over it.
+     */
+    internal fun closeGoneTag(rows: TagRows) {
+        val open = openTagId ?: return
+        if (rows is TagRows.Loaded && rows.tags.none { it.tag.id == open }) closeTagPages()
+    }
+
+    /** Whether [key]'s page lies on the Tags list itself. */
+    internal fun isOverTagsList(key: NavKey): Boolean = stacks.getValue(AppTab.Tags).lastIndexOf(key) == 1
+
+    // An editor over the pages stays.
+    private fun closeTagPages() {
+        stacks.getValue(AppTab.Tags).removeAll { it is TagsRoute }
     }
 
     /** Shows [destination], or returns it to the top of its first screen when it already shows. */

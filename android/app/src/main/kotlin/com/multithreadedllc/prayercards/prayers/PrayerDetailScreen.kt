@@ -111,7 +111,9 @@ internal fun EntryProviderScope<NavKey>.prayerDetailEntries(
     entry<PrayersRoute.Prayer>(metadata = detailPaneMetadata(AppTab.Prayers)) {
         Page(it.id, it, PrayersRoute::Card, PrayersRoute::TagPrayers)
     }
-    entry<TagsRoute.Prayer> { Page(it.id, it, TagsRoute::Card, TagsRoute::OpenedTag) }
+    entry<TagsRoute.Prayer>(metadata = detailPaneMetadata(AppTab.Tags)) {
+        Page(it.id, it, TagsRoute::Card, TagsRoute::OpenedTag)
+    }
 }
 
 @Composable
@@ -126,7 +128,7 @@ private fun PrayerDetailEntry(
     cardKey: (Long) -> NavKey,
     tagKey: (Long) -> NavKey,
 ) {
-    val panes = navigator.prayersPanes.takeIf { key is PrayersRoute }
+    val panes = navigator.panesOf(key)
     PrayerDetailScreen(
         prayerId = prayerId,
         database = database,
