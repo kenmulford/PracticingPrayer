@@ -59,13 +59,21 @@ android {
             assets.directories.add("../../contracts/db")
         }
     }
+
+    // Prints every finding in the task's output, because a failed run otherwise shows only the first one.
+    lint {
+        textReport = true
+    }
 }
 
-// StringResourcesTest reads this file from the source tree, tests read the shared databases, and those of
-// Confirm Import read a shared link. Without the inputs, Gradle reuses the last result after a change to
-// one of them alone.
+// StringResourcesTest and LintGateTest read these files from the source tree, tests read the shared
+// databases, and those of Confirm Import read a shared link. Without the inputs, Gradle reuses the last
+// result after a change to one of them alone.
 tasks.withType<Test>().configureEach {
     inputs.file("src/main/res/values/strings.xml").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../scripts/unit-tests.sh").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("build.gradle.kts").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../prayerkit/build.gradle.kts").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("../../contracts/db").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("../../contracts/share").withPathSensitivity(PathSensitivity.RELATIVE)
 }
