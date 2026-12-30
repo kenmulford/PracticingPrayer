@@ -2,6 +2,27 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Prayer Time, reminders and onboarding
+
+- #676 Pray through a card's prayers in Prayer Time, from Pray to the end screen
+- #677 Continue a long Prayer Time card on another face without splitting a prayer
+- #678 Add an "I Prayed" checkbox in Prayer Time, and mark a prayer answered from its own menu
+- #679 Swipe between Prayer Time cards and show the edges of the cards still to come
+- #680 Advance Prayer Time automatically at a chosen interval, with Pause and Resume
+- #681 Open Prayer Time in landscape on phones and keep every other screen in portrait
+- #682 Start Prayer Time from a collection, the Prayers list and a prayer's menu
+- #683 Choose what to pray from Home's Prayer Time button, starting with All Prayers
+- #684 Pick the cards to pray in Choose Cards
+- #685 Start Prayer Time by tags or by collection
+- #686 Post each reminder when it is due and set its next alarm
+- #687 Rebuild reminders after a change, a restart or a clock change, and refresh Recently Notified
+- #688 Ask for notification permission when a reminder needs it, and offer Open Settings when refused
+- #689 Offer Prayer Time for recently notified prayers when a notification is tapped
+- #690 Show the Welcome screen on first run and from Take the Tour Again
+- #691 Guide a new person with the three tour tips and the Collections tip
+- #774 Skip only a damaged prayer in a reminder rebuild and schedule every other reminder
+- #777 Remove every pending alarm when reminders are off, even if the database read fails
+
 ## 2.0.0 Android Core UI
 
 - #645 Port the iOS strings to `strings.xml` with Android wording
