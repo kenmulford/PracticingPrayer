@@ -34,9 +34,12 @@ internal val IndexCardShape = RoundedCornerShape(8.dp)
 internal val IndexCardBorderWidth = 1.dp
 internal val IndexCardHeaderTopPadding = 14.dp
 
-/** Fills the space up to 600 dp and centers in a wider one, because longer lines are harder to read. */
-internal fun Modifier.indexCardWidth(): Modifier =
-    fillMaxWidth().wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth()
+/** Longer lines are harder to read. */
+internal val IndexCardMaxWidth = 600.dp
+
+/** Fills the space up to [max] and centers in a wider one. An unspecified [max] is none. */
+internal fun Modifier.indexCardWidth(max: Dp = IndexCardMaxWidth): Modifier =
+    fillMaxWidth().wrapContentWidth().widthIn(max = max).fillMaxWidth()
 
 /** The space at each side of a card's header and lines, less with very large text. */
 @Composable

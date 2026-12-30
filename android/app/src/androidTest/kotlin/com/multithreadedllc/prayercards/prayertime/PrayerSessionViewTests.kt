@@ -308,6 +308,7 @@ class PrayerSessionViewTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            isOnboardingSuppressed = true,
         )
         opened += services
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }

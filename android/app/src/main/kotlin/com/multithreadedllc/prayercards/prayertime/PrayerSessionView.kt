@@ -44,14 +44,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
@@ -59,6 +65,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
+import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -126,6 +133,7 @@ internal fun PrayerSessionContent(
     var measurements by remember { mutableStateOf(PrayerSession.FaceMeasurements()) }
     // Held while the end screen shows, which has no buttons and so no card's height.
     var faceHeight by remember { mutableIntStateOf(0) }
+    var buttonsHeight by remember { mutableIntStateOf(0) }
     val border = with(LocalDensity.current) { IndexCardBorderWidth.roundToPx() }
     LaunchedEffect(actions.onRegroup, measurements) { actions.onRegroup(measurements) }
     Surface(
@@ -138,32 +146,27 @@ internal fun PrayerSessionContent(
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 IndexCardRuler(state.cards, faceHeight, CardSideMargin, onMeasured = { measurements = it })
                 SessionTopRow(state, actions.onClose, onChoose = { isChoosing = true })
-                val face = state.face
-                val card = state.card
-                if (face == null || card == null) {
-                    SessionEnd(state.wasEveryCardShown, actions.onClose, Modifier.weight(1f).fillMaxWidth())
-                } else {
-                    val names =
-                        if (face.count > 1) measurements.numberedNameHeights else measurements.nameHeights
-                    // A name that stayed in place would leave the prayers no room.
-                    val scrollsName = (isShort && isLargeText()) ||
-                        (faceHeight > 0 && (names[card.id] ?: 0) > faceHeight / 2)
-                    // A face of its own, so that each one opens at its top.
-                    key(face.id) {
-                        IndexCardFace(
-                            title = card.title,
-                            prayers = face.items,
-                            number = face.number,
-                            count = face.count,
-                            scrollsName = scrollsName,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(start = CardSideMargin, top = 4.dp, end = CardSideMargin, bottom = 12.dp)
-                                .onSizeChanged { faceHeight = it.height - border },
-                        )
-                    }
-                    MoveButtons(isFirst = state.isFirst, actions = actions)
+                val isTight = isShort && isLargeText()
+                SessionFaces(
+                    state = state,
+                    actions = actions,
+                    buttonsHeight = { buttonsHeight },
+                    scrollsName = { face ->
+                        val names =
+                            if (face.count > 1) measurements.numberedNameHeights else measurements.nameHeights
+                        // A name that stayed in place would leave the prayers no room.
+                        isTight ||
+                            (faceHeight > 0 && (names[state.cards[face.cardIndex].id] ?: 0) > faceHeight / 2)
+                    },
+                    onFaceHeight = { faceHeight = it - border },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+                if (state.card != null) {
+                    MoveButtons(
+                        isFirst = state.isFirst,
+                        actions = actions,
+                        modifier = Modifier.onSizeChanged { buttonsHeight = it.height },
+                    )
                 }
             }
         }
@@ -179,6 +182,96 @@ internal fun PrayerSessionContent(
         )
     }
     state.recordingFailure?.let { RecordingFailureDialog(it.message, actions) }
+}
+
+/**
+ * What shows between the top row and the buttons, where a swipe moves as the buttons do: the face on
+ * screen over the edges of those to come, or the end of the session, and during a move the face left.
+ */
+@Composable
+private fun SessionFaces(
+    state: PrayerSessionState,
+    actions: PrayerSessionActions,
+    buttonsHeight: () -> Int,
+    scrollsName: (PrayerSession.Face) -> Boolean,
+    onFaceHeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current by rememberUpdatedState(actions)
+    val onSwipe = remember {
+        { swipe: IndexCardSwipe ->
+            when (swipe) {
+                IndexCardSwipe.Next -> current.onNext()
+                IndexCardSwipe.Previous -> current.onPrevious()
+            }
+        }
+    }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val windowWidth = LocalWindowInfo.current.containerSize.width.toFloat()
+    val exit = if (isRtl) windowWidth else -windowWidth
+    val shown = state.face
+    val move = rememberCardMove(state.faceIndex, shown, state.moves)
+    val left = move?.left
+    Box(modifier.indexCardSwipe(isRtl, onSwipe).testTag("prayer-time-faces")) {
+        // Under every face, and as tall as without the buttons while the last face comes back over it.
+        val isEndLeft = move != null && left == null
+        if (shown == null || isEndLeft) {
+            SessionEnd(
+                wasEveryCardShown = state.wasEveryCardShown,
+                // A face that is left runs no action.
+                onDone = { if (shown == null) actions.onClose() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .extendedDown { if (shown != null) buttonsHeight() else 0 }
+                    .cardMove(move, isLeft = isEndLeft, exit),
+            )
+        }
+        // The later face first, so that the earlier one lies on it.
+        val faces = listOfNotNull(shown, left).let { if (move?.isForward == false) it.reversed() else it }
+        if (faces.isNotEmpty()) {
+            IndexCardStack(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // The last face keeps its size while it leaves, though the buttons are gone.
+                    .extendedDown { if (shown == null) -buttonsHeight() else 0 }
+                    .padding(start = CardSideMargin, top = 4.dp, end = CardSideMargin, bottom = 12.dp),
+                sheets = IndexCardEdge.count(state.faceIndex, state.faces.size),
+                room = IndexCardEdge.MOST,
+                maxWidth = Dp.Unspecified,
+            ) {
+                Box {
+                    faces.forEach { face ->
+                        // A face of its own, so that each one opens at its top.
+                        key(face.id) {
+                            val measure = if (face == shown) {
+                                Modifier.onSizeChanged { onFaceHeight(it.height) }
+                            } else {
+                                Modifier
+                            }
+                            IndexCardFace(
+                                title = state.cards[face.cardIndex].title,
+                                prayers = face.items,
+                                number = face.number,
+                                count = face.count,
+                                scrollsName = scrollsName(face),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .cardMove(move, isLeft = face == left, exit)
+                                    .then(measure),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Gives the content [extra] pixels of height more than the space, or fewer, from the top of the space. */
+private fun Modifier.extendedDown(extra: () -> Int): Modifier = layout { measurable, constraints ->
+    val height = (constraints.maxHeight + extra()).coerceAtLeast(0)
+    val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+    layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
 }
 
 @Composable
@@ -218,10 +311,10 @@ private fun CollectionName(name: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MoveButtons(isFirst: Boolean, actions: PrayerSessionActions) {
+private fun MoveButtons(isFirst: Boolean, actions: PrayerSessionActions, modifier: Modifier = Modifier) {
     // Both as tall as the one whose word wraps.
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             .height(IntrinsicSize.Min),
