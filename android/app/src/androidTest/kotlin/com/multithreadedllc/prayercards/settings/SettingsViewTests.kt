@@ -87,7 +87,7 @@ class SettingsViewTests {
                     navigator = current
                     settingsEntry(current)
                     appSettingsEntry(preferences, current)
-                    helpEntry(current)
+                    helpEntry(current, onReplayTour = {})
                 },
             )
         }

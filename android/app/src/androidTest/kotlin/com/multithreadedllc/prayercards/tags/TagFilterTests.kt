@@ -323,6 +323,7 @@ class TagFilterTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { FilterNoReminders },
+            isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }
         services = opened

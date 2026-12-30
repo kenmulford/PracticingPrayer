@@ -114,6 +114,7 @@ class CardMergeTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { SelectionNoReminders },
+            isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
     }

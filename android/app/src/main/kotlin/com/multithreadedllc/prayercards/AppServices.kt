@@ -6,6 +6,7 @@ import com.multithreadedllc.prayercards.prayerkit.backup.LeftoverRecovery
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingCoordinator
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
@@ -31,7 +32,13 @@ class AppServices(
     reminderCenter: (prayerIds: () -> List<Long>) -> ReminderCenter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val openDatabase: (String) -> PrayerDatabase = { PrayerDatabase.openOrCreate(it) },
+    private val isOnboardingSuppressed: Boolean = false,
 ) {
+    /** Lazy, so that the app's start reads no settings. */
+    val onboarding: OnboardingCoordinator by lazy {
+        OnboardingCoordinator(preferences, isSuppressed = isOnboardingSuppressed)
+    }
+
     sealed interface Phase {
         data object Opening : Phase
         data object Open : Phase

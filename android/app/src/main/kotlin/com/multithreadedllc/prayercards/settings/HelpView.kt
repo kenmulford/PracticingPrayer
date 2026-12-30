@@ -40,19 +40,22 @@ import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** Registers the Help page apart from the other screens, so that a UI test can show it alone. */
-internal fun EntryProviderScope<NavKey>.helpEntry(navigator: Navigator) {
-    entry<SettingsRoute.Help> { key -> HelpView(onNavigateUp = { navigator.goBack(key) }) }
+internal fun EntryProviderScope<NavKey>.helpEntry(navigator: Navigator, onReplayTour: () -> Unit) {
+    entry<SettingsRoute.Help> { key ->
+        HelpView(onReplayTour = onReplayTour, onNavigateUp = { navigator.goBack(key) })
+    }
 }
 
 private val OpenIdsSaver = listSaver<Set<Int>, Int>(save = { it.toList() }, restore = { it.toSet() })
 
 @Composable
-fun HelpView(onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+fun HelpView(onReplayTour: () -> Unit, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
     // Saved with the page's navigation entry, so a page that was left starts closed again.
     var openIds by rememberSaveable(stateSaver = OpenIdsSaver) { mutableStateOf(emptySet<Int>()) }
     HelpContent(
         openIds = openIds,
         onToggle = { id -> openIds = if (id in openIds) openIds - id else openIds + id },
+        onReplayTour = onReplayTour,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     )
@@ -63,6 +66,7 @@ fun HelpView(onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
 internal fun HelpContent(
     openIds: Set<Int>,
     onToggle: (Int) -> Unit,
+    onReplayTour: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -87,6 +91,15 @@ internal fun HelpContent(
             state = rememberLazyListState(),
             contentPadding = innerPadding,
         ) {
+            item(key = "tour") {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.take_the_tour_again)) },
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onReplayTour),
+                    leadingContent = {
+                        Icon(painterResource(R.drawable.ic_contact_support), contentDescription = null)
+                    },
+                )
+            }
             items(FaqItem.all, key = { it.id }) { item ->
                 FaqRow(item, isOpen = item.id in openIds, onClick = { onToggle(item.id) })
             }
@@ -124,7 +137,7 @@ private fun FaqRow(item: FaqItem, isOpen: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HelpPreview(openIds: Set<Int>) {
-    PracticingPrayerTheme { HelpContent(openIds, onToggle = {}, onNavigateUp = {}) }
+    PracticingPrayerTheme { HelpContent(openIds, onToggle = {}, onReplayTour = {}, onNavigateUp = {}) }
 }
 
 @FormFactorPreviews

@@ -36,7 +36,7 @@ android {
         // The offset keeps the code above every MAUI build's, which was the bare commit count.
         versionCode = 2_000_000 + commitCount()
         versionName = "2.0.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.multithreadedllc.prayercards.PrayerTestRunner"
     }
 
     compileOptions {

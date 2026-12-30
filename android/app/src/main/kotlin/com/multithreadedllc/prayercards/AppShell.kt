@@ -65,6 +65,7 @@ import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
 import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.home.homeListEntries
+import com.multithreadedllc.prayercards.onboarding.WelcomeSheet
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
@@ -92,22 +93,32 @@ internal val EditorWindowMetadata = DialogSceneStrategy.dialog(EditorWindowPrope
 fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val phase by services.phase.collectAsStateWithLifecycle()
     val databaseGeneration by services.databaseGeneration.collectAsStateWithLifecycle()
+    val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
     AppShell(
         phase = phase,
         databaseGeneration = databaseGeneration,
         onTryAgain = { services.open() },
         modifier = modifier,
+        showsWelcome = onboarding.showsWelcome,
+        onGetStarted = { services.onboarding.getStarted() },
+        onSkipTour = { services.onboarding.skip() },
         entries = { navigator -> screenEntries(services, navigator) },
     )
 }
 
-/** The database's launch states, and the destinations once it is open. */
+/**
+ * The database's launch states, and the destinations once it is open, which Welcome takes the place
+ * of while [showsWelcome].
+ */
 @Composable
 fun AppShell(
     phase: AppServices.Phase,
     databaseGeneration: Int,
     onTryAgain: () -> Unit,
     modifier: Modifier = Modifier,
+    showsWelcome: Boolean = false,
+    onGetStarted: () -> Unit = {},
+    onSkipTour: () -> Unit = {},
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
     val navigator = rememberNavigator()
@@ -117,7 +128,22 @@ fun AppShell(
             AppServices.Phase.Opening -> OpeningState()
             AppServices.Phase.Failed -> FailedState(onTryAgain)
             AppServices.Phase.Open, AppServices.Phase.Restoring -> {
-                Destinations(navigator, entries)
+                // Above the branch, so that each screen keeps its saved state and ViewModel while
+                // Welcome shows.
+                val shellEntries = rememberShellEntries(navigator, entries)
+                if (showsWelcome) {
+                    WelcomeSheet(
+                        getStarted = {
+                            // Only from another destination, because choosing the one that shows
+                            // cuts its stack, which a second tap must not do.
+                            if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
+                            onGetStarted()
+                        },
+                        skip = onSkipTour,
+                    )
+                } else {
+                    Destinations(navigator, shellEntries)
+                }
                 if (phase == AppServices.Phase.Restoring) RestoringOverlay()
             }
         }
@@ -135,7 +161,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     appSettingsEntry(services.preferences, navigator)
     prayerEditorEntry(navigator) { checkNotNull(services.database) }
     cardDetailEntries(services, navigator)
-    helpEntry(navigator)
+    helpEntry(navigator, onReplayTour = { services.onboarding.replay() })
     collectionEditorEntry(services, navigator)
     tagEditorEntry(services, navigator)
     prayerDetailEntries({ checkNotNull(services.database) }, navigator)
@@ -165,20 +191,14 @@ internal fun EditorWindow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Destinations(
-    navigator: Navigator,
-    entries: EntryProviderScope<NavKey>.(Navigator) -> Unit,
-) {
-    val provider = remember(navigator, entries) {
-        entryProvider<NavKey>(fallback = ::fallbackEntry) { entries(navigator) }
-    }
+private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>) {
     Scaffold(
         modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
         bottomBar = { DestinationBar(selected = navigator.tab, onSelect = navigator::select) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         NavDisplay(
-            entries = rememberShellEntries(navigator, provider),
+            entries = entries,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -193,8 +213,11 @@ private fun Destinations(
 @Composable
 private fun rememberShellEntries(
     navigator: Navigator,
-    provider: (NavKey) -> NavEntry<NavKey>,
+    entries: EntryProviderScope<NavKey>.(Navigator) -> Unit,
 ): List<NavEntry<NavKey>> {
+    val provider = remember(navigator, entries) {
+        entryProvider<NavKey>(fallback = ::fallbackEntry) { entries(navigator) }
+    }
     val byDestination = AppTab.entries.associateWith { destination ->
         key(destination) {
             val keys = navigator.stack(destination).toList()
