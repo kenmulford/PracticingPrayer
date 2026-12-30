@@ -43,7 +43,8 @@ class FoldLayoutTests {
     fun aFlatUprightFoldGivesTwoColumnsUnder600Dp() {
         val fold = FoldLayout.Fold(upright, runsTopToBottom = true, isHalfFolded = false)
 
-        assertEquals(FoldLayout(Arrangement.TwoColumns, fold, hasRail = false), pick(width = 599, fold))
+        val expected = FoldLayout(Arrangement.TwoColumns, fold, hasRail = false, width = 599.dp)
+        assertEquals(expected, pick(width = 599, fold))
     }
 
     @Test
@@ -57,7 +58,8 @@ class FoldLayoutTests {
     fun aHalfFoldedLevelFoldSplitsAboveAndBelow() {
         val fold = FoldLayout.Fold(level, runsTopToBottom = false, isHalfFolded = true)
 
-        assertEquals(FoldLayout(Arrangement.SplitAboveAndBelow, fold, hasRail = true), pick(width = 883, fold))
+        val expected = FoldLayout(Arrangement.SplitAboveAndBelow, fold, hasRail = true, width = 883.dp)
+        assertEquals(expected, pick(width = 883, fold))
     }
 
     @Test

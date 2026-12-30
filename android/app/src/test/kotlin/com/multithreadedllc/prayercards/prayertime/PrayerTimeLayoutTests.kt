@@ -1,0 +1,86 @@
+package com.multithreadedllc.prayercards.prayertime
+
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.FoldLayout
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PrayerTimeLayoutTests {
+    // The layout is read from the fold's direction and posture, never from where it lies.
+    private val bounds = DpRect(left = 0.dp, top = 0.dp, right = 0.dp, bottom = 0.dp)
+
+    private fun fold(runsTopToBottom: Boolean, isHalfFolded: Boolean) =
+        FoldLayout.Fold(bounds, runsTopToBottom, isHalfFolded)
+
+    @Test
+    fun noFoldIsFlat() {
+        assertEquals(PrayerTimeLayout.Flat, PrayerTimeLayout.pick(null))
+    }
+
+    @Test
+    fun aFlatFoldIsFlatEitherWay() {
+        assertEquals(PrayerTimeLayout.Flat, PrayerTimeLayout.pick(fold(runsTopToBottom = true, isHalfFolded = false)))
+        assertEquals(PrayerTimeLayout.Flat, PrayerTimeLayout.pick(fold(runsTopToBottom = false, isHalfFolded = false)))
+    }
+
+    @Test
+    fun aHalfFoldedUprightFoldIsHalfFoldedWide() {
+        val upright = fold(runsTopToBottom = true, isHalfFolded = true)
+
+        assertEquals(PrayerTimeLayout.HalfFoldedWide, PrayerTimeLayout.pick(upright))
+    }
+
+    @Test
+    fun aHalfFoldedLevelFoldIsHalfFoldedTall() {
+        val level = fold(runsTopToBottom = false, isHalfFolded = true)
+
+        assertEquals(PrayerTimeLayout.HalfFoldedTall, PrayerTimeLayout.pick(level))
+    }
+
+    @Test
+    fun theFlatCardIs24DpFromEachSideFrom600Dp() {
+        assertEquals(16.dp, PrayerTimeLayout.Flat.cardMargin(0.dp))
+        assertEquals(16.dp, PrayerTimeLayout.Flat.cardMargin(599.dp))
+        assertEquals(24.dp, PrayerTimeLayout.Flat.cardMargin(600.dp))
+    }
+
+    @Test
+    fun theFlatButtonsAreAtMost928DpFrom1200DpAnd688DpUnderIt() {
+        assertEquals(688.dp, PrayerTimeLayout.Flat.maxButtonsWidth(0.dp))
+        assertEquals(688.dp, PrayerTimeLayout.Flat.maxButtonsWidth(1199.dp))
+        assertEquals(928.dp, PrayerTimeLayout.Flat.maxButtonsWidth(1200.dp))
+    }
+
+    @Test
+    fun halfFoldedKeepsThePhonesMarginAndLimitsNoButtons() {
+        listOf(PrayerTimeLayout.HalfFoldedWide, PrayerTimeLayout.HalfFoldedTall).forEach { layout ->
+            assertEquals(16.dp, layout.cardMargin(1280.dp))
+            assertEquals(Dp.Unspecified, layout.maxButtonsWidth(1280.dp))
+        }
+    }
+
+    @Test
+    fun aCardsScreenTakesTheNewHeight() {
+        val slot = PrayerCardSlot(PrayerTimeLayout.Flat, 600)
+        val measured = PrayerCardSlot(PrayerTimeLayout.Flat, 700)
+
+        assertEquals(measured, slot.taking(measured, isComplete = false))
+    }
+
+    @Test
+    fun theEndScreenKeepsTheCardsHeightInTheSameLayout() {
+        val slot = PrayerCardSlot(PrayerTimeLayout.Flat, 600)
+
+        assertEquals(slot, slot.taking(PrayerCardSlot(PrayerTimeLayout.Flat, 700), isComplete = true))
+    }
+
+    @Test
+    fun theEndScreenTakesTheNewHeightOfANewLayout() {
+        val slot = PrayerCardSlot(PrayerTimeLayout.Flat, 600)
+        val measured = PrayerCardSlot(PrayerTimeLayout.HalfFoldedTall, 700)
+
+        assertEquals(measured, slot.taking(measured, isComplete = true))
+    }
+}

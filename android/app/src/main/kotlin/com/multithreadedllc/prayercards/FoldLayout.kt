@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -11,6 +12,8 @@ data class FoldLayout(
     val arrangement: Arrangement = Arrangement.OneColumn,
     val fold: Fold? = null,
     val hasRail: Boolean = false,
+    /** The app window's width. */
+    val width: Dp = 0.dp,
 ) {
     enum class Arrangement { OneColumn, TwoColumns, SplitAboveAndBelow }
 
@@ -31,7 +34,8 @@ data class FoldLayout(
                 fold.isHalfFolded -> Arrangement.SplitAboveAndBelow
                 else -> byWidth
             }
-            return FoldLayout(arrangement, fold, hasRail = size.width >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp)
+            val hasRail = size.width >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp
+            return FoldLayout(arrangement, fold, hasRail, size.width)
         }
     }
 }
