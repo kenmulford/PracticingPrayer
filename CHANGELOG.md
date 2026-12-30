@@ -22,6 +22,7 @@ Release notes for Practicing Prayer, newest first.
 - #725 Support a hardware keyboard and a mouse on every screen
 - #785 Run Android lint in the unit test script and fail on lint errors
 - #786 Keep the Android passphrase dialog's window always secure
+- #789 Keep a dialog's screenshot protection when the fold stops separating the screen
 
 ## 2.0.0 Android Share and import
 
