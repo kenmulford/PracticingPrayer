@@ -152,6 +152,10 @@ class PrayerEditorModelTests {
     private val store = FakePrayerEditorStore()
     private val announced = mutableListOf<Int>()
 
+    /** For each rebuild asked for, the store's calls made before it. */
+    private val rebuilds = mutableListOf<List<String>>()
+    private var rebuildFailure: Exception? = null
+
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
 
@@ -169,6 +173,10 @@ class PrayerEditorModelTests {
         savedState = savedState,
         announce = { announced += it },
         preferences = AppPreferences(DefaultSettings()),
+        reconcile = {
+            rebuilds += store.calls.toList()
+            rebuildFailure?.let { throw it }
+        },
         clock = Clock.fixed(TODAY.atTime(10, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC),
         ioDispatcher = dispatcher,
     )
@@ -347,6 +355,7 @@ class PrayerEditorModelTests {
         model.saveAndSettle()
 
         assertEquals(listOf("First", "Second"), store.prayers.values.map { it.draft.title })
+        assertEquals(2, rebuilds.size)
     }
 
     @Test
@@ -374,6 +383,63 @@ class PrayerEditorModelTests {
         assertTrue(store.prayers.isEmpty())
         assertEquals(listOf(R.string.prayer_deleted), announced)
         assertTrue(model.current.isFinished)
+        assertEquals(listOf(listOf("delete")), rebuilds)
+    }
+
+    @Test
+    fun aSaveAsksForOneRebuildAfterEveryWriteOfIt() {
+        val model = editor(cardId = CARD)
+        model.type("Heal")
+        model.setAnswered(true)
+
+        model.saveAndSettle()
+
+        assertEquals(listOf(listOf("create", "markAnswered")), rebuilds)
+    }
+
+    @Test
+    fun aSaveOfAStoredPrayerAsksForOneRebuild() {
+        val model = editor(prayerId = stored("Stored"))
+        model.type("Changed")
+
+        model.saveAndSettle()
+
+        assertEquals(listOf(listOf("update")), rebuilds)
+    }
+
+    @Test
+    fun aFailedRebuildAfterASaveShowsItsErrorAndASecondSaveMakesNoSecondPrayer() {
+        val model = editor(cardId = CARD)
+        model.type("Stored")
+        rebuildFailure = IOException("The alarms were not set")
+
+        model.saveAndSettle()
+
+        assertEquals(ChangeFailure("The alarms were not set"), model.current.failure)
+        assertFalse(model.current.isFinished)
+        assertFalse(model.current.isBusy)
+        assertEquals("Stored", store.prayers.values.single().draft.title)
+        assertEquals(emptyList<Int>(), announced)
+
+        rebuildFailure = null
+        model.saveAndSettle()
+
+        assertEquals(1, store.prayers.size)
+        assertEquals(listOf("create", "update"), store.calls)
+        assertTrue(model.current.isFinished)
+    }
+
+    @Test
+    fun aFailedRebuildAfterADeleteShowsItsErrorWithThePrayerGone() {
+        val model = editor(prayerId = stored("Deleted"))
+        rebuildFailure = IOException("The alarms were not set")
+
+        model.delete()
+        settle()
+
+        assertEquals(ChangeFailure("The alarms were not set"), model.current.failure)
+        assertTrue(store.prayers.isEmpty())
+        assertFalse(model.current.isFinished)
     }
 
     @Test
@@ -414,6 +480,7 @@ class PrayerEditorModelTests {
         assertFalse(model.current.isFinished)
         assertEquals(emptyList<Int>(), announced)
         assertEquals("First try", model.title.text.toString())
+        assertEquals(emptyList<List<String>>(), rebuilds)
 
         store.markFailure = null
         model.dismissFailure()
@@ -426,6 +493,7 @@ class PrayerEditorModelTests {
         assertEquals("More", prayer.draft.details)
         assertNull(prayer.answeredOn)
         assertEquals(listOf("create", "markAnswered", "update"), store.calls)
+        assertEquals(1, rebuilds.size)
     }
 
     @Test
@@ -536,6 +604,7 @@ class PrayerEditorModelTests {
 
         assertEquals(listOf("create", "markAnswered"), store.calls)
         assertEquals(listOf(R.string.prayer_saved), announced)
+        assertEquals(1, rebuilds.size)
     }
 
     @Test
@@ -552,6 +621,7 @@ class PrayerEditorModelTests {
         assertFalse(model.current.isBusy)
         assertEquals(emptyList<Int>(), announced)
         assertEquals("Kept", model.title.text.toString())
+        assertEquals(emptyList<List<String>>(), rebuilds)
     }
 
     @Test

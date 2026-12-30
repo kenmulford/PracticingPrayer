@@ -139,6 +139,7 @@ private fun homeListViewModel(
         markAnswered = { id, now -> store().markAnswered(id, now = now) },
         markActive = { id, now -> store().markActive(id, now) },
         delete = { id -> store().delete(id) },
+        reconcileReminders = { services.reconcileReminders() },
         overdueDayThreshold = { services.preferences.overdueDayThreshold },
     )
 }

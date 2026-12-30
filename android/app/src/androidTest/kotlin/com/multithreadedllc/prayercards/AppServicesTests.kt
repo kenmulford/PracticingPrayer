@@ -14,6 +14,7 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
@@ -151,6 +152,9 @@ class AppServicesTests {
     )
 
     private fun Job.await() = runBlocking { withTimeout(10_000) { join() } }
+
+    private fun rebuildAndWait(services: AppServices) =
+        runBlocking { withTimeout(10_000) { services.reminders.reconcile(Instant.now()) } }
 
     private fun createDatabase(vararg tables: String) {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
@@ -455,13 +459,68 @@ class AppServicesTests {
     }
 
     @Test
-    fun theUpdateRebuildOpensTheDatabaseAndFinishesAfterTheRebuild() {
+    fun aWaitedForRebuildThatFailsThrowsToItsCallerAndTheNextOneStillRuns() {
+        copyFixtureDatabase()
+        val services = services()
+        services.open().await()
+        center.failure = IllegalStateException("Heal")
+
+        val thrown = assertThrows(IllegalStateException::class.java) { rebuildAndWait(services) }
+
+        assertEquals("Heal", thrown.message)
+        center.failure = null
+        center.calls.clear()
+        rebuildAndWait(services)
+        assertEquals(LATER_REBUILD, center.calls)
+    }
+
+    @Test
+    fun cancellingACallerThatWaitsLeavesItsRebuildRunning() {
+        copyFixtureDatabase()
+        val services = services()
+        services.open().await()
+        center.calls.clear()
+        center.removals.drainPermits()
+        val release = CountDownLatch(1)
+        center.hold = release
+        val caller = CoroutineScope(Dispatchers.Default).launch { services.reminders.reconcile(Instant.now()) }
+        assertARebuildStarts()
+
+        caller.cancel()
+        caller.await()
+        release.countDown()
+        services.reconcileReminders().await()
+
+        assertEquals(LATER_REBUILD + LATER_REBUILD, center.calls)
+    }
+
+    @Test
+    fun aRebuildWithNoReminderTurnedOnLeavesNothingPending() {
+        createPrayerDatabase()
+
+        services().open().await()
+
+        assertEquals(listOf("recordedRequests", "removeLegacyRequests", "removeAllPendingRequests"), center.calls)
+    }
+
+    @Test
+    fun aRebuildWithNotificationsOffLeavesNothingPending() {
+        copyFixtureDatabase()
+        AppPreferences(store).allowNotifications = false
+
+        services().open().await()
+
+        assertEquals(listOf("removeLegacyRequests", "removeAllPendingRequests"), center.calls)
+    }
+
+    @Test
+    fun aBroadcastRebuildOpensTheDatabaseAndFinishesAfterTheRebuild() {
         copyFixtureDatabase()
         val release = CountDownLatch(1)
         center.hold = release
         val finished = CountDownLatch(1)
 
-        services().rebuildRemindersAfterUpdate { finished.countDown() }
+        services().rebuildRemindersAfterBroadcast { finished.countDown() }
 
         assertARebuildStarts()
         assertFalse("finished during the rebuild", finished.await(500, TimeUnit.MILLISECONDS))
@@ -471,11 +530,11 @@ class AppServicesTests {
     }
 
     @Test
-    fun theUpdateRebuildFinishesWhenTheDatabaseDoesNotOpen() {
+    fun aBroadcastRebuildChangesNoAlarmAndFinishesWhenTheDatabaseDoesNotOpen() {
         writeUnreadableFile()
         val finished = CountDownLatch(1)
 
-        services().rebuildRemindersAfterUpdate { finished.countDown() }
+        services().rebuildRemindersAfterBroadcast { finished.countDown() }
 
         finished.awaitWithin()
         assertEquals(emptyList<String>(), center.calls)
@@ -548,12 +607,12 @@ class AppServicesTests {
     }
 
     @Test
-    fun theUpdateRebuildFinishesWhenTheRebuildFails() {
+    fun aBroadcastRebuildFinishesWhenTheRebuildFails() {
         copyFixtureDatabase()
         center.failure = IllegalStateException("Heal")
         val finished = CountDownLatch(1)
 
-        services().rebuildRemindersAfterUpdate { finished.countDown() }
+        services().rebuildRemindersAfterBroadcast { finished.countDown() }
 
         finished.awaitWithin()
         assertEquals(2, center.calls.count { it == "removeAllPendingRequests" })

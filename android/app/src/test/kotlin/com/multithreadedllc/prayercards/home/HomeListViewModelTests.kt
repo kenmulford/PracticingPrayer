@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.home
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -19,6 +20,7 @@ import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -102,6 +104,10 @@ private class FakeStores {
     val writes = mutableListOf<String>()
     var readFailure: Exception? = null
     var writeFailure: Exception? = null
+    var rebuilds = 0
+
+    /** Runs inside a write, before it returns. */
+    var duringWrite: () -> Unit = {}
 
     /** Runs inside a read, before it returns. */
     var duringRead: () -> Unit = {}
@@ -133,6 +139,7 @@ private class FakeStores {
     fun write(call: String) {
         writeFailure?.let { throw it }
         writes += call
+        duringWrite()
     }
 }
 
@@ -160,6 +167,7 @@ class HomeListViewModelTests {
         markAnswered = { id, now -> store.write("answered $id $now") },
         markActive = { id, now -> store.write("active $id $now") },
         delete = { id -> store.write("delete $id") },
+        reconcileReminders = { store.rebuilds++ },
         overdueDayThreshold = { store.days },
         dispatcher = io,
         now = { NOW },
@@ -301,6 +309,7 @@ class HomeListViewModelTests {
         assertEquals(listOf("answered 1 $NOW"), store.writes)
         assertEquals(listOf(listOf(2L)), model.ids())
         assertEquals(R.string.prayer_marked_answered, model.state.value.result)
+        assertEquals(1, store.rebuilds)
         model.resultShown()
         assertNull(model.state.value.result)
 
@@ -309,6 +318,18 @@ class HomeListViewModelTests {
 
         assertEquals("active 2 $NOW", store.writes.last())
         assertEquals(R.string.prayer_marked_active, model.state.value.result)
+        assertEquals(2, store.rebuilds)
+    }
+
+    @Test
+    fun aListThatClosesDuringTheWriteStillAsksForTheRebuild() = runTest(main) {
+        val model = loaded()
+        store.duringWrite = { model.viewModelScope.cancel() }
+
+        model.setAnswered(1, answered = true)
+        advanceUntilIdle()
+
+        assertEquals(1, store.rebuilds)
     }
 
     @Test
@@ -321,6 +342,7 @@ class HomeListViewModelTests {
         model.confirmDelete()
         advanceUntilIdle()
         assertEquals(emptyList<String>(), store.writes)
+        assertEquals(0, store.rebuilds)
 
         model.requestDelete(1)
         store.items = listOf(prayer(2))
@@ -328,6 +350,7 @@ class HomeListViewModelTests {
         advanceUntilIdle()
 
         assertEquals(listOf("delete 1"), store.writes)
+        assertEquals(1, store.rebuilds)
         assertNull(model.state.value.deletingId)
         assertEquals(listOf(listOf(2L)), model.ids())
         assertEquals(R.string.prayer_deleted, model.state.value.result)
@@ -371,6 +394,7 @@ class HomeListViewModelTests {
         assertEquals(ChangeFailure(null), model.state.value.failure)
         assertNull(model.state.value.result)
         assertEquals(3, store.reads.size)
+        assertEquals(0, store.rebuilds)
     }
 
     @Test

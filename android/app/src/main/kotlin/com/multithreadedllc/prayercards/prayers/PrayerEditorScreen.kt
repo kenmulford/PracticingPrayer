@@ -83,6 +83,7 @@ internal val EditorSidePadding = 16.dp
  */
 internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
     navigator: Navigator,
+    reconcile: suspend () -> Unit,
     preferences: AppPreferences? = null,
     database: () -> PrayerDatabase,
 ) {
@@ -93,6 +94,7 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
             cardId = key.cardId,
             // Only while the editor is on top, so that a second close never takes the screen under it.
             onClose = { navigator.goBack(key) },
+            reconcile = reconcile,
             preferences = preferences,
         )
     }
@@ -105,6 +107,7 @@ fun PrayerEditorScreen(
     prayerId: Long?,
     cardId: Long?,
     onClose: () -> Unit,
+    reconcile: suspend () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     preferences: AppPreferences? = null,
 ) {
@@ -118,6 +121,7 @@ fun PrayerEditorScreen(
             savedState = createSavedStateHandle(),
             announce = announce,
             preferences = preferences ?: AppPreferences(SharedPreferencesKeyValueStore.defaultFile(context)),
+            reconcile = reconcile,
             ioDispatcher = ioDispatcher,
         )
     }

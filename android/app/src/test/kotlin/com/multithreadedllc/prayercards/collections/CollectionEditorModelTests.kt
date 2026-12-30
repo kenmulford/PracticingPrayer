@@ -98,13 +98,14 @@ class CollectionEditorModelTests {
     internal val main = MainDispatcherRule()
 
     private val announced = mutableListOf<Int>()
+    private var rebuilds = 0
 
     private fun editor(
         id: Long?,
         calls: FakeCollectionCalls,
         savedState: SavedStateHandle = SavedStateHandle(),
         io: CoroutineDispatcher = main.dispatcher,
-    ) = CollectionEditorModel(id, savedState, calls, io) { announced += it }
+    ) = CollectionEditorModel(id, savedState, calls, io, { rebuilds++ }) { announced += it }
 
     private fun opened(id: Long, calls: FakeCollectionCalls, savedState: SavedStateHandle = SavedStateHandle()) =
         editor(id, calls, savedState).also {
@@ -170,6 +171,7 @@ class CollectionEditorModelTests {
         main.idle()
 
         assertEquals(listOf("create 'Ministry' unlocked=false"), calls.writes)
+        assertEquals(1, rebuilds)
         assertEquals(listOf(R.string.collection_saved), announced)
         assertTrue(model.state.value.isClosed)
     }
@@ -184,6 +186,7 @@ class CollectionEditorModelTests {
         main.idle()
 
         assertEquals(listOf("rename 7 'Chapel' unlocked=false"), calls.writes)
+        assertEquals(1, rebuilds)
         assertEquals(listOf(R.string.collection_saved), announced)
         assertTrue(model.state.value.isClosed)
     }
@@ -233,6 +236,7 @@ class CollectionEditorModelTests {
         main.idle()
 
         assertEquals(1, calls.writes.size)
+        assertEquals(1, rebuilds)
         assertEquals(listOf(R.string.collection_saved), announced)
     }
 
@@ -251,6 +255,7 @@ class CollectionEditorModelTests {
         assertFalse(state.isClosed)
         assertTrue(state.canSave)
         assertEquals(emptyList<Int>(), announced)
+        assertEquals(0, rebuilds)
 
         model.dismissError()
         assertNull(model.state.value.error)
@@ -289,6 +294,7 @@ class CollectionEditorModelTests {
         assertFalse(state.isClosed)
         assertTrue(state.canSave)
         assertEquals(emptyList<Int>(), announced)
+        assertEquals(0, rebuilds)
     }
 
     @Test

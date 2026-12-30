@@ -96,6 +96,7 @@ private fun CardEditorScreen(
             store = DatabaseCardEditorStore(checkNotNull(services.database), services.preferences),
             savedState = createSavedStateHandle(),
             announce = announce,
+            reconcileReminders = { services.reconcileReminders() },
         )
     }
     val state by model.state.collectAsStateWithLifecycle()

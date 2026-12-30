@@ -484,7 +484,7 @@ class PrayerDetailScreenTests {
                     onTryAgain = {},
                     entries = { current ->
                         navigator = current
-                        prayerDetailEntries({ database }, current)
+                        prayerDetailEntries({ database }, current) {}
                         otherScreens(current)
                     },
                 )

@@ -172,6 +172,7 @@ private fun tagPrayersViewModel(
         markActive = { id, now -> prayers().markActive(id, now) },
         delete = { id -> prayers().delete(id) },
         deleteTag = { id -> tags().deleteTag(id) },
+        reconcileReminders = { services.reconcileReminders() },
     )
 }
 

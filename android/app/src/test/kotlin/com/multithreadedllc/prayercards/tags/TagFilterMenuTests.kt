@@ -52,6 +52,7 @@ class TagFilterMenuTests {
             markAnswered = { _, _ -> },
             markActive = { _, _ -> },
             delete = {},
+            reconcileReminders = {},
             dispatcher = main,
         )
         val cards = CardsViewModel(

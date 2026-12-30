@@ -21,14 +21,17 @@ import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
+import com.multithreadedllc.prayercards.reminders.ReminderReconciling
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
+import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,6 +86,8 @@ class AppServices(
         ReminderScheduler(checkNotNull(database), preferences, center)
     }
 
+    val reminders = ReminderReconciling { now -> scope.async(ioDispatcher) { rebuild(now) }.await() }
+
     @Synchronized
     fun openIfNeeded(): Job = openJob ?: open()
 
@@ -95,7 +100,7 @@ class AppServices(
         return scope.launch(ioDispatcher) {
             mutablePhase.value = recoverAndOpen()
             // Waited for, so that a rebuild asked for after this job runs after this one. Otherwise
-            // this one could still be replacing the alarms when the update's receiver finishes.
+            // this one could still be replacing the alarms when a broadcast's receiver finishes.
             reconcileReminders().join()
         }.also { openJob = it }
     }
@@ -157,19 +162,30 @@ class AppServices(
      * wait for the returned job, and cancelling the caller leaves the rebuild running.
      */
     fun reconcileReminders(): Job = scope.launch(ioDispatcher) {
-        if (phase.value !is Phase.Open) return@launch
         try {
-            reconciler.reconcile()
+            rebuild()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Logged where it failed.
+        }
+    }
+
+    private suspend fun rebuild(now: Instant? = null) {
+        if (phase.value !is Phase.Open) return
+        try {
+            reconciler.reconcile(now)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             // The class only, because an exception's message can quote a prayer.
             Log.e("AppServices", "The reminder rebuild failed: ${error.javaClass.simpleName}")
+            throw error
         }
     }
 
     /** Opens the database and rebuilds, then calls [finished], whether or not that worked. */
-    fun rebuildRemindersAfterUpdate(finished: () -> Unit): Job = scope.launch(ioDispatcher) {
+    fun rebuildRemindersAfterBroadcast(finished: () -> Unit): Job = scope.launch(ioDispatcher) {
         try {
             openIfNeeded().join()
             reconcileReminders().join()
@@ -178,7 +194,7 @@ class AppServices(
         }
     }
 
-    /** As [rebuildRemindersAfterUpdate], for a fired alarm, which creates no database where none is. */
+    /** As [rebuildRemindersAfterBroadcast], for a fired alarm, which creates no database where none is. */
     fun rebuildRemindersAfterAlarm(finished: () -> Unit): Job = scope.launch(ioDispatcher) {
         try {
             // An open would create an empty database, whose rebuild would drop every alarm.

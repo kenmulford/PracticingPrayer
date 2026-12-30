@@ -119,7 +119,9 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     val selectionModel = viewModel {
         CardSelectionModel(
             savedState = createSavedStateHandle(),
-            actions = storeCardBulkActions({ checkNotNull(services.database) }, services.preferences),
+            actions = storeCardBulkActions({ checkNotNull(services.database) }, services.preferences) {
+                services.reconcileReminders()
+            },
             readCollections = { CollectionStore(checkNotNull(services.database)).collections() },
             announce = announce,
             reload = model::reload,

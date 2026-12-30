@@ -61,6 +61,7 @@ internal class CardSelectionModelTests {
             planFailure?.let { throw it }
             plan
         },
+        reconcileReminders = {},
     )
 
     private fun write(id: Long, line: String) {

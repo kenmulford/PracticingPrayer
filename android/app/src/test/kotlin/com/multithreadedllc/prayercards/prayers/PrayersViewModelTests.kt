@@ -50,6 +50,7 @@ private class FakePrayers {
     var items = listOf(prayer(1), prayer(2))
     var readFailure: Exception? = null
     var writeFailure: Exception? = null
+    var rebuilds = 0
 
     /** The session of each tag read. */
     val tagReads = mutableListOf<Boolean>()
@@ -107,6 +108,7 @@ class PrayersViewModelTests {
         markAnswered = { id, now -> store.write("answered $id $now") },
         markActive = { id, now -> store.write("active $id $now") },
         delete = { id -> store.write("delete $id") },
+        reconcileReminders = { store.rebuilds++ },
         dispatcher = io,
         now = { NOW },
     )
@@ -203,6 +205,7 @@ class PrayersViewModelTests {
 
         assertEquals("active 2 $NOW", store.writes.last())
         assertEquals(R.string.prayer_marked_active, model.state.value.result)
+        assertEquals(2, store.rebuilds)
     }
 
     @Test
@@ -215,6 +218,7 @@ class PrayersViewModelTests {
         advanceUntilIdle()
         assertNull(model.state.value.deleting)
         assertEquals(emptyList<String>(), store.writes)
+        assertEquals(0, store.rebuilds)
 
         model.requestDelete(2)
         store.items = listOf(prayer(1))
@@ -222,6 +226,7 @@ class PrayersViewModelTests {
         advanceUntilIdle()
 
         assertEquals(listOf("delete 2"), store.writes)
+        assertEquals(1, store.rebuilds)
         assertNull(model.state.value.deletingId)
         assertEquals(listOf(prayer(1)), model.items)
         assertEquals(R.string.prayer_deleted, model.state.value.result)
@@ -259,6 +264,7 @@ class PrayersViewModelTests {
 
         assertEquals(ChangeFailure(null), model.state.value.failure)
         assertNull(model.state.value.result)
+        assertEquals(0, store.rebuilds)
     }
 
     @Test

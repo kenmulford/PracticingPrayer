@@ -84,18 +84,22 @@ import java.time.LocalDateTime
 private val PageWidth = 632.dp
 
 /** Registers the prayer's page under each destination's own key, so that its links stay in that destination. */
-internal fun EntryProviderScope<NavKey>.prayerDetailEntries(database: () -> PrayerDatabase, navigator: Navigator) {
+internal fun EntryProviderScope<NavKey>.prayerDetailEntries(
+    database: () -> PrayerDatabase,
+    navigator: Navigator,
+    reconcile: suspend () -> Unit,
+) {
     entry<HomeRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, HomeRoute::Card, HomeRoute::TagPrayers)
+        PrayerDetailEntry(database(), it.id, navigator, reconcile, it, HomeRoute::Card, HomeRoute::TagPrayers)
     }
     entry<CardsRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, CardsRoute::Card, CardsRoute::TagPrayers)
+        PrayerDetailEntry(database(), it.id, navigator, reconcile, it, CardsRoute::Card, CardsRoute::TagPrayers)
     }
     entry<PrayersRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, PrayersRoute::Card, PrayersRoute::TagPrayers)
+        PrayerDetailEntry(database(), it.id, navigator, reconcile, it, PrayersRoute::Card, PrayersRoute::TagPrayers)
     }
     entry<TagsRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, it, TagsRoute::Card, TagsRoute::OpenedTag)
+        PrayerDetailEntry(database(), it.id, navigator, reconcile, it, TagsRoute::Card, TagsRoute::OpenedTag)
     }
 }
 
@@ -104,6 +108,7 @@ private fun PrayerDetailEntry(
     database: PrayerDatabase,
     prayerId: Long,
     navigator: Navigator,
+    reconcile: suspend () -> Unit,
     key: NavKey,
     cardKey: (Long) -> NavKey,
     tagKey: (Long) -> NavKey,
@@ -111,6 +116,7 @@ private fun PrayerDetailEntry(
     PrayerDetailScreen(
         prayerId = prayerId,
         database = database,
+        reconcile = reconcile,
         onNavigateUp = { navigator.goBack(key) },
         onEdit = { navigator.open(EditorRoute.PrayerEditor(prayerId, cardId = null)) },
         onOpenCard = { navigator.open(cardKey(it)) },
@@ -122,6 +128,7 @@ private fun PrayerDetailEntry(
 fun PrayerDetailScreen(
     prayerId: Long,
     database: PrayerDatabase,
+    reconcile: suspend () -> Unit,
     onNavigateUp: () -> Unit,
     onEdit: () -> Unit,
     onOpenCard: (Long) -> Unit,
@@ -145,6 +152,7 @@ fun PrayerDetailScreen(
             writeAnswered = { id, now -> prayers.markAnswered(id, now = now) },
             writeActive = prayers::markActive,
             writeDelete = prayers::delete,
+            reconcile = reconcile,
             savedState = createSavedStateHandle(),
         )
     }

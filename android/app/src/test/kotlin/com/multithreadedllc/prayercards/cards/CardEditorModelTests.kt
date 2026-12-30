@@ -158,6 +158,7 @@ class CardEditorModelTests {
     private val dispatcher = StandardTestDispatcher()
     private val store = FakeCardEditorStore()
     private val announced = mutableListOf<Int>()
+    private var rebuilds = 0
 
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
@@ -175,6 +176,7 @@ class CardEditorModelTests {
         store = store,
         savedState = savedState,
         announce = { announced += it },
+        reconcileReminders = { rebuilds++ },
         ioDispatcher = dispatcher,
     )
 
@@ -350,6 +352,7 @@ class CardEditorModelTests {
 
         assertEquals(emptyList<String>(), store.calls)
         assertEquals(listOf(R.string.card_saved), announced)
+        assertEquals(1, rebuilds)
         assertEquals(CardEditorEnd.Saved, model.current.end)
         assertFalse(model.canSave)
     }
@@ -363,6 +366,7 @@ class CardEditorModelTests {
         model.saveAndSettle()
 
         assertEquals(CardDraft("Neighbors", boxId = LOCKED), store.drafts.single())
+        assertEquals(1, rebuilds)
         assertEquals(listOf(R.string.card_saved), announced)
         assertEquals(CardEditorEnd.Saved, model.current.end)
         assertFalse(CardEditorEnd.Saved.closesCardPage)
@@ -422,6 +426,7 @@ class CardEditorModelTests {
         model.chooseCollection(CHURCH)
         assertFalse(model.isChanged)
         assertEquals(listOf("First" to CHURCH, "Second" to FAMILY), store.drafts.map { it.title to it.boxId })
+        assertEquals(2, rebuilds)
     }
 
     @Test
@@ -451,6 +456,7 @@ class CardEditorModelTests {
         assertEquals("Sarah Mitchell", store.cards.getValue(id).title)
         assertEquals(CHURCH, store.cards.getValue(id).preArchiveBoxId)
         assertEquals(CardEditorEnd.Archived, model.current.end)
+        assertEquals(1, rebuilds)
         assertTrue(CardEditorEnd.Archived.closesCardPage)
         assertEquals(emptyList<Int>(), announced)
     }
@@ -467,6 +473,7 @@ class CardEditorModelTests {
 
         assertEquals(listOf("unarchive $id"), store.calls)
         assertEquals(CardEditorEnd.Unarchived, model.current.end)
+        assertEquals(1, rebuilds)
         assertFalse(CardEditorEnd.Unarchived.closesCardPage)
         assertEquals(emptyList<Int>(), announced)
     }
@@ -489,6 +496,7 @@ class CardEditorModelTests {
         assertEquals(listOf("delete $id"), store.calls)
         assertTrue(store.cards.isEmpty())
         assertEquals(CardEditorEnd.Deleted, loading.current.end)
+        assertEquals(1, rebuilds)
         assertTrue(CardEditorEnd.Deleted.closesCardPage)
         assertEquals(emptyList<Int>(), announced)
     }
@@ -540,6 +548,7 @@ class CardEditorModelTests {
             assertNull(model.current.failure)
         }
         assertEquals(emptyList<Int>(), announced)
+        assertEquals(0, rebuilds)
     }
 
     @Test
@@ -582,6 +591,7 @@ class CardEditorModelTests {
 
         assertEquals("Closed", store.cards.getValue(CARD).title)
         assertEquals(listOf(R.string.card_saved), announced)
+        assertEquals(1, rebuilds)
     }
 
     @Test

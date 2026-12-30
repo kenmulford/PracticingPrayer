@@ -54,6 +54,7 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
             savedState = createSavedStateHandle(),
             calls = StoreCollectionCalls { checkNotNull(services.database) },
             ioDispatcher = Dispatchers.IO,
+            reconcileReminders = { services.reconcileReminders() },
             announce = announce,
         )
     }

@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.prayers
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -12,6 +13,7 @@ import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -59,6 +61,13 @@ private class FakePrayerStore {
     val tagReads = mutableListOf<Boolean>()
     val changes = mutableListOf<String>()
 
+    /** For each rebuild asked for, the changes made before it. */
+    val rebuilds = mutableListOf<List<String>>()
+    var rebuildFailure: Exception? = null
+
+    /** Runs inside a change, before it returns. */
+    var duringChange: () -> Unit = {}
+
     /** The store's order, which is not the order of the ids. */
     private val tags = listOf(tag(1, "Family"), tag(2, "Health"), tag(3, "Work"))
 
@@ -88,6 +97,12 @@ private class FakePrayerStore {
         changes += "delete $id"
         changeFailure?.let { throw it }
         item = null
+        duringChange()
+    }
+
+    fun rebuild() {
+        rebuilds += changes.toList()
+        rebuildFailure?.let { throw it }
     }
 
     private fun change(name: String, changed: (PrayerRequestRecord) -> PrayerRequestRecord) {
@@ -95,6 +110,7 @@ private class FakePrayerStore {
         changeFailure?.let { throw it }
         val stored = item ?: throw PrayerStoreError.PrayerNotFound(ID)
         item = stored.copy(record = changed(stored.record))
+        duringChange()
     }
 }
 
@@ -118,6 +134,7 @@ class PrayerDetailModelTests {
         writeAnswered = store::markAnswered,
         writeActive = store::markActive,
         writeDelete = store::delete,
+        reconcile = { store.rebuild() },
         savedState = savedState,
         dispatcher = dispatcher,
     )
@@ -209,6 +226,7 @@ class PrayerDetailModelTests {
         assertEquals("active $ID $NOW", store.changes.last())
         assertEquals(false, model.loaded.prayer.isAnswered)
         assertEquals(PrayerResult.MarkedActive, model.state.value.result)
+        assertEquals(listOf(store.changes.take(1), store.changes.toList()), store.rebuilds)
     }
 
     @Test
@@ -223,6 +241,7 @@ class PrayerDetailModelTests {
 
         assertEquals(listOf("delete $ID"), store.changes)
         assertEquals(1, store.reads.size)
+        assertEquals(listOf(listOf("delete $ID")), store.rebuilds)
         assertEquals(PrayerResult.Deleted, model.state.value.result)
         assertEquals(true, model.state.value.isChanging)
         assertEquals("PrayerDetailModelTests", model.loaded.prayer.title)
@@ -243,6 +262,48 @@ class PrayerDetailModelTests {
             assertEquals("PrayerDetailModelTests", model.loaded.prayer.title)
             model.onErrorShown()
             assertNull(model.state.value.error)
+        }
+        assertEquals(emptyList<List<String>>(), store.rebuilds)
+    }
+
+    @Test
+    fun aFailedRebuildAfterAMarkShowsItsMessageWithTheMarkStored() = runTest(dispatcher) {
+        val model = loadedModel()
+        store.rebuildFailure = IOException("Prayer detail test")
+
+        model.markAnswered(NOW)
+        advanceUntilIdle()
+
+        assertEquals("Prayer detail test", model.state.value.error)
+        assertNull(model.state.value.result)
+        assertEquals(false, model.state.value.isChanging)
+        assertEquals(true, model.loaded.prayer.isAnswered)
+    }
+
+    @Test
+    fun aFailedRebuildAfterADeleteShowsItsMessageOverAPageWithNoPrayer() = runTest(dispatcher) {
+        val model = loadedModel()
+        store.rebuildFailure = IOException("Prayer detail test")
+
+        model.delete()
+        advanceUntilIdle()
+
+        assertEquals("Prayer detail test", model.state.value.error)
+        assertNull(model.state.value.result)
+        assertEquals(PrayerPage.NotFound, model.page)
+    }
+
+    @Test
+    fun aPageThatClosesDuringAWriteStillAsksForTheRebuild() = runTest(dispatcher) {
+        listOf<PrayerDetailModel.() -> Unit>({ markAnswered(NOW) }, { delete() }).forEach { change ->
+            val model = loadedModel()
+            store.rebuilds.clear()
+            store.duringChange = { model.viewModelScope.cancel() }
+
+            model.change()
+            advanceUntilIdle()
+
+            assertEquals(1, store.rebuilds.size)
         }
     }
 

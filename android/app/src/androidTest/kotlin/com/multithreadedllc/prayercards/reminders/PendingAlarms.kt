@@ -4,15 +4,19 @@ import android.content.ComponentName
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.shell
 
 /** Never taken back by a test, because Android stops the app as it revokes the access. */
 fun allowExactAlarms() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val command = "appops set ${instrumentation.targetContext.packageName} SCHEDULE_EXACT_ALARM allow"
-    // Read to the end, so that the command has run before the test goes on.
-    ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-        .use { it.readBytes() }
+    val packageName = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+    shell("appops set $packageName SCHEDULE_EXACT_ALARM allow")
+    // The grant's broadcast rebuilds the alarms, which would remove the ones a test sets meanwhile.
+    awaitBroadcasts()
+}
+
+fun awaitBroadcasts() {
+    shell("am wait-for-broadcast-idle --flush-broadcast-loopers")
 }
 
 /** One pending alarm of the app as `dumpsys alarm` prints it, because `AlarmManager` lists none. */

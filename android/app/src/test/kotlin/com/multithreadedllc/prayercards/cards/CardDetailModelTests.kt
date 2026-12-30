@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.cards
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.collections.collection
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
@@ -17,6 +18,7 @@ import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,6 +77,9 @@ private class FakeCardDetailCalls(
         prayerTimeStarts += cardId
     }
 
+    /** Runs inside a write, before it returns. */
+    var duringWrite: () -> Unit = {}
+
     private fun box(card: PrayerCardRecord) = boxes.firstOrNull { it.id == card.boxId }
 
     override fun cardList(isSessionUnlocked: Boolean): CardList {
@@ -117,6 +122,7 @@ private class FakeCardDetailCalls(
         writeFailure?.let { throw it }
         writes += line
         change()
+        duringWrite()
     }
 
     private fun changeCard(id: Long, change: (PrayerCardRecord) -> PrayerCardRecord) {
@@ -149,8 +155,10 @@ internal class CardDetailModelTests {
     @get:Rule
     val main = MainDispatcherRule()
 
+    private var rebuilds = 0
+
     private fun model(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
-        CardDetailModel(CARD, savedState, calls, dispatcher = main.dispatcher)
+        CardDetailModel(CARD, savedState, calls, { rebuilds++ }, dispatcher = main.dispatcher)
 
     private fun loaded(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
         model(calls, savedState).also {
@@ -344,6 +352,7 @@ internal class CardDetailModelTests {
         assertFalse(model.detail.card.isFavorite)
         assertEquals(CardResult.Unfavorited, model.state.value.result)
         assertEquals(listOf("favorite 1 true", "favorite 1 false"), calls.writes)
+        assertEquals(0, rebuilds)
     }
 
     @Test
@@ -418,6 +427,7 @@ internal class CardDetailModelTests {
         assertNull(model.detail.collectionName)
         assertEquals(CardResult.Moved(null), model.state.value.result)
         assertEquals(listOf("move 1 to 5", "move 1 to 5", "move 1 to 0"), calls.writes)
+        assertEquals(3, rebuilds)
     }
 
     @Test
@@ -430,6 +440,7 @@ internal class CardDetailModelTests {
         assertEquals(listOf("archive 1"), calls.writes)
         assertEquals(CardResult.Archived, model.state.value.result)
         assertTrue(model.state.value.isClosed)
+        assertEquals(1, rebuilds)
     }
 
     @Test
@@ -443,6 +454,7 @@ internal class CardDetailModelTests {
         assertFalse(model.detail.isArchived)
         assertFalse(model.state.value.isClosed)
         assertEquals(CardResult.Unarchived, model.state.value.result)
+        assertEquals(1, rebuilds)
     }
 
     @Test
@@ -456,6 +468,7 @@ internal class CardDetailModelTests {
         assertFalse(model.state.value.isDeletingCard)
         model.settle { confirmDelete() }
         assertEquals(emptyList<String>(), calls.writes)
+        assertEquals(0, rebuilds)
 
         model.requestDelete()
         model.settle { confirmDelete() }
@@ -464,6 +477,7 @@ internal class CardDetailModelTests {
         assertEquals(CardResult.Deleted, model.state.value.result)
         assertTrue(model.state.value.isClosed)
         assertFalse(model.state.value.isDeletingCard)
+        assertEquals(1, rebuilds)
     }
 
     @Test
@@ -477,6 +491,7 @@ internal class CardDetailModelTests {
         model.settle { setAnswered(2, false) }
         assertEquals(CardResult.PrayerActive, model.state.value.result)
         assertEquals(listOf("answered 1", "active 2"), calls.writes)
+        assertEquals(2, rebuilds)
     }
 
     @Test
@@ -491,6 +506,18 @@ internal class CardDetailModelTests {
         assertNull(model.state.value.deletingPrayerId)
         assertEquals(listOf(KNEE), model.detail.prayers)
         assertEquals(CardResult.PrayerDeleted, model.state.value.result)
+        assertEquals(1, rebuilds)
+    }
+
+    @Test
+    fun aPageThatClosesDuringTheWriteStillAsksForTheRebuild() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.duringWrite = { model.viewModelScope.cancel() }
+
+        model.settle { archive() }
+
+        assertEquals(1, rebuilds)
     }
 
     @Test
@@ -523,6 +550,7 @@ internal class CardDetailModelTests {
             model.failureShown()
         }
         assertEquals("Sarah Mitchell", model.detail.card.title)
+        assertEquals(0, rebuilds)
     }
 
     @Test
@@ -546,6 +574,7 @@ internal class CardDetailModelTests {
             model.failureShown()
         }
         assertFalse(model.detail.card.isFavorite)
+        assertEquals(0, rebuilds)
     }
 
     @Test

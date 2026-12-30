@@ -121,7 +121,7 @@ class PrayerEditorScreenTests {
     private val entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = { current ->
         navigator = current
         entry(AppTab.Home) { HomeStandIn() }
-        prayerEditorEntry(current) { database }
+        prayerEditorEntry(current, reconcile = {}) { database }
     }
 
     @Before

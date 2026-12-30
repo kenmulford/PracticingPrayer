@@ -217,7 +217,8 @@ private fun <T> readable(read: () -> T): T? = try {
 /**
  * The editor of a new prayer, or of the prayer [prayerId]. [cardId] is the card a new prayer starts
  * on. The calls of [store] block, so they run on [ioDispatcher]. [announce] shows a result message.
- * A new reminder starts at the default time of [preferences].
+ * A new reminder starts at the default time of [preferences]. [reconcile] sets the alarms again after
+ * a write, and its failure shows as the write's own would.
  */
 @OptIn(SavedStateHandleSaveableApi::class)
 class PrayerEditorModel(
@@ -227,6 +228,7 @@ class PrayerEditorModel(
     private val savedState: SavedStateHandle,
     private val announce: (message: Int) -> Unit,
     private val preferences: AppPreferences,
+    private val reconcile: suspend () -> Unit,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -363,6 +365,7 @@ class PrayerEditorModel(
         if (current.phase != PrayerEditorPhase.Ready || current.isBusy || current.isFinished) return
         perform {
             withContext(ioDispatcher) { store.delete(id) }
+            reconcile()
             announce(R.string.prayer_deleted)
             mutableState.update { it.copy(isFinished = true) }
         }
@@ -495,6 +498,7 @@ class PrayerEditorModel(
             originalAnswered = false
         }
         keep()
+        reconcile()
     }
 
     private fun perform(work: suspend () -> Unit) {

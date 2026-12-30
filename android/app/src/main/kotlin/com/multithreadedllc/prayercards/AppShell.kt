@@ -87,6 +87,7 @@ import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -221,12 +222,14 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     collectionsEntry(services, navigator)
     settingsEntry(navigator)
     appSettingsEntry(services.preferences, navigator) { services.reconcileReminders() }
-    prayerEditorEntry(navigator) { checkNotNull(services.database) }
+    // The prayer editor and page wait for the rebuild, so that they can say it failed.
+    val reconcile: suspend () -> Unit = { services.reminders.reconcile(Instant.now()) }
+    prayerEditorEntry(navigator, reconcile) { checkNotNull(services.database) }
     cardDetailEntries(services, navigator)
     helpEntry(navigator, onReplayTour = { services.onboarding.replay() })
     collectionEditorEntry(services, navigator)
     tagEditorEntry(services, navigator)
-    prayerDetailEntries({ checkNotNull(services.database) }, navigator)
+    prayerDetailEntries({ checkNotNull(services.database) }, navigator, reconcile)
     collectionCardsEntry(services, navigator)
     cardEditorEntry(services, navigator)
     tagPrayersEntries(services, navigator)

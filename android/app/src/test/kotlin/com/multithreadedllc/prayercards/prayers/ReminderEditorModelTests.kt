@@ -152,6 +152,7 @@ class ReminderEditorModelTests {
     private val settings = MapStore()
     private val preferences = AppPreferences(settings)
     private val announced = mutableListOf<Int>()
+    private var rebuilds = 0
 
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
@@ -173,6 +174,7 @@ class ReminderEditorModelTests {
         savedState = savedState,
         announce = { announced += it },
         preferences = preferences,
+        reconcile = { rebuilds++ },
         clock = clockAt(now),
         ioDispatcher = dispatcher,
     ).also {
@@ -390,6 +392,7 @@ class ReminderEditorModelTests {
 
                 assertTrue(model.state.value.isRefused)
                 assertEquals(emptyList<String>(), store.calls)
+                assertEquals(0, rebuilds)
                 assertEquals(emptyList<Int>(), announced)
                 assertNull(model.state.value.failure)
                 assertEquals("Typed", model.title.text.toString())

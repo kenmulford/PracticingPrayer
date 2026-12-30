@@ -19,9 +19,10 @@ class CollectionDeleteModelTests {
     internal val main = MainDispatcherRule()
 
     private val announced = mutableListOf<Int>()
+    private var rebuilds = 0
 
     private fun model(calls: FakeCollectionCalls, io: CoroutineDispatcher = main.dispatcher) =
-        CollectionDeleteModel(calls, io) { announced += it }
+        CollectionDeleteModel(calls, io, { rebuilds++ }) { announced += it }
 
     private fun church() = FakeCollectionCalls(collection(7, "Church"))
 
@@ -41,6 +42,7 @@ class CollectionDeleteModelTests {
     fun eitherChoiceDeletesAsAnUnverifiedLockedSessionAndAnnounces() {
         for (option in CollectionDeleteOption.entries) {
             announced.clear()
+            rebuilds = 0
             val calls = church()
             val model = asked(calls)
 
@@ -49,6 +51,7 @@ class CollectionDeleteModelTests {
 
             assertEquals(listOf("delete 7 $option verified=false unlocked=false"), calls.writes)
             assertEquals(listOf(R.string.collection_deleted), announced)
+            assertEquals(1, rebuilds)
             assertEquals(CollectionDeleteState.Ended(7, isDeleted = true), model.state.value)
         }
     }
@@ -68,6 +71,7 @@ class CollectionDeleteModelTests {
             model.state.value,
         )
         assertEquals(emptyList<Int>(), announced)
+        assertEquals(0, rebuilds)
 
         model.end()
         assertEquals(CollectionDeleteState.Ended(7, isDeleted = false), model.state.value)
@@ -84,6 +88,7 @@ class CollectionDeleteModelTests {
 
         assertEquals(CollectionDeleteState.Failed(7, "The disk is full"), model.state.value)
         assertEquals(emptyList<Int>(), announced)
+        assertEquals(0, rebuilds)
     }
 
     @Test
@@ -95,6 +100,7 @@ class CollectionDeleteModelTests {
 
         assertEquals(CollectionDeleteState.Ended(7, isDeleted = false), model.state.value)
         assertEquals(emptyList<String>(), calls.writes)
+        assertEquals(0, rebuilds)
     }
 
     @Test
@@ -153,6 +159,7 @@ class CollectionDeleteModelTests {
         main.idle()
 
         assertEquals(1, calls.writes.size)
+        assertEquals(1, rebuilds)
         assertEquals(listOf(R.string.collection_deleted), announced)
     }
 

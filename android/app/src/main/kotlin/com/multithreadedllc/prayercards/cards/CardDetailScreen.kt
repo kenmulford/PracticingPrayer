@@ -178,7 +178,7 @@ private fun CardDetailScreen(
             services.preferences,
             services::startPrayerTime,
         )
-        CardDetailModel(cardId, createSavedStateHandle(), calls)
+        CardDetailModel(cardId, createSavedStateHandle(), calls, { services.reconcileReminders() })
     }
     val state by model.state.collectAsStateWithLifecycle()
 

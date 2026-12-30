@@ -25,6 +25,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,7 +68,7 @@ data class PrayerDetailState(
     val error: String? = null,
 )
 
-/** One prayer's page. The calls block, so they run on [dispatcher]. */
+/** One prayer's page. The calls block, so they run on [dispatcher]. [reconcile] runs after each write. */
 class PrayerDetailModel(
     private val prayerId: Long,
     private val readPrayers: (isSessionUnlocked: Boolean, includesArchived: Boolean) -> List<PrayerListItem>,
@@ -76,6 +77,7 @@ class PrayerDetailModel(
     private val writeAnswered: (id: Long, now: LocalDateTime) -> Unit,
     private val writeActive: (id: Long, now: LocalDateTime) -> Unit,
     private val writeDelete: (id: Long) -> Unit,
+    private val reconcile: suspend () -> Unit,
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -116,6 +118,8 @@ class PrayerDetailModel(
             } else {
                 isDeleting = false
                 mutableState.update { it.copy(isChanging = false, error = failure) }
+                // The prayer is gone when only the rebuild after the delete failed.
+                load()
             }
         }
     }
@@ -152,9 +156,13 @@ class PrayerDetailModel(
         }
     }
 
-    /** The message of the failure of [write], or null when it worked. */
+    /** The message of the failure of [write] or of the rebuild after it, or null when both worked. */
     private suspend fun failureOf(write: () -> Unit): String? = try {
-        withContext(dispatcher) { write() }
+        // A page that closes meanwhile must still get its alarms set.
+        withContext(NonCancellable) {
+            withContext(dispatcher) { write() }
+            reconcile()
+        }
         null
     } catch (error: CancellationException) {
         throw error
