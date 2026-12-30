@@ -26,6 +26,7 @@ import com.multithreadedllc.prayercards.settings.SharedPreferencesKeyValueStore
 import com.multithreadedllc.prayercards.settings.SharedPreferencesLastRecordedExit
 import com.multithreadedllc.prayercards.settings.SystemExitRecords
 import com.multithreadedllc.prayercards.settings.installedVersions
+import com.multithreadedllc.prayercards.sharing.SystemPasteboard
 import com.multithreadedllc.prayercards.sharing.readSharedFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,7 @@ open class PracticingPrayerApplication : Application() {
             announce = { message -> defaultAppSnackbar.show(getString(message)) },
             draftFolder = { noBackupFilesDir },
             readSharedFile = { link -> contentResolver.readSharedFile(link) },
+            pasteboard = SystemPasteboard(this),
         )
     }
 

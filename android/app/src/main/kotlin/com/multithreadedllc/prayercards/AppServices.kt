@@ -42,7 +42,10 @@ import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
 import com.multithreadedllc.prayercards.reminders.ReminderReconciling
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
+import com.multithreadedllc.prayercards.sharing.ClipboardHandoffCoordinator
+import com.multithreadedllc.prayercards.sharing.EmptyPasteboard
 import com.multithreadedllc.prayercards.sharing.InboundShareHandler
+import com.multithreadedllc.prayercards.sharing.PasteboardReading
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -91,12 +94,17 @@ class AppServices(
     draftFolder: () -> File = { checkNotNull(File(databasePath).absoluteFile.parentFile) },
     /** The app passes what reads a shared file through its content resolver. With none, no file is read. */
     readSharedFile: (link: String) -> ByteArray = { throw IOException("No content resolver") },
+    /** The app passes its `SystemPasteboard`. With none, the clipboard reads as empty. */
+    pasteboard: PasteboardReading = EmptyPasteboard,
 ) {
     /** The text of the open Confirm Import screen, which outlives the screen's activity and the process. */
     val importDrafts = ConfirmImportDrafts(draftFolder, scope, ioDispatcher)
 
     /** The share links and files that wait to be shown, of which the process has one queue. */
     val inboundShare = InboundShareHandler(scope, ioDispatcher, readSharedFile)
+
+    /** Held here, so that its check runs once in the process and its dialogs outlive the activity. */
+    internal val clipboardHandoff = ClipboardHandoffCoordinator(preferences, pasteboard, inboundShare)
 
     /** The item at the head that shows, and for a payload the draft that its Confirm Import opened on. */
     internal data class PresentedImport(val itemId: UUID, val draftId: String?)
@@ -415,6 +423,16 @@ class AppServices(
     /** A link or a file that the system handed the app. Call on the main thread. */
     internal fun receiveShare(link: String, mimeType: String?, fileName: () -> String?) {
         inboundShare.handle(link, mimeType, fileName)
+        markDeepLinkSession()
+    }
+
+    /** "Import" of the clipboard prompt, whose link counts as a tapped one. Call on the main thread. */
+    internal fun importClipboard() {
+        clipboardHandoff.importClipboard()
+        markDeepLinkSession()
+    }
+
+    private fun markDeepLinkSession() {
         if (inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
     }
 

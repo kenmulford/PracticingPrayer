@@ -110,6 +110,8 @@ import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.appSettingsEntry
 import com.multithreadedllc.prayercards.settings.helpEntry
 import com.multithreadedllc.prayercards.settings.settingsEntry
+import com.multithreadedllc.prayercards.sharing.ClipboardHandoffDialogs
+import com.multithreadedllc.prayercards.sharing.ClipboardHandoffEffect
 import com.multithreadedllc.prayercards.sharing.InboundShareHandler
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
 import com.multithreadedllc.prayercards.tags.tagPrayersEntries
@@ -136,6 +138,8 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val databaseGeneration by services.databaseGeneration.collectAsStateWithLifecycle()
     val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
     val restoreResult by services.restoreResult.collectAsStateWithLifecycle()
+    val isHandoffFinished by services.clipboardHandoff.isFinished.collectAsStateWithLifecycle()
+    val handoffPrompt by services.clipboardHandoff.prompt.collectAsStateWithLifecycle()
     // Made here, because a tapped reminder's question waits for the editor that it holds.
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
@@ -152,7 +156,8 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         databaseGeneration = databaseGeneration,
         onTryAgain = { services.open() },
         modifier = modifier,
-        showsWelcome = onboarding.showsWelcome,
+        // Not before the clipboard check, whose link holds Welcome back.
+        showsWelcome = onboarding.showsWelcome && isHandoffFinished,
         onGetStarted = { services.onboarding.getStarted() },
         onSkipTour = { services.onboarding.skip() },
         navigator = navigator,
@@ -174,6 +179,15 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     restoreResult?.let {
         // The result is set just before the restore ends.
         if (phase != AppServices.Phase.Restoring) RestoreResultDialog(it, onDismiss = services::closeRestoreResult)
+    }
+    ClipboardHandoffEffect(services)
+    if (restoreResult == null) {
+        ClipboardHandoffDialogs(
+            prompt = handoffPrompt,
+            onImport = services::importClipboard,
+            onCancel = services.clipboardHandoff::cancel,
+            onCloseNothingFound = services.clipboardHandoff::acknowledgeNothingFound,
+        )
     }
     PinSheetHost(services.pinFlow)
 }
@@ -333,6 +347,8 @@ private fun PrayerTime(
     val queue by services.inboundShare.queue.collectAsStateWithLifecycle()
     val pendingReads by services.inboundShare.pendingReads.collectAsStateWithLifecycle()
     val isImportIdle = queue.isEmpty() && pendingReads == 0
+    val isHandoffFinished by services.clipboardHandoff.isFinished.collectAsStateWithLifecycle()
+    val handoffPrompt by services.clipboardHandoff.prompt.collectAsStateWithLifecycle()
     val windowInfo = LocalWindowInfo.current
     // A sheet, a dialog or a menu is a window of its own, which takes the focus from this one.
     val isUncovered = !navigator.showsEditor && windowInfo.isWindowFocused
@@ -345,7 +361,7 @@ private fun PrayerTime(
     )
     LaunchNotificationAsk(
         services = services,
-        isClear = isImportIdle &&
+        isClear = isImportIdle && isHandoffFinished &&
             isClear(tapState.hasPendingTap || reminderTap != AppServices.ReminderTap.None),
     )
     ImportQueue(
@@ -353,7 +369,8 @@ private fun PrayerTime(
         navigator = navigator,
         head = queue.firstOrNull(),
         // A tap that only waits holds nothing back, because it is taken after the queue is empty.
-        isScreenClear = !isCutPending && isUncovered &&
+        // The prompt by its state too, because a recreation can focus this window before the dialog's own.
+        isScreenClear = !isCutPending && isUncovered && handoffPrompt == null &&
             isClear(tapState.holdsImports || reminderTap != AppServices.ReminderTap.None),
         // From the sources, because the draft's write can end ahead of the recomposition that would say it.
         isStillClear = {
@@ -366,7 +383,8 @@ private fun PrayerTime(
                 showsRestoreResult = services.restoreResult.value != null,
                 holdsReminderTap = services.tapHandler.state.value.holdsImports ||
                     services.reminderTap.value != AppServices.ReminderTap.None,
-            ) && !navigator.showsEditor && windowInfo.isWindowFocused
+            ) && !navigator.showsEditor && windowInfo.isWindowFocused &&
+                services.clipboardHandoff.prompt.value == null
         },
     )
 }
