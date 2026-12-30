@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 class AppServices(
     private val databasePath: String,
     private val scope: CoroutineScope,
-    private val preferences: AppPreferences,
+    val preferences: AppPreferences,
     val diagnosticLog: DiagnosticLog,
     reminderCenter: (prayerIds: () -> List<Long>) -> ReminderCenter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,

@@ -30,6 +30,7 @@
     <string name="name_marked_active">%1$s marked as active</string>
     <string name="name_marked_answered">%1$s marked as answered</string>
     <string name="name_locked">%1$s, locked</string>
+    <string name="label_and_value">%1$s, %2$s</string>
     <plurals name="active_prayer_count">
         <item quantity="one">%1$d active prayer</item>
         <item quantity="other">%1$d active prayers</item>

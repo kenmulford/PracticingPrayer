@@ -1,0 +1,336 @@
+package com.multithreadedllc.prayercards.cards
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.CardsRoute
+import com.multithreadedllc.prayercards.ConfirmDialog
+import com.multithreadedllc.prayercards.DialogAction
+import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.HomeRoute
+import com.multithreadedllc.prayercards.NameField
+import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.collections.rememberAnnouncer
+import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlinx.coroutines.flow.first
+
+/** Registers the card editor apart from the other screens, so that a UI test can show it alone. */
+internal fun EntryProviderScope<NavKey>.cardEditorEntry(services: AppServices, navigator: Navigator) {
+    editorEntry<EditorRoute.CardEditor> { key ->
+        CardEditorScreen(
+            services = services,
+            cardId = key.cardId,
+            collectionId = key.collectionId,
+            onClose = { closesCardPage -> navigator.closeCardEditor(key, closesCardPage) },
+        )
+    }
+}
+
+private fun Navigator.closeCardEditor(key: EditorRoute.CardEditor, closesCardPage: Boolean) {
+    // Only while the editor is on top, so that a second close never takes the screen under it.
+    if (stack(tab).lastOrNull() != key) return
+    goBack()
+    val cardId = key.cardId ?: return
+    if (closesCardPage && stack(tab).lastOrNull()?.showsCard(cardId) == true) goBack()
+}
+
+// Each destination has its own key for a card's page.
+private fun NavKey.showsCard(id: Long): Boolean = this == HomeRoute.Card(id) || this == CardsRoute.Card(id) ||
+    this == PrayersRoute.Card(id) || this == TagsRoute.Card(id)
+
+@Composable
+private fun CardEditorScreen(
+    services: AppServices,
+    cardId: Long?,
+    collectionId: Long?,
+    onClose: (closesCardPage: Boolean) -> Unit,
+) {
+    val announce = rememberAnnouncer()
+    val model = viewModel {
+        CardEditorModel(
+            cardId = cardId,
+            collectionId = collectionId,
+            store = DatabaseCardEditorStore(checkNotNull(services.database), services.preferences),
+            savedState = createSavedStateHandle(),
+            announce = announce,
+        )
+    }
+    val state by model.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(model) { model.load() }
+    LaunchedEffect(state.end) { state.end?.let { onClose(it.closesCardPage) } }
+
+    CardEditorContent(
+        state = state,
+        title = model.title,
+        onCollectionChange = model::chooseCollection,
+        onSave = model::save,
+        onSaveAndAddAnother = model::saveAndAddAnother,
+        onArchive = model::archive,
+        onUnarchive = model::unarchive,
+        onDelete = model::delete,
+        onDismissFailure = model::dismissFailure,
+        onClose = { onClose(false) },
+    )
+}
+
+/** What the card editor shows. */
+@Composable
+internal fun CardEditorContent(
+    state: CardEditorState,
+    title: TextFieldState,
+    onCollectionChange: (Long) -> Unit,
+    onSave: () -> Unit,
+    onSaveAndAddAnother: () -> Unit,
+    onArchive: () -> Unit,
+    onUnarchive: () -> Unit,
+    onDelete: () -> Unit,
+    onDismissFailure: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val canSave by remember(state, title) { derivedStateOf { state.canSave(title.text) } }
+    val isChanged by remember(state, title) { derivedStateOf { state.isChanged(title.text) } }
+    var isAskingDelete by rememberSaveable { mutableStateOf(false) }
+
+    EditorScaffold(
+        title = stringResource(if (state.isNew) R.string.new_card else R.string.edit_card),
+        isChanged = isChanged,
+        saveEnabled = canSave,
+        isSaving = state.isBusy,
+        onSave = onSave,
+        onClose = onClose,
+        modifier = modifier,
+        snackbarHost = { AppSnackbarHost() },
+    ) {
+        if (state.phase == CardEditorPhase.Loading) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp))
+        } else {
+            TitleField(title, takesCursor = state.isNew, clearings = state.clearings)
+            CollectionField(
+                choices = collectionChoices(state),
+                selectedId = state.boxId.takeIf { state.phase == CardEditorPhase.Ready },
+                onSelect = onCollectionChange,
+            )
+            if (state.isNew) {
+                SecondaryButton(R.string.save_and_add_another, enabled = canSave, onClick = onSaveAndAddAnother)
+            } else {
+                SecondaryButton(
+                    label = if (state.isArchived) R.string.unarchive_card else R.string.archive_card,
+                    enabled = state.canChangeStored,
+                    onClick = if (state.isArchived) onUnarchive else onArchive,
+                )
+                DeleteButton(enabled = state.canDelete, onClick = { isAskingDelete = true })
+            }
+        }
+    }
+
+    val storedTitle = state.storedTitle
+    val prayerCount = state.prayerCount
+    if (isAskingDelete && storedTitle != null && prayerCount != null) {
+        DeleteQuestion(
+            name = storedTitle,
+            prayerCount = prayerCount,
+            onDelete = {
+                isAskingDelete = false
+                onDelete()
+            },
+            onCancel = { isAskingDelete = false },
+        )
+    }
+    state.failure?.let {
+        CollectionErrorDialog(stringResource(R.string.couldnt_save), it.message, onDismissFailure)
+    }
+}
+
+/** Where the card is now when that is no choice of the person's, then Loose Cards and their collections. */
+@Composable
+private fun collectionChoices(state: CardEditorState): List<CollectionChoice> = buildList {
+    state.systemBox?.let { add(CollectionChoice(it.id, it.name, isEnabled = false)) }
+    add(CollectionChoice(0, stringResource(R.string.loose_cards)))
+    state.collections.forEach { add(CollectionChoice(it.id, it.name, it.isLocked)) }
+}
+
+/** The title, which takes the cursor of a new card when it opens and after each of [clearings]. */
+@Composable
+private fun TitleField(title: TextFieldState, takesCursor: Boolean, clearings: Int) {
+    val focus = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    // Saved, so that a rotation does not pull the cursor back from another field.
+    var focusedAt by rememberSaveable { mutableIntStateOf(-1) }
+    if (takesCursor) {
+        LaunchedEffect(clearings) {
+            if (focusedAt == clearings) return@LaunchedEffect
+            // A dialog that just opened has no focus, and a keyboard asked for before it has one never shows.
+            snapshotFlow { window.isWindowFocused }.first { it }
+            focus.requestFocus()
+            focusedAt = clearings
+        }
+    }
+    NameField(title, stringResource(R.string.title), Modifier.focusRequester(focus), imeAction = ImeAction.Done)
+}
+
+@Composable
+private fun ColumnScope.SecondaryButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        enabled = enabled,
+    ) {
+        Text(stringResource(label), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun ColumnScope.DeleteButton(enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) {
+        Text(stringResource(R.string.delete_card), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun DeleteQuestion(name: String, prayerCount: Int, onDelete: () -> Unit, onCancel: () -> Unit) {
+    ConfirmDialog(
+        title = stringResource(R.string.delete_named, name),
+        confirm = DialogAction(stringResource(R.string.delete_card), onDelete, destructive = true),
+        onDismiss = onCancel,
+        message = if (prayerCount == 0) {
+            stringResource(R.string.card_has_no_prayers)
+        } else {
+            pluralStringResource(R.plurals.also_deletes_prayers, prayerCount, prayerCount)
+        },
+    )
+}
+
+private val previewCollections = listOf("Church", "Unreached people groups of the world and the teams among them")
+    .mapIndexed { index, name ->
+        ListedCollection(
+            CardBoxRecord(
+                id = index + 1L,
+                name = name,
+                isSystem = false,
+                systemKey = null,
+                sortOrder = 0,
+                protectAllCards = false,
+                cardProtectionMode = CardProtectionMode.Unprotected,
+                createdAtTicks = 0,
+                updatedAtTicks = 0,
+            ),
+            isLocked = false,
+        )
+    }
+
+@Composable
+private fun CardEditorPreview(state: CardEditorState, title: String = "") {
+    // A preview has no window that hands out back events.
+    CompositionLocalProvider(
+        LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
+    ) {
+        PracticingPrayerTheme {
+            CardEditorContent(
+                state = state,
+                title = rememberTextFieldState(title),
+                onCollectionChange = {},
+                onSave = {},
+                onSaveAndAddAnother = {},
+                onArchive = {},
+                onUnarchive = {},
+                onDelete = {},
+                onDismissFailure = {},
+                onClose = {},
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun NewCardEditorPreview() = CardEditorPreview(
+    CardEditorState(isNew = true, isRead = true, boxId = 1, openedBoxId = 1, collections = previewCollections),
+)
+
+@FormFactorPreviews
+@Composable
+private fun ExistingCardEditorPreview() = CardEditorPreview(
+    state = CardEditorState(
+        isNew = false,
+        isRead = true,
+        boxId = 2,
+        openedBoxId = 2,
+        collections = previewCollections,
+        prayerCount = 3,
+    ),
+    title = "Sarah Mitchell and her family as they settle into a new town",
+)
+
+@FormFactorPreviews
+@Composable
+private fun LoadingCardEditorPreview() =
+    CardEditorPreview(CardEditorState(isNew = false, phase = CardEditorPhase.Loading))
+
+/** The page is drawn too, because a preview of a dialog alone has no size to render. */
+@FormFactorPreviews
+@Composable
+private fun CardDeleteQuestionPreview() {
+    PracticingPrayerTheme {
+        Surface(Modifier.fillMaxSize()) {
+            DeleteQuestion(name = "Sarah Mitchell", prayerCount = 3, onDelete = {}, onCancel = {})
+        }
+    }
+}
