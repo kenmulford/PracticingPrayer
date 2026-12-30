@@ -68,6 +68,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingState
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -118,6 +119,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         viewModel.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, viewModel::reload)
     ScrollToTopEffect(navigator, AppTab.Cards) {
         val isNarrowed = (viewModel.state.value.rows as? CardsState.Loaded)?.isNarrowed == true
         (if (isNarrowed) results else collections).scrollToItem(0)

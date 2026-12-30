@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -43,6 +44,10 @@ import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** A window lower than this holds a tip's lines at a large text size only when the tip is wider. */
+private val ShortWindowHeight = 480.dp
+private val ShortWindowTipWidth = 480.dp
 
 /**
  * A tip at the control in [content], open for as long as [isShown]. Only its Close button calls [onClose]:
@@ -69,6 +74,8 @@ internal fun TourTooltip(
         mutatorMutex = lock,
     )
     LaunchedEffect(state, shows) { if (shows) state.show() else state.dismiss() }
+    // Read here, because inside the tip the window is the tip's own.
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 
     // A popup stays on screen after its anchor scrolls away. The caller's modifier goes here too, because
     // TooltipBox hands its own to an inner box.
@@ -84,6 +91,11 @@ internal fun TourTooltip(
                         }
                     },
                     caretShape = TooltipDefaults.caretShape(),
+                    maxWidth = if (windowHeight < ShortWindowHeight) {
+                        ShortWindowTipWidth
+                    } else {
+                        TooltipDefaults.richTooltipMaxWidth
+                    },
                 ) { Text(message) }
             },
             state = state,

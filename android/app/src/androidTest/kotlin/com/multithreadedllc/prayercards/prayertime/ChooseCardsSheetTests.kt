@@ -54,9 +54,12 @@ import com.multithreadedllc.prayercards.EditorHost
 import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.imeHeight
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
@@ -84,7 +87,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -159,7 +161,7 @@ class ChooseCardsSheetTests {
     private var dismissals = 0
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(SheetMemoryStore())
+    private val preferences = AppPreferences(MemoryStore())
     private var services: AppServices? = null
 
     private val directory: File
@@ -436,21 +438,22 @@ class ChooseCardsSheetTests {
 
         val title = layoutOf(string(R.string.choose_cards))
         assertTrue(title.lineCount <= 2)
-        assertFalse(title.hasVisualOverflow)
+        assertUncut(string(R.string.choose_cards), title)
         compose.assertOnScreen(close())
         compose.assertOnScreen(start())
-        assertFalse(layoutOf(string(R.string.start)).hasVisualOverflow)
-        assertFalse(layoutOf(long).hasVisualOverflow)
+        assertUncut(string(R.string.start), layoutOf(string(R.string.start)))
+        assertUncut(long, layoutOf(long))
         val name = bounds(compose.onNodeWithText(long, useUnmergedTree = true))
         val count = bounds(compose.onNodeWithText(prayers(3), useUnmergedTree = true))
         assertTrue("the count is under the name", count.top >= name.bottom - 1)
 
         field().performClick()
         compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(dialogView) > 0 }
-        // The heading is item 0.
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(sections.single().cards.size)
         val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
         compose.waitUntil(TIMEOUT_MILLIS) {
+            // Scrolled on each look, because a scroll made while the keyboard still rises stops short.
+            // The heading is item 0.
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(sections.single().cards.size)
             val last = row("Card number 12").fetchSemanticsNode()
             last.positionInRoot.y + last.size.height <= screen.height() - imeHeight(dialogView)
         }
@@ -468,7 +471,7 @@ class ChooseCardsSheetTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { SheetNoReminders },
+            reminderCenter = { NoReminders },
             isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }
@@ -498,7 +501,9 @@ class ChooseCardsSheetTests {
     fun startFromHomePraysTheCheckedCardsByCollectionAndChooseCardsStaysClosed() {
         val services = openServices()
         val name = testName.methodName
-        val box = CollectionStore(checkNotNull(services.database)).create("Box $name", LocalDateTime.now()).id
+        val box = CollectionStore(checkNotNull(services.database))
+            .create("Box $name".take(CollectionStore.maxNameLength), LocalDateTime.now())
+            .id
         services.addPrayer(services.addCard("Mike $name", box), "Praying Mike")
         services.addPrayer(services.addCard("Zulu $name"), "Praying Zulu")
         services.addPrayer(services.addCard("Skipped $name"), "Praying skipped")

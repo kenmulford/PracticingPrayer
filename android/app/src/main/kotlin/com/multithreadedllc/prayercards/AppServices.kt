@@ -25,7 +25,6 @@ import com.multithreadedllc.prayercards.reminders.ReminderReconciler
 import com.multithreadedllc.prayercards.reminders.ReminderReconciling
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
-import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -113,7 +112,7 @@ class AppServices(
         ReminderScheduler(checkNotNull(database), preferences, center)
     }
 
-    val reminders = ReminderReconciling { now -> scope.async(ioDispatcher) { rebuild(now) }.await() }
+    val reminders = ReminderReconciling { scope.async(ioDispatcher) { rebuild() }.await() }
 
     @Synchronized
     fun openIfNeeded(): Job = openJob ?: open()
@@ -287,10 +286,10 @@ class AppServices(
         }
     }
 
-    private suspend fun rebuild(now: Instant? = null) {
+    private suspend fun rebuild() {
         if (phase.value !is Phase.Open) return
         try {
-            reconciler.reconcile(now)
+            reconciler.reconcile()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

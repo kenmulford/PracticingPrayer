@@ -86,6 +86,7 @@ import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.quickAddEntry
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionView
 import com.multithreadedllc.prayercards.settings.AboutView
@@ -97,7 +98,6 @@ import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
-import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -331,7 +331,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
         turnNotificationsOff = { clearShown -> services.turnNotificationsOff(clearShown) },
     )
     // The prayer editor and page wait for the rebuild, so that they can say it failed.
-    val reconcile: suspend () -> Unit = { services.reminders.reconcile(Instant.now()) }
+    val reconcile: suspend () -> Unit = { services.reminders.reconcile() }
     prayerEditorEntry(navigator, reconcile, notifications = services.notificationAuthorization) {
         checkNotNull(services.database)
     }
@@ -339,7 +339,12 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     helpEntry(navigator, onReplayTour = { services.onboarding.replay() })
     collectionEditorEntry(services, navigator)
     tagEditorEntry(services, navigator)
-    prayerDetailEntries({ checkNotNull(services.database) }, navigator, reconcile)
+    prayerDetailEntries(
+        { checkNotNull(services.database) },
+        navigator,
+        afterPrayerTime = { reload -> AfterPrayerTime(services, reload) },
+        reconcile = reconcile,
+    )
     collectionCardsEntry(services, navigator)
     cardEditorEntry(services, navigator)
     tagPrayersEntries(services, navigator)

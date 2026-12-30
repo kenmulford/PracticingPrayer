@@ -65,7 +65,9 @@ import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -79,9 +81,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.samplePrayer
@@ -118,38 +117,6 @@ private val PEACE = samplePrayer(1, "Peace for Eli", NAME)
 private val WISDOM = samplePrayer(2, "Wisdom for her mother", NAME)
 private val KNEE = samplePrayer(3, "Knee surgery", NAME, answeredOn = LocalDate.of(2026, 12, 3))
 private val JOB = samplePrayer(4, "A new job", NAME, answeredOn = LocalDate.of(2026, 11, 28), isImported = true)
-
-/** In memory, so that no test writes the app's settings. */
-private class MemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object NoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
 
 private fun card(title: String = NAME, isFavorite: Boolean = false, isSystem: Boolean = false, boxId: Long = 0) =
     PrayerCardRecord(

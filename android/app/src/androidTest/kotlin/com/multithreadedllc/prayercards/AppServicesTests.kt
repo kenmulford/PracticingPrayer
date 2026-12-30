@@ -9,12 +9,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabaseError
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
-import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
@@ -40,25 +38,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
-
-/** In memory, so that no test writes the app's settings. */
-private class MapStore : KeyValueStore {
-    val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
 
 /** Records the calls, so that no test sets an alarm. */
 private class FakeReminderCenter : ReminderCenter {
@@ -116,7 +95,7 @@ class AppServicesTests {
     private val scope = CoroutineScope(SupervisorJob())
     private val opens = AtomicInteger()
     private var opened: PrayerDatabase? = null
-    private val store = MapStore()
+    private val store = MemoryStore()
     private val center = FakeReminderCenter()
     private var readPrayerIds: (() -> List<Long>)? = null
 
@@ -154,7 +133,7 @@ class AppServicesTests {
     private fun Job.await() = runBlocking { withTimeout(10_000) { join() } }
 
     private fun rebuildAndWait(services: AppServices) =
-        runBlocking { withTimeout(10_000) { services.reminders.reconcile(Instant.now()) } }
+        runBlocking { withTimeout(10_000) { services.reminders.reconcile() } }
 
     private fun createDatabase(vararg tables: String) {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
@@ -483,7 +462,7 @@ class AppServicesTests {
         center.removals.drainPermits()
         val release = CountDownLatch(1)
         center.hold = release
-        val caller = CoroutineScope(Dispatchers.Default).launch { services.reminders.reconcile(Instant.now()) }
+        val caller = CoroutineScope(Dispatchers.Default).launch { services.reminders.reconcile() }
         assertARebuildStarts()
 
         caller.cancel()

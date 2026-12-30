@@ -62,23 +62,23 @@ internal class ScopeLoader<T> {
 }
 
 /**
- * The frame of a screen that chooses a scope: a top bar with Close, [title] and Start over [list], or
- * over what stands in for it. Start also needs [canStart] and a list that has something in it.
+ * The frame of a screen that chooses a scope: a top bar with Close, [title] and Start, over [header] and
+ * [list], or over what stands in for the list. [loaded] says what shows for a load that ended.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> ScopeScaffold(
     title: String,
-    state: ScopeLoad<List<T>>,
-    emptyTitle: String,
+    state: ScopeLoad<T>,
+    loaded: @Composable (T) -> ListContentState,
     canStart: Boolean,
     onStart: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    list: @Composable (items: List<T>, contentPadding: PaddingValues) -> Unit,
+    header: @Composable () -> Unit = {},
+    list: @Composable (contentPadding: PaddingValues) -> Unit,
 ) {
-    val items = (state as? ScopeLoad.Loaded)?.value.orEmpty()
     val content = when (state) {
         ScopeLoad.Loading -> ListContentState.Loading
         is ScopeLoad.Failed -> ListContentState.Error(
@@ -86,8 +86,7 @@ internal fun <T> ScopeScaffold(
             onRetry = onRetry,
             description = state.message,
         )
-        is ScopeLoad.Loaded ->
-            if (items.isEmpty()) ListContentState.Empty(emptyTitle) else ListContentState.Content
+        is ScopeLoad.Loaded -> loaded(state.value)
     }
     val large = isLargeText()
     ListScaffold(
@@ -109,11 +108,7 @@ internal fun <T> ScopeScaffold(
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = onStart,
-                        enabled = canStart && items.isNotEmpty(),
-                        colors = accentTextButtonColors(),
-                    ) {
+                    TextButton(onClick = onStart, enabled = canStart, colors = accentTextButtonColors()) {
                         Text(stringResource(R.string.start))
                     }
                 },
@@ -121,6 +116,34 @@ internal fun <T> ScopeScaffold(
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             )
         },
+        header = { header() },
+        list = list,
+    )
+}
+
+/** [ScopeScaffold] over a list of options, with [emptyTitle] for none. Start also needs one to show. */
+@Composable
+internal fun <T> ScopeScaffold(
+    title: String,
+    state: ScopeLoad<List<T>>,
+    emptyTitle: String,
+    canStart: Boolean,
+    onStart: () -> Unit,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    list: @Composable (items: List<T>, contentPadding: PaddingValues) -> Unit,
+) {
+    val items = (state as? ScopeLoad.Loaded)?.value.orEmpty()
+    ScopeScaffold(
+        title = title,
+        state = state,
+        loaded = { if (it.isEmpty()) ListContentState.Empty(emptyTitle) else ListContentState.Content },
+        canStart = canStart && items.isNotEmpty(),
+        onStart = onStart,
+        onRetry = onRetry,
+        onClose = onClose,
+        modifier = modifier,
     ) { contentPadding ->
         list(items, contentPadding)
     }

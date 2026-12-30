@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -55,7 +56,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
+import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
@@ -150,9 +153,12 @@ class AppSettingsViewTests {
         density = LocalDensity.current.density
         // The phone rule reads this, so that it is the same on every destination.
         val configuration = Configuration(LocalConfiguration.current).apply { smallestScreenWidthDp = smallestWidth }
+        // The app's own queue outlives a test, and one an earlier test left a message in shows no other.
+        val snackbar = remember { AppSnackbar() }
         CompositionLocalProvider(
             LocalConfiguration provides configuration,
             LocalActivityResultRegistryOwner provides requests,
+            LocalAppSnackbar provides snackbar,
         ) {
             PracticingPrayerTheme {
                 AppShell(

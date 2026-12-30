@@ -39,6 +39,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -62,10 +64,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
+import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -74,6 +80,52 @@ import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
+
+/** In memory, so that no test writes the app's settings. */
+internal class MemoryStore(vararg stored: Pair<String, Any>) : KeyValueStore {
+    val values = mutableMapOf(*stored)
+
+    override fun get(key: String): Any? = values[key]
+
+    override fun putBoolean(key: String, value: Boolean) {
+        values[key] = value
+    }
+
+    override fun putInt(key: String, value: Int) {
+        values[key] = value
+    }
+
+    override fun putString(key: String, value: String) {
+        values[key] = value
+    }
+}
+
+/** A card on a collection's page, which is read as one sentence that starts with its name and has no text. */
+internal fun cardOnPage(title: String) = hasContentDescription("$title, ", substring = true) and hasClickAction()
+
+/** Not `hasVisualOverflow`, which compares the node with the width it was offered. */
+internal fun assertUncut(text: String, layout: TextLayoutResult) {
+    assertFalse(text, layout.didOverflowHeight)
+    (0 until layout.lineCount).forEach { line ->
+        assertFalse(text, layout.isLineEllipsized(line))
+        val width = layout.getLineRight(line) - layout.getLineLeft(line)
+        assertTrue("$text: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
+    }
+    assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+}
+
+/** So that no test sets an alarm. */
+internal object NoReminders : ReminderCenter {
+    override fun removeLegacyRequests() = Unit
+
+    override fun removeAllPendingRequests() = Unit
+
+    override fun add(request: ReminderRequest) = Unit
+
+    override fun recordedRequests(): List<ReminderRequest> = emptyList()
+
+    override fun post(prayerId: Long, body: String) = Unit
+}
 
 @RunWith(AndroidJUnit4::class)
 class EditorScaffoldTest {

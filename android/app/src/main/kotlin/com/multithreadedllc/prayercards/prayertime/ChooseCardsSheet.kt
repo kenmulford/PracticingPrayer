@@ -2,27 +2,16 @@ package com.multithreadedllc.prayercards.prayertime
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,30 +22,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
-import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
-import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.cards.CollectionHeader
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
-import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
@@ -115,7 +99,6 @@ internal fun ChooseCardsSheet(
 }
 
 /** What [ChooseCardsSheet] shows in its window. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChooseCardsContent(
     load: ScopeLoad<ChooseCards>,
@@ -129,42 +112,21 @@ internal fun ChooseCardsContent(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val content = when (load) {
-        ScopeLoad.Loading -> ListContentState.Loading
-        is ScopeLoad.Failed ->
-            ListContentState.Error(stringResource(R.string.unable_to_load), load.message, onRetry)
-        is ScopeLoad.Loaded -> when {
-            load.value.sections.isNotEmpty() -> ListContentState.Content
-            load.value.searchText.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
-            else -> ListContentState.NoResults(load.value.searchText)
-        }
-    }
-    ListScaffold(
-        state = content,
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(stringResource(R.string.choose_cards), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
-                    }
-                },
-                actions = {
-                    TextButton(
-                        onClick = onStart,
-                        enabled = checkedIds.isNotEmpty(),
-                        colors = accentTextButtonColors(),
-                    ) {
-                        Text(stringResource(R.string.start))
-                    }
-                },
-                expandedHeight = topBarHeight(isLargeText()),
-                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            )
+    ScopeScaffold(
+        title = stringResource(R.string.choose_cards),
+        state = load,
+        loaded = {
+            when {
+                it.sections.isNotEmpty() -> ListContentState.Content
+                it.searchText.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
+                else -> ListContentState.NoResults(it.searchText)
+            }
         },
+        canStart = checkedIds.isNotEmpty(),
+        onStart = onStart,
+        onRetry = onRetry,
+        onClose = onClose,
+        modifier = modifier,
         header = {
             SearchBar(
                 text = searchText,
@@ -178,7 +140,12 @@ internal fun ChooseCardsContent(
             sections.forEach { section ->
                 // A string, so that a collection's key never meets a card's.
                 item(key = "collection-${section.boxId}", contentType = "header") {
-                    SectionHeader(section.box?.name ?: stringResource(R.string.loose_cards))
+                    CollectionHeader(
+                        name = section.box?.name ?: stringResource(R.string.loose_cards),
+                        isLocked = false,
+                        color = PracticingPrayerTheme.colors.accentText,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
                 items(section.cards, key = { it.card.id }, contentType = { "card" }) { item ->
                     ChooseCardRow(
@@ -190,19 +157,6 @@ internal fun ChooseCardsContent(
             }
         }
     }
-}
-
-@Composable
-private fun SectionHeader(name: String) {
-    Text(
-        text = name,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { heading() }
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
-        color = PracticingPrayerTheme.colors.accentText,
-        style = MaterialTheme.typography.titleSmall,
-    )
 }
 
 /** One control: the whole row checks the card, and TalkBack reads it as one item. */

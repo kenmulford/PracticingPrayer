@@ -52,6 +52,8 @@ import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
@@ -60,12 +62,9 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerInteractionRecorder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -109,38 +108,6 @@ private val NOTHING =
 
 private fun loaded(values: HomeValues) = HomeUiState(READ_AT, values)
 
-/** In memory, so that no test writes the app's settings. */
-private class HomeMemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object HomeNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
-
 /**
  * The page with values that a test names, and its flows through the app over a database of the test's
  * own, whose cards and prayers carry the test's name.
@@ -167,7 +134,7 @@ class HomeViewTests {
     private val snackbar = AppSnackbar()
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(HomeMemoryStore())
+    private val preferences = AppPreferences(MemoryStore())
     private var services: AppServices? = null
 
     private val directory: File
@@ -493,7 +460,7 @@ class HomeViewTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { HomeNoReminders },
+            reminderCenter = { NoReminders },
             isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }

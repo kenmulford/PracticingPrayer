@@ -52,6 +52,7 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -92,6 +93,7 @@ internal fun CollectionsView(services: AppServices, navigator: Navigator, modifi
         viewModel.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, viewModel::reload)
     CollectionsContent(
         state = state,
         actions = CollectionsActions(

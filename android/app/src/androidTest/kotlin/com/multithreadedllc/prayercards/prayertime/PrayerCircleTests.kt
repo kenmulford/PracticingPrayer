@@ -45,17 +45,17 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
@@ -86,38 +86,6 @@ private val PHONE = DpSize(400.dp, 800.dp)
 /** The width of the narrowest phones, which the largest display size gives a wider one. */
 private val LARGEST_DISPLAY = DpSize(320.dp, 640.dp)
 
-/** In memory, so that no test writes the app's settings. */
-private class MarkSettings : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object MarkNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
-
 /**
  * The "I Prayed" checkbox, the More button and the answered mark with values that a test names, and
  * their flow from Home through the app over a database of the test's own, whose card and prayers carry
@@ -140,7 +108,7 @@ class PrayerCircleTests {
     private lateinit var density: Density
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(MarkSettings())
+    private val preferences = AppPreferences(MemoryStore())
     private val opened = mutableListOf<AppServices>()
 
     private val directory: File
@@ -372,7 +340,7 @@ class PrayerCircleTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { MarkNoReminders },
+            reminderCenter = { NoReminders },
             isOnboardingSuppressed = true,
         )
         opened += services
@@ -397,9 +365,9 @@ class PrayerCircleTests {
     private fun openCardFromHome(title: String) {
         compose.onNode(destination(R.string.home)).assertExists()
         compose.onNode(destination(R.string.cards)).performClick()
-        listOf(string(R.string.loose_cards), title).forEach {
-            compose.waitUntilAtLeastOneExists(hasText(it) and hasClickAction(), TIMEOUT_MILLIS)
-            compose.onNode(hasText(it) and hasClickAction()).performClick()
+        listOf(hasText(string(R.string.loose_cards)) and hasClickAction(), cardOnPage(title)).forEach {
+            compose.waitUntilAtLeastOneExists(it, TIMEOUT_MILLIS)
+            compose.onNode(it).performClick()
         }
         compose.waitUntilAtLeastOneExists(hasText(string(R.string.pray)) and hasClickAction(), TIMEOUT_MILLIS)
     }

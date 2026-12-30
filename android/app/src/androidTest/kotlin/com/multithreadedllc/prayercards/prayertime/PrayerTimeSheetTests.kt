@@ -45,6 +45,8 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.home.HomeActions
@@ -57,11 +59,8 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -87,38 +86,6 @@ private const val TIMEOUT_MILLIS = 10_000L
 private val PHONE = DpSize(400.dp, 800.dp)
 
 private val READ_AT = LocalDateTime.of(2026, 12, 26, 9, 0)
-
-/** In memory, so that no test writes the app's settings. */
-internal class SheetMemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-internal object SheetNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
 
 /**
  * The button, the sheet and the dialog with values that a test names, and the way from Home into a
@@ -146,7 +113,7 @@ class PrayerTimeSheetTests {
     private var taps = 0
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(SheetMemoryStore())
+    private val preferences = AppPreferences(MemoryStore())
     private var services: AppServices? = null
 
     private val directory: File
@@ -386,7 +353,7 @@ class PrayerTimeSheetTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { SheetNoReminders },
+            reminderCenter = { NoReminders },
             isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }

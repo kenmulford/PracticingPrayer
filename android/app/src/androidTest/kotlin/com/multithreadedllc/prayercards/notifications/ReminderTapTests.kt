@@ -160,12 +160,21 @@ class ReminderTapTests {
         val automation = instrumentation.uiAutomation
         assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS))
         await("the notification in the shade") {
-            val named = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(body)?.firstOrNull()
+            // Walked, because findAccessibilityNodeInfosByText finds nothing in the shade of API 36.
+            // Not the app's own window, which shows the body where a test typed it.
+            val named = automation.rootInActiveWindow?.takeIf { it.packageName != context.packageName }?.withText(body)
             generateSequence(named) { it.parent }
                 .firstOrNull { it.isClickable }
                 ?.takeIf { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         }
     }
+
+    private fun AccessibilityNodeInfo.withText(wanted: String): AccessibilityNodeInfo? =
+        if (text?.toString() == wanted) {
+            this
+        } else {
+            (0 until childCount).firstNotNullOfOrNull { getChild(it)?.withText(wanted) }
+        }
 
     /** The tap has reached the app, which has not taken it. */
     private fun awaitWaitingTap() {
@@ -199,6 +208,8 @@ class ReminderTapTests {
 
     @After
     fun removeWhatTheTestMade() {
+        // A test that failed leaves the shade down, over every window of the tests after it.
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
         val open = alive()
         instrumentation.runOnMainSync { open.forEach { it.finishAndRemoveTask() } }
         await("the app's end") { alive().isEmpty().takeIf { it } }

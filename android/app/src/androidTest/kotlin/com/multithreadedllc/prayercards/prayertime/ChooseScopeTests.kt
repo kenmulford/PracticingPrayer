@@ -44,6 +44,8 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
@@ -120,6 +122,9 @@ class ChooseScopeTests {
 
     private val directory: File
         get() = instrumentation.targetContext.cacheDir.resolve("ChooseScopeTests-${testName.methodName}")
+
+    private val collectionName: String
+        get() = "Collection ${testName.methodName}".take(CollectionStore.maxNameLength)
 
     @After
     fun closeDatabase() {
@@ -403,7 +408,7 @@ class ChooseScopeTests {
     private fun AppServices.seed() {
         val name = testName.methodName
         val tag = addTag("Tag $name")
-        val box = addCollection("Collection $name")
+        val box = addCollection(collectionName)
         val inBox = addCard("Card $name", box)
         val loose = addCard("Loose $name")
         addPrayer(inBox, "Filed $name")
@@ -465,8 +470,8 @@ class ChooseScopeTests {
         startOnHome(services)
 
         openScreen(R.string.by_collection_ellipsis, R.string.by_collection)
-        await("Collection $name")
-        collectionRow("Collection $name").assert(hasContentDescription(prayerCount(2))).performClick()
+        await(collectionName)
+        collectionRow(collectionName).assert(hasContentDescription(prayerCount(2))).performClick()
         start().performClick()
 
         assertEquals(listOf("Filed $name", "Tagged $name"), sessionTitles(services))
@@ -506,13 +511,13 @@ class ChooseScopeTests {
         restoration.setContent { Themed { AppShell(services) } }
 
         openScreen(R.string.by_collection_ellipsis, R.string.by_collection)
-        await("Collection $name")
-        collectionRow("Collection $name").performClick()
+        await(collectionName)
+        collectionRow(collectionName).performClick()
 
         restoration.emulateSavedInstanceStateRestore()
 
         awaitTitle(R.string.by_collection)
-        collectionRow("Collection $name").assertIsSelected()
+        collectionRow(collectionName).assertIsSelected()
         start().assertIsEnabled()
     }
 
@@ -526,17 +531,17 @@ class ChooseScopeTests {
         assertEquals(2f, compose.activity.resources.configuration.fontScale)
 
         openScreen(R.string.by_collection_ellipsis, R.string.by_collection)
-        await("Collection $name")
+        await(collectionName)
 
         compose.assertOnScreen(close())
         compose.assertOnScreen(start())
         val count = compose.onNodeWithText(prayerCount(2), useUnmergedTree = true)
-        val label = compose.onNodeWithText("Collection $name", useUnmergedTree = true)
+        val label = compose.onNodeWithText(collectionName, useUnmergedTree = true)
         assertTrue(count.fetchSemanticsNode().boundsInRoot.top >= label.fetchSemanticsNode().boundsInRoot.bottom)
         val layouts = mutableListOf<TextLayoutResult>()
         label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertEquals("Collection $name".length, layout.getLineEnd(layout.lineCount - 1))
+        assertEquals(collectionName.length, layout.getLineEnd(layout.lineCount - 1))
         title(R.string.by_collection).assertIsDisplayed()
     }
 }

@@ -41,15 +41,15 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
@@ -78,38 +78,6 @@ private const val FIRST_CARD = "Sarah Mitchell"
 
 private val PHONE = DpSize(400.dp, 800.dp)
 private val LANDSCAPE_PHONE = DpSize(891.dp, 411.dp)
-
-/** In memory, so that no test writes the app's settings. */
-internal class MemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-internal object NoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
 
 /**
  * Prayer Time's window with states that a test names, and its flow from a card page through the app
@@ -258,7 +226,8 @@ class PrayerSessionViewTests {
     fun theNameStaysAndTheButtonsStayWhileThePrayersScroll() {
         val sample = sampleSessionState()
         val prayers = (1..30).map { samplePrayer(it.toLong(), "Prayer $it", FIRST_CARD) }
-        show(sample.copy(cards = listOf(sample.cards.first().copy(prayers = prayers))))
+        // Not a copy of the sample, which would keep the faces of the sample's own prayers.
+        show(PrayerSessionState(cards = listOf(sample.cards.first().copy(prayers = prayers))))
 
         compose.onNodeWithText("Prayer 30").performScrollTo().assertIsDisplayed()
 
@@ -373,9 +342,9 @@ class PrayerSessionViewTests {
     private fun openCardFromHome(title: String) {
         compose.onNode(destination(R.string.home)).assertIsSelected()
         compose.onNode(destination(R.string.cards)).performClick()
-        listOf(string(R.string.loose_cards), title).forEach {
-            compose.waitUntilAtLeastOneExists(hasText(it) and hasClickAction(), TIMEOUT_MILLIS)
-            compose.onNode(hasText(it) and hasClickAction()).performClick()
+        listOf(hasText(string(R.string.loose_cards)) and hasClickAction(), cardOnPage(title)).forEach {
+            compose.waitUntilAtLeastOneExists(it, TIMEOUT_MILLIS)
+            compose.onNode(it).performClick()
         }
         compose.waitUntilAtLeastOneExists(hasText(string(R.string.pray)) and hasClickAction(), TIMEOUT_MILLIS)
     }
@@ -421,7 +390,11 @@ class PrayerSessionViewTests {
         button(R.string.done).performClick()
 
         awaitNoPrayerTime()
-        awaitHeader(R.string.last_prayed_today)
+        // The card's page names the day, also when it is today.
+        compose.waitUntilAtLeastOneExists(
+            hasContentDescription(compose.activity.getString(R.string.last_prayed_date, ""), substring = true),
+            TIMEOUT_MILLIS,
+        )
     }
 
     @Test

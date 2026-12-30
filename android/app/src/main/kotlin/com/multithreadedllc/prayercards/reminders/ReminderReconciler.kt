@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
  * leaves the rebuild running.
  */
 fun interface ReminderReconciling {
-    suspend fun reconcile(now: Instant)
+    suspend fun reconcile()
 }
 
 /**
@@ -20,7 +20,7 @@ fun interface ReminderReconciling {
 class ReminderReconciler(private val scheduler: () -> ReminderScheduler) {
     private val lock = Mutex()
 
-    /** With no [now], the time is read once the rebuilds ahead of this one are done. */
-    suspend fun reconcile(now: Instant? = null) =
-        lock.withLock { scheduler().reconcile(now ?: Instant.now()) }
+    // The time is read inside the lock: one read before the wait could plan an alarm that has since come
+    // due and been posted, which would fire at once and post it again.
+    suspend fun reconcile() = lock.withLock { scheduler().reconcile(Instant.now()) }
 }

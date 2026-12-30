@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
@@ -28,19 +30,20 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
@@ -64,38 +67,6 @@ import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
 
-/** In memory, so that no test writes the app's settings. */
-private class EntryMemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object EntryNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
-
 /**
  * Every control that starts Prayer Time outside Home's button, from Home over a database of the test's
  * own, whose collections, cards, prayers and tags carry the test's name.
@@ -112,11 +83,14 @@ class PrayerTimeEntryTests {
     val testName = TestName()
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(EntryMemoryStore())
+    private val preferences = AppPreferences(MemoryStore())
     private var services: AppServices? = null
 
     private val name: String
         get() = testName.methodName
+
+    private val collectionName: String
+        get() = "Collection $name".take(CollectionStore.maxNameLength)
 
     private val directory: File
         get() = instrumentation.targetContext.cacheDir.resolve("PrayerTimeEntryTests-$name")
@@ -143,7 +117,7 @@ class PrayerTimeEntryTests {
             scope = scope,
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { EntryNoReminders },
+            reminderCenter = { NoReminders },
             isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }
@@ -198,14 +172,14 @@ class PrayerTimeEntryTests {
         barButton(description).performClick()
     }
 
-    private fun longPress(text: String) {
-        await(row(text))
-        compose.onNode(row(text)).performTouchInput { longClick() }
+    private fun longPress(matcher: SemanticsMatcher) {
+        await(matcher)
+        compose.onNode(matcher).performTouchInput { longClick() }
     }
 
     // The card page also has a button that says "Pray".
     private fun prayFromMenuOf(prayer: String) {
-        longPress(prayer)
+        longPress(row(prayer))
         val item = row(string(R.string.pray)) and hasAnyAncestor(isPopup())
         await(item)
         compose.onNode(item).assertIsEnabled().performClick()
@@ -222,29 +196,93 @@ class PrayerTimeEntryTests {
         compose.waitForIdle()
     }
 
+    private fun prayers(count: Int) =
+        compose.activity.resources.getQuantityString(R.plurals.prayer_count, count, count)
+
+    /** Prayer Time over the page that shows, as a tapped reminder opens it, in which [prayerId] is answered. */
+    private fun answerInPrayerTime(services: AppServices, cardId: Long, prayerId: Long) {
+        val items = PrayerTimeLauncher(checkNotNull(services.database))
+            .items(PrayerTimeScope.Cards(setOf(cardId)), isSessionUnlocked = false)
+        compose.runOnIdle { services.showPrayerTime(items) }
+        await(hasContentDescription(string(R.string.close_prayer_time)))
+        services.answer(prayerId)
+        closePrayerTime(services)
+    }
+
+    @Test
+    fun aPrayersPageShowsWhatPrayerTimeChanged() {
+        val services = openServices()
+        val card = services.addCard("Card $name")
+        val prayer = services.addPrayer(card, "Chosen $name")
+        startOnHome(services)
+        compose.onNode(destination(R.string.prayers)).performClick()
+        open("Chosen $name")
+        await(row(string(R.string.mark_answered)))
+
+        answerInPrayerTime(services, card, prayer)
+
+        await(row(string(R.string.mark_active)))
+    }
+
+    @Test
+    fun aTagsCountShowsWhatPrayerTimeChanged() {
+        val services = openServices()
+        val tag = TagStore(checkNotNull(services.database))
+            .createTag("Tag $name", "#1E7870", LocalDateTime.now())
+            .id
+        val card = services.addCard("Card $name")
+        val prayer = services.addPrayer(card, "Chosen $name", listOf(tag))
+        services.addPrayer(card, "Other $name", listOf(tag))
+        startOnHome(services)
+        compose.onNode(destination(R.string.tags)).performClick()
+        await(row("Tag $name") and hasContentDescription(prayers(2)))
+
+        answerInPrayerTime(services, card, prayer)
+
+        await(row("Tag $name") and hasContentDescription(prayers(1)))
+    }
+
+    @Test
+    fun aFoundCardsCountShowsWhatPrayerTimeChanged() {
+        val services = openServices()
+        val card = services.addCard("Card $name")
+        val prayer = services.addPrayer(card, "Chosen $name")
+        services.addPrayer(card, "Other $name")
+        compose.setContent { Themed { WithoutKeyboard { AppShell(services) } } }
+        compose.onNode(destination(R.string.cards)).performClick()
+        await(hasSetTextAction())
+        compose.onNode(hasSetTextAction()).performTextReplacement("Card $name")
+        val found = row("Card $name") and !hasSetTextAction()
+        await(found and hasContentDescription(prayers(2)))
+
+        answerInPrayerTime(services, card, prayer)
+
+        await(found and hasContentDescription(prayers(1)))
+    }
+
     @Test
     fun aCollectionsPrayOpensItsActivePrayersAndThePageComesBack() {
         val services = openServices()
-        val collection = services.addCollection("Collection $name")
+        val collection = services.addCollection(collectionName)
         val card = services.addCard("Card $name", collection)
         services.addPrayer(card, "Active $name")
         services.answer(services.addPrayer(card, "Answered $name"))
         services.addPrayer(services.addCard("Elsewhere $name"), "Elsewhere prayer $name")
         startOnHome(services)
-        openFromCardsTab("Collection $name")
+        openFromCardsTab(collectionName)
 
         tapBarButton(R.string.pray)
 
         assertPraying(services, "Active $name")
         closePrayerTime(services)
-        await(row("Card $name"))
+        await(cardOnPage("Card $name"))
     }
 
     @Test
     fun looseCardsPrayOpensTheirActivePrayers() {
         val services = openServices()
         services.addPrayer(services.addCard("Card $name"), "Loose $name")
-        val collection = services.addCollection("Collection $name")
+        val collection = services.addCollection(collectionName)
         services.addPrayer(services.addCard("Kept $name", collection), "Kept prayer $name")
         startOnHome(services)
         openFromCardsTab(string(R.string.loose_cards))
@@ -298,7 +336,9 @@ class PrayerTimeEntryTests {
         services.addPrayer(card, "Chosen $name")
         services.addPrayer(card, "Other $name")
         startOnHome(services)
-        openFromCardsTab(string(R.string.loose_cards), "Card $name")
+        openFromCardsTab(string(R.string.loose_cards))
+        await(cardOnPage("Card $name"))
+        compose.onNode(cardOnPage("Card $name")).performClick()
 
         prayFromMenuOf("Chosen $name")
 
@@ -326,26 +366,26 @@ class PrayerTimeEntryTests {
     @Test
     fun prayIsOffWithNoActivePrayerAndGoneWhileCardsAreSelected() {
         val services = openServices()
-        val collection = services.addCollection("Collection $name")
+        val collection = services.addCollection(collectionName)
         val card = services.addCard("Card $name", collection)
         services.answer(services.addPrayer(card, "Answered $name"))
         startOnHome(services)
-        openFromCardsTab("Collection $name")
-        await(row("Card $name"))
+        openFromCardsTab(collectionName)
+        await(cardOnPage("Card $name"))
 
         barButton(R.string.pray).assertIsNotEnabled()
 
-        longPress("Card $name")
+        longPress(cardOnPage("Card $name"))
         compose.waitUntilDoesNotExist(hasContentDescription(string(R.string.pray)), TIMEOUT_MILLIS)
     }
 
     @Test
     fun aFailedReadGivesTheDialogAndLeavesThePersonOnThePage() {
         val services = openServices()
-        val collection = services.addCollection("Collection $name")
+        val collection = services.addCollection(collectionName)
         services.addPrayer(services.addCard("Card $name", collection), "Active $name")
         startOnHome(services)
-        openFromCardsTab("Collection $name")
+        openFromCardsTab(collectionName)
         await(hasContentDescription(string(R.string.pray)) and isEnabled())
         checkNotNull(services.database).close()
         val title = hasText(string(R.string.couldnt_start_prayer_time))
@@ -369,7 +409,7 @@ class PrayerTimeEntryTests {
         }
 
         assertNull(services.prayerSession.value)
-        compose.onNode(row("Card $name")).assertExists()
+        compose.onNode(cardOnPage("Card $name")).assertExists()
     }
 
     // A window that just opened takes keys and touches only once the system has settled it.

@@ -56,6 +56,7 @@ import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
@@ -74,7 +75,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerInteractionRecor
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.shell
 import com.multithreadedllc.prayercards.tapOutside
@@ -135,25 +135,6 @@ private fun page(
     },
     prayedCount = prayedCount,
 )
-
-/** In memory, so that no test writes the app's settings. */
-private class DetailMemoryStore : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
 
 /**
  * The page alone with the values a test names, and the page in the app over a database of the test's
@@ -444,7 +425,7 @@ class PrayerDetailScreenTests {
     private class Seeded(val cardId: Long, val tagId: Long, val prayerId: Long)
 
     private fun seedCard(mode: CardProtectionMode = CardProtectionMode.Unprotected): Long =
-        CardMutations(database, AppPreferences(DetailMemoryStore()))
+        CardMutations(database, AppPreferences(MemoryStore()))
             .create(CardDraft(title = named("Card"), protectionMode = mode), LocalDateTime.now())
             .id
 

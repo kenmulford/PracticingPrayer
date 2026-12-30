@@ -32,12 +32,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -234,9 +236,13 @@ internal fun CardPickerContent(
 }
 
 @Composable
-internal fun CollectionHeader(name: String, isLocked: Boolean) {
+internal fun CollectionHeader(
+    name: String,
+    isLocked: Boolean,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+) {
     val lockedDescription = stringResource(R.string.name_locked, name)
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -249,7 +255,7 @@ internal fun CollectionHeader(name: String, isLocked: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isLocked) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = color)
-        Text(name, color = color, style = MaterialTheme.typography.bodyMedium)
+        Text(name, color = color, style = style)
     }
 }
 

@@ -49,10 +49,10 @@ import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
-import com.multithreadedllc.prayercards.cards.SelectionSettings
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -423,7 +423,7 @@ class PrayerEditorScreenTests {
         val cardId = card()
         val id = prayer(cardId)
         // The app keeps the Archived Cards id in its settings, which an archive reads.
-        val preferences = AppPreferences(SelectionSettings())
+        val preferences = AppPreferences(MemoryStore())
         preferences.archivedFolderId = checkNotNull(SchemaUpkeep.archivedBoxId(database)).toInt()
         CardMutations(database, preferences).archive(cardId, now, ownerVerified = true)
         open(prayerId = id)

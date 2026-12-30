@@ -36,8 +36,11 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -388,7 +391,7 @@ class AutoAdvanceTests {
         compose.onNodeWithText(word, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertFalse("$word overflows", layout.hasVisualOverflow)
+        assertUncut(word, layout)
         (0 until layout.lineCount - 1).forEach {
             assertEquals("$word breaks inside a word", ' ', word[layout.getLineEnd(it) - 1])
         }

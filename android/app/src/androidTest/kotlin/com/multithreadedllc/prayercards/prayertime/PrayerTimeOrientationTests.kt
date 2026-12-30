@@ -25,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.MainActivity
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -140,9 +141,9 @@ class PrayerTimeOrientationTests {
         compose.onNode(looseCards).performClick()
         // Other tests' cards share the app's database, and the list is read off the main thread.
         compose.waitUntil(TIMEOUT_MILLIS) {
-            runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(cardTitle)) }.isSuccess
+            runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(cardOnPage(cardTitle)) }.isSuccess
         }
-        compose.onNode(hasText(cardTitle) and hasClickAction()).performClick()
+        compose.onNode(cardOnPage(cardTitle)).performClick()
         awaitCardPage()
     }
 

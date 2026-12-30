@@ -41,9 +41,12 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -51,9 +54,6 @@ import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
@@ -79,37 +79,6 @@ private const val COMPLETE = "OnboardingComplete"
 private const val BANNER = "CollectionsBannerDismissed"
 private const val TIMEOUT_MILLIS = 10_000L
 
-/** In memory, so that no test writes the app's settings. */
-private class TipMemoryStore : KeyValueStore {
-    val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-private object TipNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
-
 /** The tips of the tour and of Collections in the app's shell, over each test's own database and settings. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -122,7 +91,7 @@ class OnboardingTipsTests {
     val rules: RuleChain = RuleChain.outerRule(DeviceSettingsRule()).around(testName).around(compose)
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val store = TipMemoryStore()
+    private val store = MemoryStore()
     private var opened: AppServices? = null
     private val services get() = checkNotNull(opened)
 
@@ -148,7 +117,7 @@ class OnboardingTipsTests {
             scope = scope,
             preferences = AppPreferences(store),
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { TipNoReminders },
+            reminderCenter = { NoReminders },
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
     }
@@ -220,9 +189,9 @@ class OnboardingTipsTests {
 
     // By the rows' click actions, because a short window can leave a row's middle off the screen.
     private fun openCardPage() {
-        listOf(string(R.string.loose_cards), card).forEach {
-            compose.waitUntilAtLeastOneExists(hasText(it) and hasClickAction(), TIMEOUT_MILLIS)
-            compose.onNode(hasText(it) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        listOf(hasText(string(R.string.loose_cards)) and hasClickAction(), cardOnPage(card)).forEach {
+            compose.waitUntilAtLeastOneExists(it, TIMEOUT_MILLIS)
+            compose.onNode(it).performSemanticsAction(SemanticsActions.OnClick)
             compose.waitForIdle()
         }
         compose.waitUntilAtLeastOneExists(hasContentDescription(string(R.string.new_prayer)), TIMEOUT_MILLIS)
@@ -445,7 +414,8 @@ class OnboardingTipsTests {
         enterTitleAndSave(card)
 
         openCardPage()
-        tap(compose.onNodeWithText(string(R.string.add_prayer)))
+        // The empty state's button, which says what the top bar's button is named.
+        tap(compose.onNodeWithText(string(R.string.new_prayer)))
         assertEquals("PrayerTimeHighlight", store.values[STEP])
         closeEditor()
 

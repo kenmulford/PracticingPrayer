@@ -45,13 +45,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.MainActivity
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -75,37 +74,6 @@ import org.junit.runner.RunWith
 private const val STEP = "OnboardingStep"
 private const val COMPLETE = "OnboardingComplete"
 private const val TIMEOUT_MILLIS = 10_000L
-
-/** In memory, so that no test writes the app's settings. */
-private class WelcomeMemoryStore(vararg stored: Pair<String, Any>) : KeyValueStore {
-    val values = mutableMapOf(*stored)
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-private object WelcomeNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
-}
 
 /** Welcome in the app's shell, each case over its own database and settings unless it says otherwise. */
 @OptIn(ExperimentalTestApi::class)
@@ -142,7 +110,7 @@ class WelcomeSheetTests {
     }
 
     private fun services(
-        store: WelcomeMemoryStore = WelcomeMemoryStore(),
+        store: MemoryStore = MemoryStore(),
         suppressed: Boolean = false,
         open: Boolean = true,
     ): AppServices {
@@ -151,7 +119,7 @@ class WelcomeSheetTests {
             scope = scope,
             preferences = AppPreferences(store),
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { WelcomeNoReminders },
+            reminderCenter = { NoReminders },
             isOnboardingSuppressed = suppressed,
         )
         if (open) runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
@@ -179,7 +147,8 @@ class WelcomeSheetTests {
         compose.waitForIdle()
     }
 
-    private fun string(id: Int) = compose.activity.getString(id)
+    // Not from the rule's activity, which a second activity launched by a test destroys.
+    private fun string(id: Int) = instrumentation.targetContext.getString(id)
 
     private fun text(id: Int) = compose.onNodeWithText(string(id))
 
@@ -206,7 +175,7 @@ class WelcomeSheetTests {
 
     @Test
     fun aNewInstallOpensOnWelcomeWithNoNavigationBar() {
-        val store = WelcomeMemoryStore()
+        val store = MemoryStore()
         show(services(store))
 
         assertWelcome()
@@ -226,7 +195,7 @@ class WelcomeSheetTests {
 
     @Test
     fun getStartedOpensCardsAndASecondTapDoesNothing() {
-        val store = WelcomeMemoryStore()
+        val store = MemoryStore()
         show(services(store))
         val click = text(R.string.get_started).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
 
@@ -246,7 +215,7 @@ class WelcomeSheetTests {
 
     @Test
     fun skipTourEndsTheTourAndShowsHome() {
-        val store = WelcomeMemoryStore()
+        val store = MemoryStore()
         show(services(store))
 
         tap(R.string.skip_tour)
@@ -260,10 +229,10 @@ class WelcomeSheetTests {
 
     @Test
     fun aStoredStepOfNoneOrWelcomeShowsWelcomeAgain() {
-        show(services(WelcomeMemoryStore(STEP to "None")))
+        show(services(MemoryStore(STEP to "None")))
         assertWelcome()
 
-        showNext(services(WelcomeMemoryStore(STEP to "Welcome", COMPLETE to false)))
+        showNext(services(MemoryStore(STEP to "Welcome", COMPLETE to false)))
         assertWelcome()
     }
 
@@ -274,7 +243,7 @@ class WelcomeSheetTests {
             arrayOf<Pair<String, Any>>(COMPLETE to true, STEP to "Welcome"),
             arrayOf<Pair<String, Any>>(STEP to "Complete"),
         )
-        val stores = finished.map { WelcomeMemoryStore(*it) }
+        val stores = finished.map { MemoryStore(*it) }
         show(services(stores[0]))
 
         stores.forEachIndexed { index, store ->
@@ -299,7 +268,7 @@ class WelcomeSheetTests {
         var first = true
 
         steps.forEach { (step, stage) ->
-            val store = WelcomeMemoryStore(STEP to step)
+            val store = MemoryStore(STEP to step)
             val services = services(store)
             if (first) show(services) else showNext(services)
             first = false
@@ -312,7 +281,7 @@ class WelcomeSheetTests {
 
     @Test
     fun aSuppressedTourShowsNoWelcomeAndWritesNothing() {
-        val store = WelcomeMemoryStore()
+        val store = MemoryStore()
 
         show(services(store, suppressed = true))
 
@@ -336,7 +305,7 @@ class WelcomeSheetTests {
 
     @Test
     fun systemBackLeavesTheAppAndTheNextLaunchShowsWelcomeAgain() {
-        val store = WelcomeMemoryStore()
+        val store = MemoryStore()
         val services = services(store)
         show(services)
         assertWelcome()

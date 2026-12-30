@@ -38,15 +38,14 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
-import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -74,38 +73,6 @@ private const val LEFT = "prayer-time-left"
 /** The scale each test gives the animations, so that the device's own setting decides nothing. */
 private class TestMotionScale : MotionDurationScale {
     override var scaleFactor by mutableFloatStateOf(1f)
-}
-
-/** In memory, so that no test writes the app's settings. */
-private class SwipeSettings : KeyValueStore {
-    private val values = mutableMapOf<String, Any>()
-
-    override fun get(key: String): Any? = values[key]
-
-    override fun putBoolean(key: String, value: Boolean) {
-        values[key] = value
-    }
-
-    override fun putInt(key: String, value: Int) {
-        values[key] = value
-    }
-
-    override fun putString(key: String, value: String) {
-        values[key] = value
-    }
-}
-
-/** So that no test sets an alarm. */
-private object SwipeNoReminders : ReminderCenter {
-    override fun removeLegacyRequests() = Unit
-
-    override fun removeAllPendingRequests() = Unit
-
-    override fun add(request: ReminderRequest) = Unit
-
-    override fun recordedRequests(): List<ReminderRequest> = emptyList()
-
-    override fun post(prayerId: Long, body: String) = Unit
 }
 
 /**
@@ -148,9 +115,9 @@ class PrayerTimeSwipeTests {
         services = AppServices(
             databasePath = directory.resolve("prayer_app.db").path,
             scope = scope,
-            preferences = AppPreferences(SwipeSettings()),
+            preferences = AppPreferences(MemoryStore()),
             diagnosticLog = DiagnosticLog(directory),
-            reminderCenter = { SwipeNoReminders },
+            reminderCenter = { NoReminders },
             // A write is done when the move returns, so that a stopped clock sees it.
             ioDispatcher = Dispatchers.Unconfined,
             isOnboardingSuppressed = true,
@@ -258,7 +225,8 @@ class PrayerTimeSwipeTests {
         card().drag(across = (-40).dp)
         card().drag(across = (-60).dp, down = 200.dp)
         compose.onNodeWithText(prayer(1)).assertIsDisplayed()
-        card().performTouchInput { swipeUp() }
+        // From inside the prayers: the card's own bottom edge is its border, which scrolls nothing.
+        card().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.1f) }
         compose.waitForIdle()
 
         compose.onNodeWithText(prayer(1)).assertIsNotDisplayed()

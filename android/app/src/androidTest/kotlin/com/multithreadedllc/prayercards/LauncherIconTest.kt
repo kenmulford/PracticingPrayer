@@ -81,7 +81,10 @@ class LauncherIconTest {
             unseen.remove(queue.first())
             while (queue.isNotEmpty()) {
                 val at = queue.removeLast()
-                for (next in intArrayOf(at - 1, at + 1, at - SIDE, at + SIDE)) {
+                // The pixels are one row after another, so the first and last of a row are not neighbors.
+                val left = if (at % SIDE == 0) -1 else at - 1
+                val right = if (at % SIDE == SIDE - 1) -1 else at + 1
+                for (next in intArrayOf(left, right, at - SIDE, at + SIDE)) {
                     if (unseen.remove(next)) queue.add(next)
                 }
             }

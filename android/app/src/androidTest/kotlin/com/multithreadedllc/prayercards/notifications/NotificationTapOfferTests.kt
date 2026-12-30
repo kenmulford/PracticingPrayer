@@ -21,6 +21,7 @@ import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
+import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.instrumentation
@@ -39,7 +40,6 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
-import com.multithreadedllc.prayercards.prayertime.SheetMemoryStore
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -108,7 +108,7 @@ class NotificationTapOfferTests {
     val testName = TestName()
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val preferences = AppPreferences(SheetMemoryStore())
+    private val preferences = AppPreferences(MemoryStore())
     private val center = GatedReminderCenter()
     private val requests = PermissionRequests()
     private var opened: PrayerDatabase? = null
@@ -388,7 +388,8 @@ class NotificationTapOfferTests {
         val release = CountDownLatch(1)
         center.hold = release
         tapReminder(services)
-        assertTrue(center.removals.tryAcquire(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS))
+        // Waited for through the rule, because what reads the tap runs only while the test pumps frames.
+        compose.waitUntil(TIMEOUT_MILLIS) { center.removals.tryAcquire() }
 
         compose.onNode(hasText(string(R.string.tags)) and isSelectable()).performClick()
         val newTag = hasContentDescription(string(R.string.new_tag))
