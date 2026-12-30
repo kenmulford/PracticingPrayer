@@ -59,7 +59,15 @@ class NotificationAuthorizationTests {
         isPrayerTimeOpenOrWaiting: Boolean = false,
         showsStartFailure: Boolean = false,
         showsWelcome: Boolean = false,
-    ) = isClearForLaunchAsk(isResumed, phase, isPrayerTimeOpenOrWaiting, showsStartFailure, showsWelcome)
+        holdsReminderTap: Boolean = false,
+    ) = isClearForLaunchAsk(
+        isResumed,
+        phase,
+        isPrayerTimeOpenOrWaiting,
+        showsStartFailure,
+        showsWelcome,
+        holdsReminderTap,
+    )
 
     @Test
     fun enabledNotificationsAreAuthorizedOnEveryVersion() {
@@ -127,6 +135,7 @@ class NotificationAuthorizationTests {
         assertFalse(isClear(isPrayerTimeOpenOrWaiting = true))
         assertFalse(isClear(showsStartFailure = true))
         assertFalse(isClear(showsWelcome = true))
+        assertFalse(isClear(holdsReminderTap = true))
     }
 
     @Test

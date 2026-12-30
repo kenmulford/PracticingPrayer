@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -75,6 +76,7 @@ import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
 import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.home.homeListEntries
+import com.multithreadedllc.prayercards.notifications.NotifiedPrayersDialog
 import com.multithreadedllc.prayercards.notifications.answerLaunchAsk
 import com.multithreadedllc.prayercards.notifications.isClearForLaunchAsk
 import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
@@ -114,6 +116,8 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val phase by services.phase.collectAsStateWithLifecycle()
     val databaseGeneration by services.databaseGeneration.collectAsStateWithLifecycle()
     val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
+    // Made here, because a tapped reminder's question waits for the editor that it holds.
+    val navigator = rememberNavigator()
     AppShell(
         phase = phase,
         databaseGeneration = databaseGeneration,
@@ -122,15 +126,21 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         showsWelcome = onboarding.showsWelcome,
         onGetStarted = { services.onboarding.getStarted() },
         onSkipTour = { services.onboarding.skip() },
-        entries = { navigator -> screenEntries(services, navigator) },
+        navigator = navigator,
+        entries = { current -> screenEntries(services, current) },
     )
     // Outside the launch states, so that what it saves is kept while the database opens again.
-    PrayerTime(services, phase, onboarding.showsWelcome)
+    PrayerTime(services, phase, onboarding.showsWelcome, navigator.showsEditor)
 }
 
 /** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
 @Composable
-private fun PrayerTime(services: AppServices, phase: AppServices.Phase, showsWelcome: Boolean) {
+private fun PrayerTime(
+    services: AppServices,
+    phase: AppServices.Phase,
+    showsWelcome: Boolean,
+    showsEditor: Boolean,
+) {
     val session by services.prayerSession.collectAsStateWithLifecycle()
     // The session is read as the state is saved, so that the saved copy is never behind it.
     val kept = rememberSaveable(
@@ -175,17 +185,53 @@ private fun PrayerTime(services: AppServices, phase: AppServices.Phase, showsWel
             onDismiss = { startFailure = null },
         )
     }
+    val tapState by services.tapHandler.state.collectAsStateWithLifecycle()
+    val reminderTap by services.reminderTap.collectAsStateWithLifecycle()
+    val isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(Lifecycle.State.RESUMED)
+    fun isClear(holdsReminderTap: Boolean) = isClearForLaunchAsk(
+        isResumed = isResumed,
+        phase = phase,
+        isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
+        showsStartFailure = startFailure != null,
+        showsWelcome = showsWelcome,
+        holdsReminderTap = holdsReminderTap,
+    )
+    ReminderTapQuestion(
+        services = services,
+        // A sheet, a dialog or a menu is a window of its own, which takes the focus from this one.
+        isScreenClear = isClear(holdsReminderTap = false) && !showsEditor &&
+            LocalWindowInfo.current.isWindowFocused,
+        hasPendingTap = tapState.hasPendingTap,
+        tap = reminderTap,
+    )
     LaunchNotificationAsk(
         services = services,
-        isClear = isClearForLaunchAsk(
-            isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-                .isAtLeast(Lifecycle.State.RESUMED),
-            phase = phase,
-            isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
-            showsStartFailure = startFailure != null,
-            showsWelcome = showsWelcome,
-        ),
+        isClear = isClear(tapState.hasPendingTap || reminderTap != AppServices.ReminderTap.None),
     )
+}
+
+/** Asks about the prayers of a tapped reminder, once nothing covers the screen. */
+@Composable
+private fun ReminderTapQuestion(
+    services: AppServices,
+    isScreenClear: Boolean,
+    hasPendingTap: Boolean,
+    tap: AppServices.ReminderTap,
+) {
+    LaunchedEffect(isScreenClear, hasPendingTap, tap) { services.advanceReminderTap(isScreenClear) }
+    when (tap) {
+        is AppServices.ReminderTap.Asking -> NotifiedPrayersDialog(
+            onPrayNow = { services.prayForTappedReminder() },
+            onCancel = { services.closeReminderTap() },
+        )
+        is AppServices.ReminderTap.StartFailed -> CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_start_prayer_time),
+            message = tap.message.ifEmpty { null },
+            onDismiss = { services.closeReminderTap() },
+        )
+        else -> Unit
+    }
 }
 
 /**
@@ -238,9 +284,9 @@ fun AppShell(
     showsWelcome: Boolean = false,
     onGetStarted: () -> Unit = {},
     onSkipTour: () -> Unit = {},
+    navigator: Navigator = rememberNavigator(),
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
-    val navigator = rememberNavigator()
     LaunchedEffect(navigator, databaseGeneration) { navigator.onDatabaseGeneration(databaseGeneration) }
     Surface(modifier.fillMaxSize()) {
         when (phase) {

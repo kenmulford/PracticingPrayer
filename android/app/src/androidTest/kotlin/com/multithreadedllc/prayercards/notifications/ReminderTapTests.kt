@@ -1,0 +1,316 @@
+package com.multithreadedllc.prayercards.notifications
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.sqlite.execSQL
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.MainActivity
+import com.multithreadedllc.prayercards.PracticingPrayerApplication
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
+import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import java.time.LocalDateTime
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestName
+import org.junit.runner.RunWith
+
+private const val TIMEOUT_MILLIS = 15_000L
+
+/** Leaves no tap and no question in the app's own services, which later tests share. */
+internal fun dropReminderTap(services: AppServices) {
+    runBlocking {
+        withTimeout(TIMEOUT_MILLIS) {
+            services.reminderTap.first {
+                it != AppServices.ReminderTap.Reading && it != AppServices.ReminderTap.Starting
+            }
+        }
+    }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        services.tapHandler.takeTap(isImportOnScreen = true)
+        // An offer that was never asked about becomes a question, which closes.
+        services.advanceReminderTap(isScreenClear = true)
+        services.closeReminderTap()
+    }
+}
+
+/** A reminder's notification, tapped in the shade, against the app's own activity and database. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class ReminderTapTests {
+    @get:Rule
+    val testName = TestName()
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val services = (context.applicationContext as PracticingPrayerApplication).services
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val authorization = services.notificationAuthorization
+
+    private var prayerId = 0L
+    private var cardId = 0L
+
+    /** Not the prayer's title, so that no node of the app's own is taken for the notification. */
+    private val body get() = "Tap ${testName.methodName}"
+
+    private fun string(id: Int) = context.getString(id)
+
+    private fun Job.await() = runBlocking { withTimeout(TIMEOUT_MILLIS) { join() } }
+
+    private fun <T : Any> await(what: String, read: () -> T?): T {
+        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MILLIS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            read()?.let { return it }
+            Thread.sleep(100)
+        }
+        throw AssertionError("$what did not come")
+    }
+
+    private fun activities(vararg stages: Stage): List<MainActivity> {
+        var found = emptyList<Activity>()
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            found = stages.flatMap { monitor.getActivitiesInStage(it) }
+        }
+        return found.filterIsInstance<MainActivity>()
+    }
+
+    private fun alive() = activities(
+        Stage.PRE_ON_CREATE,
+        Stage.CREATED,
+        Stage.STARTED,
+        Stage.RESUMED,
+        Stage.PAUSED,
+        Stage.STOPPED,
+        Stage.RESTARTED,
+    )
+
+    private fun resumed(): MainActivity = await("the app") { activities(Stage.RESUMED).singleOrNull() }
+
+    private fun destination(label: Int) = hasText(string(label)) and isSelectable()
+
+    private val question get() = hasText(string(R.string.pray_notified_prayers))
+
+    private val closePrayerTime get() = hasContentDescription(string(R.string.close_prayer_time))
+
+    private fun inDialog(label: Int) = hasText(string(label)) and hasAnyAncestor(isDialog())
+
+    private fun awaitQuestion() = compose.waitUntilAtLeastOneExists(question, TIMEOUT_MILLIS)
+
+    private fun choose(button: Int) {
+        compose.onNode(inDialog(button) and hasClickAction()).performClick()
+        compose.waitUntilDoesNotExist(question, TIMEOUT_MILLIS)
+    }
+
+    /** As the launcher starts it, so that the task is the one that a person's tap finds. */
+    private fun launch(): MainActivity {
+        val start = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(start)
+        compose.waitUntilAtLeastOneExists(destination(R.string.home), TIMEOUT_MILLIS)
+        return resumed()
+    }
+
+    private fun postAndTap() {
+        postReminderNotification(context, prayerId, body)
+        await("the notification") { notifications.activeNotifications.firstOrNull { it.id == prayerId.toInt() } }
+        val automation = instrumentation.uiAutomation
+        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS))
+        await("the notification in the shade") {
+            val named = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(body)?.firstOrNull()
+            generateSequence(named) { it.parent }
+                .firstOrNull { it.isClickable }
+                ?.takeIf { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        }
+    }
+
+    /** The tap has reached the app, which has not taken it. */
+    private fun awaitWaitingTap() {
+        await("the tap") { services.tapHandler.state.value.hasPendingTap.takeIf { it } }
+        compose.waitForIdle()
+        compose.onNode(question).assertDoesNotExist()
+    }
+
+    @Before
+    fun seedADuePrayer() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation
+                .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        services.openIfNeeded().await()
+        services.notificationAuthorization = FakeNotificationAuthorization()
+        notifications.cancelAll()
+        dropReminderTap(services)
+        val database = checkNotNull(services.database)
+        val now = LocalDateTime.now()
+        cardId = CardMutations(database, services.preferences)
+            .create(CardDraft("Card ${testName.methodName}"), now)
+            .id
+        // Daily, and older than a day, so that it came due in the last 24 hours at any time of day.
+        val reminder = PrayerReminder(canNotify = true, frequency = PrayerFrequency.Daily, hour = 9, minute = 0)
+        prayerId = PrayerStore(database).create(
+            PrayerDraft(prayerCardId = cardId, title = "Heal ${testName.methodName}", reminder = reminder),
+            now.minusMonths(2),
+        )
+    }
+
+    @After
+    fun removeWhatTheTestMade() {
+        val open = alive()
+        instrumentation.runOnMainSync { open.forEach { it.finishAndRemoveTask() } }
+        await("the app's end") { alive().isEmpty().takeIf { it } }
+        dropReminderTap(services)
+        services.closePrayerTime()
+        val database = checkNotNull(services.database)
+        notifications.cancel(prayerId.toInt())
+        PrayerStore(database).delete(prayerId)
+        database.write { it.execSQL("DELETE FROM PrayerCard WHERE Id = $cardId") }
+        services.reconcileReminders().await()
+        services.notificationAuthorization = authorization
+    }
+
+    @Test
+    fun aTapWithTheAppClosedAsksAndPrayNowStartsPrayerTime() {
+        assertEquals(emptyList<MainActivity>(), alive())
+
+        postAndTap()
+
+        awaitQuestion()
+        compose.onNode(inDialog(R.string.prayer_time)).assertIsDisplayed()
+        compose.onNode(inDialog(R.string.cancel) and hasClickAction()).assertIsDisplayed()
+        await("the notification's removal") {
+            notifications.activeNotifications.none { it.id == prayerId.toInt() }.takeIf { it }
+        }
+        choose(R.string.pray_now)
+        compose.waitUntilAtLeastOneExists(closePrayerTime, TIMEOUT_MILLIS)
+        val session = checkNotNull(services.prayerSession.value)
+        assertTrue(session.items.any { it.record.id == prayerId })
+    }
+
+    @Test
+    fun aTapWithTheAppInTheBackgroundAsksAndCancelStartsNothing() {
+        val app = launch()
+        compose.onNode(question).assertDoesNotExist()
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        await("the background") { activities(Stage.STOPPED).firstOrNull { it === app } }
+
+        postAndTap()
+
+        awaitQuestion()
+        assertSame(app, resumed())
+        assertEquals(listOf(app), alive())
+        choose(R.string.cancel)
+        assertNull(services.prayerSession.value)
+        compose.onNode(destination(R.string.home)).assertIsSelected()
+    }
+
+    @Test
+    fun aTapWithTheAppOpenAsksOnceAndTheQuestionSurvivesRecreation() {
+        val app = launch()
+
+        postAndTap()
+
+        awaitQuestion()
+        assertEquals(listOf(app), alive())
+        instrumentation.runOnMainSync { app.recreate() }
+        await("the second activity") { activities(Stage.RESUMED).singleOrNull()?.takeIf { it !== app } }
+        awaitQuestion()
+        choose(R.string.cancel)
+
+        val second = resumed()
+        instrumentation.runOnMainSync { second.recreate() }
+        await("the third activity") { activities(Stage.RESUMED).singleOrNull()?.takeIf { it !== second } }
+        compose.waitUntilAtLeastOneExists(destination(R.string.home), TIMEOUT_MILLIS)
+        compose.onNode(question).assertDoesNotExist()
+    }
+
+    @Test
+    fun aTapClosesASystemPageOpenedOverTheApp() {
+        val app = launch()
+        instrumentation.runOnMainSync { openNotificationSettings(app) }
+        await("Settings over the app") { activities(Stage.STOPPED).firstOrNull { it === app } }
+
+        postAndTap()
+
+        awaitQuestion()
+        assertSame(app, resumed())
+        assertEquals(listOf(app), alive())
+    }
+
+    @Test
+    fun aTapDuringPrayerTimeAsksAfterItCloses() {
+        launch()
+        services.startPrayerTime(PrayerTimeScope.Cards(setOf(cardId)))
+        compose.waitUntilAtLeastOneExists(closePrayerTime, TIMEOUT_MILLIS)
+        val session = services.prayerSession.value
+
+        postAndTap()
+
+        awaitWaitingTap()
+        assertSame(session, services.prayerSession.value)
+        compose.onNode(closePrayerTime).performClick()
+        awaitQuestion()
+    }
+
+    @Test
+    fun aTapOverAnEditorKeepsTheTypedTextAndAsksAfterItCloses() {
+        launch()
+        compose.onNode(destination(R.string.tags)).performClick()
+        val newTag = hasContentDescription(string(R.string.new_tag))
+        compose.waitUntilAtLeastOneExists(newTag, TIMEOUT_MILLIS)
+        compose.onNode(newTag).performClick()
+        val field = hasSetTextAction() and hasAnyAncestor(isDialog())
+        compose.waitUntilAtLeastOneExists(field, TIMEOUT_MILLIS)
+        compose.onNode(field).performTextInput(body)
+
+        postAndTap()
+
+        awaitWaitingTap()
+        compose.onNode(field).assert(hasText(body))
+        compose.onNode(hasContentDescription(string(R.string.close)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(string(R.string.discard_changes))).performClick()
+        awaitQuestion()
+    }
+}

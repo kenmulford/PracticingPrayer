@@ -314,6 +314,18 @@ class NotificationTapHandlerTests {
     }
 
     @Test
+    fun `A tagged prayer on an archived card is not offered`() = withRig {
+        tags.seedSystemTags(now)
+        val archived = addPrayer("tapArchived", tagIds = listOf(tagId()), reminder = null)
+        assertTrue(archived in recentlyNotified())
+
+        execute("UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2")
+
+        assertEquals(1L, tagLinks(archived))
+        assertFalse(archived in recentlyNotified())
+    }
+
+    @Test
     fun nextClearsTagAfterPrayedWrite() = withRig {
         tags.seedSystemTags(now)
         val tagId = tagId()

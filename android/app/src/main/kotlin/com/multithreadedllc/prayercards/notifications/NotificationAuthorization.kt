@@ -145,11 +145,14 @@ internal fun isClearForLaunchAsk(
     isPrayerTimeOpenOrWaiting: Boolean,
     showsStartFailure: Boolean,
     showsWelcome: Boolean,
+    /** A tapped reminder that waits, is being read or is being asked about. Its own wait passes false. */
+    holdsReminderTap: Boolean,
 ): Boolean = isResumed &&
     phase == AppServices.Phase.Open &&
     !isPrayerTimeOpenOrWaiting &&
     !showsStartFailure &&
-    !showsWelcome
+    !showsWelcome &&
+    !holdsReminderTap
 
 /** [showedRationale] was read before the request and [showsRationale] with its answer. */
 internal fun answerLaunchAsk(

@@ -21,8 +21,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.MainActivity
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 import com.multithreadedllc.prayercards.R
-import com.multithreadedllc.prayercards.notifications.ACTION_REMINDER_TAP
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
+import com.multithreadedllc.prayercards.notifications.dropReminderTap
+import com.multithreadedllc.prayercards.notifications.isReminderTap
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -138,6 +139,8 @@ class ReminderDeliveryTests {
 
     @After
     fun removeWhatTheTestMade() {
+        // A tap that a test sent would otherwise be asked about on a later test's screen.
+        dropReminderTap(services)
         val database = checkNotNull(services.database)
         for (prayerId in prayers) {
             notifications.cancel(prayerId.toInt())
@@ -218,14 +221,14 @@ class ReminderDeliveryTests {
             val activity = created.poll(10, TimeUnit.SECONDS) as? MainActivity
             assertNotNull("the tap opened nothing", activity)
             opened = activity
-            assertEquals(ACTION_REMINDER_TAP, activity!!.intent.action)
+            assertTrue(activity!!.intent.isReminderTap)
             val delivered = LinkedBlockingQueue<Intent>()
             instrumentation.runOnMainSync { activity.addOnNewIntentListener(Consumer { delivered.add(it) }) }
             instrumentation.waitForIdleSync()
 
             send(tap)
 
-            assertEquals(ACTION_REMINDER_TAP, delivered.poll(10, TimeUnit.SECONDS)?.action)
+            assertEquals(true, delivered.poll(10, TimeUnit.SECONDS)?.isReminderTap)
             assertNull("the tap opened a second activity", created.poll())
         } finally {
             application.unregisterActivityLifecycleCallbacks(callbacks)

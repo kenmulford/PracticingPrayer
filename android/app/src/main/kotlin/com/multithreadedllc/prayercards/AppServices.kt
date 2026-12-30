@@ -9,6 +9,7 @@ import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
+import com.multithreadedllc.prayercards.prayerkit.notifications.NotificationTapHandler
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingCoordinator
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerInteractionRecorder
@@ -60,6 +61,23 @@ class AppServices(
         data object Failed : Phase
     }
 
+    /** Where the question of a tapped reminder stands, once its tap is taken. */
+    internal sealed interface ReminderTap {
+        data object None : ReminderTap
+        data object Reading : ReminderTap
+
+        /** Read, and not yet asked about. */
+        data class Offered(val prayers: List<PrayerListItem>) : ReminderTap
+
+        data class Asking(val prayers: List<PrayerListItem>) : ReminderTap
+
+        /** "Pray Now" was chosen, and Prayer Time is not yet open. */
+        data object Starting : ReminderTap
+
+        /** [message] is empty for an error with none. */
+        data class StartFailed(val message: String) : ReminderTap
+    }
+
     private val mutablePhase = MutableStateFlow<Phase>(Phase.Opening)
     val phase: StateFlow<Phase> = mutablePhase.asStateFlow()
 
@@ -79,6 +97,12 @@ class AppServices(
 
     /** Prayer Time shows while this holds a session. */
     internal val prayerSession: StateFlow<PrayerSession?> = mutablePrayerSession.asStateFlow()
+
+    /** Held here, as [reminderTap] is, so that a tap and its question outlive the activity. */
+    internal val tapHandler = NotificationTapHandler(ioDispatcher)
+
+    private val mutableReminderTap = MutableStateFlow<ReminderTap>(ReminderTap.None)
+    internal val reminderTap: StateFlow<ReminderTap> = mutableReminderTap.asStateFlow()
 
     /** A UI test replaces it before it shows the app, so that no test meets the system's dialog. */
     var notificationAuthorization: NotificationAuthorization = SystemNotificationAuthorization()
@@ -164,6 +188,62 @@ class AppServices(
         // Not over a session that is already open.
         mutablePrayerSession.compareAndSet(null, session)
         return true
+    }
+
+    /**
+     * Takes a waiting tap on a reminder while [isScreenClear] and reads what it offers, which becomes the
+     * question once the screen is clear. A read that ends under something that opened meanwhile is dropped,
+     * and read again after that closes. Call on the main thread.
+     */
+    internal fun advanceReminderTap(isScreenClear: Boolean) {
+        when (val tap = mutableReminderTap.value) {
+            ReminderTap.None -> if (isScreenClear && tapHandler.state.value.hasPendingTap) readTappedPrayers()
+            is ReminderTap.Offered -> if (isScreenClear) {
+                mutableReminderTap.value = ReminderTap.Asking(tap.prayers)
+            } else {
+                // Before the offer goes, so that the tap never reads as gone.
+                tapHandler.receiveTap()
+                mutableReminderTap.value = ReminderTap.None
+            }
+            else -> Unit
+        }
+    }
+
+    private fun readTappedPrayers() {
+        // Before the take, so that the tap never reads as gone.
+        mutableReminderTap.value = ReminderTap.Reading
+        tapHandler.takeTap(isImportOnScreen = false)
+        // In the app's scope, so that a rotation cancels nothing.
+        scope.launch(ioDispatcher) {
+            val prayers = tapHandler.prayersToOffer(
+                rebuild = { reconcileReminders().join() },
+                openDatabase = { database.takeIf { phase.value is Phase.Open } },
+            )
+            mutableReminderTap.value = if (prayers.isEmpty()) ReminderTap.None else ReminderTap.Offered(prayers)
+        }
+    }
+
+    /** "Pray Now": opens Prayer Time on the prayers that the question offered. */
+    internal fun prayForTappedReminder() {
+        val tap = mutableReminderTap.value as? ReminderTap.Asking ?: return
+        mutableReminderTap.value = ReminderTap.Starting
+        scope.launch(ioDispatcher) {
+            mutableReminderTap.value = try {
+                showPrayerTime(tap.prayers)
+                ReminderTap.None
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ReminderTap.StartFailed(error.localizedMessage.orEmpty())
+            }
+        }
+    }
+
+    /** Closes the question, or the error that followed it. */
+    internal fun closeReminderTap() {
+        mutableReminderTap.update {
+            if (it is ReminderTap.Asking || it is ReminderTap.StartFailed) ReminderTap.None else it
+        }
     }
 
     /**
