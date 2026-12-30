@@ -20,7 +20,7 @@ import java.time.temporal.TemporalAdjusters
  * in the supplied zone, and neither the system zone nor the system clock is read.
  */
 object ReminderTrigger {
-    private val recentWindow = Duration.ofHours(24)
+    internal val recentWindow: Duration = Duration.ofHours(24)
 
     /** The next fire strictly after [now], or null for a one-time reminder that has passed. */
     fun nextFire(

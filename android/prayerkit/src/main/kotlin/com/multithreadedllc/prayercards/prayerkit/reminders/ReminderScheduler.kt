@@ -13,14 +13,16 @@ import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.logging.Logger
 
 /**
- * Rebuilds the pending alarms and the Recently Notified links from the database; safe to run on
- * every launch. Every call blocks, and the caller runs one rebuild at a time.
+ * Posts the reminders that came due, and rebuilds the pending alarms and the Recently Notified links
+ * from the database; safe to run on every launch. Every call blocks, and the caller runs one rebuild
+ * at a time.
  */
 class ReminderScheduler(
     private val database: PrayerDatabase,
@@ -37,11 +39,20 @@ class ReminderScheduler(
             recomputeRecentlyNotified(notifyingPrayers(), now)
             return
         }
-        // The read and the whole plan first, so that a failed read with notifications on leaves
-        // every pending alarm, 1.7.2's included, and the next rebuild starts again.
+        // Every read and the whole plan first, so that a failed read with notifications on posts
+        // nothing and leaves every pending alarm, 1.7.2's included, and the next rebuild starts again.
         val records = notifyingPrayers()
         recomputeRecentlyNotified(records, now)
         val requests = plan(records, now)
+        val due = dueReminders(now)
+        // Before the removal, which forgets the alarms that came due.
+        for ((prayerId, body) in due) {
+            try {
+                center.post(prayerId, body)
+            } catch (error: Exception) {
+                logFailure("Posting prayer $prayerId", error)
+            }
+        }
         removePendingRequests()
         for (request in requests) {
             try {
@@ -84,7 +95,21 @@ class ReminderScheduler(
         if (!preferences.allowNotifications) return emptyList()
         return records
             .mapNotNull { request(it, now) }
-            .sortedWith(compareBy(ReminderRequest::fireAt, ReminderRequest::prayerId))
+            .sortedWith(soonestFirst)
+    }
+
+    /** The prayer and text of each alarm that came due in the last 24 hours and was not posted. */
+    private fun dueReminders(now: Instant): List<Pair<Long, String>> = center.recordedRequests()
+        .filter { it.fireAt <= now && Duration.between(it.fireAt, now) <= ReminderTrigger.recentWindow }
+        .sortedWith(soonestFirst)
+        .mapNotNull { dueReminder(it.prayerId) }
+
+    // A damaged record posts no text, and does not stop every other reminder.
+    private fun dueReminder(prayerId: Long): Pair<Long, String>? = try {
+        notificationBody(prayerId)?.let { prayerId to it }
+    } catch (error: RecordDecodingError) {
+        logFailure("Reading prayer $prayerId", error)
+        null
     }
 
     // One transaction, so that a failure keeps the links as they were.
@@ -226,6 +251,8 @@ class ReminderScheduler(
             "AnsweredAt", "NotifyHour", "NotifyMinute", "NotifyDayOfWeek", "NotifyDayOfMonth",
             "NotifyDate", "IsImported", "CreatedAt", "UpdatedAt",
         )
+
+        private val soonestFirst = compareBy(ReminderRequest::fireAt, ReminderRequest::prayerId)
 
         fun logError(message: String) =
             Logger.getLogger("PrayerKit.Reminders").severe(message)

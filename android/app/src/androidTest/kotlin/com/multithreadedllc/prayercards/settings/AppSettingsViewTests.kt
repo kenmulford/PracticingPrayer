@@ -117,6 +117,9 @@ class AppSettingsViewTests {
 
     private var smallestWidth by mutableStateOf(400)
 
+    /** What was stored for Allow Notifications at each call for a rebuild. */
+    private val notificationRebuilds = mutableListOf<Boolean>()
+
     private fun seed(values: Map<String, Any?>) {
         val editor = stored.edit()
         values.forEach { (key, value) ->
@@ -147,7 +150,9 @@ class AppSettingsViewTests {
                     entries = { current ->
                         navigator = current
                         settingsEntry(current)
-                        appSettingsEntry(preferences, current)
+                        appSettingsEntry(preferences, current) {
+                            notificationRebuilds += preferences.allowNotifications
+                        }
                     },
                 )
             }
@@ -311,6 +316,7 @@ class AppSettingsViewTests {
         timeField().assertTextContains(shown(7, 30))
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertIsDisplayed()
         assertEquals(true, settings()["AllowNotifications"])
+        compose.runOnIdle { assertEquals(listOf(false, true), notificationRebuilds) }
     }
 
     @Test

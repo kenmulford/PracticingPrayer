@@ -54,8 +54,18 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalTime
 
 /** Registers App Settings apart from the other screens, so that a UI test can show it over its own settings. */
-internal fun EntryProviderScope<NavKey>.appSettingsEntry(preferences: AppPreferences, navigator: Navigator) {
-    entry<SettingsRoute.AppSettings> { key -> AppSettingsView(preferences, onNavigateUp = { navigator.goBack(key) }) }
+internal fun EntryProviderScope<NavKey>.appSettingsEntry(
+    preferences: AppPreferences,
+    navigator: Navigator,
+    onNotificationsChanged: () -> Unit,
+) {
+    entry<SettingsRoute.AppSettings> { key ->
+        AppSettingsView(
+            preferences,
+            onNavigateUp = { navigator.goBack(key) },
+            onNotificationsChanged = onNotificationsChanged,
+        )
+    }
 }
 
 /** The counts that minus and plus store. 1.7.2 set no upper limit, so a stored count can exceed it. */
@@ -89,8 +99,14 @@ internal data class AppSettingsActions(
     val onLandscapeMode: (Boolean) -> Unit = {},
 )
 
+/** [onNotificationsChanged] runs after Allow Notifications is stored, on or off. */
 @Composable
-internal fun AppSettingsView(preferences: AppPreferences, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AppSettingsView(
+    preferences: AppPreferences,
+    onNavigateUp: () -> Unit,
+    onNotificationsChanged: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // Not saved, so that a page built again shows what is stored by then.
     var settings by remember(preferences) { mutableStateOf(preferences.appSettings()) }
 
@@ -104,7 +120,10 @@ internal fun AppSettingsView(preferences: AppPreferences, onNavigateUp: () -> Un
         settings = settings,
         actions = AppSettingsActions(
             onNavigateUp = onNavigateUp,
-            onAllowNotifications = { isOn -> store { allowNotifications = isOn } },
+            onAllowNotifications = { isOn ->
+                store { allowNotifications = isOn }
+                onNotificationsChanged()
+            },
             onReminderTime = { time -> store { defaultReminderTime = time } },
             onStepDays = { step -> store { overdueDayThreshold = steppedDays(overdueDayThreshold, step) } },
             onLandscapeMode = { isOn -> store { prayerTimeLandscape = isOn } },

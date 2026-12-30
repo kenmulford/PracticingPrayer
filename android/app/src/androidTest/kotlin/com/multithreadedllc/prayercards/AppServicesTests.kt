@@ -91,11 +91,21 @@ private class FakeReminderCenter : ReminderCenter {
     override fun add(request: ReminderRequest) {
         calls += "add ${request.prayerId}"
     }
+
+    override fun recordedRequests(): List<ReminderRequest> {
+        calls += "recordedRequests"
+        return emptyList()
+    }
+
+    override fun post(prayerId: Long, body: String) {
+        calls += "post $prayerId"
+    }
 }
 
 /** `long-upgraded.db` plans one reminder, for prayer 7. */
-private val FIRST_REBUILD = listOf("removeLegacyRequests", "removeAllPendingRequests", "add 7")
-private val LATER_REBUILD = listOf("removeAllPendingRequests", "add 7")
+private val FIRST_REBUILD =
+    listOf("recordedRequests", "removeLegacyRequests", "removeAllPendingRequests", "add 7")
+private val LATER_REBUILD = listOf("recordedRequests", "removeAllPendingRequests", "add 7")
 
 @RunWith(AndroidJUnit4::class)
 class AppServicesTests {
@@ -470,6 +480,71 @@ class AppServicesTests {
         finished.awaitWithin()
         assertEquals(emptyList<String>(), center.calls)
         assertEquals(emptyMap<String, Any>(), store.values)
+    }
+
+    @Test
+    fun aFiredAlarmWithNoDatabaseAndNoLeftoverOpensNothingAndFinishes() {
+        val finished = CountDownLatch(1)
+
+        services().rebuildRemindersAfterAlarm { finished.countDown() }
+
+        finished.awaitWithin()
+        assertFalse(file.exists())
+        assertEquals(0, opens.get())
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(emptyMap<String, Any>(), store.values)
+    }
+
+    @Test
+    fun aFiredAlarmOpensTheDatabaseAndFinishesAfterTheRebuild() {
+        copyFixtureDatabase()
+        val release = CountDownLatch(1)
+        center.hold = release
+        val finished = CountDownLatch(1)
+
+        services().rebuildRemindersAfterAlarm { finished.countDown() }
+
+        assertARebuildStarts()
+        assertFalse("finished during the rebuild", finished.await(500, TimeUnit.MILLISECONDS))
+        release.countDown()
+        finished.awaitWithin()
+        assertEquals(FIRST_REBUILD + LATER_REBUILD, center.calls)
+    }
+
+    @Test
+    fun aFiredAlarmPutsARestoreLeftoverBackAndRebuilds() {
+        copyFixtureDatabase(to = leftover)
+        val finished = CountDownLatch(1)
+
+        services().rebuildRemindersAfterAlarm { finished.countDown() }
+
+        finished.awaitWithin()
+        assertTrue(file.exists())
+        assertEquals(FIRST_REBUILD + LATER_REBUILD, center.calls)
+    }
+
+    @Test
+    fun aFiredAlarmFinishesAndChangesNoAlarmWhenTheDatabaseDoesNotOpen() {
+        writeUnreadableFile()
+        val finished = CountDownLatch(1)
+
+        services().rebuildRemindersAfterAlarm { finished.countDown() }
+
+        finished.awaitWithin()
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(emptyMap<String, Any>(), store.values)
+    }
+
+    @Test
+    fun aFiredAlarmFinishesWhenTheRebuildFails() {
+        copyFixtureDatabase()
+        center.failure = IllegalStateException("Heal")
+        val finished = CountDownLatch(1)
+
+        services().rebuildRemindersAfterAlarm { finished.countDown() }
+
+        finished.awaitWithin()
+        assertEquals(2, center.calls.count { it == "removeAllPendingRequests" })
     }
 
     @Test

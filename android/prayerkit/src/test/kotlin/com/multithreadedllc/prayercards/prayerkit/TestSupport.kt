@@ -172,6 +172,8 @@ internal class FakeReminderCenter : ReminderCenter {
     val legacy = mutableSetOf<String>()
     val pending = mutableListOf<ReminderRequest>()
     val refusedIds = mutableSetOf<Long>()
+    val posted = mutableListOf<Pair<Long, String>>()
+    val unpostableIds = mutableSetOf<Long>()
     var legacyFailure: Exception? = null
     var duringRemoveLegacy: () -> Unit = {}
 
@@ -191,6 +193,15 @@ internal class FakeReminderCenter : ReminderCenter {
         calls += "add ${request.prayerId}"
         check(request.prayerId !in refusedIds) { "Refused the reminder for Heal" }
         pending += request
+    }
+
+    override fun recordedRequests(): List<ReminderRequest> = pending.toList()
+
+    override fun post(prayerId: Long, body: String) {
+        calls += "post $prayerId"
+        check(prayerId !in unpostableIds) { "Refused the notification for Heal" }
+        posted += prayerId to body
+        pending.removeAll { it.prayerId == prayerId }
     }
 }
 

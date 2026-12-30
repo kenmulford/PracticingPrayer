@@ -1,8 +1,19 @@
 package com.multithreadedllc.prayercards.reminders
 
 import android.content.ComponentName
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
+
+/** Never taken back by a test, because Android stops the app as it revokes the access. */
+fun allowExactAlarms() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val command = "appops set ${instrumentation.targetContext.packageName} SCHEDULE_EXACT_ALARM allow"
+    // Read to the end, so that the command has run before the test goes on.
+    ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+        .use { it.readBytes() }
+}
 
 /** One pending alarm of the app as `dumpsys alarm` prints it, because `AlarmManager` lists none. */
 data class PendingAlarm(val fireAtMillis: Long, val details: String)

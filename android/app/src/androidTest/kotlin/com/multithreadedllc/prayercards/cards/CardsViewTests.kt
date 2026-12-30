@@ -641,4 +641,8 @@ private object CollectionsListNoReminders : ReminderCenter {
     override fun removeAllPendingRequests() = Unit
 
     override fun add(request: ReminderRequest) = Unit
+
+    override fun recordedRequests(): List<ReminderRequest> = emptyList()
+
+    override fun post(prayerId: Long, body: String) = Unit
 }

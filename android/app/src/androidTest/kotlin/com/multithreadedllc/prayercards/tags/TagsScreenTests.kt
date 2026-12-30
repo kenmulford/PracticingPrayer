@@ -134,6 +134,10 @@ private object TagsNoReminders : ReminderCenter {
     override fun removeAllPendingRequests() = Unit
 
     override fun add(request: ReminderRequest) = Unit
+
+    override fun recordedRequests(): List<ReminderRequest> = emptyList()
+
+    override fun post(prayerId: Long, body: String) = Unit
 }
 
 private fun loaded(vararg tags: TagSummary) = TagsUiState(TagRows.Loaded(tags.toList()))

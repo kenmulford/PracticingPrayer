@@ -123,6 +123,19 @@ class AppServices(
         }
     }
 
+    /** As [rebuildRemindersAfterUpdate], for a fired alarm, which creates no database where none is. */
+    fun rebuildRemindersAfterAlarm(finished: () -> Unit): Job = scope.launch(ioDispatcher) {
+        try {
+            // An open would create an empty database, whose rebuild would drop every alarm.
+            if (BackupArchive.hasDatabaseToOpen(File(databasePath))) {
+                openIfNeeded().join()
+                reconcileReminders().join()
+            }
+        } finally {
+            finished()
+        }
+    }
+
     private fun recoverAndOpen(): Phase = try {
         val file = File(databasePath)
         // Before the open, which creates a database where a leftover may belong.

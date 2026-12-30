@@ -144,6 +144,7 @@ class ManifestIdentityTest {
             Manifest.permission.WAKE_LOCK,
             Manifest.permission.VIBRATE,
             "android.permission.USE_FINGERPRINT",
+            "android.permission.USE_EXACT_ALARM",
         )
         assertEquals(emptyList<String>(), kept.filterNot { it in requested })
         assertEquals(emptyList<String>(), dropped.filter { it in requested })

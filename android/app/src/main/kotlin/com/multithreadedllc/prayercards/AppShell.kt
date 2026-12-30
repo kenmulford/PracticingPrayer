@@ -158,7 +158,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
     settingsEntry(navigator)
-    appSettingsEntry(services.preferences, navigator)
+    appSettingsEntry(services.preferences, navigator) { services.reconcileReminders() }
     prayerEditorEntry(navigator) { checkNotNull(services.database) }
     cardDetailEntries(services, navigator)
     helpEntry(navigator, onReplayTour = { services.onboarding.replay() })

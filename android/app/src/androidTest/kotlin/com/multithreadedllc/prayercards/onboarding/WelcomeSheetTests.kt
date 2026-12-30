@@ -101,6 +101,10 @@ private object WelcomeNoReminders : ReminderCenter {
     override fun removeAllPendingRequests() = Unit
 
     override fun add(request: ReminderRequest) = Unit
+
+    override fun recordedRequests(): List<ReminderRequest> = emptyList()
+
+    override fun post(prayerId: Long, body: String) = Unit
 }
 
 /** Welcome in the app's shell, each case over its own database and settings unless it says otherwise. */

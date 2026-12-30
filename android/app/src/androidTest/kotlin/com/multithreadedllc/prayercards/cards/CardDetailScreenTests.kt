@@ -143,6 +143,10 @@ private object NoReminders : ReminderCenter {
     override fun removeAllPendingRequests() = Unit
 
     override fun add(request: ReminderRequest) = Unit
+
+    override fun recordedRequests(): List<ReminderRequest> = emptyList()
+
+    override fun post(prayerId: Long, body: String) = Unit
 }
 
 private fun card(title: String = NAME, isFavorite: Boolean = false, isSystem: Boolean = false, boxId: Long = 0) =

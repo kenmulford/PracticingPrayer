@@ -148,4 +148,20 @@ class LauncherIconTest {
         assertEquals(4, shapeCount(pixels))
         assertInsideTheSafeZone(pixels)
     }
+
+    @Test
+    fun theNotificationIconIsTheThemedHandsInOneColorFillingItsCanvas() {
+        val icon = checkNotNull(context.getDrawable(R.drawable.ic_notification))
+        val side = (24 * context.resources.displayMetrics.density).roundToInt()
+        assertEquals(side to side, icon.intrinsicWidth to icon.intrinsicHeight)
+        val pixels = draw(icon)
+
+        val colors = pixels.filter { Color.alpha(it) == 255 }.toSet()
+        assertEquals("$colors", 1, colors.size)
+        assertEquals(4, shapeCount(pixels))
+        val columns = painted(pixels).map { it % SIDE }
+        val rows = painted(pixels).map { it / SIDE }
+        val span = maxOf(columns.max() - columns.min(), rows.max() - rows.min()) + 1
+        assertTrue("$span of $SIDE pixels", span >= SIDE - SCALE)
+    }
 }
