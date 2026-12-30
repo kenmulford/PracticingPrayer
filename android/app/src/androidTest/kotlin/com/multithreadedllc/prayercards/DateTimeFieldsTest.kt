@@ -2,8 +2,6 @@ package com.multithreadedllc.prayercards
 
 import android.text.format.DateFormat
 import android.view.KeyEvent
-import android.view.MotionEvent
-import android.os.SystemClock
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -109,7 +107,7 @@ class DateTimeFieldsTest {
     fun cancelBackAndATapOutsideKeepTheOldDay() {
         show()
 
-        listOf<() -> Unit>({ compose.onNodeWithText("Cancel").performClick() }, ::pressBack, ::tapAtTheTop)
+        listOf<() -> Unit>({ compose.onNodeWithText("Cancel").performClick() }, ::pressBack, ::tapBesideTheDialog)
             .forEach { leave ->
                 dayField().performClick()
                 dayCell("March 17, 2026").performClick()
@@ -218,7 +216,7 @@ class DateTimeFieldsTest {
     fun cancelBackAndATapOutsideKeepTheOldTime() {
         show()
 
-        listOf<() -> Unit>({ compose.onNodeWithText("Cancel").performClick() }, ::pressBack, ::tapAtTheTop)
+        listOf<() -> Unit>({ compose.onNodeWithText("Cancel").performClick() }, ::pressBack, ::tapBesideTheDialog)
             .forEach { leave ->
                 timeField().performClick()
                 leave()
@@ -374,17 +372,14 @@ class DateTimeFieldsTest {
         instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
     }
 
-    /** Outside any dialog, and below the status bar. */
-    private fun tapAtTheTop() {
+    /**
+     * Once the dialog's window has the focus, without which a tap beside it can be lost. At the side of the
+     * screen, because the clock of a tablet fills most of the height.
+     */
+    private fun tapBesideTheDialog() {
         compose.waitForIdle()
         instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
-        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
-        val down = SystemClock.uptimeMillis()
-        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { action ->
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, screen.width() / 2f, screen.height() / 16f, 0)
-            instrumentation.sendPointerSync(event)
-            event.recycle()
-        }
+        compose.tapOutside(widthFraction = 0.03f)
     }
 
     private companion object {

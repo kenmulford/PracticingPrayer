@@ -1,8 +1,6 @@
 package com.multithreadedllc.prayercards.prayers
 
-import android.os.SystemClock
 import android.view.KeyEvent
-import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
@@ -71,6 +69,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
+import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -374,7 +373,7 @@ class ReminderSectionTests {
 
         save().performClick()
         refusal().assertIsDisplayed()
-        tapAtTheTop()
+        tapBesideTheDialog()
         compose.waitUntilDoesNotExist(hasText(string(R.string.pick_future_reminder_time)), TIMEOUT_MILLIS)
 
         editorField(R.string.title).assertTextContains(named("Refused"))
@@ -526,18 +525,10 @@ class ReminderSectionTests {
         compose.waitForIdle()
     }
 
-    /** Outside any dialog, and below the status bar. */
-    private fun tapAtTheTop() {
+    /** Once the dialog's window has the focus, without which a tap beside it can be lost. */
+    private fun tapBesideTheDialog() {
         compose.waitForIdle()
         instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
-        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
-        val down = SystemClock.uptimeMillis()
-        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { action ->
-            val event = MotionEvent.obtain(
-                down, SystemClock.uptimeMillis(), action, screen.width() / 2f, screen.height() / 16f, 0,
-            )
-            instrumentation.sendPointerSync(event)
-            event.recycle()
-        }
+        compose.tapOutside()
     }
 }

@@ -60,6 +60,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -204,7 +205,9 @@ class TagPrayersScreenTests {
     @Composable
     private fun Themed(content: @Composable () -> Unit) {
         val snackbar = remember { AppSnackbar() }
-        PracticingPrayerTheme { CompositionLocalProvider(LocalAppSnackbar provides snackbar, content = content) }
+        WithoutKeyboard {
+            PracticingPrayerTheme { CompositionLocalProvider(LocalAppSnackbar provides snackbar, content = content) }
+        }
     }
 
     private fun show(initial: TagPrayersUiState, size: DpSize = PHONE, fontScale: Float = 1f) {

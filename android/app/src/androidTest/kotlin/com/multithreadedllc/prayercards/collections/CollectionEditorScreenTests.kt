@@ -396,9 +396,12 @@ class CollectionEditorScreenTests {
         assertEquals(2f, compose.activity.resources.configuration.fontScale)
 
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNode(hasSetTextAction())
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
-        assertTrue("the name wraps", layouts.single().lineCount > 1)
+        val field = compose.onNode(hasSetTextAction())
+        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        // A tablet's field holds all 50 characters on one line, and a field that never wraps runs past its own width.
+        val layout = layouts.single()
+        val width = field.fetchSemanticsNode().size.width
+        assertTrue("the name wraps or fits", layout.lineCount > 1 || layout.getLineRight(0) <= width)
         compose.assertOnScreen(compose.onNodeWithContentDescription("Close"))
         compose.assertOnScreen(compose.onNodeWithText(SAVE))
 

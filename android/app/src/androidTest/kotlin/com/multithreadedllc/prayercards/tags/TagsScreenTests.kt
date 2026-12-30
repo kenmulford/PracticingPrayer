@@ -232,15 +232,22 @@ class TagsScreenTests {
 
     private fun rowBounds(name: String) = rowNode(name).fetchSemanticsNode().boundsInRoot
 
-    private fun assertWrapsInFull(text: String) {
+    private fun assertWrapsInFull(text: String) =
+        assertTrue("$text is on one line", assertShownInFull(text).lineCount > 1)
+
+    /** Nothing of [text] is cut off, on however many lines the window gives it. */
+    private fun assertShownInFull(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertTrue("$text is on one line", layout.lineCount > 1)
         assertFalse(text, layout.didOverflowHeight)
-        (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
+        (0 until layout.lineCount).forEach {
+            assertFalse(text, layout.isLineEllipsized(it))
+            assertTrue(text, layout.getLineRight(it) <= layout.size.width + 1f)
+        }
         assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        return layout
     }
 
     /** A window over the list takes keys and touches only once it has the focus. */
@@ -634,7 +641,8 @@ class TagsScreenTests {
         await(name)
         assertEquals(2f, compose.activity.resources.configuration.fontScale)
 
-        assertWrapsInFull(name)
+        // A tablet's row holds the name on one line.
+        assertShownInFull(name)
         compose.assertOnScreen(newTagButton())
         longPress(name)
         compose.assertOnScreen(menuItem(R.string.edit_tag))

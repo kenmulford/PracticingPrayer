@@ -817,7 +817,8 @@ class CardDetailScreenTests {
 
         val row = rowNode(PEACE.record.title).fetchSemanticsNode()
         val width = with(row.layoutInfo.density) { row.boundsInRoot.width.toDp() }
-        assertTrue("$width", width <= 600.dp && width > 560.dp)
+        // A forced size wider than the window scales the density, so the 600 dp cap rounds to whole pixels.
+        assertTrue("$width", width < 601.dp && width > 560.dp)
         val page = compose.onNodeWithTag("card-page").fetchSemanticsNode().boundsInRoot
         assertEquals(page.center.x, row.boundsInRoot.center.x, 2f)
     }

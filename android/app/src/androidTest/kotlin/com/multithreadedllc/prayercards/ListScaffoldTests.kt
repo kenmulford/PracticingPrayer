@@ -78,7 +78,7 @@ class ListScaffoldTests {
         val header = bounds(compose.onNodeWithText(HEADER))
         val spinner = bounds(indicator)
         assertEquals(screen.center.x, spinner.center.x, 1f)
-        assertEquals((header.bottom + screen.bottom) / 2, spinner.center.y, 8f)
+        assertEquals((header.bottom + HEADER_PADDING + screen.bottom) / 2, spinner.center.y, 1f)
         compose.onNodeWithText(row(1)).assertDoesNotExist()
     }
 
@@ -248,7 +248,7 @@ class ListScaffoldTests {
                             state = state,
                             modifier = Modifier.fillMaxSize().testTag(SCREEN),
                             topBar = { TopAppBar(title = { Text(TITLE) }) },
-                            header = { Text(HEADER, Modifier.padding(16.dp)) },
+                            header = { Text(HEADER, Modifier.padding(HEADER_PADDING.dp)) },
                             floatingActionButton = {
                                 FloatingActionButton(onClick = {}) {
                                     Icon(painterResource(R.drawable.ic_add), contentDescription = ADD)
@@ -283,6 +283,7 @@ class ListScaffoldTests {
         const val SCREEN = "screen"
         const val TITLE = "Scaffold title test"
         const val HEADER = "Scaffold header test"
+        const val HEADER_PADDING = 16
         const val ADD = "Scaffold add test"
         const val EMPTY_TITLE = "No Scaffold Test Prayers"
         const val EMPTY_DESCRIPTION = "Scaffold test description."

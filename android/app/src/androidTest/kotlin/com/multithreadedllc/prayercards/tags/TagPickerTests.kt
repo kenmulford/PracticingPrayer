@@ -46,6 +46,7 @@ import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
@@ -128,17 +129,19 @@ class TagPickerTests {
         if (checkAccessibility) compose.enableAccessibilityChecks()
         val snackbar = AppSnackbar()
         compose.setContent {
-            PracticingPrayerTheme {
-                CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-                    // The host of the screen under the picker, which outlives it.
-                    Surface { AppSnackbarHost() }
-                    TagPicker(
-                        isOpen = isOpen,
-                        selection = selection,
-                        onSelectionChange = { selection = it },
-                        onClose = { isOpen = false },
-                        database = database,
-                    )
+            WithoutKeyboard {
+                PracticingPrayerTheme {
+                    CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                        // The host of the screen under the picker, which outlives it.
+                        Surface { AppSnackbarHost() }
+                        TagPicker(
+                            isOpen = isOpen,
+                            selection = selection,
+                            onSelectionChange = { selection = it },
+                            onClose = { isOpen = false },
+                            database = database,
+                        )
+                    }
                 }
             }
         }
@@ -382,15 +385,17 @@ class TagPickerTests {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             var saved by rememberSaveable { mutableStateOf(longArrayOf()) }
-            PracticingPrayerTheme {
-                CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-                    TagPicker(
-                        isOpen = true,
-                        selection = saved.toSet(),
-                        onSelectionChange = { saved = it.toLongArray() },
-                        onClose = {},
-                        database = database,
-                    )
+            WithoutKeyboard {
+                PracticingPrayerTheme {
+                    CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                        TagPicker(
+                            isOpen = true,
+                            selection = saved.toSet(),
+                            onSelectionChange = { saved = it.toLongArray() },
+                            onClose = {},
+                            database = database,
+                        )
+                    }
                 }
             }
         }

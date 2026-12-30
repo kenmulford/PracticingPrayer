@@ -193,7 +193,9 @@ class AppSnackbarTests {
     private companion object {
         const val FIRST = "Archived 2 snackbar test cards"
         const val SECOND = "Moved 2 snackbar test cards to Family"
-        const val LONG = "Moved 2 snackbar test cards to a collection with a name long enough to take several lines"
+        // Three lines or more even at a snackbar's full width on a tablet.
+        const val LONG = "Moved 2 snackbar test cards to a collection with a name long enough to take several lines, " +
+            "which also names the people it is for and the week that they asked for prayer"
         const val ADD = "Snackbar add test"
         const val SAVE = "Save snackbar test"
         const val BAR = "bar"

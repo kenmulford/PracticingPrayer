@@ -11,9 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,6 +35,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlin.math.abs
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -46,10 +49,20 @@ internal fun ComposeContentTestRule.pressSystemBack() {
 }
 
 /**
+ * Shows [content] with no on-screen keyboard, for a test that types into a search field. The field holds
+ * its text by value, and a keyboard still attaching sends its older copy back over text that a test set
+ * meanwhile. A person types through the keyboard, so never meets this.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun WithoutKeyboard(content: @Composable () -> Unit) =
+    InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)
+
+/**
  * Taps low on the screen, clear of a dialog in the middle and of a menu at the top. A bottom sheet
  * takes a smaller [heightFraction], to be hit above it.
  */
-internal fun ComposeContentTestRule.tapOutside(heightFraction: Float = 0.9f) {
+internal fun ComposeContentTestRule.tapOutside(heightFraction: Float = 0.9f, widthFraction: Float = 0.5f) {
     waitForIdle()
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val screen = instrumentation.targetContext.resources.displayMetrics
@@ -59,7 +72,7 @@ internal fun ComposeContentTestRule.tapOutside(heightFraction: Float = 0.9f) {
             downAt,
             SystemClock.uptimeMillis(),
             action,
-            screen.widthPixels * 0.5f,
+            screen.widthPixels * widthFraction,
             screen.heightPixels * heightFraction,
             0,
         )

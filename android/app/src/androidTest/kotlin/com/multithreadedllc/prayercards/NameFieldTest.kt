@@ -53,7 +53,8 @@ class NameFieldTest {
 
     @Test
     fun aLongNameWrapsOntoMoreLines() {
-        show("A name field test name that is far too long to fit on one line of a phone")
+        // Said over again, so that it is too long for one line of a tablet too.
+        show("A name field test name that is far too long to fit on one line. ".repeat(4).trim())
 
         val layouts = mutableListOf<TextLayoutResult>()
         field(FIRST).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
