@@ -11,8 +11,7 @@ import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
-import com.multithreadedllc.prayercards.sharing.ShareLauncher
-import java.io.File
+import com.multithreadedllc.prayercards.sharing.textShareLauncher
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -121,15 +120,7 @@ class TagPrayersViewModelTests {
     /** The cards whose prayers may not be shared. */
     private val protectedCards = mutableSetOf<Long>()
 
-    // Only text shares are made here, so nothing is written.
-    private val shareLauncher = ShareLauncher(
-        readPrayers = { store.items },
-        readCard = { null },
-        readCardPrayers = { emptyList() },
-        isShareable = { it !in protectedCards },
-        directory = File("unwritten"),
-        dispatcher = io,
-    )
+    private val shareLauncher = textShareLauncher({ store.items }, protectedCards, io)
 
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = TagPrayersViewModel(
         tagId = TAG_ID,

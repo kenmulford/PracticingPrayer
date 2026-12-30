@@ -9,6 +9,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
@@ -16,6 +17,7 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -39,6 +41,20 @@ private const val SYSTEM_CARD = 4L
 private val LONG_DETAILS = Random(42).let { random ->
     String(CharArray(4000) { "abcdefghijklmnopqrstuvwxyz0123456789"[random.nextInt(36)] })
 }
+
+/** A launcher over a list's [items] for text shares only, so nothing is written. */
+internal fun textShareLauncher(
+    items: () -> List<PrayerListItem>,
+    protectedCards: Set<Long>,
+    dispatcher: CoroutineDispatcher,
+) = ShareLauncher(
+    readPrayers = items,
+    readCard = { null },
+    readCardPrayers = { emptyList() },
+    isShareable = { it !in protectedCards },
+    directory = File("unwritten"),
+    dispatcher = dispatcher,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShareLauncherTests {
