@@ -2,6 +2,29 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Protected cards and backup
+
+- #692 Add the confidential session: unlock with the system prompt and lock when the app leaves the foreground
+- #693 Move the 1.7.2 PIN record once to storage the app owns
+- #694 Add Set PIN and Enter PIN with the lockout
+- #695 Mask protected cards and collections in Collections and add Show or Hide Confidential
+- #696 Make Home, Prayers, Tags and the prayer page follow the confidential session
+- #697 Add Protection to the card editor and read the stored card, never the mask
+- #698 Ask the owner before a move, archive or unarchive lowers a card's protection
+- #699 Add Protect All Cards to the collection editor and hide protected names in Settings
+- #700 Make the card picker unlock protected cards in Quick Add and the prayer editor
+- #701 Close only the screens that show protected content when the app locks
+- #702 Blank screenshots and the recent apps picture while any protected card exists
+- #703 Ask the owner before Prayer Time includes protected prayers
+- #704 Show "Time to pray" for a protected prayer's reminder
+- #705 Add Backup & Restore with Back Up Now
+- #706 Add the passphrase dialog and protect a backup with it
+- #707 Recover a leftover restore file at launch before anything opens the database
+- #708 Replace the database safely in a restore and show the result
+- #709 Restore from a backup file, with its passphrase or without protected cards
+- #775 Cap an Android PIN lockout at its own length after a restart
+- #776 Refuse crafted Android backups and keep deleted text out of unencrypted backups
+
 ## 2.0.0 Android Prayer Time, reminders and onboarding
 
 - #676 Pray through a card's prayers in Prayer Time, from Pray to the end screen
