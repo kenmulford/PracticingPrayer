@@ -50,13 +50,14 @@ enum class PrayerRowForm {
 /**
  * What a prayer's row shows: in a list the title, the card name under it and the marks, and on its card
  * the title, the answered date and the check mark. A screen reader reads it as one item, with each mark
- * in words.
+ * in words. In a list, [secondLine] takes the card name's place.
  */
 @Composable
 fun PrayerListRow(
     item: PrayerListItem,
     modifier: Modifier = Modifier,
     form: PrayerRowForm = PrayerRowForm.InList,
+    secondLine: String? = null,
 ) {
     val record = item.record
     val large = isLargeText()
@@ -72,7 +73,8 @@ fun PrayerListRow(
         return
     }
     val importedWords = if (isImported) stringResource(R.string.imported) else null
-    val description = listOfNotNull(record.title, item.cardTitle, answeredWords, importedWords).joinToString(", ")
+    val underTitle = secondLine ?: item.cardTitle
+    val description = listOfNotNull(record.title, underTitle, answeredWords, importedWords).joinToString(", ")
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
     // The row's description says all of this, so that no part is read a second time.
@@ -99,7 +101,7 @@ fun PrayerListRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    item.cardTitle,
+                    underTitle,
                     modifier = Modifier.weight(1f, fill = false).then(unread),
                     color = secondaryColor,
                     style = secondaryStyle,

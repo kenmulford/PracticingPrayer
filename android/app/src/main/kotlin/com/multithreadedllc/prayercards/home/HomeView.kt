@@ -170,18 +170,21 @@ internal fun HomeContent(
     }
 }
 
+/** The words of a "Last prayed" line, which It's Been a While also puts under each prayer. */
+@Composable
+internal fun lastPrayedWords(lastPrayed: LastPrayed): String = when (lastPrayed) {
+    LastPrayed.Never -> stringResource(R.string.not_prayed_yet)
+    LastPrayed.Today -> stringResource(R.string.last_prayed_today)
+    LastPrayed.Yesterday -> stringResource(R.string.last_prayed_yesterday)
+    is LastPrayed.ThisYear -> stringResource(R.string.last_prayed_date, formattedDay(lastPrayed.day, "MMMMd"))
+    is LastPrayed.AnotherYear ->
+        stringResource(R.string.last_prayed_date, formattedDay(lastPrayed.day, "yMMMMd"))
+}
+
 @Composable
 private fun LastPrayedLine(lastPrayed: LastPrayed) {
     Text(
-        text = when (lastPrayed) {
-            LastPrayed.Never -> stringResource(R.string.not_prayed_yet)
-            LastPrayed.Today -> stringResource(R.string.last_prayed_today)
-            LastPrayed.Yesterday -> stringResource(R.string.last_prayed_yesterday)
-            is LastPrayed.ThisYear ->
-                stringResource(R.string.last_prayed_date, formattedDay(lastPrayed.day, "MMMMd"))
-            is LastPrayed.AnotherYear ->
-                stringResource(R.string.last_prayed_date, formattedDay(lastPrayed.day, "yMMMMd"))
-        },
+        text = lastPrayedWords(lastPrayed),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,

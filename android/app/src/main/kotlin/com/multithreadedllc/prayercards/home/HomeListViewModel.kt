@@ -1,0 +1,240 @@
+package com.multithreadedllc.prayercards.home
+
+import androidx.annotation.StringRes
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.CollectionProtection
+import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
+import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.prayers.OverduePrayer
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.items
+import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import java.time.LocalDateTime
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val DELETING = "deleting"
+
+/** Which of the four lists that Home opens. */
+enum class HomeListScope { Overdue, Unanswered, ActiveCards, AnsweredOnThisDay }
+
+/** What heads a collection's cards. Loose Cards has no collection record, so it is a case of its own. */
+sealed interface HomeListCollection {
+    val id: Long
+
+    data class Listed(override val id: Long, val name: String) : HomeListCollection
+
+    data object LooseCards : HomeListCollection {
+        override val id = LOOSE_CARDS_ID
+    }
+}
+
+/** The prayers under one heading. */
+data class HomeListSection(
+    /** The card's id, and 0 where the list has no headings. */
+    val id: Long,
+    /** The card's name, and null where the list has no headings. */
+    val title: String?,
+    val items: List<PrayerListItem>,
+    /** Set on a collection's first card only. */
+    val collection: HomeListCollection? = null,
+)
+
+/** What It's Been a While says beside its prayers, as of the read that found them. */
+data class OverdueDetails(
+    val days: Int,
+    val readAt: LocalDateTime,
+    val lastPrayed: Map<Long, LocalDateTime>,
+)
+
+/** What the last read of the list gave. */
+sealed interface HomeListRows {
+    /** No read has returned yet. */
+    data object Loading : HomeListRows
+
+    data object Failed : HomeListRows
+
+    data class Loaded(
+        val sections: List<HomeListSection>,
+        /** Null outside It's Been a While. */
+        val overdue: OverdueDetails? = null,
+    ) : HomeListRows {
+        val isEmpty: Boolean get() = sections.all { it.items.isEmpty() }
+    }
+}
+
+data class HomeListUiState(
+    val rows: HomeListRows = HomeListRows.Loading,
+    /** The prayer that awaits an answer to the delete question. */
+    val deletingId: Long? = null,
+    /** The result of a change, until the screen has shown it. */
+    @param:StringRes val result: Int? = null,
+    val failure: ChangeFailure? = null,
+) {
+    val deleting: PrayerListItem?
+        get() = (rows as? HomeListRows.Loaded)?.sections
+            ?.firstNotNullOfOrNull { section -> section.items.firstOrNull { it.record.id == deletingId } }
+}
+
+/** One of the lists that Home opens. The calls into the stores block, so each runs on [dispatcher]. */
+class HomeListViewModel(
+    private val scope: HomeListScope,
+    private val savedState: SavedStateHandle,
+    private val readPrayers: (
+        segment: PrayerSegment,
+        isSessionUnlocked: Boolean,
+        includesArchived: Boolean,
+    ) -> List<PrayerListItem>,
+    private val readOverdue: (now: LocalDateTime, days: Int, isSessionUnlocked: Boolean) -> List<OverduePrayer>,
+    private val readAnsweredOnThisDay: (now: LocalDateTime, isSessionUnlocked: Boolean) -> List<PrayerRequestRecord>,
+    private val readCardList: (isSessionUnlocked: Boolean) -> CardList,
+    private val markAnswered: (id: Long, now: LocalDateTime) -> Unit,
+    private val markActive: (id: Long, now: LocalDateTime) -> Unit,
+    private val delete: (id: Long) -> Unit,
+    private val overdueDayThreshold: () -> Int,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> LocalDateTime = LocalDateTime::now,
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(HomeListUiState(deletingId = savedState[DELETING]))
+    val state: StateFlow<HomeListUiState> = mutableState.asStateFlow()
+
+    private val reloads = MutableStateFlow(0)
+
+    init {
+        viewModelScope.launch { reloads.collectLatest { read() } }
+    }
+
+    /** Reads the list again, keeping the shown rows until the new ones arrive. */
+    fun reload() {
+        reloads.update { it + 1 }
+    }
+
+    fun setAnswered(id: Long, answered: Boolean) {
+        val time = now()
+        if (answered) {
+            change(R.string.prayer_marked_answered) { markAnswered(id, time) }
+        } else {
+            change(R.string.prayer_marked_active) { markActive(id, time) }
+        }
+    }
+
+    fun requestDelete(id: Long) = setDeleting(id)
+
+    fun dismissDelete() = setDeleting(null)
+
+    fun confirmDelete() {
+        val id = state.value.deletingId ?: return
+        dismissDelete()
+        change(R.string.prayer_deleted) { delete(id) }
+    }
+
+    fun resultShown() {
+        mutableState.update { it.copy(result = null) }
+    }
+
+    fun failureShown() {
+        mutableState.update { it.copy(failure = null) }
+    }
+
+    private fun setDeleting(id: Long?) {
+        savedState[DELETING] = id
+        mutableState.update { it.copy(deletingId = id) }
+    }
+
+    private suspend fun read() {
+        try {
+            val rows = withContext(dispatcher) { load() }
+            mutableState.update { it.copy(rows = rows) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            mutableState.update { it.copy(rows = HomeListRows.Failed) }
+            return
+        }
+        // The question goes with a prayer that the list no longer holds.
+        if (state.value.deletingId != null && state.value.deleting == null) dismissDelete()
+    }
+
+    // Nothing unlocks a session yet, so every read is a locked one, and no list shows Archived Cards.
+    private fun load(): HomeListRows.Loaded {
+        val time = now()
+        val segment =
+            if (scope == HomeListScope.AnsweredOnThisDay) PrayerSegment.Answered else PrayerSegment.Active
+        val listed = readPrayers(segment, false, false)
+        return when (scope) {
+            HomeListScope.Overdue -> overdue(listed, time)
+            HomeListScope.Unanswered -> flat(listed)
+            HomeListScope.ActiveCards -> HomeListRows.Loaded(cardSections(listed))
+            HomeListScope.AnsweredOnThisDay ->
+                flat(listed.items(withIds = readAnsweredOnThisDay(time, false).map { it.id }))
+        }
+    }
+
+    private fun flat(items: List<PrayerListItem>) =
+        HomeListRows.Loaded(listOf(HomeListSection(id = 0, title = null, items = items)))
+
+    private fun overdue(listed: List<PrayerListItem>, time: LocalDateTime): HomeListRows.Loaded {
+        val days = maxOf(1, overdueDayThreshold())
+        val overdue = readOverdue(time, days, false)
+        return HomeListRows.Loaded(
+            sections = collectionSections(listed.items(withIds = overdue.map { it.record.id })),
+            overdue = OverdueDetails(
+                days = days,
+                readAt = time,
+                lastPrayed = overdue.associate { it.record.id to it.lastPrayed },
+            ),
+        )
+    }
+
+    /** One section for each card, in the order the cards first appear. */
+    private fun cardSections(items: List<PrayerListItem>): List<HomeListSection> =
+        items.groupBy { it.record.prayerCardId }
+            .map { (cardId, prayers) -> HomeListSection(cardId, prayers.first().cardTitle, prayers) }
+
+    /** The card sections gathered by collection, in the order the collections first appear. */
+    private fun collectionSections(items: List<PrayerListItem>): List<HomeListSection> {
+        val list = readCardList(false)
+        val names = CollectionProtection.listed(list.sections.mapNotNull { it.box }, isSessionUnlocked = false)
+            .associate { it.id to it.name }
+        val boxIds = list.sections
+            .flatMap { section -> section.cards.map { it.card.id to section.boxId } }
+            .toMap()
+        return cardSections(items)
+            .groupBy { boxIds[it.id] ?: LOOSE_CARDS_ID }
+            .flatMap { (boxId, cards) ->
+                val collection = if (boxId == LOOSE_CARDS_ID) {
+                    HomeListCollection.LooseCards
+                } else {
+                    names[boxId]?.let { HomeListCollection.Listed(boxId, it) }
+                }
+                listOf(cards.first().copy(collection = collection)) + cards.drop(1)
+            }
+    }
+
+    private fun change(@StringRes result: Int, write: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                withContext(dispatcher) { write() }
+                mutableState.update { it.copy(result = result) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
+            }
+            reload()
+        }
+    }
+}

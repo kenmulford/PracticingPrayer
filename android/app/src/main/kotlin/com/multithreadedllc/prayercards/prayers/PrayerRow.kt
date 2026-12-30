@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
  *
  * [onSetAnswered] takes the state to set. [onDelete] asks first, with [DeletePrayerDialog]. With no
  * [onEdit] the menu and the screen reader's actions leave "Edit" out. [form] says where the row sits.
+ * [secondLine] takes the card name's place under the title of a row in a list.
  */
 @Composable
 fun PrayerRow(
@@ -64,6 +65,7 @@ fun PrayerRow(
     modifier: Modifier = Modifier,
     onEdit: (() -> Unit)? = null,
     form: PrayerRowForm = PrayerRowForm.InList,
+    secondLine: String? = null,
 ) {
     val isAnswered = item.record.isAnswered
     val markLabel = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)
@@ -104,6 +106,7 @@ fun PrayerRow(
             PrayerListRow(
                 item,
                 form = form,
+                secondLine = secondLine,
                 modifier = Modifier
                     .background(background)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
