@@ -84,6 +84,7 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 
     // What `android preview render` draws the previews with.
     debugImplementation(libs.androidx.compose.ui.tooling)
