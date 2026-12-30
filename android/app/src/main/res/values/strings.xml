@@ -412,6 +412,7 @@
     <string name="tap_received_link">Tap the link you received to open it.</string>
     <string name="teal">Teal</string>
     <string name="wrong_passphrase">That passphrase isn\'t right. Nothing was replaced. Try again.</string>
+    <string name="text_too_long_to_save">That prayer is too long to save from the share sheet. Try a shorter selection.</string>
     <string name="hidden_card_note">The card is hidden from every list until you choose Show Confidential.</string>
     <string name="locked_card_note">The card shows as “Protected” until you unlock with your fingerprint, face or screen lock.</string>
     <string name="get_back_message">The data from %1$s will replace all your current data. Nothing is merged. Your current data is kept, so you can get it back too.</string>
@@ -422,6 +423,7 @@
     <string name="invalid_shared_card_link">The shared prayer card link appears to be invalid or incomplete.</string>
     <string name="invalid_shared_prayer_link">The shared prayer link appears to be invalid or incomplete.</string>
     <string name="no_active_prayers_to_pray">There are no active prayers to pray for.</string>
+    <string name="no_text_to_save">There\'s no text to save. Try again with a longer selection.</string>
     <string name="wont_be_added">These won\'t be added.</string>
     <plurals name="also_deletes_prayers">
         <item quantity="one">This also deletes its %1$d prayer.</item>

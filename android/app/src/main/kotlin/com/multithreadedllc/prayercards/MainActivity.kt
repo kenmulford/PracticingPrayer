@@ -63,6 +63,17 @@ class MainActivity : FragmentActivity() {
     private fun receive(intent: Intent) {
         if (intent.isReminderTap) services.tapHandler.receiveTap()
         receiveShare(intent)
+        receiveText(intent)
+    }
+
+    private fun receiveText(intent: Intent) {
+        val extra = when {
+            intent.action == Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
+            intent.action == Intent.ACTION_SEND && intent.type == "text/plain" -> Intent.EXTRA_TEXT
+            else -> return
+        }
+        // Not `getStringExtra`, which returns nothing for styled text.
+        services.receiveSharedText(intent.getCharSequenceExtra(extra))
     }
 
     private fun receiveShare(intent: Intent) {

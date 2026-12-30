@@ -46,6 +46,7 @@ import com.multithreadedllc.prayercards.sharing.ClipboardHandoffCoordinator
 import com.multithreadedllc.prayercards.sharing.EmptyPasteboard
 import com.multithreadedllc.prayercards.sharing.InboundShareHandler
 import com.multithreadedllc.prayercards.sharing.PasteboardReading
+import com.multithreadedllc.prayercards.sharing.SharedTextImport
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -100,7 +101,7 @@ class AppServices(
     /** The text of the open Confirm Import screen, which outlives the screen's activity and the process. */
     val importDrafts = ConfirmImportDrafts(draftFolder, scope, ioDispatcher)
 
-    /** The share links and files that wait to be shown, of which the process has one queue. */
+    /** The share links, files and texts that wait to be shown, of which the process has one queue. */
     val inboundShare = InboundShareHandler(scope, ioDispatcher, readSharedFile)
 
     /** Held here, so that its check runs once in the process and its dialogs outlive the activity. */
@@ -434,6 +435,13 @@ class AppServices(
 
     private fun markDeepLinkSession() {
         if (inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
+    }
+
+    /** Text that another app selected or shared, null when it sent none. */
+    internal fun receiveSharedText(text: CharSequence?) {
+        inboundShare.handleText {
+            SharedTextImport.content(text, LocalDateTime.now(), importDrafts.dateFormatter())
+        }
     }
 
     internal fun presentImport(itemId: UUID, draftId: String?) {

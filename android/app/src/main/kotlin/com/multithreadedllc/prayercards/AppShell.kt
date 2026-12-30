@@ -390,8 +390,8 @@ private fun PrayerTime(
 }
 
 /**
- * Shows the share links and files that wait, one at a time: Confirm Import for what could be read and an
- * error for the rest. The next one shows once nothing covers the screen.
+ * Shows the share links, files and texts that wait, one at a time: Confirm Import for what could be read
+ * and an error for the rest. The next one shows once nothing covers the screen.
  */
 @Composable
 private fun ImportQueue(
@@ -456,6 +456,8 @@ private val InboundShareHandler.Failure.message: Int
         InboundShareHandler.Failure.InvalidCardLink -> R.string.invalid_shared_card_link
         InboundShareHandler.Failure.InvalidFile -> R.string.invalid_shared_card_file
         InboundShareHandler.Failure.NewerVersion -> R.string.shared_from_newer_version
+        InboundShareHandler.Failure.EmptyText -> R.string.no_text_to_save
+        InboundShareHandler.Failure.PayloadTooLarge -> R.string.text_too_long_to_save
     }
 
 /** Asks about the prayers of a tapped reminder, once nothing covers the screen. */
@@ -840,4 +842,16 @@ private fun RestoringPreview() = LaunchPreview { RestoringState() }
 @Composable
 private fun ImportErrorDialogPreview() = LaunchPreview {
     ImportErrorDialog(InboundShareHandler.Failure.NewerVersion, onDismiss = {})
+}
+
+@FormFactorPreviews
+@Composable
+private fun NoTextErrorDialogPreview() = LaunchPreview {
+    ImportErrorDialog(InboundShareHandler.Failure.EmptyText, onDismiss = {})
+}
+
+@FormFactorPreviews
+@Composable
+private fun TextTooLongErrorDialogPreview() = LaunchPreview {
+    ImportErrorDialog(InboundShareHandler.Failure.PayloadTooLarge, onDismiss = {})
 }

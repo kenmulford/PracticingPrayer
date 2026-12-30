@@ -220,6 +220,46 @@ class InboundShareHandlerTests {
     }
 
     @Test
+    fun aTextQueuesWithItsCardTitleAndMarksNoDeepLinkSession() {
+        val release = CountDownLatch(1)
+        val handler = handler()
+        val content = InboundShareHandler.Content.Payload(SharePayload.Card("Imported May 3", emptyList()))
+
+        val job = handler.handleText {
+            release.await(10, TimeUnit.SECONDS)
+            content
+        }
+
+        assertEquals(1, handler.pendingReads.value)
+        assertFalse(handler.isIdle)
+        release.countDown()
+        runBlocking { job.join() }
+        assertEquals(0, handler.pendingReads.value)
+        assertEquals(content, head(handler))
+        assertEquals("Imported May 3", handler.queue.value.single().cardTitle)
+        assertFalse(handler.isDeepLinkSession.value)
+    }
+
+    @Test
+    fun theSameTextOrErrorTwiceQueuesOneItem() {
+        val handler = handler()
+        val content = InboundShareHandler.Content.Payload(SharePayload.Card("Imported May 3", emptyList()))
+
+        runBlocking {
+            handler.handleText { content }.join()
+            handler.handleText { content }.join()
+        }
+        assertEquals(1, handler.queue.value.size)
+
+        handler.enqueue(InboundShareHandler.Failure.EmptyText)
+        handler.enqueue(InboundShareHandler.Failure.EmptyText)
+
+        assertEquals(2, handler.queue.value.size)
+        handler.dismissHead()
+        assertEquals(failed(InboundShareHandler.Failure.EmptyText), head(handler))
+    }
+
+    @Test
     fun everyLinkAndFileThatAnAppSharesQueuesAPayload() {
         val names = shareDirectory.list().orEmpty()
             .filter { (it.endsWith(".url") && it != "v3.url") || it.endsWith(".prayercard") }

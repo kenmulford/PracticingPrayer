@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 private const val PRAYER_CARD_TYPE = "application/x-prayercard"
 
 /**
- * Receives the share links and `.prayercard` files that the system hands the app and queues each as a
+ * Receives the share links, `.prayercard` files and text that the system hands the app and queues each as a
  * payload to confirm or a failure to report. [readFile] blocks and throws for a file it cannot read.
  */
 class InboundShareHandler(
@@ -28,7 +28,7 @@ class InboundShareHandler(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val readFile: (link: String) -> ByteArray,
 ) {
-    enum class Failure { InvalidRequestLink, InvalidCardLink, InvalidFile, NewerVersion }
+    enum class Failure { InvalidRequestLink, InvalidCardLink, InvalidFile, NewerVersion, EmptyText, PayloadTooLarge }
 
     sealed interface Content {
         data class Payload(val payload: SharePayload) : Content
@@ -46,6 +46,9 @@ class InboundShareHandler(
     // One at a time and in order, so that a link never passes a file that is still being read.
     private val serial = ioDispatcher.limitedParallelism(1)
 
+    // Apart from the reads, because parsing a large text is work for the processor. In order too.
+    private val parsing = Dispatchers.Default.limitedParallelism(1)
+
     private val mutableQueue = MutableStateFlow<List<Item>>(emptyList())
     val queue: StateFlow<List<Item>> = mutableQueue.asStateFlow()
 
@@ -56,7 +59,7 @@ class InboundShareHandler(
 
     private val mutablePendingReads = MutableStateFlow(0)
 
-    /** The links and files that have arrived and are not yet in the queue or ignored. */
+    /** The links, files and texts that have arrived and are not yet in the queue or ignored. */
     val pendingReads: StateFlow<Int> = mutablePendingReads.asStateFlow()
 
     /** Whether nothing waits and nothing is being read. */
@@ -70,19 +73,37 @@ class InboundShareHandler(
     fun handle(link: String, mimeType: String? = null, fileName: () -> String? = { null }): Job {
         // Marked as it arrives, readable or not.
         if (InboundShareRoute(link) is InboundShareRoute.Link) mutableIsDeepLinkSession.value = true
-        mutablePendingReads.update { it + 1 }
-        return scope.launch(serial) {
-            try {
-                read(link, mimeType, fileName)
-            } finally {
-                mutablePendingReads.update { it - 1 }
-            }
+        return pending(serial) { read(link, mimeType, fileName) }
+    }
+
+    /**
+     * Takes text that another app selected or shared. [parse] runs later, off the main thread and in the
+     * order of the calls. It never marks a deep link session.
+     */
+    fun handleText(parse: () -> Content): Job = pending(parsing) {
+        when (val content = parse()) {
+            is Content.Payload -> enqueue(content.payload, (content.payload as? SharePayload.Card)?.title)
+            is Content.Failed -> enqueue(content.failure)
         }
     }
 
     fun enqueue(payload: SharePayload, cardTitle: String? = null) = add(Content.Payload(payload), cardTitle)
 
+    fun enqueue(failure: Failure) = add(Content.Failed(failure))
+
     fun dismissHead() = mutableQueue.update { it.drop(1) }
+
+    // Counted from the call, so that nothing else takes the screen before the item is in the queue.
+    private fun pending(dispatcher: CoroutineDispatcher, work: () -> Unit): Job {
+        mutablePendingReads.update { it + 1 }
+        return scope.launch(dispatcher) {
+            try {
+                work()
+            } finally {
+                mutablePendingReads.update { it - 1 }
+            }
+        }
+    }
 
     private fun read(link: String, mimeType: String?, fileName: () -> String?) {
         when (val route = route(link, mimeType, fileName)) {

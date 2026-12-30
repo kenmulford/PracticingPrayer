@@ -13,7 +13,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.util.Consumer
@@ -37,7 +39,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val TIMEOUT_MILLIS = 15_000L
+
 /** The names Android ties home screen icons, links and permissions to, as 1.7.2 declared them. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ManifestIdentityTest {
     @get:Rule
@@ -64,24 +69,38 @@ class ManifestIdentityTest {
         Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
             .apply { if (text != null) putExtra(Intent.EXTRA_PROCESS_TEXT, text) }
 
+    private fun shareIntent() = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, "Pray for the ManifestIdentityTest family")
+
     private fun incomingIntents() =
-        listOf(linkIntent(), fileIntent(), selectionIntent(), selectionIntent(text = null))
+        listOf(linkIntent(), fileIntent(), selectionIntent(), selectionIntent(text = null), shareIntent())
+
+    /** What a text intent puts on the screen, and null for every other intent. */
+    private fun outcomeOf(intent: Intent) = when {
+        intent.action != Intent.ACTION_PROCESS_TEXT && intent.action != Intent.ACTION_SEND -> null
+        intent.hasExtra(Intent.EXTRA_PROCESS_TEXT) || intent.hasExtra(Intent.EXTRA_TEXT) -> R.string.confirm_import
+        else -> R.string.no_text_to_save
+    }
 
     private fun resolve(intent: Intent, flags: Int = PackageManager.MATCH_DEFAULT_ONLY): List<ResolveInfo> =
         packageManager.queryIntentActivities(intent.setPackage(packageName), flags)
 
-    private fun assertResolvesToTheAlias(intent: Intent, flags: Int = PackageManager.MATCH_DEFAULT_ONLY) {
+    private fun assertResolvesToTheAlias(
+        intent: Intent,
+        flags: Int = PackageManager.MATCH_DEFAULT_ONLY,
+        label: String = "Practicing Prayer",
+    ) {
         val matches = resolve(intent, flags)
         assertEquals("$intent", listOf(alias), matches.map { it.activityInfo.name })
         val match = matches.single()
         assertEquals(target, match.activityInfo.targetActivity)
         assertTrue(match.activityInfo.exported)
-        assertEquals("Practicing Prayer", match.loadLabel(packageManager).toString())
+        assertEquals(label, match.loadLabel(packageManager).toString())
     }
 
     private fun throughTheAlias(intent: Intent) = intent.setClassName(packageName, alias)
 
-    // The file that cannot be read queues an error, which would show over the tests after these.
+    // The file that cannot be read queues an error and each text an item, which would show over the next test.
     @After
     fun dropSharedItems() {
         val inboundShare = (context.applicationContext as PracticingPrayerApplication).services.inboundShare
@@ -105,10 +124,11 @@ class ManifestIdentityTest {
     }
 
     @Test
-    fun theThreeIncomingIntentsResolveToTheAlias() {
+    fun theFourIncomingIntentsResolveToTheAlias() {
         assertResolvesToTheAlias(linkIntent())
         assertResolvesToTheAlias(fileIntent())
         assertResolvesToTheAlias(selectionIntent())
+        assertResolvesToTheAlias(shareIntent(), label = "Save to Prayer")
     }
 
     @Test
@@ -116,7 +136,7 @@ class ManifestIdentityTest {
         val refused = listOf(
             linkIntent("https://practicingprayerapp.com/privacy"),
             fileIntent(type = "application/pdf"),
-            Intent(Intent.ACTION_SEND).setType("text/plain"),
+            Intent(Intent.ACTION_SEND).setType("image/png"),
         )
         for (intent in refused) {
             assertEquals("$intent", emptyList<ResolveInfo>(), resolve(intent))
@@ -167,9 +187,14 @@ class ManifestIdentityTest {
         for (intent in listOf(launcherIntent()) + incomingIntents()) {
             ActivityScenario.launch<Activity>(throughTheAlias(intent)).use { scenario ->
                 compose.onNodeWithTag("main-surface").assertIsDisplayed()
+                outcomeOf(intent)?.let {
+                    compose.waitUntilAtLeastOneExists(hasText(context.getString(it)), TIMEOUT_MILLIS)
+                }
                 // A permission dialog would pause the activity.
                 assertEquals("$intent", Lifecycle.State.RESUMED, scenario.state)
             }
+            // So that what one intent queued is not what the next one shows.
+            dropSharedItems()
         }
     }
 
