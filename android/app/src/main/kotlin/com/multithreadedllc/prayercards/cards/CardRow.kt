@@ -1,0 +1,34 @@
+package com.multithreadedllc.prayercards.cards
+
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import com.multithreadedllc.prayercards.CountRow
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.RowCount
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** A search result: the card's name, a star on a favorite and the number of its active prayers. */
+@Composable
+internal fun CardRow(item: CardListItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    CountRow(
+        name = item.card.title,
+        onClick = onClick,
+        modifier = modifier,
+        count = item.activePrayerCount?.takeIf { it > 0 }?.let { RowCount(it, R.plurals.prayer_count) },
+        trailing = if (item.card.isFavorite) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_star),
+                    contentDescription = stringResource(R.string.favorite),
+                    tint = PracticingPrayerTheme.colors.favoriteStar,
+                )
+            }
+        } else {
+            null
+        },
+    )
+}

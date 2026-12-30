@@ -56,6 +56,7 @@
     <string name="active_cards">Active Cards</string>
     <string name="add">Add</string>
     <string name="add_name">Add %1$s</string>
+    <string name="add_a_card_or_a_collection">Add a card or a collection</string>
     <string name="add_a_prayer">Add a Prayer</string>
     <string name="add_a_prayer_to_this_card">Add a prayer to this card.</string>
     <string name="add_card">Add Card</string>
@@ -84,6 +85,7 @@
         <item quantity="one">Archived %1$d card</item>
         <item quantity="other">Archived %1$d cards</item>
     </plurals>
+    <string name="archived_cards">Archived Cards</string>
     <string name="passphrase_length_hint">At least 12 characters.</string>
     <string name="passphrase_requirement">At least 12 characters. You\'ll need this passphrase to restore your protected cards. We can\'t recover it for you.</string>
     <string name="auto_advance">Auto Advance</string>

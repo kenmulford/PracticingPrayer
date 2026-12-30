@@ -29,12 +29,12 @@ data class RowCount(val value: Int, @param:PluralsRes val unit: Int)
 
 /**
  * A list row with a count at its end. At large text the count goes under the other lines with its
- * unit, because the name needs the width.
+ * unit, because the name needs the width. A null [onClick] makes a row that cannot be tapped or held.
  */
 @Composable
 fun CountRow(
     name: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     secondLine: String? = null,
     count: RowCount? = null,
@@ -48,10 +48,17 @@ fun CountRow(
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
 
+    // A row that cannot be tapped is still read as one item.
+    val interaction = if (onClick == null) {
+        Modifier.semantics(mergeDescendants = true) {}
+    } else {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .then(interaction)
             .heightIn(min = if (twoLines) 64.dp else 56.dp)
             .padding(start = 16.dp, top = 8.dp, end = 20.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

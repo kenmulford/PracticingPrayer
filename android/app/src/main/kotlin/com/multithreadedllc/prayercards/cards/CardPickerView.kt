@@ -230,7 +230,7 @@ internal fun CardPickerContent(
 }
 
 @Composable
-private fun CollectionHeader(name: String, isLocked: Boolean) {
+internal fun CollectionHeader(name: String, isLocked: Boolean) {
     val lockedDescription = stringResource(R.string.name_locked, name)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(

@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.cards
 
+import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
@@ -10,6 +11,15 @@ data class ListedCollection(val box: CardBoxRecord, val isLocked: Boolean) {
     val name: String get() = box.name
 }
 
+/** How the root list of collections treats one of them. */
+enum class CollectionRootState { Normal, Locked, Hidden }
+
+/** The two groups of the root list: Loose Cards and the person's collections, then System and Archived. */
+data class CollectionRootSections(
+    val user: List<CardSection> = emptyList(),
+    val system: List<CardSection> = emptyList(),
+)
+
 /**
  * The one place a collection list reads a box's protection. It never reads cards or prayers, so a
  * locked list reveals neither a count nor a masked prayer.
@@ -18,15 +28,28 @@ object CollectionProtection {
     /** [boxes] in their order, without the Hidden ones and with the Locked ones marked, while locked. */
     fun listed(boxes: List<CardBoxRecord>, isSessionUnlocked: Boolean): List<ListedCollection> =
         boxes.mapNotNull { box ->
-            val mode = if (isSessionUnlocked) {
-                CardProtectionMode.Unprotected
-            } else {
-                ProtectionPolicy.collectionMode(box)
-            }
-            when (mode) {
-                CardProtectionMode.Unprotected -> ListedCollection(box, isLocked = false)
-                CardProtectionMode.LockedVisible -> ListedCollection(box, isLocked = true)
-                CardProtectionMode.Hidden -> null
+            when (rootState(box, isSessionUnlocked)) {
+                CollectionRootState.Normal -> ListedCollection(box, isLocked = false)
+                CollectionRootState.Locked -> ListedCollection(box, isLocked = true)
+                CollectionRootState.Hidden -> null
             }
         }
+
+    /** [box] is null for Loose Cards. */
+    fun rootState(box: CardBoxRecord?, isSessionUnlocked: Boolean): CollectionRootState {
+        if (isSessionUnlocked || box == null) return CollectionRootState.Normal
+        return when (ProtectionPolicy.collectionMode(box)) {
+            CardProtectionMode.Unprotected -> CollectionRootState.Normal
+            CardProtectionMode.LockedVisible -> CollectionRootState.Locked
+            CardProtectionMode.Hidden -> CollectionRootState.Hidden
+        }
+    }
+
+    /** [sections] in their order, without the Hidden collections while locked. */
+    fun rootSections(sections: List<CardSection>, isSessionUnlocked: Boolean): CollectionRootSections {
+        val (system, user) = sections
+            .filter { rootState(it.box, isSessionUnlocked) != CollectionRootState.Hidden }
+            .partition { it.box?.isSystem == true }
+        return CollectionRootSections(user = user, system = system)
+    }
 }
