@@ -153,7 +153,7 @@ private fun PickerField(
 
 /** The formatted text, read again on each resume, because the format can change in Settings. */
 @Composable
-private fun deviceFormatted(value: Any, format: (Context) -> String): String {
+internal fun deviceFormatted(value: Any, format: (Context) -> String): String {
     val context = LocalContext.current
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
