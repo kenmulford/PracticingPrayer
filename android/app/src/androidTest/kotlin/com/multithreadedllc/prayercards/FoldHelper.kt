@@ -27,9 +27,10 @@ internal enum class Posture(val deviceState: String, val rotations: List<Int>) {
 }
 
 /** What the app is told of the fold, and the width of its window. */
-internal data class FoldReport(val fold: FoldingFeature?, val widthDp: Int) {
+internal data class FoldReport(val fold: FoldingFeature?, val widthDp: Int, val smallestWidthDp: Int) {
     fun shows(posture: Posture): Boolean = when (posture) {
-        Posture.Closed -> fold == null && widthDp < 600
+        // Its smallest width, because a Prayer Time can hold the cover screen in landscape.
+        Posture.Closed -> fold == null && smallestWidthDp < 600
         Posture.Flat -> fold?.state == FoldingFeature.State.FLAT
         Posture.Upright -> isHalfOpened(FoldingFeature.Orientation.VERTICAL)
         Posture.Level -> isHalfOpened(FoldingFeature.Orientation.HORIZONTAL)
@@ -132,6 +133,7 @@ internal class FoldHelper : TestRule {
         return FoldReport(
             layout.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull(),
             activity.resources.configuration.screenWidthDp,
+            activity.resources.configuration.smallestScreenWidthDp,
         )
     }
 

@@ -2,7 +2,6 @@ package com.multithreadedllc.prayercards.settings
 
 import android.Manifest
 import android.content.Context
-import android.content.res.Configuration
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -13,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -151,12 +149,9 @@ class AppSettingsViewTests {
     @Composable
     private fun Shell() {
         density = LocalDensity.current.density
-        // The phone rule reads this, so that it is the same on every destination.
-        val configuration = Configuration(LocalConfiguration.current).apply { smallestScreenWidthDp = smallestWidth }
         // The app's own queue outlives a test, and one an earlier test left a message in shows no other.
         val snackbar = remember { AppSnackbar() }
         CompositionLocalProvider(
-            LocalConfiguration provides configuration,
             LocalActivityResultRegistryOwner provides requests,
             LocalAppSnackbar provides snackbar,
         ) {
@@ -177,6 +172,8 @@ class AppSettingsViewTests {
                                 preferences.allowNotifications = false
                                 notificationRebuilds += preferences.allowNotifications
                             },
+                            // So that the phone rule is the same on every destination.
+                            displayWidthDp = { smallestWidth },
                         )
                     },
                 )

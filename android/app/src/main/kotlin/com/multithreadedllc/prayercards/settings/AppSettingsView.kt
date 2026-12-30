@@ -1,5 +1,7 @@
 package com.multithreadedllc.prayercards.settings
 
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -32,7 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -61,6 +62,8 @@ import com.multithreadedllc.prayercards.notifications.rememberNotificationReques
 import com.multithreadedllc.prayercards.notifications.rememberNotificationStatus
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
+import com.multithreadedllc.prayercards.prayertime.OrientationPolicy
+import com.multithreadedllc.prayercards.prayertime.displaySmallestWidthDp
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalTime
@@ -72,6 +75,7 @@ internal fun EntryProviderScope<NavKey>.appSettingsEntry(
     notifications: NotificationAuthorization,
     rebuildReminders: () -> Unit,
     turnNotificationsOff: (clearShown: () -> Unit) -> Unit,
+    displayWidthDp: (Activity) -> Int = ::displaySmallestWidthDp,
 ) {
     entry<SettingsRoute.AppSettings> { key ->
         AppSettingsView(
@@ -80,6 +84,7 @@ internal fun EntryProviderScope<NavKey>.appSettingsEntry(
             onNavigateUp = { navigator.goBack(key) },
             rebuildReminders = rebuildReminders,
             turnNotificationsOff = turnNotificationsOff,
+            displayWidthDp = displayWidthDp,
         )
     }
 }
@@ -152,7 +157,8 @@ internal fun notificationsAnswered(
 
 /**
  * [rebuildReminders] runs once Allow Notifications is stored on. [turnNotificationsOff] stores it off and
- * calls what it is given to take down the shown notifications.
+ * calls what it is given to take down the shown notifications. A test passes its own [displayWidthDp], so
+ * that it has a phone's display on any device.
  */
 @Composable
 internal fun AppSettingsView(
@@ -162,6 +168,7 @@ internal fun AppSettingsView(
     rebuildReminders: () -> Unit,
     turnNotificationsOff: (clearShown: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    displayWidthDp: (Activity) -> Int = ::displaySmallestWidthDp,
 ) {
     // Not saved, so that a page built again shows what is stored by then.
     var settings by remember(preferences) { mutableStateOf(preferences.appSettings()) }
@@ -170,7 +177,8 @@ internal fun AppSettingsView(
     val status = rememberNotificationStatus(notifications)
     val announce = rememberAnnouncer()
     val context = LocalContext.current
-    val request = rememberNotificationRequest(notifications) { granted ->
+    val activity = checkNotNull(LocalActivity.current)
+    val request =rememberNotificationRequest(notifications) { granted ->
         notificationsAnswered(granted, status.refresh(), isAsking, preferences, rebuildReminders, announce)
         isAsking = false
         settings = preferences.appSettings()
@@ -203,15 +211,11 @@ internal fun AppSettingsView(
             onLandscapeMode = { isOn -> store { prayerTimeLandscape = isOn } },
             onOpenSettings = { openNotificationSettings(context) },
         ),
-        showPrayerTime = isPhoneSized(),
+        showPrayerTime = OrientationPolicy.isPhone(displayWidthDp(activity)),
         isRefused = !isAsking && status.current == NotificationPermissionStatus.Denied,
         modifier = modifier,
     )
 }
-
-// Landscape Mode is offered to the windows that the app otherwise holds in portrait.
-@Composable
-private fun isPhoneSized(): Boolean = LocalConfiguration.current.smallestScreenWidthDp < 600
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -335,12 +339,17 @@ private fun StepButton(
 }
 
 @Composable
-private fun AppSettingsPreview(allowNotifications: Boolean, overdueDays: Int, isRefused: Boolean = false) {
+private fun AppSettingsPreview(
+    allowNotifications: Boolean,
+    overdueDays: Int,
+    isRefused: Boolean = false,
+    showPrayerTime: Boolean = true,
+) {
     PracticingPrayerTheme {
         AppSettingsContent(
             settings = AppSettings(allowNotifications, LocalTime.of(9, 0), overdueDays, landscapeMode = true),
             actions = AppSettingsActions(),
-            showPrayerTime = isPhoneSized(),
+            showPrayerTime = showPrayerTime,
             isRefused = isRefused,
         )
     }
@@ -354,6 +363,11 @@ private fun AppSettingsRefusedPreview() =
 @FormFactorPreviews
 @Composable
 private fun AppSettingsDefaultPreview() = AppSettingsPreview(allowNotifications = true, overdueDays = 30)
+
+@FormFactorPreviews
+@Composable
+private fun AppSettingsLargeDisplayPreview() =
+    AppSettingsPreview(allowNotifications = true, overdueDays = 30, showPrayerTime = false)
 
 @FormFactorPreviews
 @Composable

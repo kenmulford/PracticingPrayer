@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.provider.Settings
 import android.view.OrientationEventListener
@@ -14,6 +15,10 @@ internal class PrayerTimeOrientation(
     private val services: AppServices,
 ) {
     private var isResumed = false
+
+    /** What was last asked of the system, which ignores it on a large display, so only this shows it. */
+    var requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        private set
 
     private val sensor = object : OrientationEventListener(activity) {
         override fun onOrientationChanged(orientation: Int) = onReading(orientation)
@@ -32,13 +37,12 @@ internal class PrayerTimeOrientation(
     fun pause(isChangingConfigurations: Boolean) {
         isResumed = false
         val session = services.prayerSession.value
-        val configuration = activity.resources.configuration
         // Read on the way out, before a phone held upright turns the window back to portrait.
         if (!isChangingConfigurations &&
             session != null &&
-            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+            activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
             OrientationPolicy.orientationAtSessionStart(
-                configuration.smallestScreenWidthDp,
+                displaySmallestWidthDp(activity),
                 services.preferences.prayerTimeLandscape,
             ) != null
         ) {
@@ -53,12 +57,14 @@ internal class PrayerTimeOrientation(
         val autoRotates =
             Settings.System.getInt(activity.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
         if (session.holdsLandscape != true || !OrientationPolicy.releasesLandscape(degrees, autoRotates)) return
+        // A reading that arrives after an unfold releases nothing.
+        if (!OrientationPolicy.isPhone(displaySmallestWidthDp(activity))) return
         session.holdsLandscape = false
         apply()
     }
 
     private fun apply() {
-        val width = activity.resources.configuration.smallestScreenWidthDp
+        val width = displaySmallestWidthDp(activity)
         val session = services.prayerSession.value
         // Read only in a session, so that the app's start reads no settings.
         val allowLandscape = session != null && services.preferences.prayerTimeLandscape
@@ -66,8 +72,13 @@ internal class PrayerTimeOrientation(
         if (session != null && session.holdsLandscape == null) {
             session.holdsLandscape = OrientationPolicy.orientationAtSessionStart(width, allowLandscape) != null
         }
-        activity.requestedOrientation =
+        requestedOrientation =
             OrientationPolicy.requestedOrientation(width, allowLandscape, session?.holdsLandscape)
-        if (isResumed && session?.holdsLandscape == true) sensor.enable() else sensor.disable()
+        activity.requestedOrientation = requestedOrientation
+        if (isResumed && session?.holdsLandscape == true && OrientationPolicy.isPhone(width)) {
+            sensor.enable()
+        } else {
+            sensor.disable()
+        }
     }
 }

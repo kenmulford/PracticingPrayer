@@ -3,11 +3,14 @@ package com.multithreadedllc.prayercards.prayertime
 import android.content.pm.ActivityInfo
 
 /**
- * A phone stays in portrait except in Prayer Time with Landscape Mode on, and a window from 600 dp at
+ * A phone stays in portrait except in Prayer Time with Landscape Mode on, and a display from 600 dp at
  * its smallest follows the device.
  */
 internal object OrientationPolicy {
     private const val LARGE_WIDTH_DP = 600
+
+    /** A phone's display alone is held in portrait and offered Landscape Mode. */
+    fun isPhone(smallestWidthDp: Int): Boolean = smallestWidthDp < LARGE_WIDTH_DP
 
     fun supportedOrientations(smallestWidthDp: Int, allowLandscape: Boolean, inSession: Boolean): Int =
         if (smallestWidthDp >= LARGE_WIDTH_DP || (allowLandscape && inSession)) {
@@ -19,7 +22,7 @@ internal object OrientationPolicy {
     /** Null leaves the screen as it is. */
     fun orientationAtSessionStart(smallestWidthDp: Int, allowLandscape: Boolean): Int? =
         // Either side, so that a phone already held wide is not turned upside down.
-        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE.takeIf { smallestWidthDp < LARGE_WIDTH_DP && allowLandscape }
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE.takeIf { isPhone(smallestWidthDp) && allowLandscape }
 
     /** What the window asks for, where [holdsLandscape] is the session's flag and null with no session. */
     fun requestedOrientation(smallestWidthDp: Int, allowLandscape: Boolean, holdsLandscape: Boolean?): Int =

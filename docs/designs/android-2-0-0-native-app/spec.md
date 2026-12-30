@@ -371,7 +371,7 @@ Prayer Time, half-folded on a table.
 
 Settings beside App Settings.
 
-840 by 900 dp. Navigation rail. The Settings list on the left of the fold with App Settings marked as chosen, and the App Settings page on the right: Allow Notifications (a switch), Default Reminder Time, “It’s Been a While After 30 Days” with minus and plus, and Allow Landscape (a switch), each group under its heading with its note below.
+840 by 900 dp. Navigation rail. The Settings list on the left of the fold with App Settings marked as chosen, and the App Settings page on the right: Allow Notifications (a switch), Default Reminder Time, and “It’s Been a While After 30 Days” with minus and plus, each group under its heading with its note below. No “Prayer Time” group, because the unfolded display is 600 dp or more at its smallest.
 
 ### foldable-collection-card-dark
 

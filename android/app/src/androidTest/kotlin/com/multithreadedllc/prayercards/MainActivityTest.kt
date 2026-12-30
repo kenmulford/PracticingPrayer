@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.prayertime.displaySmallestWidthDp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -97,11 +98,11 @@ class MainActivityTest {
     }
 
     @Test
-    fun onlyAWindowUnder600IsHeldInPortraitAndOnlyARailHasTheNavigationScrim() {
+    fun onlyADisplayUnder600IsHeldInPortraitAndOnlyARailHasTheNavigationScrim() {
         waitForShell()
         val activity = compose.activity
 
-        val expected = if (activity.resources.configuration.smallestScreenWidthDp < 600) {
+        val expected = if (displaySmallestWidthDp(activity) < 600) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

@@ -104,6 +104,7 @@ dependencies {
             because("Activity 1.2.0 and later need Fragment 1.3.0 or later")
         }
     }
+    implementation(libs.androidx.window)
     implementation(libs.androidx.window.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -125,8 +126,6 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
     androidTestImplementation(libs.androidx.test.core)
-    // What the fold tests read a foldable's fold from.
-    androidTestImplementation(libs.androidx.window)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }
