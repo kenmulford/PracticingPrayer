@@ -3,7 +3,6 @@ package com.multithreadedllc.prayercards.cards
 import android.util.Log
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -45,9 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.SavedStateHandle
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.ListContentState
-import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
@@ -176,29 +174,27 @@ fun CardPickerView(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ProtectedSavedState {
-            EditorWindow {
-                CardPickerContent(
-                    state = if (isPickFailed) CardPickerState.Failed else state,
-                    searchText = searchText,
-                    selectedCardId = selectedCardId,
-                    onSearchTextChange = { searchText = it },
-                    onPick = { cardId, title ->
-                        if (!isPicked) {
-                            isPicked = true
-                            onSelect(cardId, title)
-                            onDismiss()
-                        }
-                    },
-                    onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
-                    onRetry = {
-                        onRetryPick()
-                        attempt++
-                    },
-                    onNavigateUp = onDismiss,
-                    listState = listState,
-                    isSessionUnlocked = isUnlocked,
-                )
-            }
+            CardPickerContent(
+                state = if (isPickFailed) CardPickerState.Failed else state,
+                searchText = searchText,
+                selectedCardId = selectedCardId,
+                onSearchTextChange = { searchText = it },
+                onPick = { cardId, title ->
+                    if (!isPicked) {
+                        isPicked = true
+                        onSelect(cardId, title)
+                        onDismiss()
+                    }
+                },
+                onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
+                onRetry = {
+                    onRetryPick()
+                    attempt++
+                },
+                onNavigateUp = onDismiss,
+                listState = listState,
+                isSessionUnlocked = isUnlocked,
+            )
         }
     }
 }
@@ -230,8 +226,10 @@ internal fun CardPickerContent(
             else -> ListContentState.NoResults(shown.searchText)
         }
     }
-    ListScaffold(
+    ListDialog(
+        title = stringResource(R.string.select_card),
         state = content,
+        onCloseRequest = onNavigateUp,
         modifier = modifier,
         topBar = {
             TopAppBar(
@@ -256,7 +254,7 @@ internal fun CardPickerContent(
         },
     ) { contentPadding ->
         val sections = (shown as? CardPickerState.Loaded)?.sections.orEmpty()
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
             sections.forEach { (section, isLocked) ->
                 item(key = CollectionKey(section.boxId), contentType = "header") {
                     val name = section.box?.name ?: stringResource(R.string.loose_cards)

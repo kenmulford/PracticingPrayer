@@ -51,7 +51,6 @@ import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.EditorHost
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
@@ -439,18 +438,16 @@ class ChooseCardsSheetTests {
                 EditorHost(open = true, dark = false, onDismiss = {}) {
                     val view = LocalView.current
                     SideEffect { dialogView = view }
-                    EditorWindow {
-                        ChooseCardsContent(
-                            load = ScopeLoad.Loaded(ChooseCards(sections)),
-                            searchText = "",
-                            checkedIds = setOf(1),
-                            onSearchTextChange = {},
-                            onCheckedChange = { _, _ -> },
-                            onStart = {},
-                            onRetry = {},
-                            onClose = {},
-                        )
-                    }
+                    ChooseCardsContent(
+                        load = ScopeLoad.Loaded(ChooseCards(sections)),
+                        searchText = "",
+                        checkedIds = setOf(1),
+                        onSearchTextChange = {},
+                        onCheckedChange = { _, _ -> },
+                        onStart = {},
+                        onRetry = {},
+                        onClose = {},
+                    )
                 }
             }
         }

@@ -1,6 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -38,7 +38,7 @@ internal fun ChooseCollectionSheet(
         onClose = onClose,
         modifier = modifier,
     ) { options, contentPadding ->
-        LazyColumn(Modifier.fillMaxSize().selectableGroup(), state = list, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth().selectableGroup(), state = list, contentPadding = contentPadding) {
             items(options, key = { it.id }) { option ->
                 val chosen = option.id == selected
                 ScopeOptionRow(

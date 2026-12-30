@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.DeviceSettingsRule
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.R
@@ -427,18 +426,16 @@ class PassphraseSheetTests {
     private fun showFormInAnEditorWindow(dark: Boolean) = compose.setContent {
         PracticingPrayerTheme(darkTheme = dark) {
             Dialog(onDismissRequest = {}, properties = EditorWindowProperties) {
-                EditorWindow {
-                    PassphraseForm(
-                        use = Use.ProtectBackup,
-                        passphrase = passphrase,
-                        isShown = false,
-                        isRefused = false,
-                        onToggleShown = {},
-                        onConfirm = {},
-                        onClose = {},
-                        modifier = Modifier.testTag(SHEET),
-                    )
-                }
+                PassphraseForm(
+                    use = Use.ProtectBackup,
+                    passphrase = passphrase,
+                    isShown = false,
+                    isRefused = false,
+                    onToggleShown = {},
+                    onConfirm = {},
+                    onClose = {},
+                    modifier = Modifier.testTag(SHEET),
+                )
             }
         }
     }

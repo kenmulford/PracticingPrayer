@@ -2,7 +2,7 @@ package com.multithreadedllc.prayercards.prayertime
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.R
@@ -91,26 +90,24 @@ internal fun ChooseCardsSheet(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = EditorWindowProperties) {
-        EditorWindow {
-            // A card deleted or protected since it was checked is neither counted nor started.
-            val listed = (loader.state as? ScopeLoad.Loaded)?.value?.listed
-            val checkedIds = checked.filterTo(mutableSetOf()) { listed == null || it in listed }
-            ChooseCardsContent(
-                load = loader.state,
-                searchText = searchText,
-                checkedIds = checkedIds,
-                onSearchTextChange = { searchText = it },
-                onCheckedChange = { id, isChecked ->
-                    // From the saved array, because two rows can be tapped before the next frame.
-                    val ids = checked.toSet()
-                    checked = (if (isChecked) ids + id else ids - id).toLongArray()
-                },
-                onStart = { onStart(checkedIds) },
-                onRetry = { attempt++ },
-                onClose = onDismiss,
-                listState = listState,
-            )
-        }
+        // A card deleted or protected since it was checked is neither counted nor started.
+        val listed = (loader.state as? ScopeLoad.Loaded)?.value?.listed
+        val checkedIds = checked.filterTo(mutableSetOf()) { listed == null || it in listed }
+        ChooseCardsContent(
+            load = loader.state,
+            searchText = searchText,
+            checkedIds = checkedIds,
+            onSearchTextChange = { searchText = it },
+            onCheckedChange = { id, isChecked ->
+                // From the saved array, because two rows can be tapped before the next frame.
+                val ids = checked.toSet()
+                checked = (if (isChecked) ids + id else ids - id).toLongArray()
+            },
+            onStart = { onStart(checkedIds) },
+            onRetry = { attempt++ },
+            onClose = onDismiss,
+            listState = listState,
+        )
     }
 }
 
@@ -152,7 +149,7 @@ internal fun ChooseCardsContent(
         },
     ) { contentPadding ->
         val sections = (load as? ScopeLoad.Loaded)?.value?.sections.orEmpty()
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
             sections.forEach { section ->
                 // A string, so that a collection's key never meets a card's.
                 item(key = "collection-${section.boxId}", contentType = "header") {

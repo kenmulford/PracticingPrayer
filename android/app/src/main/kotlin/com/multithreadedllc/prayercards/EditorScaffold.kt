@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -24,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -63,9 +60,10 @@ import java.time.LocalTime
  * scroll. While [showsProgress], a progress indicator stands in the place of the save button. A caller whose
  * content scrolls itself passes [scrolls] false, and then also sets the padding and the spacing.
  *
- * It opens no window. The host puts it in a dialog with `usePlatformDefaultWidth = false` and
- * `decorFitsSystemWindows = false`, and that dialog's own dismiss request takes system back while
- * [isChanged] is false. [onClose] serves Close on an unchanged editor, and "Discard Changes".
+ * It opens no window, and [AdaptiveDialog] gives it its form. The host puts it in a dialog with
+ * `usePlatformDefaultWidth = false` and `decorFitsSystemWindows = false`, and that dialog's own dismiss request
+ * takes system back while [isChanged] is false. [onClose] serves Close and the scrim on an unchanged editor, and
+ * "Discard Changes".
  * [snackbarHost] shows messages over the fields and above the keyboard.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,7 +78,7 @@ fun EditorScaffold(
     modifier: Modifier = Modifier,
     saveLabel: String = stringResource(R.string.save),
     showsProgress: Boolean = false,
-    snackbarHost: @Composable () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = { AppSnackbarHost() },
     scrolls: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -90,18 +88,17 @@ fun EditorScaffold(
         isBackEnabled = isChanged,
         onBackCompleted = { asking = true },
     )
-    DialogSystemBars()
+    val close = { if (isChanged) asking = true else onClose() }
     val page = MaterialTheme.colorScheme.surface
-    Scaffold(
+    AdaptiveDialog(
+        title = title,
+        onCloseRequest = close,
         modifier = modifier,
-        containerColor = page,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = { if (isChanged) asking = true else onClose() }) {
+                    IconButton(onClick = close) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
                     }
                 },
@@ -125,13 +122,13 @@ fun EditorScaffold(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = page),
             )
         },
-    ) { innerPadding ->
-        val fields = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)
+        snackbarHost = snackbarHost,
+    ) {
         Column(
             modifier = if (scrolls) {
-                fields.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)
             } else {
-                fields
+                Modifier
             },
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content,
@@ -141,6 +138,7 @@ fun EditorScaffold(
         AlertDialog(
             onDismissRequest = { asking = false },
             confirmButton = {
+                BoundOverlayWindow()
                 TextButton(
                     onClick = {
                         asking = false
@@ -181,9 +179,9 @@ internal fun accentTextButtonColors(): ButtonColors =
  * with light icons, which would vanish into a light page.
  */
 @Composable
-internal fun DialogSystemBars() {
+internal fun DialogSystemBars(overScrim: Boolean = false) {
     val view = LocalView.current
-    val lightPage = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val lightPage = !overScrim && MaterialTheme.colorScheme.surface.luminance() > 0.5f
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {

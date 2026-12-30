@@ -1,7 +1,6 @@
 package com.multithreadedllc.prayercards.tags
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,9 +38,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.ListContentState
-import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
@@ -98,24 +96,21 @@ fun TagPicker(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        // The full-screen window of the editors, with its page and system bar icons.
         ProtectedSavedState {
-            EditorWindow {
-                TagPickerContent(
-                    state = state,
-                    searchText = searchText,
-                    selection = selection,
-                    onSearchTextChange = {
-                        searchText = it
-                        model.clearCreateError()
-                    },
-                    onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
-                    onCreate = model::create,
-                    onRetry = model::load,
-                    onClose = onClose,
-                    listState = listState,
-                )
-            }
+            TagPickerContent(
+                state = state,
+                searchText = searchText,
+                selection = selection,
+                onSearchTextChange = {
+                    searchText = it
+                    model.clearCreateError()
+                },
+                onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
+                onCreate = model::create,
+                onRetry = model::load,
+                onClose = onClose,
+                listState = listState,
+            )
         }
     }
 }
@@ -149,8 +144,10 @@ internal fun TagPickerContent(
         else -> ListContentState.NoResults(searchText)
     }
 
-    ListScaffold(
+    ListDialog(
+        title = stringResource(R.string.tags),
         state = content,
+        onCloseRequest = onClose,
         modifier = modifier,
         topBar = {
             TopAppBar(
@@ -177,7 +174,7 @@ internal fun TagPickerContent(
             )
         },
     ) { contentPadding ->
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
             if (candidate != null) {
                 item(key = CREATE_ROW_KEY) {
                     CreateRow(candidate, enabled = !state.isCreating, onClick = { onCreate(candidate) })

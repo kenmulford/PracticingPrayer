@@ -38,6 +38,7 @@ fun SearchBar(
                 onSearch = { focusManager.clearFocus() },
                 expanded = false,
                 onExpandedChange = {},
+                modifier = Modifier.keepsFocus(placeholder),
                 placeholder = { Text(placeholder) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 trailingIcon = if (text.isEmpty()) {

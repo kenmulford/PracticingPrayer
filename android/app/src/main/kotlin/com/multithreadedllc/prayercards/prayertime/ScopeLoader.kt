@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.multithreadedllc.prayercards.ListContentState
-import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.isLargeText
@@ -89,8 +89,10 @@ internal fun <T> ScopeScaffold(
         is ScopeLoad.Loaded -> loaded(state.value)
     }
     val large = isLargeText()
-    ListScaffold(
+    ListDialog(
+        title = title,
         state = content,
+        onCloseRequest = onClose,
         modifier = modifier,
         topBar = {
             TopAppBar(

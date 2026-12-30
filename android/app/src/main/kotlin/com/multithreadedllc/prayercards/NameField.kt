@@ -68,6 +68,7 @@ fun NameField(
     enabled: Boolean = true,
     imeAction: ImeAction = ImeAction.Next,
     labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
+    focusName: String = label,
 ) {
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -92,6 +93,7 @@ fun NameField(
         state = state,
         modifier = modifier
             .fillMaxWidth()
+            .keepsFocus(focusName)
             .bringIntoViewRequester(inView)
             .onSizeChanged { height = it.height }
             .onFocusChanged { focused = it.hasFocus }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -215,6 +217,7 @@ private fun DayPickerDialog(
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val region = overlayRegion()
     // The picker throws on a chosen day outside its years.
     val years = listOfNotNull(day, firstDay, lastDay).map { it.year }
     val state = rememberDatePickerState(
@@ -222,10 +225,16 @@ private fun DayPickerDialog(
         yearRange = minOf(DatePickerDefaults.YearRange.first, years.min())..
             maxOf(DatePickerDefaults.YearRange.last, years.max()),
         selectableDates = DaysAllowed(firstDay, lastDay),
+        initialDisplayMode = if (region != null && region.height < DatePickerHeight) {
+            DisplayMode.Input
+        } else {
+            DisplayMode.Picker
+        },
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(
                 onClick = {
                     state.selectedDateMillis?.let { onPick(pickerDay(it)) }
@@ -253,17 +262,22 @@ private fun DayPickerDialog(
 
 private val DatePickerWidth = 360.dp
 
+// The height of the dialog with its calendar.
+private val DatePickerHeight = 568.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(LocalContext.current))
     // Read out here, because inside the dialog the window is the dialog's own.
-    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val windowHeight = overlayRegion()?.height
+        ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     var typing by rememberSaveable { mutableStateOf(windowHeight < TimePickerDialogDefaults.MinHeightForTimePicker) }
     val mode = if (typing) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
     TimePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(
                 onClick = {
                     onPick(LocalTime.of(state.hour, state.minute))

@@ -102,6 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalFoldLayout
 import com.multithreadedllc.prayercards.R
@@ -870,6 +871,7 @@ private fun RecordingFailureDialog(message: String?, actions: PrayerSessionActio
     AlertDialog(
         onDismissRequest = actions.onDismissFailure,
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors()) {
                 Text(stringResource(R.string.try_again))
             }

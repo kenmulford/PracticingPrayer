@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -83,6 +82,7 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -204,19 +204,20 @@ internal fun QuickAddContent(
     val enabled = !state.isSaving
     val labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
 
-    Box(modifier) {
-        EditorScaffold(
-            title = title,
-            isChanged = isChanged,
-            saveEnabled = canSave,
-            isSaving = state.isSaving,
-            onSave = onSave,
-            onClose = onClose,
-            snackbarHost = { AppSnackbarHost() },
-            scrolls = false,
-        ) {
+    EditorScaffold(
+        title = title,
+        isChanged = isChanged,
+        saveEnabled = canSave,
+        isSaving = state.isSaving,
+        onSave = onSave,
+        onClose = onClose,
+        modifier = modifier,
+        snackbarHost = { AppSnackbarHost() },
+        scrolls = false,
+    ) {
+        Box {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth(),
                 state = rememberLazyListState(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -275,8 +276,8 @@ internal fun QuickAddContent(
                 extra(state)
                 item(key = "add-prayer") { AddPrayerButton(enabled, onAddPrayer) }
             }
+            if (state.isSaving) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
-        if (state.isSaving) CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
 
     state.saveFailure?.let {
@@ -398,10 +399,11 @@ private fun ColumnScope.PrayerFields(
         label = stringResource(R.string.title),
         enabled = enabled,
         labelPosition = labelPosition,
+        focusName = "title-${entry.id}",
     )
     OutlinedTextField(
         state = entry.details,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().keepsFocus("details-${entry.id}"),
         enabled = enabled,
         labelPosition = labelPosition,
         label = { Text(stringResource(R.string.details)) },

@@ -26,10 +26,9 @@ internal fun SettingsPane(isList: Boolean, inPane: Boolean = isInTwoPanes(), con
     // One tree in every posture, so that a fold keeps each screen's scroll position and typed text.
     OnePaneColumn(isPane = inPane) {
         if (isList) {
-            // The list raises no message, so of two panes only the page's draws the queue's.
-            ListPaneContent(showsSnackbar = !inPane, content = content)
+            ListPaneContent(content)
         } else {
-            DetailPaneContent(showsSnackbar = true, content = content)
+            DetailPaneContent(content)
         }
     }
 }

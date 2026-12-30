@@ -376,7 +376,9 @@ private fun PrayerTime(
         }
         Dialog(onDismissRequest = close, properties = EditorWindowProperties) {
             DialogSystemBars()
-            PrayerSessionView(open, services.preferences, onClose = close)
+            CompositionLocalProvider(LocalSnackbarInDialog provides true) {
+                PrayerSessionView(open, services.preferences, onClose = close)
+            }
         }
     }
     startFailure?.let {
@@ -762,21 +764,11 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     }
 }
 
-/** Registers an editor, which covers the navigation bar or rail in a full-screen dialog that the shell owns. */
+/** Registers an editor, which covers the navigation bar or rail in a full-window dialog that the shell owns. */
 internal inline fun <reified K : EditorRoute> EntryProviderScope<NavKey>.editorEntry(
     noinline content: @Composable (K) -> Unit,
 ) {
-    entry<K>(metadata = EditorWindowMetadata) { key -> EditorWindow { content(key) } }
-}
-
-@Composable
-internal fun EditorWindow(content: @Composable () -> Unit) {
-    DialogSystemBars()
-    Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
-            content()
-        }
-    }
+    entry<K>(metadata = EditorWindowMetadata) { key -> content(key) }
 }
 
 @Composable
@@ -905,6 +897,7 @@ private fun rememberShellEntries(
         entryProvider<NavKey>(fallback = ::fallbackEntry) { entries(navigator) }
     }
     val arrangement = LocalFoldLayout.current.arrangement
+    var homePages = emptyList<Any>()
     val byDestination = AppTab.entries.associateWith { destination ->
         key(destination) {
             val keys = navigator.stack(destination).toList()
@@ -916,11 +909,16 @@ private fun rememberShellEntries(
                     if (panes == null) entry else entry.inCardsPanes(navKey, panes, arrangement)
                 }
             }
+            // Home's pages lie under every other destination's.
+            val under = if (destination == AppTab.Home) emptyList() else homePages
+            val pages = under + entries.map { it.contentKey }
+            if (destination == AppTab.Home) homePages = pages
             rememberDecoratedNavEntries(
                 entries = entries,
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
+                    rememberSnackbarPageDecorator(pages),
                 ),
             )
         }
@@ -966,7 +964,7 @@ private fun NavEntry<NavKey>.inCardsPanes(
 
 private fun fallbackEntry(key: NavKey): NavEntry<NavKey> = when (key) {
     is AppTab -> NavEntry(key) { UntilRegistered(key.title) }
-    is EditorRoute -> NavEntry(key, metadata = EditorWindowMetadata) { EditorWindow {} }
+    is EditorRoute -> NavEntry(key, metadata = EditorWindowMetadata) { Surface(Modifier.fillMaxSize()) {} }
     else -> NavEntry(key) { Surface(Modifier.fillMaxSize()) {} }
 }
 

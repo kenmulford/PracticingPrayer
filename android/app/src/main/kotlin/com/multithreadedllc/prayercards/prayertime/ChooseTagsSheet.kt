@@ -1,6 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -39,7 +39,7 @@ internal fun ChooseTagsSheet(
         onClose = onClose,
         modifier = modifier,
     ) { options, contentPadding ->
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = list, contentPadding = contentPadding) {
             items(options, key = { it.id }) { option ->
                 val checked = option.id in selected
                 ScopeOptionRow(

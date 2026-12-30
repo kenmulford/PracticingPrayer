@@ -36,6 +36,7 @@ fun ConfirmDialog(
         // Two buttons in one slot lay out as Cancel, the second, then the first, and stack with the
         // first on top.
         confirmButton = {
+            BoundOverlayWindow()
             secondAction?.let { ActionButton(it) }
             ActionButton(confirm)
         },

@@ -35,8 +35,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -61,6 +63,7 @@ internal fun CustomColorDialog(
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(
                 onClick = { onConfirm(color.shownHex) },
                 enabled = color.isValid && !isSaving,
@@ -103,7 +106,7 @@ private fun CustomColorFields(color: CustomColor, onColorChange: (CustomColor) -
         OutlinedTextField(
             value = color.hex,
             onValueChange = { onColorChange(color.typed(it)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.hex)),
             label = { Text(stringResource(R.string.hex)) },
             prefix = { Text("#") },
             isError = !color.isValid,

@@ -1,7 +1,6 @@
 package com.multithreadedllc.prayercards.`import`
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -211,17 +211,16 @@ private fun DuplicateRow(title: String, enabled: Boolean, onAdd: () -> Unit) {
 @Composable
 internal fun ConfirmImportLoading(onClose: () -> Unit) {
     BackCloses(enabled = true, onClose = onClose)
-    Box {
-        EditorScaffold(
-            title = stringResource(R.string.confirm_import),
-            isChanged = false,
-            saveEnabled = false,
-            isSaving = false,
-            onSave = {},
-            onClose = onClose,
-            scrolls = false,
-        ) {}
-        CircularProgressIndicator(Modifier.align(Alignment.Center))
+    EditorScaffold(
+        title = stringResource(R.string.confirm_import),
+        isChanged = false,
+        saveEnabled = false,
+        isSaving = false,
+        onSave = {},
+        onClose = onClose,
+        scrolls = false,
+    ) {
+        CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
     }
 }
 

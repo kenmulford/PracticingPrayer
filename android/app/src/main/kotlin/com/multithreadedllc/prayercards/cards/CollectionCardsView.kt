@@ -56,7 +56,6 @@ import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
@@ -369,18 +368,16 @@ internal fun CollectionCardsContent(
     val startingName = mergePage?.startingName
     if (mergePage != null && startingName != null) {
         Dialog(onDismissRequest = selectionActions.onDismissMerge, properties = EditorWindowProperties) {
-            EditorWindow {
-                MergeCardsContent(
-                    name = mergeName,
-                    startingName = startingName,
-                    cardCount = mergePage.ids.size,
-                    cardNames = selection.mergingNames,
-                    addedProtection = mergePage.addedProtection,
-                    isMerging = selection.isWorking,
-                    onMerge = selectionActions.onMerge,
-                    onClose = selectionActions.onDismissMerge,
-                )
-            }
+            MergeCardsContent(
+                name = mergeName,
+                startingName = startingName,
+                cardCount = mergePage.ids.size,
+                cardNames = selection.mergingNames,
+                addedProtection = mergePage.addedProtection,
+                isMerging = selection.isWorking,
+                onMerge = selectionActions.onMerge,
+                onClose = selectionActions.onDismissMerge,
+            )
         }
     }
     selection.failure?.let {

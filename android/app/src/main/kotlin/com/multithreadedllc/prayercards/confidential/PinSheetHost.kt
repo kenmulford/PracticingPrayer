@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.Dialog
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import kotlinx.coroutines.flow.first
 
@@ -33,11 +32,9 @@ internal fun PinSheetHost(flow: PinFallbackFlow) {
     }
     if (!isShown) return
     Dialog(onDismissRequest = flow::cancel, properties = EditorWindowProperties) {
-        EditorWindow {
-            when (sheet) {
-                PinFallbackFlow.Sheet.SetPin -> SetPinSheet(flow)
-                PinFallbackFlow.Sheet.EnterPin -> EnterPinSheet(flow)
-            }
+        when (sheet) {
+            PinFallbackFlow.Sheet.SetPin -> SetPinSheet(flow)
+            PinFallbackFlow.Sheet.EnterPin -> EnterPinSheet(flow)
         }
     }
 }

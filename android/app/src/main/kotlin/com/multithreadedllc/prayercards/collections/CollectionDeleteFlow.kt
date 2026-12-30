@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -117,6 +118,7 @@ internal fun CollectionErrorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(onClick = onDismiss, colors = accentTextButtonColors()) {
                 Text(stringResource(R.string.ok))
             }

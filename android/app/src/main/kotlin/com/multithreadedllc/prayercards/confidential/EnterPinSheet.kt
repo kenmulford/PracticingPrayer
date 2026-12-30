@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
@@ -31,7 +29,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -67,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.multithreadedllc.prayercards.AdaptiveDialog
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -110,10 +108,10 @@ internal fun EnterPinForm(
     val isLocked = secondsLeft != null
     val focus = remember { FocusRequester() }
     val page = MaterialTheme.colorScheme.surface
-    Scaffold(
+    AdaptiveDialog(
+        title = stringResource(R.string.enter_pin),
+        onCloseRequest = onClose,
         modifier = modifier,
-        containerColor = page,
-        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.enter_pin), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -126,18 +124,14 @@ internal fun EnterPinForm(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = page),
             )
         },
-    ) { innerPadding ->
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Here, where the field is composed, which the scaffold does later than this function.
             val window = LocalWindowInfo.current
             LaunchedEffect(isLocked) {
                 if (isLocked) return@LaunchedEffect

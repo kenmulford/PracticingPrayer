@@ -46,7 +46,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.EditorScaffold
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
@@ -106,29 +105,27 @@ internal fun PassphraseSheet(
         snapshotFlow { passphrase.text.toString() }.drop(1).collect { isRefused = false }
     }
     Dialog(onDismissRequest = onClose, properties = PassphraseWindowProperties) {
-        EditorWindow {
-            PassphraseForm(
-                use = use,
-                passphrase = passphrase,
-                isShown = isShown,
-                isRefused = isRefused,
-                onToggleShown = { isShown = !isShown },
-                onConfirm = {
-                    val entered = passphrase.text.toString()
-                    when {
-                        isChecking -> Unit
-                        use.canConfirm(entered) -> onConfirm(entered)
-                        else -> isRefused = use.refusalMessage(entered) != null
-                    }
-                },
-                onClose = onClose,
-                modifier = modifier,
-                isChecking = isChecking,
-                isWrongPassphrase = isWrongPassphrase,
-                refusals = refusals,
-                onRestoreWithoutProtected = onRestoreWithoutProtected,
-            )
-        }
+        PassphraseForm(
+            use = use,
+            passphrase = passphrase,
+            isShown = isShown,
+            isRefused = isRefused,
+            onToggleShown = { isShown = !isShown },
+            onConfirm = {
+                val entered = passphrase.text.toString()
+                when {
+                    isChecking -> Unit
+                    use.canConfirm(entered) -> onConfirm(entered)
+                    else -> isRefused = use.refusalMessage(entered) != null
+                }
+            },
+            onClose = onClose,
+            modifier = modifier,
+            isChecking = isChecking,
+            isWrongPassphrase = isWrongPassphrase,
+            refusals = refusals,
+            onRestoreWithoutProtected = onRestoreWithoutProtected,
+        )
     }
 }
 
