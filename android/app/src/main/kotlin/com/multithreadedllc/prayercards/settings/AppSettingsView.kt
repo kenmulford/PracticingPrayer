@@ -39,7 +39,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -51,6 +50,8 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TimeField
+import com.multithreadedllc.prayercards.backup.GroupHeading
+import com.multithreadedllc.prayercards.backup.GroupNote
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
@@ -262,40 +263,18 @@ internal fun AppSettingsContent(
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
                 )
             } else if (settings.allowNotifications) {
-                Note(R.string.default_reminder_time_note)
+                GroupNote(R.string.default_reminder_time_note)
             }
             GroupHeading(R.string.been_a_while)
             DaysStepper(settings.overdueDays, actions.onStepDays)
-            Note(R.string.been_a_while_days_note)
+            GroupNote(R.string.been_a_while_days_note)
             if (showPrayerTime) {
                 GroupHeading(R.string.prayer_time)
                 SwitchRow(R.string.landscape_mode, settings.landscapeMode, actions.onLandscapeMode)
-                Note(R.string.landscape_mode_description)
+                GroupNote(R.string.landscape_mode_description)
             }
         }
     }
-}
-
-@Composable
-private fun GroupHeading(@StringRes title: Int) {
-    Text(
-        text = stringResource(title),
-        modifier = Modifier
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)
-            .semantics { heading() },
-        color = PracticingPrayerTheme.colors.accentText,
-        style = MaterialTheme.typography.titleSmall,
-    )
-}
-
-@Composable
-private fun Note(@StringRes text: Int) {
-    Text(
-        text = stringResource(text),
-        modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
 }
 
 @Composable

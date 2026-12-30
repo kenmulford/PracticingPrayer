@@ -44,6 +44,7 @@ class NotificationAuthorizationTests {
         isPrayerTimeOpenOrWaiting: Boolean = false,
         showsStartFailure: Boolean = false,
         showsWelcome: Boolean = false,
+        showsRestoreResult: Boolean = false,
         holdsReminderTap: Boolean = false,
     ) = isClearForLaunchAsk(
         isResumed,
@@ -51,6 +52,7 @@ class NotificationAuthorizationTests {
         isPrayerTimeOpenOrWaiting,
         showsStartFailure,
         showsWelcome,
+        showsRestoreResult,
         holdsReminderTap,
     )
 
@@ -120,6 +122,7 @@ class NotificationAuthorizationTests {
         assertFalse(isClear(isPrayerTimeOpenOrWaiting = true))
         assertFalse(isClear(showsStartFailure = true))
         assertFalse(isClear(showsWelcome = true))
+        assertFalse(isClear(showsRestoreResult = true))
         assertFalse(isClear(holdsReminderTap = true))
     }
 

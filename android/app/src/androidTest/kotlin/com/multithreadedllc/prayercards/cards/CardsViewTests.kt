@@ -17,7 +17,6 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -210,7 +209,7 @@ class CardsViewTests {
     }
 
     @Test
-    fun aLockedRowShowsNoCountAndOpensNothing() {
+    fun aLockedRowShowsNoCountAndOpensNothingWhenTheUnlockFails() {
         val id = collection("Shut church")
         card("Shut card", id)
         protect(id, CardProtectionMode.LockedVisible)
@@ -220,7 +219,7 @@ class CardsViewTests {
         compose.onNode(hasContentDescription("Shut church, locked"))
             .assert(hasText("Shut church"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
-            .assertHasNoClickAction()
+            .assertHasClickAction()
             .performClick()
         compose.waitForIdle()
 

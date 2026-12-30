@@ -2,10 +2,13 @@ package com.multithreadedllc.prayercards.tags
 
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
@@ -20,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -71,6 +75,11 @@ class TagsViewModelTests {
     // A second dispatcher on the same clock, so that a move to it is a real dispatch.
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakeTags()
+    private val session = ConfidentialSession(
+        authenticator = { DeviceOwnerAuthOutcome.Success },
+        scope = CoroutineScope(main),
+        announce = {},
+    )
 
     @Before
     fun setMain() = Dispatchers.setMain(main)
@@ -80,10 +89,16 @@ class TagsViewModelTests {
 
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = TagsViewModel(
         savedState = savedState,
+        session = session,
         readTags = store::read,
         delete = store::delete,
         dispatcher = io,
     )
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
+    }
 
     private fun TestScope.loaded(savedState: SavedStateHandle = SavedStateHandle()): TagsViewModel {
         val model = model(savedState)
@@ -127,7 +142,7 @@ class TagsViewModelTests {
     fun theReadAndTheDeleteRunOnTheInjectedDispatcher() = runTest(main) {
         // A clock of its own, so that nothing on it runs with the main dispatcher's work.
         val other = StandardTestDispatcher(TestCoroutineScheduler())
-        val model = TagsViewModel(SavedStateHandle(), store::read, store::delete, other)
+        val model = TagsViewModel(SavedStateHandle(), session, store::read, store::delete, other)
         advanceUntilIdle()
         assertTrue(store.reads.isEmpty())
         other.scheduler.advanceUntilIdle()
@@ -292,5 +307,58 @@ class TagsViewModelTests {
         advanceUntilIdle()
 
         assertNull(model.state.value.deletingId)
+    }
+
+    @Test
+    fun anUnlockReadsTheCountsAgainWithTheSessionUnlocked() = runTest(main) {
+        val model = loaded()
+        val counted = listOf(tag(1).copy(prayerCount = 2))
+        store.tags = counted
+
+        unlock()
+
+        assertEquals(listOf(true), store.reads)
+        assertEquals(TagRows.Loaded(counted, isSessionUnlocked = true), model.state.value.rows)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedCountsBeforeTheLockedReadReturns() = runTest(main) {
+        val model = loaded()
+        unlock()
+        model.requestDelete(2)
+        var duringLockedRead: TagsUiState? = null
+        store.duringRead = { duringLockedRead = model.state.value }
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(TagRows.Loading, duringLockedRead?.rows)
+        assertNull(duringLockedRead?.deleting)
+        assertEquals(TagRows.Loaded(store.tags), model.state.value.rows)
+        assertEquals(tag(2), model.state.value.deleting)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val model = loaded()
+        val seen = record(model)
+        store.duringRead = { if (store.reads.last()) session.relock() }
+
+        unlock()
+
+        assertFalse(seen.any { (it.rows as? TagRows.Loaded)?.isSessionUnlocked == true })
+        assertEquals(TagRows.Loaded(store.tags), model.state.value.rows)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsFailedAndNoUnlockedCount() = runTest(main) {
+        val model = loaded()
+        unlock()
+        store.readFailure = IllegalStateException()
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(TagRows.Failed, model.state.value.rows)
     }
 }

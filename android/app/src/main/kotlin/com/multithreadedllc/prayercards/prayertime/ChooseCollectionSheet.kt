@@ -16,7 +16,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
-/** By Collection: the collections that have a prayer to pray, of which one can be chosen. */
+/** By Collection: the collections that have a prayer to pray or are locked, of which one can be chosen. */
 @Composable
 internal fun ChooseCollectionSheet(
     state: ScopeLoad<List<PrayerTimeOption>>,
@@ -49,6 +49,7 @@ internal fun ChooseCollectionSheet(
                         role = Role.RadioButton,
                         onClick = { onChoose(option.id) },
                     ),
+                    isLocked = option.isLocked,
                 ) {
                     RadioButton(selected = chosen, onClick = null)
                 }
@@ -62,7 +63,8 @@ private val previewCollections = listOf(
     "Family",
     "Friends from the small group that meets on the second Tuesday of each month",
     "Work",
-).mapIndexed { index, name -> PrayerTimeOption(index + 1L, name, color = null, activeCount = index * 4 + 1) }
+).mapIndexed { index, name -> PrayerTimeOption(index + 1L, name, color = null, activeCount = index * 4 + 1) } +
+    PrayerTimeOption(5, "Counseling", color = null, activeCount = 0, isLocked = true)
 
 @Composable
 private fun ChooseCollectionPreview(state: ScopeLoad<List<PrayerTimeOption>>, selected: Long? = null) {

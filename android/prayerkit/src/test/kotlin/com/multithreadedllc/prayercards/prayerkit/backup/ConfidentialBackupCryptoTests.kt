@@ -249,9 +249,27 @@ class ConfidentialBackupCryptoTests {
         }
     }
 
+    // Deriving a key with `Int.MAX_VALUE` rounds takes far longer than the timeout.
+    @Test(timeout = 30_000)
+    fun iterationsAboveTheLimitThrowBeforeAKeyIsDerived() {
+        val blob = encrypted()
+
+        for (iterations in listOf(1_000_001, Int.MAX_VALUE)) {
+            ByteBuffer.wrap(blob, 1, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(iterations)
+            assertRejected<ConfidentialBackupError.InvalidIterations>(blob, message = "$iterations")
+        }
+    }
+
+    @Test
+    fun theHighestRoundCountDecrypts() {
+        assertEquals(SAMPLE, ConfidentialBackupCrypto.decrypt(encrypted(iterations = 1_000_000), PHRASE))
+    }
+
     @Test
     fun encryptRefusesARoundCountThatDecryptRefuses() {
-        assertThrows(IllegalArgumentException::class.java) { encrypted(iterations = 0) }
+        for (iterations in listOf(0, 1_000_001)) {
+            assertThrows("$iterations", IllegalArgumentException::class.java) { encrypted(iterations = iterations) }
+        }
     }
 
     @Test

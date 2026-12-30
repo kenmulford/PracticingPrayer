@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import kotlin.coroutines.cancellation.CancellationException
@@ -29,7 +30,7 @@ internal sealed interface TagRows {
 
     data object Failed : TagRows
 
-    data class Loaded(val tags: List<TagSummary>) : TagRows
+    data class Loaded(val tags: List<TagSummary>, val isSessionUnlocked: Boolean = false) : TagRows
 }
 
 internal data class TagsUiState(
@@ -47,6 +48,7 @@ internal data class TagsUiState(
 /** The Tags list. The calls into the store block, so each runs on [dispatcher]. */
 internal class TagsViewModel(
     private val savedState: SavedStateHandle,
+    private val session: ConfidentialSession,
     private val readTags: (isSessionUnlocked: Boolean) -> List<TagSummary>,
     private val delete: (id: Long) -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -54,15 +56,29 @@ internal class TagsViewModel(
     private val mutableState = MutableStateFlow(TagsUiState(deletingId = savedState[DELETING]))
     val state: StateFlow<TagsUiState> = mutableState.asStateFlow()
 
-    private val reloads = MutableStateFlow(0)
+    private data class Query(val isSessionUnlocked: Boolean, val reload: Int = 0)
+
+    // One flow for every input, so that a newer read cancels an older one before it can land.
+    private val query = MutableStateFlow(Query(session.isUnlocked.value))
 
     init {
-        viewModelScope.launch { reloads.collectLatest { read() } }
+        viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
+        viewModelScope.launch { query.collectLatest { read(it.isSessionUnlocked) } }
     }
 
-    /** Reads the tags again, keeping the shown rows until the new ones arrive. */
+    // A lock drops the counts here and not in the read, so that none read unlocked stays up while the
+    // locked read runs or after it fails.
+    private fun sessionChanged(isSessionUnlocked: Boolean) {
+        mutableState.update {
+            val isExposed = (it.rows as? TagRows.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
+            if (isExposed) it.copy(rows = TagRows.Loading) else it
+        }
+        query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
+    }
+
+    /** Reads the tags again, keeping the shown rows until the new ones arrive. A lock drops them. */
     fun reload() {
-        reloads.update { it + 1 }
+        query.update { it.copy(reload = it.reload + 1) }
     }
 
     fun requestDelete(id: Long) = setDeleting(id)
@@ -98,10 +114,9 @@ internal class TagsViewModel(
         mutableState.update { it.copy(deletingId = id) }
     }
 
-    private suspend fun read() {
+    private suspend fun read(isSessionUnlocked: Boolean) {
         val rows = try {
-            // Nothing unlocks a session yet.
-            TagRows.Loaded(withContext(dispatcher) { readTags(false) })
+            TagRows.Loaded(withContext(dispatcher) { readTags(isSessionUnlocked) }, isSessionUnlocked)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -109,6 +124,8 @@ internal class TagsViewModel(
             currentCoroutineContext().ensureActive()
             TagRows.Failed
         }
+        // A lock can come between the end of the read and the cancel that it brings.
+        if (session.isOutdated(isSessionUnlocked)) return
         mutableState.update { it.copy(rows = rows) }
         // The question goes with a tag that the list no longer holds.
         if (rows is TagRows.Loaded && state.value.deletingId != null && state.value.deleting == null) {

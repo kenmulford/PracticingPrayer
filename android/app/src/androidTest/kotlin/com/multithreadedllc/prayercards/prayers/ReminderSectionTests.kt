@@ -71,6 +71,8 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.PermissionRequests
@@ -93,6 +95,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -580,10 +584,13 @@ class ReminderSectionTests {
 
     private fun stored(cardId: Long) = prayers.prayers(cardId).map { it.record }
 
+    private val session =
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(Dispatchers.Main), announce = {})
+
     private val entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = { current ->
         navigator = current
         entry(AppTab.Home) { HomeStandIn() }
-        prayerEditorEntry(current, reconcile = {}, preferences, notifications) { database }
+        prayerEditorEntry(current, reconcile = {}, session, preferences, notifications) { database }
     }
 
     @Composable

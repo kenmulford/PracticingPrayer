@@ -11,6 +11,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -36,7 +40,10 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -56,6 +63,7 @@ import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -63,6 +71,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -88,6 +97,11 @@ class CollectionEditorScreenTests {
     private val preferences = AppPreferences(MemoryStore())
     private val snackbar = AppSnackbar()
     private val now = LocalDateTime.of(2026, 3, 10, 9, 0)
+    private var outcome = DeviceOwnerAuthOutcome.Success
+    private val prompts = mutableListOf<Int>()
+
+    /** A prompt waits for this while it is set. */
+    private var held: CompletableDeferred<Unit>? = null
     private lateinit var services: AppServices
     private lateinit var navigator: Navigator
 
@@ -126,6 +140,11 @@ class CollectionEditorScreenTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            authenticator = { reason ->
+                prompts += reason
+                held?.await()
+                StubDeviceOwnerAuthenticator(outcome).authenticate(reason)
+            },
         )
         runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
     }
@@ -241,23 +260,149 @@ class CollectionEditorScreenTests {
     }
 
     @Test
-    fun deleteAllIsRefusedWhileACardIsProtected() {
-        val id = collection("Church")
-        val card = card("Sarah", id, CardProtectionMode.LockedVisible)
+    fun deleteAllOfAProtectedCardAsksAtOnceAndACancelledCheckDeletesNothing() {
+        val name = "Guarded $suffix"
+        val id = collection(name)
+        val card = card("Card $name", id, CardProtectionMode.LockedVisible)
         show()
         open(id)
 
+        outcome = DeviceOwnerAuthOutcome.Failed
         askToDelete()
         compose.onNodeWithText(DELETE_ALL).performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("Couldn't Delete"), TIMEOUT)
-        compose.onNodeWithText("This collection has protected cards. Unlock them first, or choose Unassign Cards.")
-            .assertIsDisplayed()
-        compose.onNodeWithText(OK).performClick()
-        compose.waitUntilDoesNotExist(hasText("Couldn't Delete"), TIMEOUT)
+        awaitPrompts(1)
+        compose.onNodeWithText("Couldn't Delete").assertDoesNotExist()
+        compose.onNodeWithText(UNASSIGN).assertDoesNotExist()
         compose.onNodeWithText(EDIT).assertIsDisplayed()
-        assertNotNull(stored("Church"))
+        assertNotNull(stored(name))
         assertEquals(id, storedCard(card)?.boxId)
+
+        outcome = DeviceOwnerAuthOutcome.Success
+        askToDelete()
+        compose.onNodeWithText(DELETE_ALL).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasText(DELETED), TIMEOUT)
+        assertNull(stored(name))
+        assertNull(storedCard(card))
+        assertEquals(List(2) { R.string.delete_protected_cards }, prompts)
+    }
+
+    @Test
+    fun aProtectedDeleteAsksAfterTheChoiceAndACancelledCheckKeepsTheEditor() {
+        val name = "Sealed $suffix"
+        val id = protectedCollection(name, CardProtectionMode.LockedVisible)
+        val card = card("Card $name", id)
+        show()
+        open(id)
+
+        outcome = DeviceOwnerAuthOutcome.Failed
+        askToDelete()
+        assertEquals(emptyList<Int>(), prompts)
+        compose.onNodeWithText(UNASSIGN).performClick()
+
+        awaitPrompts(1)
+        compose.onNodeWithText("Couldn't Delete").assertDoesNotExist()
+        compose.onNodeWithText(UNASSIGN).assertDoesNotExist()
+        compose.onNodeWithText(DELETE).performScrollTo().assertIsEnabled()
+        assertNotNull(stored(name))
+        assertEquals(id, storedCard(card)?.boxId)
+
+        outcome = DeviceOwnerAuthOutcome.Success
+        askToDelete()
+        compose.onNodeWithText(UNASSIGN).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasText(DELETED), TIMEOUT)
+        assertNull(stored(name))
+        assertEquals(0L, storedCard(card)?.boxId)
+        assertEquals(List(2) { R.string.delete_protected_collection }, prompts)
+    }
+
+    @Test
+    fun theSwitchRowShowsTheChoiceAndANewCollectionIsStoredWithIt() {
+        val name = "Protected $suffix"
+        show()
+        open(null)
+
+        compose.onNodeWithText(PROTECT).assertIsOff()
+        compose.onNodeWithText(NOTE).assertIsDisplayed()
+        compose.onNodeWithText(LOCKED).assertDoesNotExist()
+        compose.onNodeWithText(HIDDEN).assertDoesNotExist()
+
+        compose.onNodeWithText(PROTECT).performClick()
+        compose.onNodeWithText(PROTECT).assertIsOn()
+        compose.onNodeWithContentDescription("Protection").assertIsDisplayed()
+        compose.onNodeWithText(LOCKED).assertIsSelected()
+        compose.onNodeWithText(HIDDEN).assertIsNotSelected().performClick()
+        compose.onNodeWithText(HIDDEN).assertIsSelected()
+        compose.onNodeWithText(NOTE).assertIsDisplayed()
+        type(name)
+        compose.onNodeWithText(SAVE).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(NEW), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasText("Collection saved"), TIMEOUT)
+        val saved = checkNotNull(stored(name))
+        assertTrue(saved.protectAllCards)
+        assertEquals(CardProtectionMode.Hidden, saved.cardProtectionMode)
+        assertEquals(emptyList<Int>(), prompts)
+    }
+
+    @Test
+    fun aLoweringSaveAsksFirstAndACancelledCheckKeepsTheEditor() {
+        val name = "Lowered $suffix"
+        val id = protectedCollection(name, CardProtectionMode.LockedVisible)
+        show()
+        open(id)
+        assertEquals(name, fieldText())
+        compose.onNodeWithText(PROTECT).assertIsOn()
+        compose.onNodeWithText(LOCKED).assertIsSelected()
+        type("Open $suffix")
+        compose.onNodeWithText(PROTECT).performClick()
+
+        outcome = DeviceOwnerAuthOutcome.Failed
+        compose.onNodeWithText(SAVE).performClick()
+
+        awaitPrompts(1)
+        compose.onNodeWithText("Couldn't Save").assertDoesNotExist()
+        compose.onNodeWithText(EDIT).assertIsDisplayed()
+        compose.onNodeWithText(PROTECT).assertIsOff()
+        compose.onNodeWithText(SAVE).assertIsEnabled()
+        assertEquals("Open $suffix", fieldText())
+        assertEquals(name, box(id).name)
+        assertTrue(box(id).protectAllCards)
+
+        outcome = DeviceOwnerAuthOutcome.Success
+        compose.onNodeWithText(SAVE).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasText("Collection saved"), TIMEOUT)
+        assertEquals("Open $suffix", box(id).name)
+        assertFalse(box(id).protectAllCards)
+        assertEquals(CardProtectionMode.LockedVisible, box(id).cardProtectionMode)
+        assertEquals(List(2) { R.string.change_collection_protection }, prompts)
+    }
+
+    @Test
+    fun anOwnerCheckThatIsOpenAcrossRecreationStillSaves() {
+        val id = protectedCollection("Turned $suffix", CardProtectionMode.LockedVisible)
+        show()
+        open(id)
+        compose.onNodeWithText(PROTECT).performClick()
+        val prompt = CompletableDeferred<Unit>()
+        held = prompt
+        compose.onNodeWithText(SAVE).performClick()
+        awaitPrompts(1)
+
+        compose.activityRule.scenario.recreate()
+        show()
+        compose.waitUntilAtLeastOneExists(hasText(EDIT), TIMEOUT)
+        compose.onNodeWithText(SAVE).assertIsNotEnabled()
+        compose.runOnUiThread { prompt.complete(Unit) }
+
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        assertFalse(box(id).protectAllCards)
     }
 
     @Test
@@ -313,6 +458,8 @@ class CollectionEditorScreenTests {
         show()
         open(id)
         type("Changed")
+        compose.onNodeWithText(PROTECT).performClick()
+        compose.onNodeWithText(HIDDEN).performClick()
         askToDelete()
 
         compose.activityRule.scenario.recreate()
@@ -322,6 +469,8 @@ class CollectionEditorScreenTests {
         compose.onNodeWithText("Cancel").performClick()
         compose.waitUntilDoesNotExist(hasText(UNASSIGN), TIMEOUT)
         assertEquals("Changed", fieldText())
+        compose.onNodeWithText(PROTECT).assertIsOn()
+        compose.onNodeWithText(HIDDEN).assertIsSelected()
         assertNotNull(stored("Church"))
     }
 
@@ -355,6 +504,7 @@ class CollectionEditorScreenTests {
 
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
         compose.onNodeWithText(SAVE).assertIsNotEnabled()
+        compose.onNodeWithText(PROTECT).assertDoesNotExist()
         compose.onNodeWithText(DELETE).assertDoesNotExist()
     }
 
@@ -404,6 +554,12 @@ class CollectionEditorScreenTests {
         compose.assertOnScreen(compose.onNodeWithContentDescription("Close"))
         compose.assertOnScreen(compose.onNodeWithText(SAVE))
 
+        compose.onNodeWithText(PROTECT).performScrollTo().performClick()
+        compose.onNodeWithText(LOCKED).performScrollTo().performClick()
+        compose.onNodeWithText(HIDDEN).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(HIDDEN).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(NOTE).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(DELETE).performScrollTo().assertIsDisplayed()
         askToDelete()
         compose.assertOnScreen(compose.onNodeWithText("Cancel"))
@@ -421,6 +577,8 @@ class CollectionEditorScreenTests {
             CollectionEditorContent(
                 state = state,
                 onNameChange = {},
+                onProtectAllChange = {},
+                onProtectionModeChange = {},
                 onSave = {},
                 onClose = {},
                 onDelete = {},
@@ -454,6 +612,11 @@ class CollectionEditorScreenTests {
         compose.waitUntilAtLeastOneExists(hasText(UNASSIGN), TIMEOUT)
     }
 
+    private fun awaitPrompts(count: Int) {
+        compose.waitUntil(TIMEOUT) { prompts.size == count }
+        compose.waitForIdle()
+    }
+
     private fun close() = compose.onNodeWithContentDescription("Close").performClick()
 
     private fun back() {
@@ -462,7 +625,16 @@ class CollectionEditorScreenTests {
         compose.pressSystemBack()
     }
 
+    // A collection name holds 50 characters.
+    private val suffix get() = testName.methodName.take(38)
+
     private fun collection(name: String): Long = CollectionStore(database).create(name, now).id
+
+    private fun protectedCollection(name: String, mode: CardProtectionMode): Long = collection(name).also {
+        CollectionStore(database).setProtection(it, protectAllCards = true, mode, now, ownerVerified = true)
+    }
+
+    private fun box(id: Long): CardBoxRecord = CollectionStore(database).collections().single { it.id == id }
 
     private fun card(title: String, boxId: Long, mode: CardProtectionMode = CardProtectionMode.Unprotected): Long =
         CardMutations(database, preferences).create(CardDraft(title, boxId, mode), now).id
@@ -484,6 +656,10 @@ class CollectionEditorScreenTests {
         const val SAVE = "Save"
         const val OK = "OK"
         const val DELETE = "Delete Collection"
+        const val PROTECT = "Protect All Cards"
+        const val NOTE = "Cards with no protection of their own take the collection's setting."
+        const val LOCKED = "Locked"
+        const val HIDDEN = "Hidden"
         const val UNASSIGN = "Unassign Cards"
         const val DELETE_ALL = "Delete All Cards & Prayers"
         const val DELETED = "Collection deleted"

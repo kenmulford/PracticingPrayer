@@ -29,6 +29,9 @@ object ConfidentialBackupCrypto {
     const val formatVersion: Byte = 1
     const val defaultIterations = 100_000
 
+    // The count is read from the file, so without a bound a crafted one stalls the restore.
+    const val maxIterations = 1_000_000
+
     private const val SALT_SIZE = 16
     private const val NONCE_SIZE = 12
     private const val TAG_SIZE = 16
@@ -39,7 +42,7 @@ object ConfidentialBackupCrypto {
     private const val CIPHERTEXT_OFFSET = TAG_OFFSET + TAG_SIZE
 
     fun encrypt(plaintextJSON: String, passphrase: String, iterations: Int = defaultIterations): ByteArray {
-        require(iterations > 0) { "The round count must be positive" }
+        require(iterations in 1..maxIterations) { "The round count is out of range" }
         val random = SecureRandom()
         val salt = ByteArray(SALT_SIZE).also(random::nextBytes)
         val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
@@ -59,7 +62,7 @@ object ConfidentialBackupCrypto {
         if (blob.size < CIPHERTEXT_OFFSET) throw ConfidentialBackupError.TruncatedBlob()
         if (blob[0] != formatVersion) throw ConfidentialBackupError.UnsupportedVersion()
         val iterations = ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).getInt(ITERATIONS_OFFSET)
-        if (iterations <= 0) throw ConfidentialBackupError.InvalidIterations()
+        if (iterations !in 1..maxIterations) throw ConfidentialBackupError.InvalidIterations()
 
         val key = deriveKey(passphrase, blob.copyOfRange(SALT_OFFSET, NONCE_OFFSET), iterations)
         val sealed = blob.copyOfRange(CIPHERTEXT_OFFSET, blob.size) + blob.copyOfRange(TAG_OFFSET, CIPHERTEXT_OFFSET)

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- For a device test, which cannot end its own process in the middle of a swap. -->
+        <service
+            android:name=".backup.RestoreKillService"
+            android:exported="false"
+            android:process=":restorekill" />
+    </application>
+
+</manifest>

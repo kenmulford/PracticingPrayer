@@ -43,6 +43,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -135,6 +136,8 @@ private fun homeListViewModel(
     return HomeListViewModel(
         scope = scope,
         savedState = savedState,
+        session = services.confidential,
+        hidesPrayer = { ProtectedContent(services).hidesPrayer(it) },
         readPrayers = { segment, isSessionUnlocked, includesArchived ->
             store().prayers(
                 segment = segment,

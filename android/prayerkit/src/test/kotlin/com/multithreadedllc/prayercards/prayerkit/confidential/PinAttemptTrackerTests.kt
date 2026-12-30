@@ -379,21 +379,114 @@ class PinAttemptTrackerTests {
     }
 
     @Test
-    fun rebootAfterTheClockRanAheadKeepsTheStoredEnd() {
+    fun rebootAfterTheClockRanAheadCapsTheEndAtTheLockLength() {
         val clock = Clock()
         val trueTime = clock.current
         clock.current = trueTime.plusSeconds(31_536_000)
         val (tracker, state) = locked(clock)
 
         clock.current = trueTime.plusSeconds(60)
-        clock.uptime = 3.0
+        // Past the armed reading, so the boot count alone shows the restart.
+        clock.uptime = 6_000.0
         clock.bootCount++
 
-        assertEquals(state.lockedUntil, tracker.activeLockout(state))
-        clock.advance(28)
-        assertEquals(state.lockedUntil, tracker.activeLockout(state))
-        clock.current = state.lockedUntil!!.plusSeconds(1)
-        assertNull(tracker.activeLockout(state))
+        assertEquals(clock.current.plusSeconds(30), tracker.activeLockout(state))
+    }
+
+    @Test
+    fun `A clock corrected after arming ahead leaves uptime to end the lockout`() {
+        val store = MemoryStore()
+        val clock = Clock()
+        val correct = clock.current
+        clock.current = correct.plusSeconds(31_536_000)
+        val tracker = make(store, clock)
+        tracker.fail(5)
+
+        clock.current = correct
+        clock.advance(31)
+
+        assertNull(tracker.activeLockout(tracker.state()))
+        assertEquals(5, store.writes)
+    }
+
+    @Test
+    fun `A restart re-arms a far end once`() {
+        val store = MemoryStore()
+        val clock = Clock()
+        val correct = clock.current
+        clock.current = correct.plusSeconds(31_536_000)
+        repeat(5) { make(store, clock).recordFailure() }
+        clock.current = correct
+        clock.uptime = 3.0
+        clock.bootCount++
+        val rearmed = PinAttemptState(
+            failures = 5,
+            lockedUntil = correct.plusSeconds(30),
+            lockSeconds = 30.0,
+            armedMonotonic = 3.0,
+            armedBootCount = 8,
+        )
+
+        assertEquals(rearmed, make(store, clock).state())
+        assertEquals(rearmed, PinAttemptStore(store).read())
+
+        store.writeFailure = IOException("full")
+        val tracker = make(store, clock)
+        clock.advance(10)
+        assertEquals(clock.current.plusSeconds(20), tracker.activeLockout(tracker.state()))
+        clock.advance(21)
+        assertNull(tracker.activeLockout(tracker.state()))
+    }
+
+    @Test
+    fun `The state is saved only to re-arm and throws when that fails`() {
+        val store = MemoryStore()
+        val clock = Clock()
+        clock.uptime = 3.0
+        val tracker = make(store, clock)
+        val cause = IOException("full")
+        store.writeFailure = cause
+        assertEquals(PinAttemptState.cleared, tracker.state())
+
+        val far = clock.current.plusSeconds(3600)
+        val kept = listOf(
+            PinAttemptState(failures = 1, lockedUntil = null),
+            PinAttemptState(failures = 5, lockedUntil = far, armedMonotonic = 100.0, armedBootCount = 7),
+            PinAttemptState(failures = 5, lockedUntil = far, lockSeconds = 30.0, armedBootCount = 7),
+            PinAttemptState(
+                failures = 5,
+                lockedUntil = clock.current.plusSeconds(30),
+                lockSeconds = 30.0,
+                armedMonotonic = 100.0,
+                armedBootCount = 7,
+            ),
+        )
+        for (state in kept) {
+            store.writeFailure = null
+            PinAttemptStore(store).write(state)
+            store.writeFailure = cause
+            assertEquals(state, tracker.state())
+        }
+
+        clock.current = clock.current.minusSeconds(1)
+        val saved = store.item
+        val error = assertThrows(PinAttemptStoreError.Keychain::class.java) { tracker.state() }
+        assertSame(cause, error.cause)
+        assertSame(saved, store.item)
+    }
+
+    @Test
+    fun aRecordWithoutABootCountCountsAsArmedBeforeARestart() {
+        val store = MemoryStore()
+        store.item =
+            """{"failures":5,"lockedUntil":"2027-01-15T09:00:00Z","lockSeconds":30,"armedMonotonic":100}"""
+                .encodeToByteArray()
+        val clock = Clock()
+
+        val state = make(store, clock).state()
+
+        assertEquals(clock.current.plusSeconds(30), state.lockedUntil)
+        assertEquals(7, state.armedBootCount)
     }
 
     @Test
@@ -416,7 +509,8 @@ class PinAttemptTrackerTests {
         val until = clock.current.plusSeconds(30)
         val states = listOf(
             PinAttemptState(failures = 5, lockedUntil = until),
-            PinAttemptState(failures = 5, lockedUntil = until, lockSeconds = 3600.0),
+            // A lock length shorter than the time left, which a cap would cut.
+            PinAttemptState(failures = 5, lockedUntil = until, lockSeconds = 10.0),
             PinAttemptState(failures = 5, lockedUntil = until, armedMonotonic = clock.uptime),
             PinAttemptState(failures = 5, lockedUntil = until, lockSeconds = 3600.0, armedMonotonic = clock.uptime),
         )

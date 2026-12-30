@@ -120,6 +120,10 @@ fun PrayerDatabase.cardList(filter: CardListFilter = CardListFilter(), isSession
     return CardList(sections, totalMatchCount = sections.sumOf { it.cards.size })
 }
 
+/** The card [id] as [cardList] shows it, masked for a protected one, or null when it lists no such card. Blocks. */
+fun PrayerDatabase.listedCard(id: Long, isSessionUnlocked: Boolean): CardListItem? =
+    cardList(isSessionUnlocked = isSessionUnlocked).sections.flatMap { it.cards }.firstOrNull { it.card.id == id }
+
 /**
  * The mode that governs one card (its own, else its collection's), or null when the card is gone.
  * Blocks, so call it off the main thread.

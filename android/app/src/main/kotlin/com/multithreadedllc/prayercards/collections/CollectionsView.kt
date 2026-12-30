@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -45,8 +44,10 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.StateMessage
+import com.multithreadedllc.prayercards.cards.CollectionNameLabel
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -80,6 +81,7 @@ internal fun CollectionsView(services: AppServices, navigator: Navigator, modifi
         CollectionsViewModel(
             readCollections = { CollectionStore(database()).collections() },
             readCards = { isSessionUnlocked -> database().cardList(isSessionUnlocked = isSessionUnlocked) },
+            session = services.confidential,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -184,10 +186,7 @@ internal fun CollectionsContent(
     }
 }
 
-/**
- * A collection. Only one the person made that is not Locked can be tapped or held, and has a menu to
- * edit or delete it.
- */
+/** A collection. Only one the person made can be tapped or held, and has a menu to edit or delete it. */
 @Composable
 private fun CollectionListRow(
     collection: ListedCollection,
@@ -197,15 +196,13 @@ private fun CollectionListRow(
 ) {
     val id = collection.id
     val isSystem = collection.box.isSystem
-    val hasMenu = !isSystem && !collection.isLocked
+    val hasMenu = !isSystem
     val large = isLargeText()
     val system = stringResource(R.string.system)
     val editLabel = stringResource(R.string.edit_collection)
     val deleteLabel = stringResource(R.string.delete_collection_ellipsis)
-    val lockedDescription = stringResource(R.string.name_locked, collection.name)
-    val rowModifier = when {
-        collection.isLocked -> Modifier.semantics { contentDescription = lockedDescription }
-        hasMenu -> Modifier.semantics {
+    val rowModifier = if (hasMenu) {
+        Modifier.semantics {
             customActions = listOf(
                 CustomAccessibilityAction(editLabel) {
                     actions.onEdit(id)
@@ -217,21 +214,17 @@ private fun CollectionListRow(
                 },
             )
         }
-        else -> Modifier
+    } else {
+        Modifier
     }
     Box {
         CountRow(
-            name = collection.name,
+            nameContent = { CollectionNameLabel(collection.name, collection.isLocked) },
             onClick = if (hasMenu) ({ actions.onEdit(id) }) else null,
             modifier = rowModifier,
             secondLine = system.takeIf { isSystem && large },
             count = RowCount(cardCount, R.plurals.card_count).takeUnless { isSystem },
             onLongClick = if (hasMenu) ({ actions.onOpenMenu(id) }) else null,
-            leading = if (collection.isLocked) {
-                { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) }
-            } else {
-                null
-            },
             trailing = if (isSystem && !large) {
                 { Text(system, style = MaterialTheme.typography.bodyMedium) }
             } else {
@@ -244,6 +237,7 @@ private fun CollectionListRow(
                 onDismissRequest = actions.onCloseMenu,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
+                SecureMenuWindow()
                 DropdownMenuItem(
                     text = { Text(editLabel) },
                     onClick = {
@@ -315,6 +309,16 @@ private fun CollectionsPreview(state: CollectionsState) {
 @Composable
 private fun CollectionsListPreview() = CollectionsPreview(
     CollectionsState.Loaded(sampleCollections, mapOf(2L to 5, 3L to 2, 4L to 1)),
+)
+
+@FormFactorPreviews
+@Composable
+private fun UnlockedCollectionsPreview() = CollectionsPreview(
+    CollectionsState.Loaded(
+        collections = sampleCollections.map { it.copy(isLocked = false) },
+        counts = mapOf(2L to 5, 3L to 2, 4L to 1),
+        isSessionUnlocked = true,
+    ),
 )
 
 @FormFactorPreviews

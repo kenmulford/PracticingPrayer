@@ -43,11 +43,14 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -130,6 +133,7 @@ class QuickAddViewTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            authenticator = StubDeviceOwnerAuthenticator(DeviceOwnerAuthOutcome.Success),
         )
         runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
     }
@@ -208,6 +212,31 @@ class QuickAddViewTests {
         compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
         assertEquals(listOf(named("Healing") to null), prayers(cardId))
         assertNull(quickAddCardId())
+    }
+
+    @Test
+    fun anUnlockFromSelectCardPicksTheCardAndKeepsTheTypedTextAndALockClearsIt() {
+        val draft = CardDraft(named("Private"), 0, CardProtectionMode.LockedVisible)
+        CardMutations(database, preferences).create(draft, now)
+        show()
+        open()
+        type(TITLE, named("Healing"))
+
+        compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").performClick()
+        val row = hasContentDescription(LOCKED_ROW) and isSelectable()
+        compose.waitUntilAtLeastOneExists(row, TIMEOUT)
+        compose.onNodeWithText(named("Private")).assertDoesNotExist()
+        compose.onNode(row).performClick()
+
+        compose.waitUntilDoesNotExist(hasText("Select Card"), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("$CARD, ${named("Private")}"), TIMEOUT)
+        assertEquals(named("Healing"), text(TITLE))
+
+        compose.runOnUiThread { services.confidential.relock() }
+
+        compose.waitUntilAtLeastOneExists(hasContentDescription("$CARD, $QUICK_ADD"), TIMEOUT)
+        compose.onNode(hasContentDescription(named("Private"), substring = true)).assertDoesNotExist()
+        assertEquals(named("Healing"), text(TITLE))
     }
 
     @Test
@@ -423,6 +452,7 @@ class QuickAddViewTests {
         const val OK = "OK"
         const val DISCARD = "Discard Changes"
         const val KEEP = "Keep Editing"
+        const val LOCKED_ROW = "Protected, locked"
         const val TIMEOUT = 10_000L
     }
 }

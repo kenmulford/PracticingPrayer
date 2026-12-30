@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -140,6 +141,7 @@ fun PrayerRow(
                     },
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                SecureMenuWindow()
                 val choose = { action: () -> Unit ->
                     menuOpen = false
                     action()

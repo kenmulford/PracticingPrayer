@@ -7,9 +7,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.cards.CollectionProtection
+import com.multithreadedllc.prayercards.cards.FormCardPicker
 import com.multithreadedllc.prayercards.cards.ListedCollection
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
+import com.multithreadedllc.prayercards.prayerkit.cards.listedCard
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddPrayer
@@ -45,6 +48,9 @@ interface QuickAddStore {
     /** The Quick Add card under its real name, or null when the database has none. */
     fun systemCard(): QuickAddSystemCard?
 
+    /** The name of the card [id], or null when it is gone, or protected from a locked session. */
+    fun cardTitle(id: Long, isSessionUnlocked: Boolean): String?
+
     /** Saves to the target of [request] and returns how many prayers that was. */
     fun save(request: QuickAddRequest, now: LocalDateTime): Int
 
@@ -58,6 +64,9 @@ class DatabaseQuickAddStore(private val database: PrayerDatabase) : QuickAddStor
     override fun collections(): List<CardBoxRecord> = CollectionStore(database).collections()
 
     override fun systemCard(): QuickAddSystemCard? = saver.systemCard()
+
+    override fun cardTitle(id: Long, isSessionUnlocked: Boolean): String? =
+        database.listedCard(id, isSessionUnlocked)?.takeUnless { it.isMasked }?.card?.title
 
     override fun save(request: QuickAddRequest, now: LocalDateTime): Int = saver.save(request, now).savedCount
 
@@ -132,14 +141,13 @@ private fun QuickAddEntry.text() = QuickAddText(id, title.text.toString(), detai
 private fun QuickAddText.trimmed() =
     copy(title = title.trimmed(), details = details.trimmed())
 
-/** What has to survive process death. The Quick Add card's name is read again instead. */
+/** What has to survive process death. A card's name is read again instead. */
 @Serializable
 private data class KeptQuickAdd(
     val addTo: QuickAddTo,
     val cardTitle: String,
     val collectionId: Long,
     val pickedCardId: Long?,
-    val pickedCardTitle: String?,
     val entries: List<QuickAddText>,
     val nextId: Int,
     val startingEntries: List<QuickAddText>,
@@ -152,9 +160,11 @@ private const val KEPT_KEY = "quickAdd"
  * The Quick Add form. It opens on "New Card" with [startingPrayers] and [startingCardTitle], or with
  * [preselectsSystemCard] on the Quick Add card. [saver] writes every save that does not go to that card.
  * The calls of [store] and [saver] block, so they run on [ioDispatcher]. [announce] shows the result.
+ * Names and collections are shown as [session] allows.
  */
 class QuickAddModel(
     private val store: QuickAddStore,
+    private val session: ConfidentialSession,
     private val savedState: SavedStateHandle,
     private val announce: (savedCount: Int) -> Unit,
     startingPrayers: List<QuickAddPrayer> = emptyList(),
@@ -184,12 +194,20 @@ class QuickAddModel(
             preselectsSystemCard = preselectsSystemCard,
             collectionId = restored?.collectionId ?: 0,
             pickedCardId = restored?.pickedCardId,
-            pickedCardTitle = restored?.pickedCardTitle,
         ),
     )
     val state: StateFlow<QuickAddState> = mutableState.asStateFlow()
 
     private var reading: Job? = null
+
+    internal val picker = FormCardPicker(
+        savedState = savedState,
+        scope = viewModelScope,
+        session = session,
+        readTitle = { store.cardTitle(it, isSessionUnlocked = true) },
+        onPick = ::selectCard,
+        ioDispatcher = ioDispatcher,
+    )
 
     init {
         // Watches the typed text too, which changes no state.
@@ -200,17 +218,49 @@ class QuickAddModel(
         }
     }
 
-    /** Reads the collections, and the Quick Add card when the form preselects it. It writes nothing. */
+    /**
+     * Reads the collections, the picked card's name, and the Quick Add card when the form preselects it,
+     * and reads them again at each lock and unlock. It writes nothing.
+     */
     fun load() {
         reading?.cancel()
-        reading = viewModelScope.launch {
-            var failure: ChangeFailure? = null
-            var collections = emptyList<ListedCollection>()
+        reading = viewModelScope.launch { session.isUnlocked.collectLatest(::read) }
+    }
+
+    private suspend fun read(isSessionUnlocked: Boolean) {
+        // Names that a locked session may not show go before the reads, which can be slow or fail.
+        if (!isSessionUnlocked) {
+            mutableState.update {
+                val shown = it.collections.map(ListedCollection::box)
+                it.copy(
+                    collections = CollectionProtection.listed(shown, isSessionUnlocked = false),
+                    systemCardTitle = null,
+                    pickedCardTitle = null,
+                )
+            }
+        }
+
+        var failure: ChangeFailure? = null
+        var collections = emptyList<ListedCollection>()
+        try {
+            collections = withContext(ioDispatcher) {
+                val own = store.collections().filterNot { it.isSystem }
+                CollectionProtection.listed(own, isSessionUnlocked)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
+            failure = ChangeFailure(error.localizedMessage)
+        }
+
+        var card: QuickAddSystemCard? = null
+        var isCardRead = false
+        if (preselectsSystemCard) {
             try {
-                collections = withContext(ioDispatcher) {
-                    val own = store.collections().filterNot { it.isSystem }
-                    CollectionProtection.listed(own, isSessionUnlocked = false)
-                }
+                card = withContext(ioDispatcher) { store.systemCard() }
+                isCardRead = true
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -218,29 +268,40 @@ class QuickAddModel(
                 currentCoroutineContext().ensureActive()
                 failure = ChangeFailure(error.localizedMessage)
             }
+        }
 
-            var card: QuickAddSystemCard? = null
-            var isCardRead = false
-            if (preselectsSystemCard) {
-                try {
-                    card = withContext(ioDispatcher) { store.systemCard() }
-                    isCardRead = true
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    // A read that a newer one replaced can still fail, and its failure says nothing now.
-                    currentCoroutineContext().ensureActive()
-                    failure = ChangeFailure(error.localizedMessage)
-                }
+        val pickedId = state.value.pickedCardId
+        var pickedTitle: String? = null
+        var isPickRead = false
+        if (pickedId != null) {
+            try {
+                pickedTitle = withContext(ioDispatcher) { store.cardTitle(pickedId, isSessionUnlocked) }
+                isPickRead = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                failure = ChangeFailure(error.localizedMessage)
             }
-            mutableState.update {
-                it.copy(
-                    collections = collections,
-                    systemCardId = if (isCardRead) card?.card?.id else it.systemCardId,
-                    // After a failed read, a name shown before may be one a locked session must not show.
-                    systemCardTitle = card?.let(::shownTitle),
-                    readFailure = failure,
-                )
+        }
+
+        // A read of the unlocked names can end after a lock.
+        if (session.isOutdated(isSessionUnlocked)) return
+        mutableState.update {
+            val next = it.copy(
+                collections = collections,
+                systemCardId = if (isCardRead) card?.card?.id else it.systemCardId,
+                // After a failed read, a name shown before may be one a locked session must not show.
+                systemCardTitle = card?.let { system -> shownTitle(system, isSessionUnlocked) },
+                readFailure = failure,
+            )
+            when {
+                // The Quick Add card stays chosen, and a pick made while this ran is not the one read.
+                next.targetsSystemCard || next.pickedCardId != pickedId -> next
+                pickedTitle != null -> next.copy(pickedCardTitle = pickedTitle)
+                // A card that cannot be read at a lock counts as protected.
+                isPickRead || !isSessionUnlocked -> next.copy(pickedCardId = null, pickedCardTitle = null)
+                else -> next
             }
         }
     }
@@ -319,8 +380,8 @@ class QuickAddModel(
 
     fun dismissReadFailure() = mutableState.update { it.copy(readFailure = null) }
 
-    private fun shownTitle(system: QuickAddSystemCard): String =
-        if (ProtectionPolicy.isAccessBlocked(system.card, system.box, isSessionUnlocked = false)) {
+    private fun shownTitle(system: QuickAddSystemCard, isSessionUnlocked: Boolean): String =
+        if (ProtectionPolicy.isAccessBlocked(system.card, system.box, isSessionUnlocked)) {
             ProtectionPolicy.maskedTitle
         } else {
             system.card.title
@@ -331,11 +392,9 @@ class QuickAddModel(
         cardTitle = cardTitle.text.toString(),
         collectionId = current.collectionId,
         pickedCardId = current.pickedCardId,
-        pickedCardTitle = current.pickedCardTitle,
         entries = current.entries.map { it.text() },
         nextId = nextId,
         startingEntries = current.startingEntries,
         startingCardTitle = current.startingCardTitle,
     )
-
 }

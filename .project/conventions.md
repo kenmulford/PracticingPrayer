@@ -95,3 +95,7 @@ Where the Android module keeps the test helpers its test files share.
 ## Failed reads that a newer read replaced (Android)
 What a canceled read writes when it still fails.
 > A ViewModel or model read that a newer read can cancel calls `currentCoroutineContext().ensureActive()` in its general catch block before writing a failure state (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagsViewModel.kt`).
+
+## Session lock in view model reads (Android)
+What a view model does with rows and names read while the session was unlocked.
+> A ViewModel whose state holds names or rows read with the session unlocked takes `session.isUnlocked` into its one query flow, and drops those rows in the session collector as a lock comes and discards an unlocked result that returns after one, both decided by `ConfidentialSession.isOutdated` (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagsViewModel.kt`).

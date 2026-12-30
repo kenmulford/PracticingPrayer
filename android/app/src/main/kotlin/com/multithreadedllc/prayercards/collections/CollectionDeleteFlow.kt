@@ -45,6 +45,7 @@ fun CollectionDeleteFlow(
     val model = viewModel {
         CollectionDeleteModel(
             calls = StoreCollectionCalls { checkNotNull(services.database) },
+            session = services.confidential,
             ioDispatcher = Dispatchers.IO,
             reconcileReminders = { services.reconcileReminders() },
             announce = announce,
@@ -72,11 +73,7 @@ fun CollectionDeleteFlow(
 
         is CollectionDeleteState.Failed -> CollectionErrorDialog(
             title = stringResource(R.string.couldnt_delete),
-            message = if (current.hasProtectedCards) {
-                stringResource(R.string.collection_has_protected_cards)
-            } else {
-                current.message
-            },
+            message = current.message,
             onDismiss = model::end,
         )
 

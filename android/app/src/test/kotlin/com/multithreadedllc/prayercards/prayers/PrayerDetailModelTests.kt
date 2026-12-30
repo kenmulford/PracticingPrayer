@@ -2,6 +2,8 @@ package com.multithreadedllc.prayercards.prayers
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -11,10 +13,14 @@ import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -22,6 +28,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -68,6 +75,9 @@ private class FakePrayerStore {
     /** Runs inside a change, before it returns. */
     var duringChange: () -> Unit = {}
 
+    /** Runs inside a read of the prayers, before it returns. */
+    var duringRead: () -> Unit = {}
+
     /** The store's order, which is not the order of the ids. */
     private val tags = listOf(tag(1, "Family"), tag(2, "Health"), tag(3, "Work"))
 
@@ -75,7 +85,9 @@ private class FakePrayerStore {
         reads += isSessionUnlocked to includesArchived
         readFailure?.let { throw it }
         val other = PrayerListItem(record(ID + 1, "Another"), "Other card", emptyList())
-        return listOfNotNull(other, item?.takeUnless { isProtected && !isSessionUnlocked })
+        val result = listOfNotNull(other, item?.takeUnless { isProtected && !isSessionUnlocked })
+        duringRead()
+        return result
     }
 
     fun readTags(isSessionUnlocked: Boolean): List<TagSummary> {
@@ -119,6 +131,11 @@ class PrayerDetailModelTests {
     private val dispatcher = StandardTestDispatcher()
     private val store = FakePrayerStore()
     private val saved = SavedStateHandle()
+    private val session = ConfidentialSession(
+        authenticator = { DeviceOwnerAuthOutcome.Success },
+        scope = CoroutineScope(dispatcher),
+        announce = {},
+    )
 
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
@@ -128,6 +145,7 @@ class PrayerDetailModelTests {
 
     private fun model(savedState: SavedStateHandle = saved) = PrayerDetailModel(
         prayerId = ID,
+        session = session,
         readPrayers = store::readPrayers,
         readTags = store::readTags,
         countPrayed = store::countPrayed,
@@ -142,6 +160,11 @@ class PrayerDetailModelTests {
     private fun loadedModel() = model().also {
         it.load()
         dispatcher.scheduler.advanceUntilIdle()
+    }
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
     }
 
     private val PrayerDetailModel.page get() = state.value.page
@@ -320,13 +343,26 @@ class PrayerDetailModelTests {
     }
 
     @Test
-    fun aFailedFirstReadIsNotFoundWithItsMessage() = runTest(dispatcher) {
+    fun aFailedFirstReadShowsFailedWithItsMessageAndNoDialog() = runTest(dispatcher) {
         store.readFailure = IOException("Prayer detail test")
 
         val model = loadedModel()
 
-        assertEquals(PrayerPage.NotFound, model.page)
-        assertEquals("Prayer detail test", model.state.value.error)
+        assertEquals(PrayerPage.Failed("Prayer detail test"), model.page)
+        assertNull(model.state.value.error)
+    }
+
+    @Test
+    fun aRetryShowsLoadingAndReadsAgain() = runTest(dispatcher) {
+        store.readFailure = IOException("Prayer detail test")
+        val model = loadedModel()
+        store.readFailure = null
+
+        model.retry()
+        assertEquals(PrayerPage.Loading, model.page)
+        advanceUntilIdle()
+
+        assertEquals("PrayerDetailModelTests", model.loaded.prayer.title)
     }
 
     @Test
@@ -376,5 +412,87 @@ class PrayerDetailModelTests {
         advanceUntilIdle()
 
         assertEquals(PrayerPage.NotFound, model.page)
+    }
+
+    @Test
+    fun anUnlockShowsAProtectedPrayerWithoutANewLoad() = runTest(dispatcher) {
+        store.isProtected = true
+        val model = loadedModel()
+
+        unlock()
+
+        assertEquals("PrayerDetailModelTests", model.loaded.prayer.title)
+        assertEquals("Card seven", model.loaded.cardTitle)
+        assertEquals(true, model.loaded.isSessionUnlocked)
+        assertEquals(true to true, store.reads.last())
+        assertEquals(true, store.tagReads.last())
+    }
+
+    @Test
+    fun aLockTakesAProtectedPrayerOffThePageBeforeTheLockedReadReturns() = runTest(dispatcher) {
+        store.isProtected = true
+        val model = loadedModel()
+        unlock()
+        var duringLockedRead: PrayerPage? = null
+        store.duringRead = { duringLockedRead = model.page }
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerPage.Loading, duringLockedRead)
+        assertEquals(PrayerPage.NotFound, model.page)
+    }
+
+    @Test
+    fun aLockClosesAProtectedPrayersPageThatOpenedTheEditor() = runTest(dispatcher) {
+        store.isProtected = true
+        val model = loadedModel()
+        unlock()
+        model.onEditorOpened()
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerPage.Closed, model.page)
+    }
+
+    @Test
+    fun aReadMadeUnderTheEditorDoesNotForgetTheEditor() = runTest(dispatcher) {
+        val model = loadedModel()
+        model.onEditorOpened()
+        unlock()
+        store.item = null
+
+        model.load()
+        advanceUntilIdle()
+
+        assertEquals(PrayerPage.Closed, model.page)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(dispatcher) {
+        store.isProtected = true
+        val model = loadedModel()
+        val seen = mutableListOf<PrayerPage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect { seen += it.page } }
+        store.duringRead = { if (store.reads.last().first) session.relock() }
+
+        unlock()
+
+        assertTrue("$seen", seen.none { it is PrayerPage.Loaded })
+        assertEquals(PrayerPage.NotFound, model.page)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsFailedAndNoUnlockedText() = runTest(dispatcher) {
+        val model = loadedModel()
+        unlock()
+        store.readFailure = IOException("Prayer detail test")
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerPage.Failed("Prayer detail test"), model.page)
+        assertNull(model.state.value.error)
     }
 }

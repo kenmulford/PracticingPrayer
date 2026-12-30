@@ -70,6 +70,8 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -816,6 +818,7 @@ class CardDetailScreenTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            authenticator = StubDeviceOwnerAuthenticator(DeviceOwnerAuthOutcome.Success),
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { opened.openIfNeeded().join() } }
         services = opened
@@ -1035,6 +1038,53 @@ class CardDetailScreenTests {
         compose.onNodeWithText(string(R.string.delete_card)).performClick()
         awaitClosed()
         await(quantity(R.plurals.deleted_cards, 1))
+    }
+
+    @Test
+    fun theHiddenMarkSitsAfterTheNameAndBeforeTheStarAndIsReadBetweenThem() {
+        show(loaded(detail(PEACE, record = card(isFavorite = true)).copy(isHidden = true, isProtected = true)))
+
+        header("$NAME, Hidden, Favorite, ${string(R.string.loose_cards)}, ${string(R.string.not_prayed_yet)}")
+            .assertIsDisplayed()
+        fun tag(name: String) = compose.onNodeWithTag(name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val mark = tag("hidden-mark")
+        assertTrue(bounds(NAME).right <= mark.left)
+        assertTrue(mark.right <= tag("favorite-star").left)
+    }
+
+    @Test
+    fun anUnlockedHiddenCardShowsItsNameAndKeepsItAndTheSearchThroughALock() {
+        val opened = openServices()
+        val name = testName.methodName.take(20)
+        val card = opened.addCard("Card $name")
+        opened.addPrayer(card, "Praying $name")
+        val collection = opened.addCollection("Kept apart")
+        val database = checkNotNull(opened.database)
+        CardMutations(database, preferences).move(card, collection, LocalDateTime.now(), ownerVerified = false)
+        CollectionStore(database).setProtection(
+            collection, true, CardProtectionMode.Hidden, LocalDateTime.now(), ownerVerified = false,
+        )
+        val entries = entries(opened)
+        compose.setContent { App(entries) }
+        openPrayersFromHome()
+        compose.runOnUiThread { opened.confidential.toggle() }
+        compose.waitForIdle()
+
+        openCard(card)
+        awaitRow("Praying $name")
+        val shown = hasContentDescription("Card $name, Hidden, Kept apart", substring = true)
+        compose.onNode(shown).assertIsDisplayed()
+        choose(R.string.search_prayers)
+        compose.onNode(hasSetTextAction()).performTextInput("Praying")
+        compose.onNode(hasSetTextAction()).performImeAction()
+
+        compose.runOnUiThread { opened.confidential.relock() }
+
+        compose.waitUntilDoesNotExist(shown, TIMEOUT_MILLIS)
+        compose.onNode(hasContentDescription("Card $name, Hidden", substring = true)).assertIsDisplayed()
+        compose.onNodeWithText("Kept apart").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assert(hasText("Praying"))
+        awaitRow("Praying $name")
     }
 
     @Test

@@ -3,11 +3,14 @@ package com.multithreadedllc.prayercards.onboarding
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.cards.CardsViewModel
 import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingCoordinator
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingState
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -42,6 +45,7 @@ class TipVisibilityTests {
         readCards = { _, _ -> CardList(emptyList(), totalMatchCount = 0) },
         readTags = { emptyList() },
         preferences = preferences,
+        session = ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(main), announce = {}),
         ioDispatcher = main,
     )
 

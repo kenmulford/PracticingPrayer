@@ -3,21 +3,27 @@ package com.multithreadedllc.prayercards
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.fragment.app.FragmentActivity
+import com.multithreadedllc.prayercards.confidential.ActivityPromptHost
+import com.multithreadedllc.prayercards.confidential.setSecureContent
 import com.multithreadedllc.prayercards.notifications.isReminderTap
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeOrientation
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
-class MainActivity : ComponentActivity() {
+// A `FragmentActivity`, which `BiometricPrompt` needs.
+class MainActivity : FragmentActivity() {
     internal lateinit var prayerTimeOrientation: PrayerTimeOrientation
         private set
 
+    private lateinit var promptHost: ActivityPromptHost
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val authenticator = (application as PracticingPrayerApplication).systemAuthenticator
+        promptHost = ActivityPromptHost(this, authenticator).also(authenticator::attach)
         val services = (application as PracticingPrayerApplication).services
         prayerTimeOrientation = PrayerTimeOrientation(this, services).also { it.start() }
         enableEdgeToEdge()
@@ -28,7 +34,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             receiveReminderTap(intent)
         }
-        setContent {
+        setSecureContent(services.secureWindow) {
             PracticingPrayerTheme {
                 AppShell(services, modifier = Modifier.testTag("main-surface"))
             }
@@ -52,5 +58,11 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         prayerTimeOrientation.pause(isChangingConfigurations)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        (application as PracticingPrayerApplication).systemAuthenticator
+            .detach(promptHost, isFinishing, isChangingConfigurations)
+        super.onDestroy()
     }
 }

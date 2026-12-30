@@ -4,6 +4,8 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -19,6 +21,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -52,11 +55,12 @@ private class ReminderStore : PrayerEditorStore {
     val drafts = mutableListOf<PrayerDraft>()
     var markFailure: Exception? = null
 
-    override fun prayer(id: Long): PrayerListItem? = stored?.let { PrayerListItem(it, "Sarah Mitchell", emptyList()) }
+    override fun prayer(id: Long, isSessionUnlocked: Boolean): PrayerListItem? =
+        stored?.let { PrayerListItem(it, "Sarah Mitchell", emptyList()) }
 
-    override fun cardName(id: Long): String = "Sarah Mitchell"
+    override fun cardName(id: Long, isSessionUnlocked: Boolean): String = "Sarah Mitchell"
 
-    override fun tags(): List<PrayerTagRecord> = emptyList()
+    override fun tags(isSessionUnlocked: Boolean): List<PrayerTagRecord> = emptyList()
 
     override fun create(draft: PrayerDraft, now: LocalDateTime): Long {
         calls += "create"
@@ -154,6 +158,9 @@ class ReminderEditorModelTests {
         prayerId = prayerId,
         cardId = CARD,
         store = store,
+        session = ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(dispatcher), announce = {}),
+        hidesCard = { false },
+        hidesPrayer = { false },
         savedState = savedState,
         announce = { announced += it },
         preferences = preferences,

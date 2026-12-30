@@ -7,6 +7,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -96,7 +97,11 @@ class CollectionsViewModelTests {
     // A second dispatcher on the same clock, so that a move to it is a real dispatch.
     private val io by lazy { StandardTestDispatcher(main.dispatcher.scheduler) }
 
-    private fun model() = CollectionsViewModel(store::readCollections, store::readCards, io)
+    private val owner by lazy { TestSession(main) }
+    private val session get() = owner.session
+
+    private fun model(dispatcher: CoroutineDispatcher = io) =
+        CollectionsViewModel(store::readCollections, store::readCards, session, dispatcher)
 
     private fun TestScope.loaded(): CollectionsViewModel = model().also { advanceUntilIdle() }
 
@@ -214,7 +219,7 @@ class CollectionsViewModelTests {
     fun theReadRunsOnTheInjectedDispatcher() = runTest(main.dispatcher) {
         // A clock of its own, so that nothing on it runs with the main dispatcher's work.
         val other = StandardTestDispatcher(TestCoroutineScheduler())
-        val model = CollectionsViewModel(store::readCollections, store::readCards, other)
+        val model = model(other)
         advanceUntilIdle()
         assertEquals(0, store.reads)
 
@@ -265,5 +270,96 @@ class CollectionsViewModelTests {
         advanceUntilIdle()
 
         assertTrue("$seen", seen.none { it == CollectionsState.Failed })
+    }
+
+    private val everything = listOf(barred, church, unseen, system)
+
+    private fun seedProtected() {
+        store.collections = everything
+        store.cards = mapOf(
+            barred.id to listOf(CardProtectionMode.Unprotected),
+            church.id to listOf(CardProtectionMode.Unprotected, CardProtectionMode.Hidden),
+            unseen.id to listOf(CardProtectionMode.Unprotected),
+        )
+    }
+
+    @Test
+    fun whileUnlockedEveryCollectionIsListedWithNoLockAndHiddenCardsCounted() = runTest(main.dispatcher) {
+        seedProtected()
+        owner.unlock()
+
+        val model = loaded()
+
+        assertEquals(listOf("Barred", "church", "Unseen", "System"), model.names)
+        assertTrue(model.shown.collections.none { it.isLocked })
+        assertEquals(2, model.shown.counts[church.id])
+        assertEquals(listOf(true), store.sessions)
+    }
+
+    @Test
+    fun aLockAndAnUnlockEachReadAgain() = runTest(main.dispatcher) {
+        seedProtected()
+        val model = loaded()
+
+        owner.unlock()
+        advanceUntilIdle()
+        assertEquals(listOf("Barred", "church", "Unseen", "System"), model.names)
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Barred", "church", "System"), model.names)
+        assertEquals(1, model.shown.counts[church.id])
+        assertEquals(listOf(false, true, false), store.sessions)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedRowsBeforeTheLockedReadReturns() = runTest(main.dispatcher) {
+        seedProtected()
+        owner.unlock()
+        // A clock of its own, so that the locked read waits.
+        val slow = StandardTestDispatcher(TestCoroutineScheduler())
+        val model = model(slow)
+        advanceUntilIdle()
+        slow.scheduler.advanceUntilIdle()
+        advanceUntilIdle()
+        assertEquals(listOf("Barred", "church", "Unseen", "System"), model.names)
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(CollectionsState.Loading, model.state.value)
+    }
+
+    @Test
+    fun aLockedReadThatFailsShowsNothingReadUnlocked() = runTest(main.dispatcher) {
+        seedProtected()
+        owner.unlock()
+        val model = loaded()
+        store.cardsFailure = IllegalStateException()
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(CollectionsState.Failed, model.state.value)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsLateIsDropped() = runTest(main.dispatcher) {
+        seedProtected()
+        val model = loaded()
+        val seen = record(model)
+        store.duringRead = {
+            if (store.sessions.last()) session.relock()
+        }
+
+        owner.unlock()
+        advanceUntilIdle()
+
+        assertTrue(
+            "$seen",
+            seen.filterIsInstance<CollectionsState.Loaded>()
+                .none { state -> state.collections.any { it.id == unseen.id } },
+        )
+        assertEquals(listOf("Barred", "church", "System"), model.names)
     }
 }

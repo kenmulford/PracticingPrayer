@@ -30,13 +30,16 @@ sealed class PinRecordError(message: String, cause: Throwable?) : Exception(mess
 
 /** The PIN record under the names MAUI SecureStorage wrote it with, so an upgraded install keeps its PIN. */
 class PinRecord(private val store: SecItemStore) {
-    /** The stored record, or null when there is none or it is not text. */
+    /**
+     * The stored record, or null when there is none. One that cannot be read, or is not text, throws, so that
+     * it is never taken for no PIN.
+     */
     fun read(): String? = when (val result = store.copyData(service, account)) {
         is SecItemResult.Found -> result.data?.let {
             try {
                 it.decodeToString(throwOnInvalidSequence = true)
-            } catch (_: CharacterCodingException) {
-                null
+            } catch (error: CharacterCodingException) {
+                throw PinRecordError.Keychain(error)
             }
         }
         SecItemResult.NotFound -> null

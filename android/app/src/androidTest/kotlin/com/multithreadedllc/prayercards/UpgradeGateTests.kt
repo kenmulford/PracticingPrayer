@@ -7,9 +7,9 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.multithreadedllc.prayercards.confidential.PinRecord
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinHasher
+import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.rowCounts
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -98,10 +98,15 @@ class UpgradeGateTests {
     }
 
     private fun checkPin() {
-        val record = PinRecord(context).read()
+        // No screen reads the PIN, so this read is the one that moves it from the 1.7.2 file.
+        val record = (context.applicationContext as PracticingPrayerApplication).services.pinRecord.read()
         if (record == null) failures += "PIN record: expected one, actual none"
         if (!PinHasher.verify("135790", record)) failures += "PIN 135790: expected to pass, actual refused"
         if (PinHasher.verify("135791", record)) failures += "PIN 135791: expected refused, actual passed"
+        val moved = context.noBackupFilesDir.resolve("${PinRecord.service}.${PinRecord.account}")
+        if (!moved.exists()) failures += "the app's own PIN record: expected one, actual none"
+        val old = context.dataDir.resolve("shared_prefs/${PinRecord.service}.xml")
+        if (!old.exists()) failures += "1.7.2 PIN file: expected it in place, actual none"
     }
 
     /** The destinations show only once the database opened. */

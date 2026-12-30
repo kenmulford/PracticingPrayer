@@ -64,6 +64,8 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.cards.ListedCollection
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -161,6 +163,8 @@ class CollectionsViewTests {
     private val preferences = AppPreferences(MemoryStore())
     private val now = LocalDateTime.of(2026, 3, 10, 9, 0)
     private var services: AppServices? = null
+    private var outcome = DeviceOwnerAuthOutcome.Success
+    private val prompts = mutableListOf<Int>()
     private lateinit var navigator: Navigator
 
     private val directory: File
@@ -340,22 +344,38 @@ class CollectionsViewTests {
     }
 
     @Test
-    fun aSystemAndALockedRowHaveNoTapNoLongPressAndNoActions() {
-        show(page(COUNSELING, ARCHIVED))
+    fun aSystemRowHasNoTapNoLongPressAndNoActions() {
+        show(page(ARCHIVED))
 
-        listOf("Counseling", "Archived").forEach { name ->
-            compose.onNode(hasText(name)).assertHasNoClickAction()
-            assertNull(
-                compose.onNode(hasText(name)).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnLongClick),
-            )
-            assertEquals(emptyList<String>(), customActions(name).map { it.label })
-            compose.onNode(hasText(name)).performClick()
-            longPress(name)
-            menuItem(R.string.edit_collection).assertDoesNotExist()
-            menuItem(R.string.delete_collection_ellipsis).assertDoesNotExist()
-        }
+        compose.onNode(hasText("Archived")).assertHasNoClickAction()
+        assertNull(
+            compose.onNode(hasText("Archived")).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnLongClick),
+        )
+        assertEquals(emptyList<String>(), customActions("Archived").map { it.label })
+        compose.onNode(hasText("Archived")).performClick()
+        longPress("Archived")
+        menuItem(R.string.edit_collection).assertDoesNotExist()
+        menuItem(R.string.delete_collection_ellipsis).assertDoesNotExist()
 
         assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun aLockedRowEditsOnATapAndHasItsMenuAndActions() {
+        show(page(COUNSELING))
+
+        rowNode("Counseling").performClick()
+        longPress("Counseling")
+        menuItem(R.string.edit_collection).assertIsDisplayed()
+        menuItem(R.string.delete_collection_ellipsis).performClick()
+        compose.waitForIdle()
+
+        val offered = customActions("Counseling")
+        assertEquals(
+            listOf(R.string.edit_collection, R.string.delete_collection_ellipsis).map(::string),
+            offered.map { it.label },
+        )
+        assertEquals(listOf("edit 2", "askDelete 2"), calls)
     }
 
     @Test
@@ -447,6 +467,10 @@ class CollectionsViewTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            authenticator = { reason ->
+                prompts += reason
+                StubDeviceOwnerAuthenticator(outcome).authenticate(reason)
+            },
         )
         runBlocking { withTimeout(TIMEOUT) { opened.open().join() } }
         services = opened
@@ -519,6 +543,18 @@ class CollectionsViewTests {
     private fun closeEditor() {
         compose.onNodeWithContentDescription(string(R.string.close)).performClick()
         compose.waitUntilDoesNotExist(hasSetTextAction(), TIMEOUT)
+    }
+
+    private fun unlock() {
+        compose.runOnUiThread { checkNotNull(services).confidential.toggle() }
+        compose.waitUntil(TIMEOUT) { checkNotNull(services).confidential.isUnlocked.value }
+        compose.waitForIdle()
+        prompts.clear()
+    }
+
+    private fun awaitPrompts(count: Int) {
+        compose.waitUntil(TIMEOUT) { prompts.size == count }
+        compose.waitForIdle()
     }
 
     private fun askToDelete(name: String) {
@@ -619,22 +655,102 @@ class CollectionsViewTests {
     }
 
     @Test
-    fun aRefusedDeleteShowsItsDialogAndKeepsTheRow() {
+    fun deleteAllOfAProtectedCardAsksAtOnceAndACancelledCheckKeepsTheRow() {
         openDatabase()
-        val name = "Guarded ${testName.methodName}"
-        card("Card $name", collection(name), mode = CardProtectionMode.LockedVisible)
+        val name = "Guarded $suffix"
+        val card = card("Card $name", collection(name), mode = CardProtectionMode.LockedVisible)
         showPage()
 
+        outcome = DeviceOwnerAuthOutcome.Failed
         askToDelete(name)
         compose.onNodeWithText(string(R.string.delete_all_cards_and_prayers)).performClick()
 
-        await(string(R.string.couldnt_delete))
-        compose.onNodeWithText(string(R.string.collection_has_protected_cards)).assertIsDisplayed()
+        awaitPrompts(1)
+        awaitGone(question(name))
+        compose.onNodeWithText(string(R.string.couldnt_delete)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.collection_deleted)).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.ok)).performClick()
-        awaitGone(string(R.string.couldnt_delete))
         awaitCount(name, 1)
         assertNotNull(stored(name))
+
+        outcome = DeviceOwnerAuthOutcome.Success
+        askToDelete(name)
+        compose.onNodeWithText(string(R.string.delete_all_cards_and_prayers)).performClick()
+
+        await(string(R.string.collection_deleted))
+        awaitGone(name)
+        assertNull(storedCard(card))
+        assertEquals(List(2) { R.string.delete_protected_cards }, prompts)
+    }
+
+    @Test
+    fun aProtectedDeleteAsksAfterTheChoiceAndACancelledCheckKeepsTheRow() {
+        openDatabase()
+        val name = "Sealed $suffix"
+        val id = collection(name)
+        val card = card("Card $name", id)
+        protect(id, CardProtectionMode.LockedVisible)
+        showPage()
+
+        outcome = DeviceOwnerAuthOutcome.Failed
+        askToDelete(name)
+        assertEquals(emptyList<Int>(), prompts)
+        compose.onNodeWithText(string(R.string.unassign_cards)).performClick()
+
+        awaitPrompts(1)
+        awaitGone(question(name))
+        compose.onNodeWithText(string(R.string.couldnt_delete)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.collections)).assertIsDisplayed()
+        awaitCount(name, 1)
+        assertEquals(id, storedCard(card)?.boxId)
+
+        outcome = DeviceOwnerAuthOutcome.Success
+        askToDelete(name)
+        compose.onNodeWithText(string(R.string.unassign_cards)).performClick()
+
+        await(string(R.string.collection_deleted))
+        awaitGone(name)
+        assertNull(stored(name))
+        assertEquals(0L, storedCard(card)?.boxId)
+        assertEquals(List(2) { R.string.delete_protected_collection }, prompts)
+    }
+
+    @Test
+    fun thePageFollowsTheSessionAndALockedRowOpensItsEditor() {
+        openDatabase()
+        val shown = "Shown $suffix"
+        val unseen = "Unseen $suffix"
+        val barred = collection(shown)
+        card("Card $shown", barred)
+        protect(barred, CardProtectionMode.LockedVisible)
+        val apart = collection(unseen)
+        card("Card $unseen", apart)
+        protect(apart, CardProtectionMode.Hidden)
+        showPage()
+
+        compose.onNodeWithText(unseen).assertDoesNotExist()
+        compose.onNode(hasContentDescription(locked(shown))).assert(hasContentDescription(cards(1))).performClick()
+        awaitEditor(R.string.edit_collection, shown)
+        assertEquals(emptyList<Int>(), prompts)
+        closeEditor()
+
+        unlock()
+        awaitCount(unseen, 1)
+        compose.onNode(hasContentDescription(locked(shown))).assertDoesNotExist()
+        rowNode(shown).assert(hasContentDescription(cards(1)))
+    }
+
+    @Test
+    fun anUnlockKeepsTheScrollPosition() {
+        openDatabase()
+        val name = suffix
+        (10..49).forEach { collection("$it $name") }
+        showPage()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(39)
+
+        unlock()
+
+        await("49 $name")
+        rowNode("49 $name").assertIsDisplayed()
     }
 
     @Test
@@ -665,7 +781,7 @@ class CollectionsViewTests {
         rowNode("Order A $name").assert(hasContentDescription(cards(2)))
         compose.onNode(hasContentDescription(locked("Order C $name")))
             .assert(hasContentDescription(cards(1)))
-            .assertHasNoClickAction()
+            .assertHasClickAction()
         compose.onNodeWithText("Unseen $name", substring = true).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.loose_cards)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.no_collections_yet)).assertDoesNotExist()

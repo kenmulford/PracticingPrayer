@@ -46,13 +46,7 @@ class ReminderScheduler(
         val requests = plan(records, now)
         val due = dueReminders(now)
         // Before the removal, which forgets the alarms that came due.
-        for ((prayerId, body) in due) {
-            try {
-                center.post(prayerId, body)
-            } catch (error: Exception) {
-                logFailure("Posting prayer $prayerId", error)
-            }
-        }
+        for ((prayerId, body) in due) post(center, prayerId, body, log)
         removePendingRequests()
         for (request in requests) {
             try {
@@ -100,7 +94,7 @@ class ReminderScheduler(
 
     /** The prayer and text of each alarm that came due in the last 24 hours and was not posted. */
     private fun dueReminders(now: Instant): List<Pair<Long, String>> = center.recordedRequests()
-        .filter { it.fireAt <= now && Duration.between(it.fireAt, now) <= ReminderTrigger.recentWindow }
+        .filter { isDue(it, now) }
         .sortedWith(soonestFirst)
         .mapNotNull { dueReminder(it.prayerId) }
 
@@ -238,9 +232,7 @@ class ReminderScheduler(
         null
     }
 
-    // The class only, because an exception's message can quote a prayer.
-    private fun logFailure(step: String, error: Exception) =
-        log("$step failed: ${error.javaClass.simpleName}")
+    private fun logFailure(step: String, error: Exception) = log(failureMessage(step, error))
 
     companion object {
         const val protectedBody = "Time to pray"
@@ -253,6 +245,37 @@ class ReminderScheduler(
         )
 
         private val soonestFirst = compareBy(ReminderRequest::fireAt, ReminderRequest::prayerId)
+
+        /**
+         * For a fired alarm whose database cannot be read: posts [protectedBody], because protection
+         * cannot be checked, while the prayer's recorded alarm is due. It blocks, and the caller runs
+         * it as it runs a rebuild, one at a time, so that one due time never posts twice.
+         */
+        fun postWithoutDatabase(
+            center: ReminderCenter,
+            preferences: AppPreferences,
+            prayerId: Long,
+            now: Instant,
+            log: (String) -> Unit = ::logError,
+        ) {
+            if (!preferences.allowNotifications) return
+            if (center.recordedRequests().none { it.prayerId == prayerId && isDue(it, now) }) return
+            post(center, prayerId, protectedBody, log)
+        }
+
+        private fun isDue(request: ReminderRequest, now: Instant) = request.fireAt <= now &&
+            Duration.between(request.fireAt, now) <= ReminderTrigger.recentWindow
+
+        private fun post(center: ReminderCenter, prayerId: Long, body: String, log: (String) -> Unit) {
+            try {
+                center.post(prayerId, body)
+            } catch (error: Exception) {
+                log(failureMessage("Posting prayer $prayerId", error))
+            }
+        }
+
+        // The class only, because an exception's message can quote a prayer.
+        private fun failureMessage(step: String, error: Exception) = "$step failed: ${error.javaClass.simpleName}"
 
         fun logError(message: String) =
             Logger.getLogger("PrayerKit.Reminders").severe(message)

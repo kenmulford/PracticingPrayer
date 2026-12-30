@@ -41,6 +41,7 @@ internal data class CollectionCardContent(
     val isLocked: Boolean,
     val name: String,
     val isFavorite: Boolean,
+    val isHidden: Boolean = false,
     /** Active prayers, null when locked. */
     val count: Int?,
     val lines: List<Line>,
@@ -50,7 +51,7 @@ internal data class CollectionCardContent(
     data class Line(val text: String, val isSecondary: Boolean = false)
 
     companion object {
-        fun of(item: CardListItem, words: CardWords): CollectionCardContent {
+        fun of(item: CardListItem, words: CardWords, isHidden: Boolean = false): CollectionCardContent {
             if (item.isMasked) {
                 return CollectionCardContent(
                     isLocked = true,
@@ -83,6 +84,7 @@ internal data class CollectionCardContent(
             }
             val spoken = buildList {
                 add(name)
+                if (isHidden) add(words.string(R.string.hidden))
                 if (isFavorite) add(words.string(R.string.favorite))
                 if (count > 0) {
                     add(words.plural(R.plurals.active_prayer_count, count))
@@ -95,6 +97,7 @@ internal data class CollectionCardContent(
                 isLocked = false,
                 name = name,
                 isFavorite = isFavorite,
+                isHidden = isHidden,
                 count = count,
                 lines = lines,
                 voiceOverLabel = spoken.joinToString(", "),
@@ -175,6 +178,14 @@ private fun ColumnScope.CardHeader(content: CollectionCardContent) {
                 style = PracticingPrayerTheme.typography.cardName,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            if (content.isHidden) {
+                Icon(
+                    painterResource(R.drawable.ic_visibility_off),
+                    contentDescription = null,
+                    modifier = Modifier.padding(start = 6.dp).size(SymbolSize),
+                    tint = secondary,
+                )
+            }
             if (content.isFavorite) {
                 Icon(
                     painterResource(R.drawable.ic_star),

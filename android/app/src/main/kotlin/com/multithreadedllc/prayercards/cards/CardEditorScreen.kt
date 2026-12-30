@@ -1,6 +1,8 @@
 package com.multithreadedllc.prayercards.cards
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +12,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,10 +53,12 @@ import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.TitleField
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -97,6 +105,8 @@ private fun CardEditorScreen(
             savedState = createSavedStateHandle(),
             announce = announce,
             reconcileReminders = { services.reconcileReminders() },
+            session = services.confidential,
+            hidesCard = { ProtectedContent(services).hidesCard(it) },
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
@@ -108,6 +118,7 @@ private fun CardEditorScreen(
         state = state,
         title = model.title,
         onCollectionChange = model::chooseCollection,
+        onProtectionChange = model::chooseProtection,
         onSave = model::save,
         onSaveAndAddAnother = model::saveAndAddAnother,
         onArchive = model::archive,
@@ -124,6 +135,7 @@ internal fun CardEditorContent(
     state: CardEditorState,
     title: TextFieldState,
     onCollectionChange: (Long) -> Unit,
+    onProtectionChange: (CardProtectionMode) -> Unit,
     onSave: () -> Unit,
     onSaveAndAddAnother: () -> Unit,
     onArchive: () -> Unit,
@@ -156,6 +168,8 @@ internal fun CardEditorContent(
                 selectedId = state.boxId.takeIf { state.phase == CardEditorPhase.Ready },
                 onSelect = onCollectionChange,
             )
+            // Not for a card that could not be read, whose setting is unknown.
+            if (state.phase == CardEditorPhase.Ready) ProtectionField(state.protection, onProtectionChange)
             if (state.isNew) {
                 SecondaryButton(R.string.save_and_add_another, enabled = canSave, onClick = onSaveAndAddAnother)
             } else {
@@ -193,6 +207,44 @@ private fun collectionChoices(state: CardEditorState): List<CollectionChoice> = 
     state.systemBox?.let { add(CollectionChoice(it.id, it.name, isEnabled = false)) }
     add(CollectionChoice(0, stringResource(R.string.loose_cards)))
     state.collections.forEach { add(CollectionChoice(it.id, it.name, it.isLocked)) }
+}
+
+/** The Protection choices and the note on the chosen one, about the card's own setting alone. */
+@Composable
+private fun ProtectionField(selected: CardProtectionMode, onSelect: (CardProtectionMode) -> Unit) {
+    val name = stringResource(R.string.protection)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SegmentButtons(
+            choices = CardProtectionMode.entries,
+            selected = selected,
+            onSelect = onSelect,
+            label = {
+                stringResource(
+                    when (it) {
+                        CardProtectionMode.Unprotected -> R.string.off
+                        CardProtectionMode.LockedVisible -> R.string.locked
+                        CardProtectionMode.Hidden -> R.string.hidden
+                    },
+                )
+            },
+            // The choices have no visible label, so this is what names them to TalkBack.
+            modifier = Modifier.semantics {
+                isTraversalGroup = true
+                contentDescription = name
+            },
+        )
+        Text(
+            text = stringResource(
+                when (selected) {
+                    CardProtectionMode.Unprotected -> R.string.anyone_can_see_card
+                    CardProtectionMode.LockedVisible -> R.string.locked_card_note
+                    CardProtectionMode.Hidden -> R.string.hidden_card_note
+                },
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
 }
 
 @Composable
@@ -249,6 +301,7 @@ private fun CardEditorPreview(state: CardEditorState, title: String = "") {
                 state = state,
                 title = rememberTextFieldState(title),
                 onCollectionChange = {},
+                onProtectionChange = {},
                 onSave = {},
                 onSaveAndAddAnother = {},
                 onArchive = {},
@@ -279,6 +332,31 @@ private fun ExistingCardEditorPreview() = CardEditorPreview(
         prayerCount = 3,
     ),
     title = "Sarah Mitchell and her family as they settle into a new town",
+)
+
+@FormFactorPreviews
+@Composable
+private fun LockedCardEditorPreview() = CardEditorPreview(
+    state = CardEditorState(
+        isNew = false,
+        isRead = true,
+        protection = CardProtectionMode.LockedVisible,
+        openedProtection = CardProtectionMode.LockedVisible,
+        collections = previewCollections,
+        prayerCount = 3,
+    ),
+    title = "Sarah Mitchell",
+)
+
+@FormFactorPreviews
+@Composable
+private fun HiddenCardEditorPreview() = CardEditorPreview(
+    state = CardEditorState(
+        isNew = true,
+        isRead = true,
+        protection = CardProtectionMode.Hidden,
+        collections = previewCollections,
+    ),
 )
 
 @FormFactorPreviews

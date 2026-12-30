@@ -9,6 +9,10 @@ import androidx.sqlite.execSQL
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 private const val ERROR_CODE_PREFIX = "Error code: "
 private const val SQLITE_NOTADB = 26
@@ -49,6 +53,11 @@ class PrayerDatabase private constructor(path: String, creating: Boolean) : Auto
 
     private val lock = ReentrantLock()
 
+    private val mutableCommits = MutableStateFlow(0L)
+
+    /** Rises once after each [write] that committed, so that what follows the data needs no word from its writer. */
+    val commits: StateFlow<Long> = mutableCommits.asStateFlow()
+
     /**
      * [read] and [write] are the only ways to the connection, because the bundled driver's is not
      * thread-safe. Both block, so call them off the main thread. Calling either one, or [close], inside
@@ -57,19 +66,24 @@ class PrayerDatabase private constructor(path: String, creating: Boolean) : Auto
     fun <T> read(block: (SQLiteConnection) -> T): T = locked { block(connection) }
 
     /** Runs [block] in one transaction, which a throw from the block or from the commit rolls back. */
-    fun <T> write(block: (SQLiteConnection) -> T): T = locked {
-        connection.execSQL("BEGIN IMMEDIATE TRANSACTION")
-        try {
-            val result = block(connection)
-            connection.execSQL("END TRANSACTION")
-            result
-        } catch (error: Throwable) {
-            // SQLite has already rolled back after some errors, a full database among them.
-            if (connection.inTransaction()) {
-                runCatching { connection.execSQL("ROLLBACK TRANSACTION") }.onFailure(error::addSuppressed)
+    fun <T> write(block: (SQLiteConnection) -> T): T {
+        val committed = locked {
+            connection.execSQL("BEGIN IMMEDIATE TRANSACTION")
+            try {
+                val result = block(connection)
+                connection.execSQL("END TRANSACTION")
+                result
+            } catch (error: Throwable) {
+                // SQLite has already rolled back after some errors, a full database among them.
+                if (connection.inTransaction()) {
+                    runCatching { connection.execSQL("ROLLBACK TRANSACTION") }.onFailure(error::addSuppressed)
+                }
+                throw error
             }
-            throw error
         }
+        // Outside the lock, so that a collector that resumes on this thread can read.
+        mutableCommits.update { it + 1 }
+        return committed
     }
 
     override fun close() = locked { connection.close() }

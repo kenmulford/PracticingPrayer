@@ -1,11 +1,28 @@
 package com.multithreadedllc.prayercards.cards
 
+import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
+import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
+import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import java.io.File
+import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** The Archived Cards collection of the fixture. */
+private const val ARCHIVED_BOX = 2L
+
+private val NOW = LocalDateTime.of(2026, 12, 3, 9, 30)
 
 class CardBulkActionsTests {
     private val writes = mutableListOf<String>()
@@ -15,12 +32,14 @@ class CardBulkActionsTests {
     private val rebuilds = mutableListOf<List<String>>()
 
     private val actions = CardBulkActions(
-        moveCard = { id, boxId -> write(id, "move $id to $boxId") },
-        archiveCard = { write(it, "archive $it") },
+        moveCard = { id, boxId, _ -> write(id, "move $id to $boxId") },
+        archiveCard = { id, _ -> write(id, "archive $id") },
         deleteCard = { write(it, "delete $it") },
         mergeCards = { ids, title -> write(ids.first(), "merge $ids $title") },
         planMerge = { error("No test here asks for a plan") },
         reconcileReminders = { rebuilds += writes.toList() },
+        moveLowers = { _, _ -> false },
+        archiveLowers = { false },
     )
 
     private fun write(id: Long, line: String) {
@@ -122,5 +141,67 @@ class CardBulkActionsTests {
         assertEquals(emptyList<List<String>>(), rebuilds)
         assertEquals(emptySet<Long>(), result.succeeded)
         assertNull(result.error)
+    }
+
+    @Test
+    fun oneCardThatWouldBeLoweredAsksForTheWholeSelection() {
+        val file = File.createTempFile("bulk", ".db")
+        File("../../contracts/db/long-upgraded.db").copyTo(file, overwrite = true)
+        val database = PrayerDatabase(file.path)
+        val preferences = AppPreferences(MemoryKeyValueStore()).also { it.archivedFolderId = ARCHIVED_BOX.toInt() }
+        var rebuilds = 0
+        val stored = storeCardBulkActions({ database }, preferences) { rebuilds++ }
+        fun card(title: String) = CardMutations(database, preferences).create(CardDraft(title), NOW).id
+        fun boxId(id: Long) = database.read { PrayerCardRecord.fetch(it, id) }?.boxId
+        try {
+            val first = card("Bulk lowered")
+            val second = card("Bulk plain")
+            val locked = CollectionStore(database).create("Bulk Locked", NOW).id
+            CollectionStore(database)
+                .setProtection(locked, true, CardProtectionMode.LockedVisible, NOW, ownerVerified = false)
+            val both = setOf(first, second)
+            assertFalse(stored.moveRequiresOwnerVerification(both, locked))
+            stored.move(setOf(first), locked)
+
+            assertTrue(stored.moveRequiresOwnerVerification(both, 0))
+            assertTrue(stored.archiveRequiresOwnerVerification(both))
+            assertFalse(stored.moveRequiresOwnerVerification(setOf(second), 0))
+            assertFalse(stored.archiveRequiresOwnerVerification(setOf(second)))
+            assertFalse(stored.archiveRequiresOwnerVerification(emptySet()))
+
+            listOf(stored.move(both, 0), stored.archive(both)).forEach { unverified ->
+                assertEquals(emptySet<Long>(), unverified.succeeded)
+                assertNotNull(unverified.error)
+            }
+            assertEquals(locked, boxId(first))
+            assertEquals(1, rebuilds)
+
+            assertEquals(both, stored.move(both, 0, ownerVerified = true).succeeded)
+            stored.move(setOf(first), locked)
+            assertEquals(both, stored.archive(both, ownerVerified = true).succeeded)
+            assertEquals(4, rebuilds)
+        } finally {
+            database.close()
+            listOf("", "-journal", "-wal", "-shm").forEach { File(file.path + it).delete() }
+        }
+    }
+
+    // A collection that is gone, or no Archived folder, is for the write to refuse and not for a prompt.
+    @Test
+    fun aQuestionThatCannotBeAnsweredAsksForNoCheck() {
+        val refusing = CardBulkActions(
+            moveCard = { _, _, _ -> },
+            archiveCard = { _, _ -> },
+            deleteCard = {},
+            mergeCards = { _, _ -> },
+            planMerge = { error("No test here asks for a plan") },
+            reconcileReminders = {},
+            moveLowers = { id, _ -> if (id == 2L) true else error("No collection has the id 999") },
+            archiveLowers = { error("No Archived collection is set") },
+        )
+
+        assertFalse(refusing.moveRequiresOwnerVerification(setOf(3), 999))
+        assertFalse(refusing.archiveRequiresOwnerVerification(setOf(2, 3)))
+        assertTrue(refusing.moveRequiresOwnerVerification(setOf(3, 2), 0))
     }
 }

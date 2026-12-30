@@ -3,6 +3,7 @@ package com.multithreadedllc.prayercards.reminders
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 
 /**
@@ -14,6 +15,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         // Keeps the process alive until finish().
         val broadcast = goAsync()
         val services = (context.applicationContext as PracticingPrayerApplication).services
-        services.rebuildRemindersAfterAlarm(broadcast::finish)
+        handle(services, intent.reminderPrayerId, broadcast::finish)
+    }
+
+    /** Apart from [onReceive], so that a test passes its own [services]. */
+    internal fun handle(services: AppServices, prayerId: Long?, finished: () -> Unit) {
+        services.rebuildRemindersAfterAlarm(prayerId, finished)
     }
 }

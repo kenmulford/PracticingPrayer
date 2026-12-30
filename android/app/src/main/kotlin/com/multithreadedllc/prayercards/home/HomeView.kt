@@ -95,22 +95,26 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
                 checkNotNull(services.database)
                     .homeMetrics(now, services.preferences.overdueDayThreshold, isSessionUnlocked)
             },
+            session = services.confidential,
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
     val launcher = viewModel {
         PrayerTimeLauncherModel(
             savedState = createSavedStateHandle(),
-            activePrayers = {
+            session = services.confidential,
+            activePrayers = { isSessionUnlocked ->
                 PrayerStore(checkNotNull(services.database)).prayers(
                     segment = PrayerSegment.Active,
-                    isSessionUnlocked = false,
+                    isSessionUnlocked = isSessionUnlocked,
                     includesArchived = false,
                 )
             },
-            tagOptions = { PrayerTimeLauncher(checkNotNull(services.database)).tagOptions() },
-            collectionOptions = { PrayerTimeLauncher(checkNotNull(services.database)).collectionOptions() },
-            items = { PrayerTimeLauncher(checkNotNull(services.database)).items(it) },
+            tagOptions = { PrayerTimeLauncher(checkNotNull(services.database)).tagOptions(it) },
+            collectionOptions = { PrayerTimeLauncher(checkNotNull(services.database)).collectionOptions(it) },
+            items = { scope, session, io ->
+                PrayerTimeLauncher(checkNotNull(services.database)).items(scope, session, io)
+            },
             startSession = { services.showPrayerTime(it) },
         )
     }
@@ -198,7 +202,8 @@ internal fun HomeContent(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     val values = state.values
     // The page is shorter while loading and would clamp a restored position, so it has its own.
-    val shownList = if (values == HomeValues.Loading) rememberLazyListState() else list
+    val isLoading = values == HomeValues.Loading || values is HomeValues.Relocking
+    val shownList = if (isLoading) rememberLazyListState() else list
 
     ListScaffold(
         state = if (values == HomeValues.Failed) {
@@ -224,8 +229,10 @@ internal fun HomeContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     prayerTime?.invoke()
-                    if (values is HomeValues.Loaded) {
-                        LastPrayedLine(lastPrayedDay(values.lastPrayed, state.readAt))
+                    when (values) {
+                        is HomeValues.Loaded -> LastPrayedLine(lastPrayedDay(values.lastPrayed, state.readAt))
+                        is HomeValues.Relocking -> LastPrayedLine(lastPrayedDay(values.lastPrayed, state.readAt))
+                        HomeValues.Loading, HomeValues.Failed -> {}
                     }
                     TodayCard(state.readAt.toLocalDate(), values as? HomeValues.Loaded, actions.onOpen)
                 }

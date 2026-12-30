@@ -8,6 +8,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -63,6 +65,8 @@ data class TagPrayersUiState(
 class TagPrayersViewModel(
     private val tagId: Long,
     private val savedState: SavedStateHandle,
+    private val session: ConfidentialSession,
+    private val hidesPrayer: (id: Long) -> Boolean,
     private val readTags: (isSessionUnlocked: Boolean) -> List<TagSummary>,
     private val readPrayers: (
         segment: PrayerSegment,
@@ -92,11 +96,36 @@ class TagPrayersViewModel(
     )
     val state: StateFlow<TagPrayersUiState> = mutableState.asStateFlow()
 
-    private data class Query(val segment: PrayerSegment, val search: String, val reload: Int = 0)
+    private data class Query(
+        val segment: PrayerSegment,
+        val search: String,
+        val isSessionUnlocked: Boolean,
+        val reload: Int = 0,
+    )
 
-    private val query = MutableStateFlow(Query(mutableState.value.segment, searchText))
+    // One flow for every input, so that a newer read cancels an older one before it can land.
+    private val query = MutableStateFlow(Query(mutableState.value.segment, searchText, session.isUnlocked.value))
 
     private var reading = startReading()
+
+    init {
+        // Apart from [reading], which a tag delete cancels.
+        viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
+        onEachLock(session) {
+            val id = state.value.deletingId ?: return@onEachLock
+            if (withContext(dispatcher) { hidesPrayer(id) }) dismissDelete()
+        }
+    }
+
+    // A lock drops the rows here and not in the read, so that nothing read unlocked stays up while the
+    // locked read runs or after it fails.
+    private fun sessionChanged(isSessionUnlocked: Boolean) {
+        mutableState.update {
+            val isExposed = (it.rows as? PrayerRows.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
+            if (isExposed) it.copy(rows = PrayerRows.Loading) else it
+        }
+        query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
+    }
 
     fun select(segment: PrayerSegment) {
         savedState[SEGMENT] = segment
@@ -110,7 +139,7 @@ class TagPrayersViewModel(
         query.update { it.copy(search = text) }
     }
 
-    /** Reads the tag and its prayers again, keeping the shown rows until the new ones arrive. */
+    /** Reads the tag and its prayers again, keeping the shown rows until the new ones arrive. A lock drops them. */
     fun reload() {
         query.update { it.copy(reload = it.reload + 1) }
     }
@@ -184,20 +213,24 @@ class TagPrayersViewModel(
     private fun startReading() = viewModelScope.launch { query.collectLatest(::read) }
 
     private suspend fun read(query: Query) {
+        val isSessionUnlocked = query.isSessionUnlocked
         try {
             val page = withContext(dispatcher) {
-                // Nothing unlocks a session yet, and no list here shows Archived Cards.
-                val tag = readTags(false).firstOrNull { it.tag.id == tagId }?.tag
-                tag?.let { it to readPrayers(query.segment, query.search, setOf(tagId), false, false) }
+                // No list here shows Archived Cards.
+                val tag = readTags(isSessionUnlocked).firstOrNull { it.tag.id == tagId }?.tag
+                tag?.let {
+                    it to readPrayers(query.segment, query.search, setOf(tagId), isSessionUnlocked, false)
+                }
             }
+            // A lock can come between the end of the read and the cancel that it brings.
+            if (session.isOutdated(isSessionUnlocked)) return
             if (page == null) {
                 mutableState.update { it.copy(isClosed = true) }
                 return
             }
             val (tag, items) = page
-            mutableState.update {
-                it.copy(tag = tag, rows = PrayerRows.Loaded(items, query.segment, query.search))
-            }
+            val rows = PrayerRows.Loaded(items, query.segment, query.search, isSessionUnlocked = isSessionUnlocked)
+            mutableState.update { it.copy(tag = tag, rows = rows) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

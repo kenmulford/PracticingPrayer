@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -53,6 +54,8 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -70,6 +73,8 @@ import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -116,12 +121,14 @@ class PrayerEditorScreenTests {
     private val prayers by lazy { PrayerStore(database) }
     private val tags by lazy { TagStore(database) }
     private val snackbar = AppSnackbar()
+    private val session =
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(Dispatchers.Main), announce = {})
     private val now = LocalDateTime.of(2026, 1, 5, 9, 0)
 
     private val entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = { current ->
         navigator = current
         entry(AppTab.Home) { HomeStandIn() }
-        prayerEditorEntry(current, reconcile = {}) { database }
+        prayerEditorEntry(current, reconcile = {}, session) { database }
     }
 
     @Before
@@ -284,6 +291,26 @@ class PrayerEditorScreenTests {
 
         assertCardField(string(R.string.select_card))
         save().assertIsNotEnabled()
+    }
+
+    @Test
+    fun anUnlockFromSelectCardPicksTheLockedCardAndKeepsTheTypedText() {
+        val cardId = card(CardProtectionMode.LockedVisible)
+        open()
+        await(string(R.string.new_prayer))
+        field(R.string.title).performTextInput(named("Typed"))
+
+        cardField().performClick()
+        val row = hasContentDescription(string(R.string.protected_locked)) and isSelectable()
+        compose.waitUntilAtLeastOneExists(row, TIMEOUT_MILLIS)
+        compose.onNodeWithText(named("Card")).assertDoesNotExist()
+        compose.onNode(row).performClick()
+
+        awaitCardField(named("Card"))
+        field(R.string.title).assertTextContains(named("Typed"))
+        save().assertIsEnabled().performClick()
+        awaitClosed(R.string.new_prayer)
+        assertEquals(named("Typed"), storedOn(cardId).single().record.title)
     }
 
     @Test

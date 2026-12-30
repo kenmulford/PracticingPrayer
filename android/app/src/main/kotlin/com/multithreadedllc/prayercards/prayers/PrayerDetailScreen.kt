@@ -65,6 +65,7 @@ import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.deviceFormatted
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -87,12 +88,13 @@ private val PageWidth = 632.dp
 internal fun EntryProviderScope<NavKey>.prayerDetailEntries(
     database: () -> PrayerDatabase,
     navigator: Navigator,
+    session: ConfidentialSession,
     afterPrayerTime: @Composable (reload: () -> Unit) -> Unit = {},
     reconcile: suspend () -> Unit,
 ) {
     @Composable
     fun Page(prayerId: Long, key: NavKey, cardKey: (Long) -> NavKey, tagKey: (Long) -> NavKey) =
-        PrayerDetailEntry(database(), prayerId, navigator, reconcile, afterPrayerTime, key, cardKey, tagKey)
+        PrayerDetailEntry(database(), prayerId, navigator, session, reconcile, afterPrayerTime, key, cardKey, tagKey)
 
     entry<HomeRoute.Prayer> { Page(it.id, it, HomeRoute::Card, HomeRoute::TagPrayers) }
     entry<CardsRoute.Prayer> { Page(it.id, it, CardsRoute::Card, CardsRoute::TagPrayers) }
@@ -105,6 +107,7 @@ private fun PrayerDetailEntry(
     database: PrayerDatabase,
     prayerId: Long,
     navigator: Navigator,
+    session: ConfidentialSession,
     reconcile: suspend () -> Unit,
     afterPrayerTime: @Composable (reload: () -> Unit) -> Unit,
     key: NavKey,
@@ -114,6 +117,7 @@ private fun PrayerDetailEntry(
     PrayerDetailScreen(
         prayerId = prayerId,
         database = database,
+        session = session,
         reconcile = reconcile,
         afterPrayerTime = afterPrayerTime,
         onNavigateUp = { navigator.goBack(key) },
@@ -127,6 +131,7 @@ private fun PrayerDetailEntry(
 fun PrayerDetailScreen(
     prayerId: Long,
     database: PrayerDatabase,
+    session: ConfidentialSession,
     reconcile: suspend () -> Unit,
     onNavigateUp: () -> Unit,
     onEdit: () -> Unit,
@@ -140,6 +145,7 @@ fun PrayerDetailScreen(
         val tags = TagStore(database)
         PrayerDetailModel(
             prayerId = prayerId,
+            session = session,
             readPrayers = { isSessionUnlocked, includesArchived ->
                 prayers.prayers(
                     PrayerSegment.All,
@@ -195,6 +201,7 @@ fun PrayerDetailScreen(
         onDelete = model::delete,
         onErrorShown = model::onErrorShown,
         modifier = modifier,
+        onRetry = model::retry,
     )
 }
 
@@ -215,12 +222,15 @@ internal fun PrayerDetailContent(
     modifier: Modifier = Modifier,
     // Above the loading state, so that a restored position waits there for the first read.
     scrollState: ScrollState = rememberScrollState(),
+    onRetry: () -> Unit = {},
 ) {
     val loaded = state.page as? PrayerPage.Loaded
     ListScaffold(
-        state = when (state.page) {
+        state = when (val page = state.page) {
             PrayerPage.Loading -> ListContentState.Loading
             PrayerPage.NotFound -> ListContentState.Empty(stringResource(R.string.prayer_not_found))
+            is PrayerPage.Failed ->
+                ListContentState.Error(stringResource(R.string.couldnt_update_prayer), page.message, onRetry)
             is PrayerPage.Loaded, PrayerPage.Closed -> ListContentState.Content
         },
         modifier = modifier,

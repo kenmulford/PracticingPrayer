@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,7 +60,7 @@ import java.time.LocalTime
 
 /**
  * The frame of every editor: a top bar with Close, [title] and [saveLabel] over the caller's fields, which
- * scroll.
+ * scroll. While [showsProgress], a progress indicator stands in the place of the save button.
  *
  * It opens no window. The host puts it in a dialog with `usePlatformDefaultWidth = false` and
  * `decorFitsSystemWindows = false`, and that dialog's own dismiss request takes system back while
@@ -76,6 +78,7 @@ fun EditorScaffold(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     saveLabel: String = stringResource(R.string.save),
+    showsProgress: Boolean = false,
     snackbarHost: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -101,8 +104,19 @@ fun EditorScaffold(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onSave, enabled = saveEnabled && !isSaving, colors = accentTextButtonColors()) {
-                        Text(saveLabel)
+                    if (showsProgress) {
+                        CircularProgressIndicator(
+                            Modifier.padding(horizontal = 12.dp).size(24.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        TextButton(
+                            onClick = onSave,
+                            enabled = saveEnabled && !isSaving,
+                            colors = accentTextButtonColors(),
+                        ) {
+                            Text(saveLabel)
+                        }
                     }
                 },
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),

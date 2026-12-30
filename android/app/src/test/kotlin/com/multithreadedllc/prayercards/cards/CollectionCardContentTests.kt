@@ -17,6 +17,7 @@ private val words = CardWords(
             R.string.collection_card_no_active_prayers -> "No active prayers"
             R.string.no_prayers_yet -> "No prayers yet"
             R.string.favorite -> "Favorite"
+            R.string.hidden -> "Hidden"
             else -> error("No word for $it")
         }
     },
@@ -89,6 +90,23 @@ class CollectionCardContentTests {
             ),
             content,
         )
+        assertEquals(content, CollectionCardContent.of(item, words, isHidden = true))
+        assertEquals(
+            emptyList<CardRowAction>(),
+            CardRowActionModel(isFavorite = true, isArchived = false, isSystem = false, isMasked = item.isMasked)
+                .menuActions,
+        )
+    }
+
+    @Test
+    fun aHiddenCardIsMarkedAndReadAsHiddenBeforeFavorite() {
+        val item = listItem("Card", active = 3, previews = listOf("a", "b"), isFavorite = true)
+
+        val content = CollectionCardContent.of(item, words, isHidden = true)
+
+        assertEquals(true, content.isHidden)
+        assertEquals("Card, Hidden, Favorite, 3 active prayers, a, b", content.voiceOverLabel)
+        assertEquals(false, content(item).isHidden)
     }
 
     @Test

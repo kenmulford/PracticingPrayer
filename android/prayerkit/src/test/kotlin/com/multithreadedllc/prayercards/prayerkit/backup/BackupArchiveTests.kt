@@ -82,6 +82,9 @@ private fun assertInvalid(
 private val copyNames = listOf("", "-journal", "-wal", "-shm").map { "prayer_app_restore.db$it" }
 private const val ORIGINAL_TITLE = "Original card"
 private val keptBackup = "kept".encodeToByteArray()
+private const val plantedTrigger =
+    "CREATE TRIGGER planted AFTER INSERT ON PrayerCard BEGIN DELETE FROM PrayerRequest; END"
+private const val plantedView = "CREATE VIEW planted AS SELECT * FROM PrayerCard"
 private val sevenTables = listOf(
     "PrayerCard", "PrayerRequest", "PrayerTag", "PrayerCardTag", "PrayerInteraction", "UserColor", "CardBox",
 )
@@ -1103,8 +1106,48 @@ class BackupArchiveTests {
     }
 
     @Test
+    fun `Refuses a database with a trigger or a view before upkeep`() {
+        val current = currentDatabase()
+        var upkeepRan = false
+        for (sql in listOf(plantedTrigger, plantedView)) {
+            val archive = backup(source(sql))
+            for (payload in listOf(null, protectedPayload())) {
+                expectFailure<BackupArchiveError.InvalidBackup>(current, "$sql, payload ${payload != null}") {
+                    BackupArchive.prepare(archive, current, payload, Long.MAX_VALUE) { upkeepRan = true }
+                }
+            }
+            expectFailure<BackupArchiveError.InvalidBackup>(current, sql) {
+                BackupArchive.restore(archive, current) { upkeepRan = true }
+            }
+        }
+        assertFalse(upkeepRan)
+    }
+
+    @Test
+    fun `Refuses a trigger or a view whose type is stored in another form`() {
+        val current = currentDatabase()
+        // SQLite compares the stored type without case and only up to a NUL, and still runs each of these.
+        for ((sql, type) in listOf(
+            plantedTrigger to "'TRIGGER'",
+            plantedView to "'View'",
+            plantedTrigger to "CAST(X'7472696767657200' AS TEXT)",
+        )) {
+            val crafted = source(
+                sql,
+                "PRAGMA writable_schema = ON",
+                "UPDATE sqlite_master SET type = $type WHERE name = 'planted'",
+            )
+
+            expectInvalid(current, backup(crafted), type)
+        }
+    }
+
+    @Test
     fun `Prepares a contract backup`() {
-        for (name in listOf("maui-made.pcrd", "native-made.pcrd", "long-upgraded.db")) {
+        for (name in listOf(
+            "maui-made.pcrd", "native-made.pcrd", "kotlin-made.pcrd",
+            "fresh-install.db", "long-upgraded.db", "native-written.db",
+        )) {
             val directory = folder.newFolder(name.replace('.', '-'))
             val current = currentDatabase(directory)
             val before = current.readBytes()

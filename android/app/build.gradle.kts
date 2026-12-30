@@ -51,9 +51,11 @@ android {
     }
 
     sourceSets {
-        // What 1.7.2 leaves behind, and the database the launch rebuild is tested against.
+        // What 1.7.2 leaves behind, the database the launch rebuild is tested against and the backups a
+        // restore is tested with.
         getByName("androidTest") {
             assets.directories.add("../../contracts/android-upgrade")
+            assets.directories.add("../../contracts/backup")
             assets.directories.add("../../contracts/db")
         }
     }
@@ -84,6 +86,12 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.androidx.biometric)
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Activity 1.2.0 and later need Fragment 1.3.0 or later")
+        }
+    }
     implementation(libs.androidx.window.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

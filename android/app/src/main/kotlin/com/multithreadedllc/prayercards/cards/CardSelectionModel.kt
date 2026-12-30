@@ -6,6 +6,8 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -34,15 +36,20 @@ private const val MERGE_NAME = "mergeName"
 internal sealed interface CardBulkAnnouncement {
     val count: Int
 
+    /** The message names something protected, so it goes with the lock. */
+    val namesHidden: Boolean get() = false
+
     /** [collectionName] is null for Loose Cards. */
-    data class Moved(override val count: Int, val collectionName: String?) : CardBulkAnnouncement
+    data class Moved(override val count: Int, val collectionName: String?, override val namesHidden: Boolean = false) :
+        CardBulkAnnouncement
 
     data class Archived(override val count: Int) : CardBulkAnnouncement
 
     data class Deleted(override val count: Int) : CardBulkAnnouncement
 
     /** [name] is the new card's. */
-    data class Merged(override val count: Int, val name: String) : CardBulkAnnouncement
+    data class Merged(override val count: Int, val name: String, override val namesHidden: Boolean = false) :
+        CardBulkAnnouncement
 }
 
 /** The page that names the card a merge makes. */
@@ -105,6 +112,8 @@ internal class CardSelectionModel(
     private val readCollections: () -> List<CardBoxRecord>,
     private val announce: (CardBulkAnnouncement) -> Unit,
     private val reload: () -> Unit,
+    private val session: ConfidentialSession,
+    private val hidesCard: (id: Long) -> Boolean,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
@@ -122,9 +131,24 @@ internal class CardSelectionModel(
     /** The new card's name on the merge page. */
     val mergeName = TextFieldState()
 
+    private val moveTo = MoveToChoices(
+        savedState = savedState,
+        key = MOVING,
+        scope = viewModelScope,
+        session = session,
+        ioDispatcher = ioDispatcher,
+        collections = readCollections,
+        shown = { current.moveChoices },
+        show = { choices -> mutableState.update { it.copy(moveChoices = choices) } },
+        fail = { failure -> mutableState.update { it.copy(moveChoices = null, failure = failure) } },
+    )
+
+    private var isMergeUnchecked = current.mergePage != null
+
     init {
         // The sheet that was open when the process died.
-        if (savedState.get<Boolean>(MOVING) == true) readMoveChoices()
+        moveTo.readIfWaiting()
+        onEachLock(session, ::dropHidden)
     }
 
     /** Starts with [cardId] selected, or with no card. A card that cannot be selected starts nothing. */
@@ -159,6 +183,12 @@ internal class CardSelectionModel(
         select(current.selectedIds.filterTo(mutableSetOf(), ::isSelectable))
         if (current.movableIds.isEmpty()) dismissMoveTo()
         if (current.changeable.isEmpty()) dismissDelete()
+        // A merge page brought back after process death saw no lock, so its first locked read stands in.
+        if (isMergeUnchecked && !session.isUnlocked.value) {
+            val shown = cards.filterNot { it.isMasked }.mapTo(HashSet()) { it.card.id }
+            if (!shown.containsAll(current.mergePage?.ids.orEmpty())) dismissMerge()
+        }
+        isMergeUnchecked = false
         // A card that is gone stays among the others, so that the merge is refused and merges none of them.
         if (current.mergePage != null && current.mergingNames.isEmpty()) dismissMerge()
         fillMergeName()
@@ -167,37 +197,43 @@ internal class CardSelectionModel(
 
     /** Keeps the selection, with nothing to act on until a read succeeds. */
     fun readFailed() {
-        mutableState.update { it.copy(cards = emptyList()) }
+        droppedByLock()
         dismissMoveTo()
         dismissDelete()
         dismissMerge()
     }
 
-    fun openMoveTo() {
-        if (!current.canMove) return
-        savedState[MOVING] = true
-        readMoveChoices()
+    /** As [readFailed], but nothing closes here, because a lock closes only what names a hidden card. */
+    fun droppedByLock() {
+        mutableState.update { it.copy(cards = emptyList()) }
     }
 
-    fun dismissMoveTo() {
-        savedState[MOVING] = false
-        mutableState.update { it.copy(moveChoices = null) }
+    fun openMoveTo() {
+        if (!current.canMove) return
+        moveTo.open()
     }
+
+    fun dismissMoveTo() = moveTo.close()
 
     /** [boxId] 0 is Loose Cards. */
     fun move(boxId: Long) {
         val choices = current.moveChoices ?: return
         if (!current.canMove) return
         val ids = current.movableIds
-        val name = CollectionProtection.moveTargetName(choices, boxId)
         dismissMoveTo()
-        perform({ CardBulkAnnouncement.Moved(it, name) }) { actions.move(ids, boxId) }
+        perform(
+            announcement = { moved(it, boxId, choices) },
+            lowers = { actions.moveRequiresOwnerVerification(ids, boxId) },
+        ) { verified -> actions.move(ids, boxId, verified) }
     }
 
     fun archive() {
         if (!current.canChange) return
         val ids = changeableIds()
-        perform(CardBulkAnnouncement::Archived) { actions.archive(ids) }
+        perform(
+            announcement = { CardBulkAnnouncement.Archived(it) },
+            lowers = { actions.archiveRequiresOwnerVerification(ids) },
+        ) { verified -> actions.archive(ids, verified) }
     }
 
     fun requestDelete() {
@@ -210,7 +246,7 @@ internal class CardSelectionModel(
         if (!current.isAskingToDelete || !current.canChange) return
         val ids = changeableIds()
         dismissDelete()
-        perform(CardBulkAnnouncement::Deleted) { actions.delete(ids) }
+        perform({ CardBulkAnnouncement.Deleted(it) }) { actions.delete(ids) }
     }
 
     fun openMerge() {
@@ -242,11 +278,14 @@ internal class CardSelectionModel(
     }
 
     fun confirmMerge() {
-        val ids = current.mergePage?.ids ?: return
+        val page = current.mergePage ?: return
+        val ids = page.ids
         val name = mergeName.text.toString().trimmed()
         if (current.isWorking || name.isEmpty()) return
+        // Until the plan is read the new card counts as protected.
+        val namesHidden = page.plan?.isProtected != false
         perform(
-            announcement = { CardBulkAnnouncement.Merged(it, name) },
+            announcement = { CardBulkAnnouncement.Merged(it, name, namesHidden) },
             failed = { copy(mergeFailure = it) },
         ) { actions.merge(ids, name) }
     }
@@ -257,6 +296,20 @@ internal class CardSelectionModel(
 
     fun mergeFailureShown() {
         mutableState.update { it.copy(mergeFailure = null) }
+    }
+
+    // Asks the store, because the page under another destination reads nothing into this model. The merge
+    // page goes by the cards it holds, which need not be selected any more.
+    private suspend fun dropHidden() {
+        val merging = current.mergePage?.ids.orEmpty()
+        val asked = current.selectedIds + merging
+        val hidden = withContext(ioDispatcher) { asked.filterTo(mutableSetOf(), hidesCard) }
+        if (merging.any { it in hidden }) dismissMerge()
+        select(current.selectedIds - hidden)
+        if (current.selectedIds.isEmpty()) {
+            dismissMoveTo()
+            dismissDelete()
+        }
     }
 
     // Once for each time the page opens, and again after process death.
@@ -307,33 +360,43 @@ internal class CardSelectionModel(
         mutableState.update { it.copy(isAskingToDelete = asking) }
     }
 
-    private fun readMoveChoices() {
-        viewModelScope.launch {
-            try {
-                val choices = withContext(ioDispatcher) {
-                    CollectionProtection.moveTargets(readCollections(), isSessionUnlocked = false)
-                }
-                // Not when the sheet was dismissed while the read ran.
-                if (savedState.get<Boolean>(MOVING) == true) mutableState.update { it.copy(moveChoices = choices) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                savedState[MOVING] = false
-                mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
-            }
+    /**
+     * Names the destination by the lock state now, which the sheet's list may predate. [offered] stands
+     * in when the collections cannot be read.
+     */
+    private suspend fun moved(count: Int, boxId: Long, offered: List<ListedCollection>): CardBulkAnnouncement {
+        val boxes = try {
+            withContext(ioDispatcher) { readCollections() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            offered.map { it.box }
         }
+        val targets = CollectionProtection.moveTargets(boxes, session.isUnlocked.value)
+        val name = CollectionProtection.moveTargetName(targets, boxId)
+        val box = boxes.firstOrNull { it.id == boxId }
+        return CardBulkAnnouncement.Moved(count, name, CollectionProtection.namesHidden(box, name))
     }
 
-    /** One action at a time, which runs to its end even when the page goes away under it. */
+    /**
+     * One action at a time. [lowers] says whether it needs the owner check first, and is null for an action
+     * that never does. An action that was asked for runs to its end even when the page goes away under it.
+     */
     private fun perform(
-        announcement: (count: Int) -> CardBulkAnnouncement,
+        announcement: suspend (count: Int) -> CardBulkAnnouncement,
         failed: CardSelectionState.(ChangeFailure) -> CardSelectionState = { copy(failure = it) },
-        work: () -> CardBulkResult,
+        lowers: (() -> Boolean)? = null,
+        work: (ownerVerified: Boolean) -> CardBulkResult,
     ) {
         mutableState.update { it.copy(isWorking = true) }
         viewModelScope.launch {
             withContext(NonCancellable) {
-                val result = withContext(ioDispatcher) { work() }
+                val verified = if (lowers == null) false else session.ownerCheck(ioDispatcher, lowers)
+                if (verified == null) {
+                    mutableState.update { it.copy(isWorking = false) }
+                    return@withContext
+                }
+                val result = withContext(ioDispatcher) { work(verified) }
                 mutableState.update { it.copy(isWorking = false) }
                 val error = result.error
                 if (error == null) {

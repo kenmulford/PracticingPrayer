@@ -104,25 +104,50 @@ internal class PrayerTimeOptionsTests {
         assertEquals(1, options.single { it.id == alpha }.activeCount)
     }
 
+    private fun locked(id: Long, name: String) =
+        PrayerTimeOption(id, name, color = null, activeCount = 0, isLocked = true)
+
     @Test
-    fun collectionOptionsLeaveOutALockedCollectionWhileLocked() {
+    fun collectionOptionsMarkALockedCollectionWhileLocked() {
         val box = collection("Locked markLocked")
         val card = card("Secret markLocked", box)
         prayer(card, "p1")
         prayer(card, "p2")
         protect(box, CardProtectionMode.LockedVisible)
 
-        assertNull(collectionOption(box))
-        assertEquals(2, collectionOption(box, isSessionUnlocked = true)?.activeCount)
+        assertEquals(locked(box, "Locked markLocked"), collectionOption(box))
+        assertEquals(
+            PrayerTimeOption(box, "Locked markLocked", color = null, activeCount = 2),
+            collectionOption(box, isSessionUnlocked = true),
+        )
         assertTrue(launcher.items(PrayerTimeScope.Collection(box)).isEmpty())
         assertEquals(2, launcher.items(PrayerTimeScope.Collection(box), isSessionUnlocked = true).size)
     }
 
     @Test
-    fun collectionOptionsLeaveOutALockedCollectionWithNoActivePrayerWhileLocked() {
+    fun collectionOptionsListALockedCollectionWithNoActivePrayerWhileLocked() {
         val box = collection("Locked noActive")
         val done = prayer(card("Secret noActive", box), "done")
         store.markAnswered(done, now = NOW)
+        protect(box, CardProtectionMode.LockedVisible)
+
+        assertEquals(locked(box, "Locked noActive"), collectionOption(box))
+        assertNull(collectionOption(box, isSessionUnlocked = true))
+    }
+
+    @Test
+    fun collectionOptionsMarkAnyCollectionWithNoUnprotectedPrayerThatHoldsALockedCard() {
+        val box = collection("Plain holdsLocked")
+        card("Open holdsLocked", box)
+        card("Secret holdsLocked", box, CardProtectionMode.LockedVisible)
+
+        assertEquals(locked(box, "Plain holdsLocked"), collectionOption(box))
+        assertNull(collectionOption(box, isSessionUnlocked = true))
+    }
+
+    @Test
+    fun collectionOptionsLeaveOutALockedCollectionWithNoCard() {
+        val box = collection("Locked noCard")
         protect(box, CardProtectionMode.LockedVisible)
 
         assertNull(collectionOption(box))

@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
@@ -18,9 +20,13 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddSystemCard
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddTarget
 import java.io.IOException
 import java.time.LocalDateTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -38,6 +44,7 @@ private const val HIDDEN = 6L
 
 private const val QUICK = 4L
 private const val PICKED = 9L
+private const val OTHER = 10L
 
 private fun box(
     id: Long,
@@ -77,6 +84,8 @@ private fun quickCard(title: String = "Quick Add", mode: CardProtectionMode = Ca
         box = box(SYSTEM, "System", isSystem = true),
     )
 
+private data class FakeCard(val title: String, val mode: CardProtectionMode = CardProtectionMode.Unprotected)
+
 /** The store's calls, in place of a database. */
 private class FakeQuickAddStore : QuickAddStore {
     var boxes = listOf(
@@ -87,11 +96,15 @@ private class FakeQuickAddStore : QuickAddStore {
     )
     var card: QuickAddSystemCard? = quickCard()
 
+    /** The cards that Select Card can hand the form. */
+    val cards = mutableMapOf(PICKED to FakeCard("Picked"), OTHER to FakeCard("Other"))
+
     val requests = mutableListOf<QuickAddRequest>()
     val systemSaves = mutableListOf<List<QuickAddPrayer>>()
 
     var collectionsFailure: Exception? = null
     var cardFailure: Exception? = null
+    var titleFailure: Exception? = null
     var writeFailure: Exception? = null
     var duringWrite: () -> Unit = {}
 
@@ -103,6 +116,11 @@ private class FakeQuickAddStore : QuickAddStore {
     override fun systemCard(): QuickAddSystemCard? {
         cardFailure?.let { throw it }
         return card
+    }
+
+    override fun cardTitle(id: Long, isSessionUnlocked: Boolean): String? {
+        titleFailure?.let { throw it }
+        return cards[id]?.takeIf { isSessionUnlocked || it.mode == CardProtectionMode.Unprotected }?.title
     }
 
     override fun save(request: QuickAddRequest, now: LocalDateTime): Int {
@@ -129,22 +147,55 @@ class QuickAddModelTests {
     private val store = FakeQuickAddStore()
     private val announced = mutableListOf<Int>()
 
+    /** Null leaves the prompt open until [prompt] completes. */
+    private var outcome: DeviceOwnerAuthOutcome? = DeviceOwnerAuthOutcome.Success
+    private val prompt = CompletableDeferred<DeviceOwnerAuthOutcome>()
+    private var prompts = 0
+    private val session = newSession()
+
+    private fun newSession() = ConfidentialSession(
+        authenticator = {
+            prompts++
+            outcome ?: prompt.await()
+        },
+        scope = CoroutineScope(dispatcher),
+        announce = {},
+    )
+
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
 
     @After
     fun restoreTheMainDispatcher() = Dispatchers.resetMain()
 
-    private fun unloaded(savedState: SavedStateHandle = SavedStateHandle()) = QuickAddModel(
+    private fun unloaded(
+        savedState: SavedStateHandle = SavedStateHandle(),
+        session: ConfidentialSession = this.session,
+        ioDispatcher: CoroutineDispatcher = dispatcher,
+    ) = QuickAddModel(
         store = store,
+        session = session,
         savedState = savedState,
         announce = { announced += it },
         preselectsSystemCard = true,
-        ioDispatcher = dispatcher,
+        ioDispatcher = ioDispatcher,
     )
 
-    private fun quickAdd(savedState: SavedStateHandle = SavedStateHandle()) = unloaded(savedState).also {
+    private fun quickAdd(
+        savedState: SavedStateHandle = SavedStateHandle(),
+        session: ConfidentialSession = this.session,
+    ) = unloaded(savedState, session).also {
         it.load()
+        settle()
+    }
+
+    private fun unlock() {
+        session.toggle()
+        settle()
+    }
+
+    private fun lock() {
+        session.relock()
         settle()
     }
 
@@ -155,6 +206,7 @@ class QuickAddModelTests {
         savedState: SavedStateHandle = SavedStateHandle(),
     ) = QuickAddModel(
         store = store,
+        session = session,
         savedState = savedState,
         announce = { announced += it },
         startingPrayers = prayers,
@@ -428,6 +480,7 @@ class QuickAddModelTests {
         val saved = mutableListOf<QuickAddRequest>()
         val model = QuickAddModel(
             store = store,
+            session = session,
             savedState = SavedStateHandle(),
             announce = { announced += it },
             startingPrayers = listOf(QuickAddPrayer("Given")),
@@ -638,5 +691,241 @@ class QuickAddModelTests {
         restored.chooseAddTo(QuickAddTo.ExistingCard)
         restored.chooseAddTo(QuickAddTo.NewCard)
         assertEquals("Given card", restored.typedCardTitle)
+    }
+
+    @Test
+    fun theCollectionsFollowAnUnlockAndALock() {
+        val model = quickAdd()
+
+        unlock()
+
+        assertEquals(listOf("Church", "Men's group", "Kept apart"), model.current.collections.map { it.name })
+        assertEquals(listOf(false, false, false), model.current.collections.map { it.isLocked })
+
+        lock()
+
+        assertEquals(listOf("Church", "Men's group"), model.current.collections.map { it.name })
+        assertEquals(listOf(false, true), model.current.collections.map { it.isLocked })
+    }
+
+    @Test
+    fun aLockDropsProtectedNamesBeforeTheNewReadEnds() {
+        store.card = quickCard("Private", CardProtectionMode.LockedVisible)
+        store.cards[PICKED] = FakeCard("Kept picked", CardProtectionMode.LockedVisible)
+        // A scheduler of its own, so that a read waits until the test runs it.
+        val io = StandardTestDispatcher(TestCoroutineScheduler())
+        fun drain() = repeat(8) {
+            settle()
+            io.scheduler.advanceUntilIdle()
+        }
+        val model = unloaded(ioDispatcher = io)
+        session.toggle()
+        model.load()
+        drain()
+        assertEquals("Private", model.current.systemCardTitle)
+        model.selectCard(PICKED, "Kept picked")
+
+        lock()
+
+        assertNull(model.current.systemCardTitle)
+        assertNull(model.current.pickedCardTitle)
+        assertEquals(listOf("Church", "Men's group"), model.current.collections.map { it.name })
+        drain()
+        assertNull(model.current.pickedCardId)
+        assertEquals("Protected", model.current.systemCardTitle)
+    }
+
+    @Test
+    fun aLockClearsAProtectedPickAndAnUnlockDoesNotBringItBack() {
+        for (mode in listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden)) {
+            store.cards[PICKED] = FakeCard("Private", mode)
+            val model = quickAdd()
+            unlock()
+            model.selectCard(PICKED, "Private")
+            model.typeTitle("Healing")
+
+            lock()
+
+            assertNull(model.current.pickedCardId)
+            assertNull(model.current.pickedCardTitle)
+            assertEquals(QUICK, model.current.selectedCardId)
+            assertEquals(listOf("Healing"), model.titles)
+            unlock()
+            assertNull(model.current.pickedCardId)
+            lock()
+        }
+    }
+
+    @Test
+    fun aLockKeepsAnUnprotectedPick() {
+        val model = quickAdd()
+        unlock()
+        model.selectCard(PICKED, "Picked")
+
+        lock()
+
+        assertEquals(PICKED, model.current.selectedCardId)
+        assertEquals("Picked", model.current.pickedCardTitle)
+    }
+
+    @Test
+    fun aLockKeepsAProtectedQuickAddCardMaskedAndSavedTo() {
+        store.card = quickCard("Private", CardProtectionMode.Hidden)
+        val model = quickAdd()
+        unlock()
+        assertEquals("Private", model.current.systemCardTitle)
+        model.selectCard(QUICK, "Private")
+
+        lock()
+
+        assertEquals("Protected", model.current.systemCardTitle)
+        assertEquals(QUICK, model.current.selectedCardId)
+        model.typeTitle("Healing")
+        model.saveAndSettle()
+        assertEquals(1, store.systemSaves.size)
+    }
+
+    @Test
+    fun aPickedCardThatCantBeReadAtTheLockIsCleared() {
+        val model = quickAdd()
+        unlock()
+        model.selectCard(PICKED, "Picked")
+        store.titleFailure = IOException("Unreadable")
+
+        lock()
+
+        assertNull(model.current.pickedCardId)
+        assertNull(model.current.pickedCardTitle)
+        assertEquals(ChangeFailure("Unreadable"), model.current.readFailure)
+    }
+
+    @Test
+    fun aFormWithoutThePreselectionReadsNoneAfterALockClearsItsPick() {
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        val model = given()
+        model.chooseAddTo(QuickAddTo.ExistingCard)
+        unlock()
+        model.selectCard(PICKED, "Private")
+
+        lock()
+
+        assertNull(model.current.selectedCardId)
+        assertNull(model.current.pickedCardTitle)
+        assertFalse(model.canSave)
+    }
+
+    @Test
+    fun aChosenCollectionThatTurnsHiddenIsKeptAndSavedInto() {
+        val model = quickAdd()
+        unlock()
+        model.chooseAddTo(QuickAddTo.NewCard)
+        model.cardTitle.type("Family")
+        model.chooseCollection(HIDDEN)
+        model.typeTitle("Healing")
+
+        lock()
+
+        assertEquals(HIDDEN, model.current.collectionId)
+        assertFalse(model.current.collections.any { it.id == HIDDEN })
+        model.saveAndSettle()
+        assertEquals(QuickAddTarget.NewCard("Family", HIDDEN), store.requests.single().target)
+    }
+
+    @Test
+    fun aRestoredFormOpensLockedWithAProtectedPickCleared() {
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        val savedState = SavedStateHandle()
+        val model = quickAdd(savedState)
+        unlock()
+        model.selectCard(PICKED, "Private")
+        model.typeTitle("Healing")
+        settle()
+        assertFalse(savedState.get<String>("quickAdd")!!.contains("Private"))
+
+        // Process death ends the unlocked session with the process.
+        val restored = quickAdd(savedState, newSession())
+
+        assertNull(restored.current.pickedCardId)
+        assertNull(restored.current.pickedCardTitle)
+        assertEquals(listOf("Healing"), restored.titles)
+    }
+
+    @Test
+    fun aMaskedTapPicksTheCardOnceItIsUnlockedAndClosesThePicker() {
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        val model = quickAdd()
+        model.typeTitle("Healing")
+        model.picker.open()
+
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        assertEquals(PICKED, model.current.selectedCardId)
+        assertEquals("Private", model.current.pickedCardTitle)
+        assertFalse(model.picker.isOpen.value)
+        assertEquals(listOf("Healing"), model.titles)
+    }
+
+    @Test
+    fun aFailedUnlockKeepsThePickerOpenAndTheEarlierPick() {
+        val model = quickAdd()
+        model.selectCard(OTHER, "Other")
+        model.picker.open()
+        outcome = DeviceOwnerAuthOutcome.Failed
+
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        assertTrue(model.picker.isOpen.value)
+        assertFalse(model.picker.hasFailed.value)
+        assertEquals(OTHER, model.current.selectedCardId)
+    }
+
+    @Test
+    fun aSecondTapWhileThePromptIsUpPicksNothingMore() {
+        val model = quickAdd()
+        model.picker.open()
+        outcome = null
+
+        model.picker.pickMasked(PICKED)
+        settle()
+        model.picker.pickMasked(OTHER)
+        settle()
+        prompt.complete(DeviceOwnerAuthOutcome.Success)
+        settle()
+
+        assertEquals(1, prompts)
+        assertEquals(PICKED, model.current.selectedCardId)
+    }
+
+    @Test
+    fun aPickerClosedWhileThePromptIsUpPicksNothing() {
+        val model = quickAdd()
+        model.picker.open()
+        outcome = null
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        model.picker.close()
+        prompt.complete(DeviceOwnerAuthOutcome.Success)
+        settle()
+
+        assertNull(model.current.pickedCardId)
+    }
+
+    @Test
+    fun aCardReadThatFailsAfterTheUnlockShowsInThePickerUntilRetry() {
+        val model = quickAdd()
+        model.picker.open()
+        store.titleFailure = IOException("Unreadable")
+
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        assertTrue(model.picker.hasFailed.value)
+        assertTrue(model.picker.isOpen.value)
+        assertNull(model.current.pickedCardId)
+        model.picker.retry()
+        assertFalse(model.picker.hasFailed.value)
     }
 }

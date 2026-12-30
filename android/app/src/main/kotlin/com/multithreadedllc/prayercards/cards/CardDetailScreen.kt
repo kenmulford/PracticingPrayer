@@ -93,6 +93,8 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -174,7 +176,15 @@ private fun CardDetailScreen(
     val model = viewModel {
         // Asked for on each call, so that a database that replaced the open one is the one used.
         val calls = StoreCardDetailCalls({ checkNotNull(services.database) }, services.preferences)
-        CardDetailModel(cardId, createSavedStateHandle(), calls, { services.reconcileReminders() })
+        val handle = createSavedStateHandle()
+        CardDetailModel(
+            cardId = cardId,
+            savedState = handle,
+            calls = calls,
+            reconcileReminders = { services.reconcileReminders() },
+            session = services.confidential,
+            hidesCard = { ProtectedContent(services).hidesCard(it) },
+        )
     }
     val state by model.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
@@ -257,7 +267,7 @@ internal fun CardDetailContent(
     val message = state.result?.let { resultMessage(it) }
     LaunchedEffect(state.result) {
         if (message != null) {
-            snackbar.show(message)
+            snackbar.show(message, namesHidden = (state.result as? CardResult.Moved)?.namesHidden == true)
             actions.onResultShown()
         }
     }
@@ -461,6 +471,8 @@ private fun MoreOptions(offered: List<CardRowAction>, isChanging: Boolean, actio
             onDismissRequest = { open = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            SecureMenuWindow()
+
             @Composable
             fun item(label: Int, onClick: () -> Unit) {
                 DropdownMenuItem(
@@ -605,8 +617,10 @@ private fun CardHeader(detail: CardDetail, modifier: Modifier = Modifier) {
     val card = detail.card
     val collection = detail.collectionName ?: stringResource(R.string.loose_cards)
     val prayed = lastPrayedText(detail.lastPrayed)
+    val hidden = stringResource(R.string.hidden).takeIf { detail.isHidden }
     val favorite = stringResource(R.string.favorite).takeIf { card.isFavorite }
-    val description = listOfNotNull(card.title, favorite, collection.ifEmpty { null }, prayed).joinToString(", ")
+    val description =
+        listOfNotNull(card.title, hidden, favorite, collection.ifEmpty { null }, prayed).joinToString(", ")
     val unread = Modifier.semantics { hideFromAccessibility() }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
@@ -627,6 +641,14 @@ private fun CardHeader(detail: CardDetail, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f, fill = false).then(unread),
                 style = PracticingPrayerTheme.typography.openedCardName,
             )
+            if (detail.isHidden) {
+                Icon(
+                    painterResource(R.drawable.ic_visibility_off),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp).testTag("hidden-mark"),
+                    tint = secondary,
+                )
+            }
             if (card.isFavorite) {
                 Icon(
                     painterResource(R.drawable.ic_star),
@@ -695,6 +717,11 @@ private fun CardDetailPreview(state: CardDetailState, searchText: String = "") {
 @FormFactorPreviews
 @Composable
 private fun FilledCardPreview() = CardDetailPreview(CardDetailState(CardContent.Loaded(sampleDetail())))
+
+@FormFactorPreviews
+@Composable
+private fun HiddenCardPreview() =
+    CardDetailPreview(CardDetailState(CardContent.Loaded(sampleDetail().copy(isHidden = true))))
 
 @FormFactorPreviews
 @Composable

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -20,6 +22,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -57,9 +60,21 @@ private class FakePrayerEditorStore : PrayerEditorStore {
 
     private var nextId = 100L
 
-    override fun prayer(id: Long): PrayerListItem? {
+    /** The cards that a locked read leaves out, with their prayers. */
+    val protectedCards = mutableSetOf<Long>()
+
+    /** The session flag of each read of a prayer, a card's name or the tags. */
+    val sessionFlags = mutableListOf<Boolean>()
+
+    /** Runs inside a read of a prayer, before it returns. */
+    var duringRead: () -> Unit = {}
+
+    override fun prayer(id: Long, isSessionUnlocked: Boolean): PrayerListItem? {
+        sessionFlags += isSessionUnlocked
+        duringRead()
         readFailure?.let { throw it }
         val stored = prayers[id] ?: return null
+        if (!isSessionUnlocked && stored.draft.prayerCardId in protectedCards) return null
         return PrayerListItem(
             record = record(id, stored),
             cardTitle = cardNames[stored.draft.prayerCardId].orEmpty(),
@@ -67,12 +82,14 @@ private class FakePrayerEditorStore : PrayerEditorStore {
         )
     }
 
-    override fun cardName(id: Long): String? {
+    override fun cardName(id: Long, isSessionUnlocked: Boolean): String? {
+        sessionFlags += isSessionUnlocked
         readFailure?.let { throw it }
-        return cardNames[id]
+        return cardNames[id]?.takeIf { isSessionUnlocked || id !in protectedCards }
     }
 
-    override fun tags(): List<PrayerTagRecord> {
+    override fun tags(isSessionUnlocked: Boolean): List<PrayerTagRecord> {
+        sessionFlags += isSessionUnlocked
         readFailure?.let { throw it }
         return tagRecords
     }
@@ -156,6 +173,14 @@ class PrayerEditorModelTests {
     private val rebuilds = mutableListOf<List<String>>()
     private var rebuildFailure: Exception? = null
 
+    private val session = newSession()
+
+    private fun newSession() = ConfidentialSession(
+        authenticator = { DeviceOwnerAuthOutcome.Success },
+        scope = CoroutineScope(dispatcher),
+        announce = {},
+    )
+
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
 
@@ -166,10 +191,14 @@ class PrayerEditorModelTests {
         prayerId: Long? = null,
         cardId: Long? = null,
         savedState: SavedStateHandle = SavedStateHandle(),
+        session: ConfidentialSession = this.session,
     ) = PrayerEditorModel(
         prayerId = prayerId,
         cardId = cardId,
         store = store,
+        session = session,
+        hidesCard = { it in store.protectedCards },
+        hidesPrayer = { id -> store.prayers[id]?.let { it.draft.prayerCardId in store.protectedCards } ?: true },
         savedState = savedState,
         announce = { announced += it },
         preferences = AppPreferences(DefaultSettings()),
@@ -185,12 +214,18 @@ class PrayerEditorModelTests {
         prayerId: Long? = null,
         cardId: Long? = null,
         savedState: SavedStateHandle = SavedStateHandle(),
-    ) = unloaded(prayerId, cardId, savedState).also {
+        session: ConfidentialSession = this.session,
+    ) = unloaded(prayerId, cardId, savedState, session).also {
         it.load()
         settle()
     }
 
     private fun settle() = dispatcher.scheduler.advanceUntilIdle()
+
+    private fun unlock() {
+        session.toggle()
+        settle()
+    }
 
     private fun PrayerEditorModel.type(title: String, details: String? = null) {
         this.title.setTextAndPlaceCursorAtEnd(title)
@@ -659,5 +694,223 @@ class PrayerEditorModelTests {
 
         assertEquals(listOf("Grief"), model.current.tagNames)
         assertTrue(model.isChanged)
+    }
+
+    @Test
+    fun anUnlockedEditorLoadsAProtectedPrayer() {
+        val id = stored("Protected", "Notes", tagIds = listOf(2))
+        store.protectedCards += CARD
+        unlock()
+
+        val model = editor(prayerId = id)
+
+        assertEquals(PrayerEditorPhase.Ready, model.current.phase)
+        assertEquals("Protected", model.title.text.toString())
+        assertEquals("Notes", model.details.text.toString())
+        assertEquals("Sarah Mitchell", model.current.cardName)
+        assertEquals(listOf("Family"), model.current.tagNames)
+        assertTrue("${store.sessionFlags}", store.sessionFlags.all { it })
+    }
+
+    @Test
+    fun anUnlockedEditorNamesAPassedProtectedCard() {
+        store.protectedCards += CARD
+        unlock()
+
+        val model = editor(cardId = CARD)
+
+        assertEquals(CARD, model.current.cardId)
+        assertEquals("Sarah Mitchell", model.current.cardName)
+    }
+
+    @Test
+    fun aFirstReadThatALockOvertakesIsReadAgainLocked() {
+        val id = stored("Protected", "Notes")
+        store.protectedCards += CARD
+        unlock()
+        store.duringRead = { if (session.isUnlocked.value) session.relock() }
+
+        val model = editor(prayerId = id)
+
+        assertEquals(PrayerEditorPhase.NotFound, model.current.phase)
+        assertEquals("", model.title.text.toString())
+        assertEquals("", model.details.text.toString())
+        assertEquals(false, store.sessionFlags.last())
+    }
+
+    @Test
+    fun aLockOrUnlockAfterTheFirstReadOverwritesNoField() {
+        val id = stored("Protected", "Notes")
+        store.protectedCards += CARD
+        unlock()
+        val model = editor(prayerId = id)
+        model.type("Typed", "Typed notes")
+        val reads = store.sessionFlags.size
+
+        session.relock()
+        settle()
+        unlock()
+
+        assertEquals(PrayerEditorPhase.Ready, model.current.phase)
+        assertEquals("Typed", model.title.text.toString())
+        assertEquals("Typed notes", model.details.text.toString())
+        assertEquals(reads, store.sessionFlags.size)
+    }
+
+    @Test
+    fun aRestoredEditorOfAProtectedPrayerIsNotFoundWithNothingRestored() {
+        val id = stored("Protected", "Notes", tagIds = listOf(2))
+        store.protectedCards += CARD
+        unlock()
+        val savedState = SavedStateHandle()
+        val model = editor(prayerId = id, savedState = savedState)
+        model.setAnswered(true)
+        assertFalse(savedState.get<String>("editor")!!.contains("Sarah Mitchell"))
+
+        // Process death ends the unlocked session with the process.
+        val restored = unloaded(prayerId = id, savedState = savedState, session = newSession())
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        assertNull(restored.current.cardName)
+        restored.load()
+        settle()
+
+        assertEquals(PrayerEditorPhase.NotFound, restored.current.phase)
+        assertNull(restored.current.cardId)
+        assertNull(restored.current.cardName)
+        assertFalse(restored.current.isAnswered)
+        assertEquals(emptySet<Long>(), restored.current.tagIds)
+        assertEquals("", restored.title.text.toString())
+        assertEquals("", restored.details.text.toString())
+        restored.type("Typed over it")
+        assertFalse(restored.canSave)
+        assertFalse(restored.isChanged)
+    }
+
+    @Test
+    fun aRestoredEditorThatCannotBeCheckedShowsNoRestoredField() {
+        val id = stored("Stored")
+        val savedState = SavedStateHandle()
+        editor(prayerId = id, savedState = savedState)
+        store.readFailure = IOException("Unreadable")
+
+        val restored = editor(prayerId = id, savedState = savedState)
+
+        assertEquals(PrayerEditorPhase.NotFound, restored.current.phase)
+        assertEquals(ChangeFailure("Unreadable"), restored.current.failure)
+        assertNull(restored.current.cardName)
+    }
+
+    @Test
+    fun aRestoredNewPrayerOnAProtectedCardClosesBeforeAnyOfItShows() {
+        store.protectedCards += CARD
+        unlock()
+        val savedState = SavedStateHandle()
+        editor(cardId = CARD, savedState = savedState).type("Typed", "Typed notes")
+
+        // Process death ends the unlocked session with the process.
+        val restored = unloaded(cardId = CARD, savedState = savedState, session = newSession())
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        restored.load()
+        settle()
+
+        assertTrue(restored.current.isFinished)
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        assertNull(restored.current.cardName)
+    }
+
+    @Test
+    fun aRestoredNewPrayerOnAnOpenCardShowsOnceItsCardIsChecked() {
+        val savedState = SavedStateHandle()
+        editor(cardId = CARD, savedState = savedState)
+
+        val restored = editor(cardId = CARD, savedState = savedState, session = newSession())
+
+        assertFalse(restored.current.isFinished)
+        assertEquals(PrayerEditorPhase.Ready, restored.current.phase)
+        assertEquals("Sarah Mitchell", restored.current.cardName)
+    }
+
+    @Test
+    fun aMaskedTapPicksTheCardByNameAndKeepsTheTypedText() {
+        store.protectedCards += 3
+        val model = editor(cardId = CARD)
+        model.type("Typed", "Typed notes")
+        model.picker.open()
+
+        model.picker.pickMasked(3)
+        settle()
+
+        assertEquals(3L, model.current.cardId)
+        assertEquals("Church", model.current.cardName)
+        assertEquals("Typed", model.title.text.toString())
+        assertEquals("Typed notes", model.details.text.toString())
+        assertFalse(model.picker.isOpen.value)
+    }
+
+    private fun lock() {
+        session.relock()
+        settle()
+    }
+
+    @Test
+    fun aLockClosesTheEditorOfAProtectedPrayerAndNothingIsWritten() {
+        val model = editor(prayerId = stored("Healing"))
+        model.type("Typed before the lock")
+        store.protectedCards += CARD
+
+        lock()
+        model.saveAndSettle()
+        model.delete()
+        settle()
+
+        assertTrue(model.current.isFinished)
+        assertEquals(emptyList<String>(), store.calls)
+        assertEquals(emptyList<Int>(), announced)
+    }
+
+    @Test
+    fun aLockClosesTheEditorOfAMissingPrayer() {
+        val model = editor(prayerId = stored("Healing"))
+        store.prayers.clear()
+
+        lock()
+
+        assertTrue(model.current.isFinished)
+    }
+
+    @Test
+    fun aLockClosesANewPrayerWithAProtectedCardPicked() {
+        val model = editor()
+        model.selectCard(3, "Church")
+        model.type("Typed before the lock")
+        store.protectedCards += 3L
+
+        lock()
+        model.saveAndSettle()
+
+        assertTrue(model.current.isFinished)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun aLockLeavesAnUnprotectedEditorWithItsTypedText() {
+        val model = editor(cardId = CARD)
+        model.type("Typed before the lock")
+
+        lock()
+
+        assertFalse(model.current.isFinished)
+        assertEquals("Typed before the lock", model.title.text.toString())
+        assertTrue(model.canSave)
+    }
+
+    @Test
+    fun aLockLeavesANewEditorWithNoCardOpen() {
+        val model = editor()
+        store.protectedCards += CARD
+
+        lock()
+
+        assertFalse(model.current.isFinished)
     }
 }

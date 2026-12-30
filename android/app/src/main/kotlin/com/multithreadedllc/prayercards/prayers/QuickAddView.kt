@@ -33,10 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -75,6 +72,7 @@ import com.multithreadedllc.prayercards.cards.CollectionChoice
 import com.multithreadedllc.prayercards.cards.CollectionField
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
@@ -94,6 +92,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
         val model = viewModel {
             QuickAddModel(
                 store = DatabaseQuickAddStore(database),
+                session = services.confidential,
                 savedState = createSavedStateHandle(),
                 announce = announce,
                 preselectsSystemCard = true,
@@ -101,6 +100,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
         }
         QuickAddView(
             database = database,
+            session = services.confidential,
             title = stringResource(R.string.quick_add),
             model = model,
             // Only while the form is on top, so that a second close never takes the screen under it.
@@ -127,13 +127,15 @@ private fun savedMessage(context: Context, count: Int): String = if (count == 1)
 @Composable
 internal fun QuickAddView(
     database: PrayerDatabase,
+    session: ConfidentialSession,
     title: String,
     model: QuickAddModel,
     onClose: () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    var isPickingCard by rememberSaveable { mutableStateOf(false) }
+    val isPickingCard by model.picker.isOpen.collectAsStateWithLifecycle()
+    val isPickFailed by model.picker.hasFailed.collectAsStateWithLifecycle()
 
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isSaved) { if (state.isSaved) onClose() }
@@ -144,7 +146,7 @@ internal fun QuickAddView(
         cardTitle = model.cardTitle,
         onAddToChange = model::chooseAddTo,
         onCollectionChange = model::chooseCollection,
-        onPickCard = { isPickingCard = true },
+        onPickCard = model.picker::open,
         onAddPrayer = model::addPrayer,
         onRemovePrayer = model::removePrayer,
         onSave = model::save,
@@ -155,9 +157,13 @@ internal fun QuickAddView(
     if (isPickingCard) {
         CardPickerView(
             database = database,
+            session = session,
             selectedCardId = state.selectedCardId,
             onSelect = model::selectCard,
-            onDismiss = { isPickingCard = false },
+            onMaskedSelect = model.picker::pickMasked,
+            onDismiss = model.picker::close,
+            isPickFailed = isPickFailed,
+            onRetryPick = model.picker::retry,
             ioDispatcher = ioDispatcher,
         )
     }

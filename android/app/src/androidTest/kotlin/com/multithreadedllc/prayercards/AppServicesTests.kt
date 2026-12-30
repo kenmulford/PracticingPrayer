@@ -4,6 +4,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.backup.PreparedRestore
+import com.multithreadedllc.prayercards.backup.RestoreCompletion
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabaseError
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
@@ -13,6 +15,7 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
@@ -30,6 +33,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -56,6 +60,9 @@ private class FakeReminderCenter : ReminderCenter {
     @Volatile
     var removedOnMainThread: Boolean? = null
 
+    @Volatile
+    var recorded = emptyList<ReminderRequest>()
+
     override fun removeLegacyRequests() {
         calls += "removeLegacyRequests"
     }
@@ -74,7 +81,7 @@ private class FakeReminderCenter : ReminderCenter {
 
     override fun recordedRequests(): List<ReminderRequest> {
         calls += "recordedRequests"
-        return emptyList()
+        return recorded
     }
 
     override fun post(prayerId: Long, body: String) {
@@ -293,6 +300,22 @@ class AppServicesTests {
         services.didReplaceDatabase()
 
         assertEquals(2, services.databaseGeneration.value)
+    }
+
+    @Test
+    fun reopeningAfterAReplacementStoresTheArchivedCollectionIdAgain() {
+        copyFixtureDatabase()
+        val services = services()
+        services.open().await()
+        val copy = directory.resolve("copy.db")
+        copyFixtureDatabase(to = copy)
+        store.values["ArchivedFolderId"] = 0
+
+        services.replaceData(PrayerDatabase::close, File::renameTo) {
+            PreparedRestore(copy, RestoreCompletion.Everything)
+        }!!.await()
+
+        assertNotEquals(0, store.values["ArchivedFolderId"])
     }
 
     @Test
@@ -600,14 +623,15 @@ class AppServicesTests {
     }
 
     @Test
-    fun aFiredAlarmFinishesAndChangesNoAlarmWhenTheDatabaseDoesNotOpen() {
+    fun aFiredAlarmPostsItsDuePrayerAndChangesNoOtherAlarmWhenTheDatabaseDoesNotOpen() {
         writeUnreadableFile()
+        center.recorded = listOf(ReminderRequest(7, Instant.now()), ReminderRequest(8, Instant.now()))
         val finished = CountDownLatch(1)
 
-        services().rebuildRemindersAfterAlarm { finished.countDown() }
+        services().rebuildRemindersAfterAlarm(7) { finished.countDown() }
 
         finished.awaitWithin()
-        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(listOf("recordedRequests", "post 7"), center.calls)
         assertEquals(emptyMap<String, Any>(), store.values)
     }
 

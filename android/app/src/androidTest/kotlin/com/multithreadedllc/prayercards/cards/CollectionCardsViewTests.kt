@@ -13,7 +13,6 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -211,7 +210,7 @@ class CollectionCardsViewTests {
     }
 
     @Test
-    fun aMaskedCardOpensNothing() {
+    fun aMaskedCardOpensNothingWhenTheUnlockFails() {
         val id = collection("Masked church")
         val secret = card("Masked secret", id, mode = CardProtectionMode.LockedVisible)
         prayer(secret, "Masked prayer")
@@ -219,7 +218,7 @@ class CollectionCardsViewTests {
         openPage(id)
 
         compose.onNode(card(LOCKED))
-            .assertHasNoClickAction()
+            .assertHasClickAction()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
             .performClick()
         compose.waitForIdle()
@@ -462,9 +461,10 @@ class CollectionCardsViewTests {
         askToDelete()
         compose.onNodeWithText(DELETE_ALL).performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("Couldn't Delete"), TIMEOUT)
-        compose.onNodeWithText("OK").performClick()
-        compose.waitUntilDoesNotExist(hasText("Couldn't Delete"), TIMEOUT)
+        // The services' own authenticator refuses the owner check, and a refused check says nothing.
+        compose.waitUntilDoesNotExist(hasText(UNASSIGN), TIMEOUT)
+        compose.waitForIdle()
+        compose.onNodeWithText("Couldn't Delete").assertDoesNotExist()
         compose.onNodeWithText("Refused church").assertIsDisplayed()
         compose.onNodeWithText(DELETED).assertDoesNotExist()
         assertNotNull(stored("Refused church"))

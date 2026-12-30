@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.CollectionNameLabel
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.tags.TagDot
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -28,14 +30,15 @@ import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
 /**
  * A choice on By Tags or By Collection, with its count of active prayers. At large text the count goes
- * under the name with its unit. [modifier] makes the whole row checkable or selectable, so [control]
- * takes no click of its own.
+ * under the name with its unit. A locked one shows a lock and no count. [modifier] makes the whole row
+ * checkable or selectable, so [control] takes no click of its own.
  */
 @Composable
 internal fun ScopeOptionRow(
     name: String,
     activeCount: Int,
     modifier: Modifier = Modifier,
+    isLocked: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     control: @Composable () -> Unit,
 ) {
@@ -54,12 +57,14 @@ internal fun ScopeOptionRow(
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-            if (large) {
+            ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)) {
+                CollectionNameLabel(name, isLocked)
+            }
+            if (large && !isLocked) {
                 Text(countWithUnit, color = secondaryColor, style = secondaryStyle)
             }
         }
-        if (!large) {
+        if (!large && !isLocked) {
             Text(
                 text = "%d".format(activeCount),
                 // A screen reader hears the unit that the eye gets from the screen.
@@ -89,5 +94,13 @@ private fun ScopeOptionRowPreview() = PreviewPage {
         modifier = Modifier.selectable(selected = false, role = Role.RadioButton, onClick = {}),
     ) {
         RadioButton(selected = false, onClick = null)
+    }
+    ScopeOptionRow(
+        name = "Counseling",
+        activeCount = 0,
+        modifier = Modifier.selectable(selected = true, role = Role.RadioButton, onClick = {}),
+        isLocked = true,
+    ) {
+        RadioButton(selected = true, onClick = null)
     }
 }

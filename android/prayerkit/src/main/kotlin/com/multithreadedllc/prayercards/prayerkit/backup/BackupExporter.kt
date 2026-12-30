@@ -23,7 +23,8 @@ sealed class BackupExporterError(message: String) : Exception(message) {
 }
 
 /**
- * Builds a `.pcrd` from the live database, scrubbing confidential rows into an encrypted blob when asked.
+ * Builds a `.pcrd` from a rebuilt copy of the live database, moving confidential rows into an encrypted
+ * blob when asked.
  * Every function blocks, so call it off the main thread.
  */
 object BackupExporter {
@@ -44,8 +45,8 @@ object BackupExporter {
      * caller's check) and refuses unless [acknowledgingPlaintext], the user's explicit "Continue
      * Unencrypted".
      *
-     * Every `.pcrd` file in [exportDirectory] is removed, so it needs a folder of its own. The scrubbed
-     * copy is made in [temporaryDirectory], which in the app is its cache folder, and is removed again.
+     * Every `.pcrd` file in [exportDirectory] is removed, so it needs a folder of its own. The copy is
+     * made in [temporaryDirectory], which in the app is its cache folder, and is removed again.
      */
     fun export(
         database: PrayerDatabase,
@@ -59,36 +60,39 @@ object BackupExporter {
             throw BackupExporterError.PassphraseTooShort()
         }
         return database.read { connection ->
-            // The export and the scrubbed copy take the main file alone.
+            // The copy takes the main file alone.
             connection.truncateWriteAheadLog()
             val databaseFile = mainFile(connection)
+            var split = ConfidentialExportSplitter.SplitResult(emptyList(), emptyList(), emptyList(), emptyList())
+            var blob: ByteArray? = null
             if (passphrase == null) {
                 if (!acknowledgingPlaintext && containsConfidentialCards(connection)) {
                     throw BackupExporterError.ConfidentialCardsPresent()
                 }
-                return@read BackupArchive.export(databaseFile, null, exportDirectory, now)
+            } else {
+                split = ConfidentialExportSplitter.split(
+                    cards = PrayerCardRecord.fetchAll(connection),
+                    boxes = CardBoxRecord.fetchAll(connection),
+                    prayers = PrayerRequestRecord.fetchAll(connection),
+                    interactions = PrayerInteractionRecord.fetchAll(connection),
+                    tagJunctions = PrayerCardTagRecord.fetchAll(connection),
+                )
+                val payload = ConfidentialExportPayload(
+                    cards = split.confidentialCards,
+                    prayers = split.confidentialPrayers,
+                    interactions = split.confidentialInteractions,
+                    tagJunctions = split.confidentialTagJunctions,
+                )
+                blob = ConfidentialBackupCrypto.encrypt(payload.toJSON(), passphrase)
             }
-            val split = ConfidentialExportSplitter.split(
-                cards = PrayerCardRecord.fetchAll(connection),
-                boxes = CardBoxRecord.fetchAll(connection),
-                prayers = PrayerRequestRecord.fetchAll(connection),
-                interactions = PrayerInteractionRecord.fetchAll(connection),
-                tagJunctions = PrayerCardTagRecord.fetchAll(connection),
-            )
-            val payload = ConfidentialExportPayload(
-                cards = split.confidentialCards,
-                prayers = split.confidentialPrayers,
-                interactions = split.confidentialInteractions,
-                tagJunctions = split.confidentialTagJunctions,
-            )
-            val blob = ConfidentialBackupCrypto.encrypt(payload.toJSON(), passphrase)
-            val scrubbed = File(temporaryDirectory, "prayer_app_scrub_${UUID.randomUUID()}.db")
+            // The live file can hold the text of deleted rows, so only a rebuilt copy is archived.
+            val copy = File(temporaryDirectory, "prayer_app_scrub_${UUID.randomUUID()}.db")
             try {
-                ScrubbedDatabase.write(databaseFile, scrubbed, split)
-                BackupArchive.export(scrubbed, blob, exportDirectory, now)
+                ScrubbedDatabase.write(databaseFile, copy, split)
+                BackupArchive.export(copy, blob, exportDirectory, now)
             } finally {
                 // After a failure the copy may still hold the protected rows.
-                (ScrubbedDatabase.sideFiles(scrubbed) + scrubbed).forEach { it.delete() }
+                (ScrubbedDatabase.sideFiles(copy) + copy).forEach { it.delete() }
             }
         }
     }

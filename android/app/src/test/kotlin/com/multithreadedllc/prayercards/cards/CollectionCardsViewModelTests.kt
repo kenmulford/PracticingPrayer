@@ -1,7 +1,10 @@
 package com.multithreadedllc.prayercards.cards
 
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.collections.collection
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
@@ -32,6 +35,18 @@ class CollectionCardsViewModelTests {
     /** Runs as a card read is about to return what it found. */
     private var duringCardRead: () -> Unit = {}
 
+    /** What a locked read finds, where that differs from what an unlocked one does. */
+    private var lockedCardsOf: Map<Long, List<CardListItem>>? = null
+
+    private val session by lazy {
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(main.dispatcher), announce = {})
+    }
+
+    private fun unlock() {
+        session.toggle()
+        main.idle()
+    }
+
     private val sarah = listItem("Sarah", id = 1)
     private val david = listItem("David", id = 2)
 
@@ -40,13 +55,15 @@ class CollectionCardsViewModelTests {
         readCards = { isSessionUnlocked ->
             unlockedReads += isSessionUnlocked
             cardFailure?.let { throw it }
-            val sections = cardsOf.map { (boxId, cards) -> CardSection(boxId, box = null, cards) }
+            val found = lockedCardsOf?.takeUnless { isSessionUnlocked } ?: cardsOf
+            val sections = found.map { (boxId, cards) -> CardSection(boxId, box = null, cards) }
             CardList(sections, totalMatchCount = sections.sumOf { it.cards.size }).also { duringCardRead() }
         },
         readCollections = {
             collectionFailure?.let { throw it }
             collections
         },
+        session = session,
         ioDispatcher = main.dispatcher,
     )
 
@@ -284,12 +301,109 @@ class CollectionCardsViewModelTests {
     }
 
     @Test
-    fun everyReadIsMadeWithTheSessionLocked() {
+    fun eachReadTakesTheSessionsLockState() {
         collections = listOf(collection(7, "Church"))
+        read(7)
+
+        unlock()
+
+        assertEquals(listOf(false, true), unlockedReads)
+    }
+
+    @Test
+    fun aProtectedCollectionStaysOpenWhileUnlockedAndLeavesWhenTheAppLocks() {
+        for (mode in listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden)) {
+            collections = listOf(collection(7, "Kept apart", protectAllCards = true, mode = mode))
+            cardsOf[7] = listOf(sarah)
+            session.relock()
+            unlock()
+
+            val model = read(7)
+
+            assertEquals("Kept apart", model.state.value.name)
+            assertEquals(listOf(sarah), model.state.value.cards)
+            assertEquals(false, model.state.value.isGone)
+
+            session.relock()
+            main.idle()
+
+            assertEquals(CollectionCardsState(isGone = true), model.state.value)
+        }
+    }
+
+    @Test
+    fun aHiddenCardIsMarkedByItsOwnSettingOrByItsCollections() {
+        val own = sarah.copy(card = sarah.card.copy(protectionMode = CardProtectionMode.Hidden))
+        collections = listOf(
+            collection(7, "Church"),
+            collection(8, "Kept apart", protectAllCards = true, mode = CardProtectionMode.Hidden),
+        )
+        cardsOf[7] = listOf(own, david)
+        cardsOf[8] = listOf(david)
+        cardsOf[LOOSE_CARDS_ID] = listOf(own, david)
+        unlock()
+
+        assertEquals(setOf(own.card.id), read(7).state.value.hiddenIds)
+        assertEquals(setOf(david.card.id), read(8).state.value.hiddenIds)
+        assertEquals(setOf(own.card.id), read(LOOSE_CARDS_ID).state.value.hiddenIds)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedRowsBeforeTheLockedReadReturns() {
+        collections = listOf(collection(7, "Church"))
+        cardsOf[7] = listOf(listItem("Sarah", id = 1, active = 1))
+        val masked = listItem("Protected", id = 1, isMasked = true)
+        lockedCardsOf = mapOf(7L to listOf(masked))
+        unlock()
         val model = read(7)
-        model.reload()
+        var duringLockedRead: CollectionCardsState? = null
+        duringCardRead = { duringLockedRead = model.state.value }
+
+        session.relock()
         main.idle()
 
-        assertEquals(listOf(false, false), unlockedReads)
+        assertEquals(CollectionCardsState(isDroppedByLock = true), duringLockedRead)
+        assertEquals(listOf(masked), model.state.value.cards)
+        assertNull(model.state.value.prayScope)
+        assertEquals(false, model.state.value.canSelect)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() {
+        collections = listOf(collection(7, "Church"))
+        cardsOf[7] = listOf(sarah)
+        lockedCardsOf = mapOf(7L to listOf(david))
+        val model = read(7)
+        duringCardRead = { if (unlockedReads.last()) session.relock() }
+
+        val shown = statesOf(model) { session.toggle() }
+
+        assertEquals(false, shown.any { it.cards == listOf(sarah) })
+        assertEquals(listOf(david), model.state.value.cards)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsNoNameAndNoCard() {
+        collections = listOf(collection(7, "Church"))
+        cardsOf[7] = listOf(sarah)
+        unlock()
+        val model = read(7)
+        cardFailure = IllegalStateException("Disk")
+
+        session.relock()
+        main.idle()
+
+        assertEquals(CollectionCardsState(hasFailed = true, isDroppedByLock = true), model.state.value)
+    }
+
+    @Test
+    fun aTapOnAMaskedCardOpensItAfterTheUnlock() {
+        collections = listOf(collection(7, "Church"))
+        val model = read(7)
+
+        model.protectedOpen.ask(sarah.card.id, R.string.open_protected_card)
+        main.idle()
+
+        assertEquals(sarah.card.id, model.protectedOpen.id.value)
     }
 }

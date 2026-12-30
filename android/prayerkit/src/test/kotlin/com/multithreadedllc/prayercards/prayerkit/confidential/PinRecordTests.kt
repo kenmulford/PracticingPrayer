@@ -67,10 +67,10 @@ class PinRecordTests {
     }
 
     @Test
-    fun readReturnsNilForBytesThatAreNotUtf8() {
+    fun readThrowsForBytesThatAreNotUtf8() {
         store.copyResult = SecItemResult.Found(byteArrayOf(0x61, 0xC3.toByte(), 0x28))
 
-        assertNull(record.read())
+        assertThrows(PinRecordError.Keychain::class.java) { record.read() }
     }
 
     @Test

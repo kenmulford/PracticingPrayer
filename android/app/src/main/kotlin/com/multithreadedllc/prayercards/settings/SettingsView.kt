@@ -49,6 +49,7 @@ private class SettingsRow(
 private val SettingsRows = listOf(
     SettingsRow(SettingsRoute.AppSettings, R.string.app_settings, R.drawable.ic_tune),
     SettingsRow(SettingsRoute.Collections, R.string.collections, R.drawable.ic_cards_stack),
+    SettingsRow(SettingsRoute.Backup, R.string.backup_and_restore, R.drawable.ic_download),
     SettingsRow(SettingsRoute.Help, R.string.help, R.drawable.ic_help),
     SettingsRow(SettingsRoute.About, R.string.about, R.drawable.ic_info),
 )

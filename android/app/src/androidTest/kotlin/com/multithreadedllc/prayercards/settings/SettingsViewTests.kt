@@ -53,13 +53,14 @@ import org.junit.runner.RunWith
 private val ROWS = listOf(
     R.string.app_settings to SettingsRoute.AppSettings,
     R.string.collections to SettingsRoute.Collections,
+    R.string.backup_and_restore to SettingsRoute.Backup,
     R.string.help to SettingsRoute.Help,
     R.string.about to SettingsRoute.About,
 )
 
 /**
- * The Settings list in the app's shell. Collections and About register no page here, so a tap on either
- * shows the shell's empty page. No test reads data or changes a setting.
+ * The Settings list in the app's shell. Collections, Backup and About register no page here, so a tap on
+ * any of them shows the shell's empty page. No test reads data or changes a setting.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -150,7 +151,7 @@ class SettingsViewTests {
     }
 
     @Test
-    fun theListHasFourRowsInOrderUnderAMediumBar() {
+    fun theListHasFiveRowsInOrderUnderAMediumBar() {
         setPhone()
         openSettingsFromHome()
 
@@ -168,7 +169,6 @@ class SettingsViewTests {
         // A medium bar is 112 dp high, and a small one 64 dp.
         assertTrue("first row at ${tops.first()}", tops.first() >= 112 * density - 1f)
         compose.onAllNodes(hasClickAction() and !isSelectable()).assertCountEquals(ROWS.size)
-        compose.onNodeWithText(string(R.string.backup_and_restore)).assertDoesNotExist()
     }
 
     @Test
@@ -181,7 +181,7 @@ class SettingsViewTests {
 
             assertEquals(route, shownKey())
             compose.onNodeWithTag("navigation-bar").assertIsDisplayed()
-            if (route == SettingsRoute.Collections || route == SettingsRoute.About) {
+            if (route != SettingsRoute.AppSettings && route != SettingsRoute.Help) {
                 ROWS.forEach { row(it.first).assertDoesNotExist() }
             }
 
