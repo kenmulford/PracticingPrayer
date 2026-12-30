@@ -249,6 +249,7 @@ class InboundShareTests : InboundIntentTest() {
 
         assertNotNull(services.tapHandler.state.value.takeIf { it.hasPendingTap })
         compose.onNode(hasText(string(R.string.ok))).performClick()
-        await("the tap's turn") { (!services.tapHandler.state.value.hasPendingTap).takeIf { it } }
+        // Not `await`, whose sleep draws no frame, so the closed dialog would never be composed.
+        compose.waitUntil(TIMEOUT_MILLIS) { !services.tapHandler.state.value.hasPendingTap }
     }
 }

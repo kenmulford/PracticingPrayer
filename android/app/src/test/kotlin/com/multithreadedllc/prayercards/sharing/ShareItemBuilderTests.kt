@@ -139,6 +139,22 @@ class ShareItemBuilderTests {
     }
 
     @Test
+    fun writeCutsALongTitleToAFileNameThatFits() {
+        // 255 bytes in UTF-8 hold the extension and 244 bytes of the title, cut between code points.
+        val han = "\u7948"
+        val prayingHands = "\uD83D\uDE4F"
+        val cuts = listOf(
+            han.repeat(100) to han.repeat(81),
+            "a" + prayingHands.repeat(70) to "a" + prayingHands.repeat(60),
+        )
+        for ((title, name) in cuts) {
+            val written = PrayerCardFile(title, byteArrayOf(2)).write(folder.newFolder())
+
+            assertEquals("$name.prayercard", written.name)
+        }
+    }
+
+    @Test
     fun sanitizedFileNameFallsBack() {
         assertEquals("shared-prayer", ShareItemBuilder.sanitizedFileName("/:"))
         assertEquals("abc", ShareItemBuilder.sanitizedFileName("a/b:c"))

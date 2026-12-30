@@ -17,8 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val PRAYER_CARD_TYPE = "application/x-prayercard"
-
 /**
  * Receives the share links, `.prayercard` files and text that the system hands the app and queues each as a
  * payload to confirm or a failure to report. [readFile] blocks and throws for a file it cannot read.
@@ -129,7 +127,7 @@ class InboundShareHandler(
 
     private fun route(link: String, mimeType: String?, fileName: () -> String?): InboundShareRoute {
         // A `content` link of this type is a file whatever the app that holds it calls it.
-        if (mimeType == PRAYER_CARD_TYPE && link.startsWith("content:", ignoreCase = true)) {
+        if (mimeType == PRAYERCARD_TYPE && link.startsWith("content:", ignoreCase = true)) {
             return InboundShareRoute.File
         }
         val name = try {

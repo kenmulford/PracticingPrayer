@@ -166,17 +166,24 @@ class ShareTests {
 
     private fun row(text: String) = hasText(text) and hasClickAction()
 
+    // A collection's page draws a card as one item that has a description and no text.
+    private fun card(title: String) = hasContentDescription("$title, ", substring = true) and hasClickAction()
+
     private fun button(description: Int) = hasContentDescription(string(description))
 
     private fun await(matcher: SemanticsMatcher) =
         compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
 
-    private fun openFromCardsTab(vararg rows: String) {
+    private fun open(matcher: SemanticsMatcher) {
+        await(matcher)
+        compose.onNode(matcher).performClick()
+    }
+
+    /** Opens the page of the card [title], which is in no collection. */
+    private fun openFromCardsTab(title: String) {
         compose.onNode(destination(R.string.cards)).performClick()
-        rows.forEach {
-            await(row(it))
-            compose.onNode(row(it)).performClick()
-        }
+        open(row(string(R.string.loose_cards)))
+        open(card(title))
     }
 
     private fun longPress(title: String) {
@@ -210,7 +217,8 @@ class ShareTests {
         val prayer = "Prayer $name"
         services.addPrayer(services.addCard(card), prayer, "Details $name")
         startOnHome(services)
-        openFromCardsTab(card, prayer)
+        openFromCardsTab(card)
+        open(row(prayer))
 
         await(button(R.string.share) and isEnabled())
         compose.onNode(button(R.string.share)).performClick()

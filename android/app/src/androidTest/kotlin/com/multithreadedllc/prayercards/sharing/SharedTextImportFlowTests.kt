@@ -240,7 +240,12 @@ class SharedTextImportFlowTests : InboundIntentTest() {
 
             awaitImport()
             assertEquals(1, services.inboundShare.queue.value.size)
-            assertEquals(listOf(app), alive())
+            // Android starts a second one in the sending app's task, which reads the same queue.
+            assertEquals(2, alive().size)
+            assertTrue(app in alive())
+            closeImport()
+            awaitEmptyQueue()
+            compose.onNode(confirmImport).assertDoesNotExist()
         } finally {
             instrumentation.runOnMainSync { caller.finishAndRemoveTask() }
         }

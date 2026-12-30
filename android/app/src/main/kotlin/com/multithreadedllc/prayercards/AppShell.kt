@@ -351,10 +351,30 @@ private fun PrayerTime(
     val handoffPrompt by services.clipboardHandoff.prompt.collectAsStateWithLifecycle()
     val windowInfo = LocalWindowInfo.current
     // A sheet, a dialog or a menu is a window of its own, which takes the focus from this one.
-    val isUncovered = !navigator.showsEditor && windowInfo.isWindowFocused
+    fun isUncovered() = !navigator.showsEditor && windowInfo.isWindowFocused
+    // One rule over values, for what is composed and for what `isStillClear` reads from the sources.
+    fun isClearForImport(
+        isResumed: Boolean,
+        phase: AppServices.Phase,
+        isPrayerTimeOpenOrWaiting: Boolean,
+        showsWelcome: Boolean,
+        showsRestoreResult: Boolean,
+        holdsImports: Boolean,
+        tap: AppServices.ReminderTap,
+        showsHandoffPrompt: Boolean,
+    ) = !isCutPending && isUncovered() && !showsHandoffPrompt && isClearForLaunchAsk(
+        isResumed = isResumed,
+        phase = phase,
+        isPrayerTimeOpenOrWaiting = isPrayerTimeOpenOrWaiting,
+        showsStartFailure = startFailure != null,
+        showsWelcome = showsWelcome,
+        showsRestoreResult = showsRestoreResult,
+        // A tap that only waits holds nothing back, because it is taken after the queue is empty.
+        holdsReminderTap = holdsImports || tap != AppServices.ReminderTap.None,
+    )
     ReminderTapQuestion(
         services = services,
-        isScreenClear = isClear(holdsReminderTap = false) && isUncovered,
+        isScreenClear = isClear(holdsReminderTap = false) && isUncovered(),
         hasPendingTap = tapState.hasPendingTap,
         tap = reminderTap,
         isImportIdle = isImportIdle,
@@ -368,23 +388,29 @@ private fun PrayerTime(
         services = services,
         navigator = navigator,
         head = queue.firstOrNull(),
-        // A tap that only waits holds nothing back, because it is taken after the queue is empty.
         // The prompt by its state too, because a recreation can focus this window before the dialog's own.
-        isScreenClear = !isCutPending && isUncovered && handoffPrompt == null &&
-            isClear(tapState.holdsImports || reminderTap != AppServices.ReminderTap.None),
+        isScreenClear = isClearForImport(
+            isResumed = isResumed,
+            phase = phase,
+            isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
+            showsWelcome = showsWelcome,
+            showsRestoreResult = showsRestoreResult,
+            holdsImports = tapState.holdsImports,
+            tap = reminderTap,
+            showsHandoffPrompt = handoffPrompt != null,
+        ),
         // From the sources, because the draft's write can end ahead of the recomposition that would say it.
         isStillClear = {
-            isClearForLaunchAsk(
+            isClearForImport(
                 isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
                 phase = services.phase.value,
                 isPrayerTimeOpenOrWaiting = services.prayerSession.value != null || kept.value != null,
-                showsStartFailure = startFailure != null,
                 showsWelcome = services.onboarding.state.value.showsWelcome,
                 showsRestoreResult = services.restoreResult.value != null,
-                holdsReminderTap = services.tapHandler.state.value.holdsImports ||
-                    services.reminderTap.value != AppServices.ReminderTap.None,
-            ) && !navigator.showsEditor && windowInfo.isWindowFocused &&
-                services.clipboardHandoff.prompt.value == null
+                holdsImports = services.tapHandler.state.value.holdsImports,
+                tap = services.reminderTap.value,
+                showsHandoffPrompt = services.clipboardHandoff.prompt.value != null,
+            )
         },
     )
 }

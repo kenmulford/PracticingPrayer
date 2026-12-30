@@ -9,10 +9,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.multithreadedllc.prayercards.R
 
-/** The Share item of a row's menu, which has no icon. */
+/** The Share item of a row's menu. */
 @Composable
 internal fun ShareMenuItem(onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = onClick)
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.share)) },
+        onClick = onClick,
+        leadingIcon = { Icon(painterResource(R.drawable.ic_share), contentDescription = null) },
+    )
 }
 
 /** Share in a page's top bar. */
