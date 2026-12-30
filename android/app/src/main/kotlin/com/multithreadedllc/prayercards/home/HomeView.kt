@@ -63,6 +63,7 @@ import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherContent
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherModel
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScreens
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -103,12 +104,17 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
                     includesArchived = false,
                 )
             },
+            tagOptions = { PrayerTimeLauncher(checkNotNull(services.database)).tagOptions() },
+            collectionOptions = { PrayerTimeLauncher(checkNotNull(services.database)).collectionOptions() },
             items = { PrayerTimeLauncher(checkNotNull(services.database)).items(it) },
             startSession = { services.showPrayerTime(it) },
         )
     }
     val sheet by launcher.sheet.collectAsStateWithLifecycle()
     val failure by launcher.failure.collectAsStateWithLifecycle()
+    val rows by launcher.rows.collectAsStateWithLifecycle()
+    val selectedTagIds by launcher.selectedTagIds.collectAsStateWithLifecycle()
+    val selectedCollectionId by launcher.selectedCollectionId.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     val topBar = rememberTopAppBarState()
 
@@ -135,7 +141,7 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         topBarState = topBar,
         prayerTime = { PrayerTimeButton(onClick = launcher::openChoices) },
     )
-    // Outside the list, so that scrolling or folding never drops an open sheet.
+    // Outside the list, so that scrolling or folding never drops an open sheet or screen.
     PrayerTimeLauncherContent(
         sheet = sheet,
         failure = failure,
@@ -146,6 +152,17 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         },
         onDismissSheet = launcher::dismissSheet,
         onDismissFailure = launcher::dismissFailure,
+        rows = rows,
+        onOpen = launcher::openScreen,
+        screens = PrayerTimeScreens(
+            tags = launcher.tags,
+            collections = launcher.collections,
+            selectedTagIds = selectedTagIds,
+            selectedCollectionId = selectedCollectionId,
+            onToggleTag = launcher::toggleTag,
+            onChooseCollection = launcher::chooseCollection,
+            onRetry = launcher::load,
+        ),
     )
 }
 

@@ -1,8 +1,32 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.topBarHeight
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,5 +58,70 @@ internal class ScopeLoader<T> {
             currentCoroutineContext().ensureActive()
             ScopeLoad.Failed(error.localizedMessage)
         }
+    }
+}
+
+/**
+ * The frame of a screen that chooses a scope: a top bar with Close, [title] and Start over [list], or
+ * over what stands in for it. Start also needs [canStart] and a list that has something in it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> ScopeScaffold(
+    title: String,
+    state: ScopeLoad<List<T>>,
+    emptyTitle: String,
+    canStart: Boolean,
+    onStart: () -> Unit,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    list: @Composable (items: List<T>, contentPadding: PaddingValues) -> Unit,
+) {
+    val items = (state as? ScopeLoad.Loaded)?.value.orEmpty()
+    val content = when (state) {
+        ScopeLoad.Loading -> ListContentState.Loading
+        is ScopeLoad.Failed -> ListContentState.Error(
+            message = stringResource(R.string.unable_to_load),
+            onRetry = onRetry,
+            description = state.message,
+        )
+        is ScopeLoad.Loaded ->
+            if (items.isEmpty()) ListContentState.Empty(emptyTitle) else ListContentState.Content
+    }
+    val large = isLargeText()
+    ListScaffold(
+        state = content,
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        title,
+                        modifier = Modifier.semantics { heading() },
+                        maxLines = if (large) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
+                    }
+                },
+                actions = {
+                    TextButton(
+                        onClick = onStart,
+                        enabled = canStart && items.isNotEmpty(),
+                        colors = accentTextButtonColors(),
+                    ) {
+                        Text(stringResource(R.string.start))
+                    }
+                },
+                expandedHeight = topBarHeight(large),
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+        },
+    ) { contentPadding ->
+        list(items, contentPadding)
     }
 }
