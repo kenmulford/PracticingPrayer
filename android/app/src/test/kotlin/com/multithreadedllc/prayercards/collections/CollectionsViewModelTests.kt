@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -212,7 +213,7 @@ class CollectionsViewModelTests {
     @Test
     fun theReadRunsOnTheInjectedDispatcher() = runTest(main.dispatcher) {
         // A clock of its own, so that nothing on it runs with the main dispatcher's work.
-        val other = StandardTestDispatcher()
+        val other = StandardTestDispatcher(TestCoroutineScheduler())
         val model = CollectionsViewModel(store::readCollections, store::readCards, other)
         advanceUntilIdle()
         assertEquals(0, store.reads)
