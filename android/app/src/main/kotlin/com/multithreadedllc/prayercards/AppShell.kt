@@ -62,6 +62,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import com.multithreadedllc.prayercards.cards.collectionCardsEntry
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayersEntry
@@ -120,6 +121,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     helpEntry(navigator)
     collectionEditorEntry(services, navigator)
     prayerDetailEntries({ checkNotNull(services.database) }, navigator)
+    collectionCardsEntry(services, navigator)
     entry<SettingsRoute.About> { AboutView(services.diagnosticLog, onNavigateUp = navigator::goBack) }
 }
 

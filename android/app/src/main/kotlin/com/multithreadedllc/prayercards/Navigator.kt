@@ -69,6 +69,11 @@ class Navigator internal constructor(
         if (stack.size > 1) stack.removeAt(stack.lastIndex) else selected.value = AppTab.Home
     }
 
+    /** Takes every copy of [key] off the screens of [destination], for a page whose subject is gone. */
+    internal fun remove(destination: AppTab, key: NavKey) {
+        stacks.getValue(destination).removeAll { it == key }
+    }
+
     internal fun isScrollToTopPending(destination: AppTab) = pendingTop == destination
 
     internal fun scrollToTopStarted() {
