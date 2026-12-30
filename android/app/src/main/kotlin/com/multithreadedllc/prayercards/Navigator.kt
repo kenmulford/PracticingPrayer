@@ -90,15 +90,19 @@ class Navigator internal constructor(
         pendingTop = null
     }
 
+    /** Whether the stacks are cleared for [generation], so that no screen made before it can still show. */
+    internal fun isClearedFor(generation: Int): Boolean {
+        val last = reset.value
+        return generation <= if (last.process == PROCESS) last.generation else 0
+    }
+
     /** Clears every stack when [generation] rose in this process since the last clearing. */
     internal fun onDatabaseGeneration(generation: Int) {
-        val last = reset.value
-        val cleared = if (last.process == PROCESS) last.generation else 0
-        if (generation <= cleared) return
+        if (isClearedFor(generation)) return
         AppTab.entries.forEach(::cutToFirstScreen)
         selected.value = AppTab.Home
         pendingTop = null
-        reset.value = Reset(PROCESS, generation, last.epoch + 1)
+        reset.value = Reset(PROCESS, generation, reset.value.epoch + 1)
     }
 
     private fun cutToFirstScreen(destination: AppTab) {

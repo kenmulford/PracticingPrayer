@@ -24,6 +24,7 @@ import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
+import com.multithreadedllc.prayercards.backup.RestoreCompletion
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -253,6 +254,37 @@ class NotificationTapOfferTests {
 
         assertEquals(AppServices.ReminderTap.None, services.awaitTap())
         assertFalse(services.tapHandler.state.value.hasPendingTap)
+    }
+
+    @Test
+    fun aQuestionStillOpenWhenARestoreStartsWaitsToBeAskedAgain() {
+        val services = openServices()
+        services.addDuePrayer()
+        services.ask()
+
+        services.beginRestore()
+
+        assertEquals(AppServices.ReminderTap.None, services.reminderTap.value)
+        assertTrue(services.tapHandler.state.value.hasPendingTap)
+    }
+
+    @Test
+    fun aTapAndThePermissionDialogWaitForARestoreResultToClose() {
+        createDatabaseWithADuePrayer()
+        val services = openServices()
+        services.notificationAuthorization = FakeNotificationAuthorization(NotificationPermissionStatus.NotDetermined)
+        services.showRestoreResult(RestoreCompletion.Everything)
+        services.tapHandler.receiveTap()
+        show(services)
+        compose.waitUntilAtLeastOneExists(inDialog(R.string.everything_restored), TIMEOUT_MILLIS)
+        compose.waitForIdle()
+        compose.onNode(question).assertDoesNotExist()
+        assertEquals(emptyList<String>(), requests.launched)
+        assertTrue(services.tapHandler.state.value.hasPendingTap)
+
+        compose.onNode(inDialog(R.string.ok)).performClick()
+
+        awaitQuestion()
     }
 
     @Test

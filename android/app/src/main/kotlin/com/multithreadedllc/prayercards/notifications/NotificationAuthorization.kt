@@ -145,6 +145,7 @@ internal fun isClearForLaunchAsk(
     isPrayerTimeOpenOrWaiting: Boolean,
     showsStartFailure: Boolean,
     showsWelcome: Boolean,
+    showsRestoreResult: Boolean,
     /** A tapped reminder that waits, is being read or is being asked about. Its own wait passes false. */
     holdsReminderTap: Boolean,
 ): Boolean = isResumed &&
@@ -152,6 +153,7 @@ internal fun isClearForLaunchAsk(
     !isPrayerTimeOpenOrWaiting &&
     !showsStartFailure &&
     !showsWelcome &&
+    !showsRestoreResult &&
     !holdsReminderTap
 
 /** [showedRationale] was read before the request and [showsRationale] with its answer. */

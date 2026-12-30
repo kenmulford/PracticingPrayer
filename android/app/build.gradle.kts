@@ -51,9 +51,11 @@ android {
     }
 
     sourceSets {
-        // What 1.7.2 leaves behind, and the database the launch rebuild is tested against.
+        // What 1.7.2 leaves behind, the database the launch rebuild is tested against and the backups a
+        // restore is tested with.
         getByName("androidTest") {
             assets.directories.add("../../contracts/android-upgrade")
+            assets.directories.add("../../contracts/backup")
             assets.directories.add("../../contracts/db")
         }
     }

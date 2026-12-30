@@ -49,6 +49,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -72,6 +75,7 @@ import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
 import com.multithreadedllc.prayercards.backup.BackupPresentation
+import com.multithreadedllc.prayercards.backup.RestoreResultDialog
 import com.multithreadedllc.prayercards.backup.backupEntry
 import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
@@ -122,6 +126,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val phase by services.phase.collectAsStateWithLifecycle()
     val databaseGeneration by services.databaseGeneration.collectAsStateWithLifecycle()
     val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
+    val restoreResult by services.restoreResult.collectAsStateWithLifecycle()
     // Made here, because a tapped reminder's question waits for the editor that it holds.
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
@@ -137,8 +142,13 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         entries = { current -> screenEntries(services, backup, current) },
     )
     // Outside the launch states, so that what it saves is kept while the database opens again.
-    PrayerTime(services, phase, onboarding.showsWelcome, navigator.showsEditor)
+    PrayerTime(services, phase, onboarding.showsWelcome, restoreResult != null, navigator.showsEditor)
     BackupPresentation(backup)
+    // Outside the launch states too, so that a failed restore's message is over "Can't Open Your Prayers".
+    restoreResult?.let {
+        // The result is set just before the restore ends.
+        if (phase != AppServices.Phase.Restoring) RestoreResultDialog(it, onDismiss = services::closeRestoreResult)
+    }
 }
 
 // Owned by the activity, so that leaving the page does not stop a backup.
@@ -161,6 +171,7 @@ private fun PrayerTime(
     services: AppServices,
     phase: AppServices.Phase,
     showsWelcome: Boolean,
+    showsRestoreResult: Boolean,
     showsEditor: Boolean,
 ) {
     val session by services.prayerSession.collectAsStateWithLifecycle()
@@ -217,6 +228,7 @@ private fun PrayerTime(
         isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
         showsStartFailure = startFailure != null,
         showsWelcome = showsWelcome,
+        showsRestoreResult = showsRestoreResult,
         holdsReminderTap = holdsReminderTap,
     )
     ReminderTapQuestion(
@@ -316,7 +328,7 @@ fun AppShell(
             AppServices.Phase.Failed -> FailedState(onTryAgain)
             AppServices.Phase.Open, AppServices.Phase.Restoring -> {
                 // Above the branch, so that each screen keeps its saved state and ViewModel while
-                // Welcome shows.
+                // Welcome shows or a restore runs.
                 val shellEntries = rememberShellEntries(navigator, entries)
                 if (showsWelcome) {
                     WelcomeSheet(
@@ -328,7 +340,9 @@ fun AppShell(
                         },
                         skip = onSkipTour,
                     )
-                } else {
+                } else if (phase == AppServices.Phase.Open && navigator.isClearedFor(databaseGeneration)) {
+                    // Not while Restoring, so that no screen reads the closed database, as one does on
+                    // resume. Not before the stacks are cleared, so that no screen of replaced data shows.
                     Destinations(navigator, shellEntries)
                 }
                 if (phase == AppServices.Phase.Restoring) RestoringOverlay()
@@ -561,6 +575,8 @@ private fun RestoringState() {
             CircularProgressIndicator()
             Text(
                 text = stringResource(R.string.restoring_ellipsis),
+                // TalkBack announces it as the overlay appears.
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )

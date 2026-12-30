@@ -2,12 +2,16 @@ package com.multithreadedllc.prayercards
 
 import android.os.SystemClock
 import android.util.Log
+import com.multithreadedllc.prayercards.backup.PreparedRestore
+import com.multithreadedllc.prayercards.backup.RestoreFailure
+import com.multithreadedllc.prayercards.backup.RestoreResult
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
+import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchiveError
 import com.multithreadedllc.prayercards.prayerkit.backup.LeftoverRecovery
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptStore
@@ -151,9 +155,16 @@ class AppServices(
 
     private val center = reminderCenter { checkNotNull(database).prayerIds() }
 
+    // The phase is read under the reconciler's lock, so that a rebuild asked during a restore waits for it
+    // and then reads the database that is open.
     private val reconciler = ReminderReconciler {
-        ReminderScheduler(checkNotNull(database), preferences, center)
+        if (phase.value is Phase.Open) ReminderScheduler(checkNotNull(database), preferences, center) else null
     }
+
+    private val mutableRestoreResult = MutableStateFlow<RestoreResult?>(null)
+
+    /** What the last restore came to, until it is closed. It does not outlive the process. */
+    internal val restoreResult: StateFlow<RestoreResult?> = mutableRestoreResult.asStateFlow()
 
     val reminders = ReminderReconciling { scope.async(ioDispatcher) { rebuild() }.await() }
 
@@ -174,8 +185,16 @@ class AppServices(
         }.also { openJob = it }
     }
 
-    fun beginRestore() {
-        mutablePhase.value = Phase.Restoring
+    /** False, with nothing changed, while the database is not open or another restore runs. */
+    fun beginRestore(): Boolean {
+        if (!mutablePhase.compareAndSet(Phase.Open, Phase.Restoring)) return false
+        // A question not yet answered holds prayers of the database that is going, so its tap waits again.
+        val tap = mutableReminderTap.value
+        if (tap is ReminderTap.Offered || tap is ReminderTap.Asking) {
+            tapHandler.receiveTap()
+            mutableReminderTap.compareAndSet(tap, ReminderTap.None)
+        }
+        return true
     }
 
     /** Only for a restore that stopped before it touched the open database. */
@@ -184,7 +203,109 @@ class AppServices(
     }
 
     fun didReplaceDatabase() {
+        // A session holds prayers of the replaced database.
+        closePrayerTime()
         mutableDatabaseGeneration.update { it + 1 }
+    }
+
+    internal fun showRestoreResult(result: RestoreResult) {
+        mutableRestoreResult.value = result
+    }
+
+    internal fun closeRestoreResult() {
+        mutableRestoreResult.value = null
+    }
+
+    /**
+     * Replaces the database with the copy that [prepare] builds beside it, and sets [restoreResult]. Null,
+     * with nothing changed, while the database is not open or another replacement runs. It runs in the app's
+     * scope, so that no screen can cancel it. [closeDatabase] and [rename] are replaced only by a test.
+     */
+    internal fun replaceData(
+        closeDatabase: (PrayerDatabase) -> Unit,
+        rename: (File, File) -> Boolean,
+        prepare: (database: File) -> PreparedRestore,
+    ): Job? {
+        if (!beginRestore()) return null
+        return scope.launch(ioDispatcher) {
+            reconciler.withoutRebuild { replace(closeDatabase, rename, prepare) }
+            reconcileReminders().join()
+        }
+    }
+
+    // The phase leaves Restoring last, so that no prompt shows ahead of the result.
+    private fun replace(
+        closeDatabase: (PrayerDatabase) -> Unit,
+        rename: (File, File) -> Boolean,
+        prepare: (database: File) -> PreparedRestore,
+    ) {
+        val prepared = try {
+            prepare(File(databasePath))
+        } catch (error: Throwable) {
+            stopBeforeSwap(error)
+            return
+        }
+        try {
+            closeDatabase(checkNotNull(database))
+        } catch (error: Throwable) {
+            prepared.copy.delete()
+            stopBeforeSwap(error)
+            return
+        }
+        val isReplaced = swap(prepared.copy, rename)
+        didReplaceDatabase()
+        showRestoreResult(if (isReplaced) prepared.completion else RestoreFailure.General)
+        mutablePhase.value = if (database == null) Phase.Failed else Phase.Open
+    }
+
+    private fun stopBeforeSwap(error: Throwable) {
+        Log.w("AppServices", "The restore stopped before the swap: ${error.javaClass.simpleName}")
+        showRestoreResult(
+            when (error) {
+                is BackupArchiveError.InvalidBackup -> RestoreFailure.InvalidBackup
+                is BackupArchiveError.InsufficientStorage -> RestoreFailure.InsufficientStorage
+                else -> RestoreFailure.General
+            },
+        )
+        endRestoreBeforeSwap()
+    }
+
+    /**
+     * Puts [copy] in the closed database's place and opens it, and is false when that failed. [database]
+     * is then the old one, open again, or null.
+     */
+    private fun swap(copy: File, rename: (File, File) -> Boolean): Boolean {
+        val file = File(databasePath)
+        try {
+            val moved = BackupArchive.swapIn(copy, file, rename)
+            try {
+                openCurrent()
+            } catch (error: Throwable) {
+                BackupArchive.putBack(moved, rename)
+                throw error
+            }
+            BackupArchive.finish(moved)
+            return true
+        } catch (_: BackupArchiveError.PutBackFailed) {
+            // An open now could create an empty database where the old one belongs.
+            Log.e("AppServices", "The old database could not be put back")
+            database = null
+        } catch (error: Throwable) {
+            Log.w("AppServices", "The restore failed in the swap: ${error.javaClass.simpleName}")
+            database = null
+            reopen(file)
+        }
+        return false
+    }
+
+    private fun reopen(file: File) {
+        try {
+            // Never a create, which would put an empty database where the old one belongs.
+            check(file.exists())
+            openCurrent()
+        } catch (error: Throwable) {
+            Log.w("AppServices", "The old database did not reopen: ${error.javaClass.simpleName}")
+        }
     }
 
     /**
@@ -289,8 +410,9 @@ class AppServices(
     }
 
     /**
-     * Sets the alarms again from the database, and does nothing until it is open. The caller can
-     * wait for the returned job, and cancelling the caller leaves the rebuild running.
+     * Sets the alarms again from the database, after a restore that is running, and does nothing while
+     * it is not open. The caller can wait for the returned job, and cancelling the caller leaves the
+     * rebuild running.
      */
     fun reconcileReminders(): Job = scope.launch(ioDispatcher) {
         try {
@@ -330,7 +452,6 @@ class AppServices(
     }
 
     private suspend fun rebuild() {
-        if (phase.value !is Phase.Open) return
         try {
             reconciler.reconcile()
         } catch (error: CancellationException) {
@@ -369,22 +490,28 @@ class AppServices(
         val file = File(databasePath)
         // Before the open, which creates a database where a leftover may belong.
         val recovery = BackupArchive.recoverLeftover(file)
-        val opened = openDatabase(databasePath)
-        try {
-            SchemaUpkeep.runAtLaunch(opened)
-            preferences.archivedFolderId = SchemaUpkeep.archivedBoxId(opened)?.toInt() ?: 0
-            if (recovery == LeftoverRecovery.KeptBoth) keepLeftover(file)
-            database = opened
-            Phase.Open
-        } catch (error: Throwable) {
-            opened.close()
-            throw error
-        }
+        openCurrent()
+        if (recovery == LeftoverRecovery.KeptBoth) keepLeftover(file)
+        Phase.Open
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
         Log.w("AppServices", "Could not open the database: ${error.javaClass.simpleName}")
         Phase.Failed
+    }
+
+    // Opens or creates the database, upgrades it and stores the Archived collection's ID. It recovers no
+    // leftover, because during a restore the leftover is the old data.
+    private fun openCurrent() {
+        val opened = openDatabase(databasePath)
+        try {
+            SchemaUpkeep.runAtLaunch(opened)
+            preferences.archivedFolderId = SchemaUpkeep.archivedBoxId(opened)?.toInt() ?: 0
+            database = opened
+        } catch (error: Throwable) {
+            opened.close()
+            throw error
+        }
     }
 
     // A failed rename leaves the leftover for a later launch, which must not cost this one the app.
