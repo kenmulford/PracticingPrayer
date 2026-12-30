@@ -3,16 +3,12 @@ package com.multithreadedllc.prayercards.settings
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
 
 /** The versions of the installed app and of Android. */
 fun installedVersions(context: Context): AppVersions {
     val info = context.packageManager.getPackageInfo(context.packageName, 0)
-    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        info.longVersionCode
-    } else {
-        @Suppress("DEPRECATION")
-        info.versionCode.toLong()
-    }
+    val code = PackageInfoCompat.getLongVersionCode(info)
     return AppVersions(info.versionName.orEmpty(), "$code", Build.VERSION.RELEASE.orEmpty())
 }
 
