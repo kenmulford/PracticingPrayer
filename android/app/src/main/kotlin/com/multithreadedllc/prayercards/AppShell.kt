@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -55,9 +56,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
@@ -67,6 +70,9 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import com.multithreadedllc.prayercards.backup.BackupExportFlow
+import com.multithreadedllc.prayercards.backup.BackupPresentation
+import com.multithreadedllc.prayercards.backup.backupEntry
 import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
 import com.multithreadedllc.prayercards.cards.cardsEntry
@@ -118,6 +124,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
     // Made here, because a tapped reminder's question waits for the editor that it holds.
     val navigator = rememberNavigator()
+    val backup = rememberBackupExportFlow(services)
     AppShell(
         phase = phase,
         databaseGeneration = databaseGeneration,
@@ -127,10 +134,25 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         onGetStarted = { services.onboarding.getStarted() },
         onSkipTour = { services.onboarding.skip() },
         navigator = navigator,
-        entries = { current -> screenEntries(services, current) },
+        entries = { current -> screenEntries(services, backup, current) },
     )
     // Outside the launch states, so that what it saves is kept while the database opens again.
     PrayerTime(services, phase, onboarding.showsWelcome, navigator.showsEditor)
+    BackupPresentation(backup)
+}
+
+// Owned by the activity, so that leaving the page does not stop a backup.
+@Composable
+private fun rememberBackupExportFlow(services: AppServices): BackupExportFlow {
+    val context = LocalContext.current.applicationContext
+    return viewModel {
+        BackupExportFlow(
+            database = { checkNotNull(services.database) },
+            directory = context.cacheDir.resolve("Backups"),
+            resolver = context.contentResolver,
+            savedState = createSavedStateHandle(),
+        )
+    }
 }
 
 /** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
@@ -316,13 +338,18 @@ fun AppShell(
 }
 
 /** Where each screen registers its keys, an editor's through [editorEntry]. */
-private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navigator: Navigator) {
+private fun EntryProviderScope<NavKey>.screenEntries(
+    services: AppServices,
+    backup: BackupExportFlow,
+    navigator: Navigator,
+) {
     homeEntry(services, navigator)
     cardsEntry(services, navigator)
     prayersEntry(services, navigator)
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
     settingsEntry(navigator)
+    backupEntry(backup, navigator)
     appSettingsEntry(
         services.preferences,
         navigator,

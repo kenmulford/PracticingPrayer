@@ -91,6 +91,9 @@ sealed interface SettingsRoute : NavKey {
     data object Collections : SettingsRoute
 
     @Serializable
+    data object Backup : SettingsRoute
+
+    @Serializable
     data object Help : SettingsRoute
 
     @Serializable
