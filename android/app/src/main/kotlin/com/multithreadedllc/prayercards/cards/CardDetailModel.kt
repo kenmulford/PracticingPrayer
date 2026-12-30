@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.composed
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -14,12 +15,14 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.lastPrayed
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,6 +33,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -95,7 +99,7 @@ internal class StoreCardDetailCalls(
     override fun setFavorite(id: Long, isFavorite: Boolean, now: LocalDateTime) =
         mutations().setFavorite(id, isFavorite, now)
 
-    // Nothing unlocks a session yet, so a change that would lower the card's protection is refused.
+    // No owner check is asked for here, so a change that would lower the card's protection is refused.
     override fun move(id: Long, boxId: Long, now: LocalDateTime) =
         mutations().move(id, boxId, now, ownerVerified = false)
 
@@ -121,6 +125,8 @@ internal data class CardDetail(
     val lastPrayed: LocalDateTime?,
     /** Active and answered, in title order. */
     val prayers: List<PrayerListItem>,
+    /** Hidden by its own setting or by its collection's. */
+    val isHidden: Boolean = false,
 ) {
     /** A page only ever holds a card that it may show. */
     val actions: List<CardRowAction>
@@ -192,6 +198,7 @@ internal class CardDetailModel(
     private val savedState: SavedStateHandle,
     private val calls: CardDetailCalls,
     private val reconcileReminders: () -> Unit,
+    private val session: ConfidentialSession,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -215,6 +222,11 @@ internal class CardDetailModel(
     private val shownDetail: CardDetail? get() = (state.value.content as? CardContent.Loaded)?.detail
 
     private val isBusy: Boolean get() = state.value.isChanging || state.value.isClosed
+
+    init {
+        // A page under another one reads again too, because it does not resume when the app locks.
+        viewModelScope.launch { session.isUnlocked.drop(1).collect { read() } }
+    }
 
     /** Reads the page, as it does each time the page comes to the front. */
     fun reload() {
@@ -360,8 +372,11 @@ internal class CardDetailModel(
     private suspend fun read(): Boolean = reads.withLock {
         if (state.value.isClosed) return@withLock false
         val isShown = shownDetail != null
+        val isSessionUnlocked = session.isUnlocked.value
         try {
-            val read = withContext(dispatcher) { fetch(isShown) }
+            val read = withContext(dispatcher) { fetch(isShown, isSessionUnlocked) }
+            // Read unlocked and back after a lock, whose own read follows this one.
+            if (isSessionUnlocked && !session.isUnlocked.value) return@withLock false
             if (read == null) {
                 close()
                 return@withLock false
@@ -388,8 +403,8 @@ internal class CardDetailModel(
     }
 
     /** Null when the page has to close. */
-    private fun fetch(isShown: Boolean): CardDetail? {
-        var found = calls.cardList(isSessionUnlocked = false).find(cardId)
+    private fun fetch(isShown: Boolean, isSessionUnlocked: Boolean): CardDetail? {
+        var found = calls.cardList(isSessionUnlocked).find(cardId)
         if (found == null || found.second.isMasked) {
             // A page that already shows the card keeps it when a change of its own has locked it.
             if (!isShown) return null
@@ -400,11 +415,12 @@ internal class CardDetailModel(
         return CardDetail(
             card = item.card,
             collectionName = section.box?.let { box ->
-                CollectionProtection.listed(listOf(box), isSessionUnlocked = false).firstOrNull()?.name.orEmpty()
+                CollectionProtection.listed(listOf(box), isSessionUnlocked).firstOrNull()?.name.orEmpty()
             },
             isArchived = folder != 0L && item.card.boxId == folder,
             lastPrayed = calls.lastPrayed(cardId),
             prayers = calls.prayers(cardId),
+            isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
         )
     }
 

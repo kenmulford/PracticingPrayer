@@ -1,6 +1,9 @@
 package com.multithreadedllc.prayercards.cards
 
 import androidx.lifecycle.SavedStateHandle
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
@@ -8,6 +11,8 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
@@ -22,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -102,8 +108,25 @@ class CardsViewModelTests {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
+    /** What the owner check answers, held until it is completed. */
+    private var owner = CompletableDeferred(DeviceOwnerAuthOutcome.Success)
+    private val prompts = mutableListOf<Int>()
+    private val session = ConfidentialSession(
+        authenticator = { reason ->
+            prompts += reason
+            owner.await()
+        },
+        scope = CoroutineScope(main),
+        announce = {},
+    )
+
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) =
-        CardsViewModel(savedState, store::read, store::readTags, AppPreferences(MemoryKeyValueStore()), io)
+        CardsViewModel(savedState, store::read, store::readTags, AppPreferences(MemoryKeyValueStore()), session, io)
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
+    }
 
     private fun TestScope.loaded(savedState: SavedStateHandle = SavedStateHandle()): CardsViewModel {
         val model = model(savedState)
@@ -358,5 +381,101 @@ class CardsViewModelTests {
 
         assertEquals(listOf(CardsRead("", tagIds = setOf(1))), store.reads)
         assertEquals(setOf(1L), model.shown.tagIds)
+    }
+
+    @Test
+    fun anUnlockReadsTheListAndTheTagsAgainWithTheSameSearchAndTags() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        model.selectTags(setOf(1))
+        model.search("amy")
+        advanceUntilIdle()
+        store.reads.clear()
+        assertFalse(model.state.value.isSessionUnlocked)
+
+        unlock()
+
+        assertEquals(listOf(CardsRead("amy", isSessionUnlocked = true, tagIds = setOf(1))), store.reads)
+        assertTrue(store.tagReads.last())
+        assertTrue(model.state.value.isSessionUnlocked)
+        assertTrue(model.shown.isSessionUnlocked)
+        assertEquals("amy", model.searchText)
+        assertEquals(setOf(1L), model.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedRowsBeforeTheLockedReadReturns() = runTest(main) {
+        val model = loaded()
+        unlock()
+        var duringLockedRead: CardsState? = null
+        store.duringRead = { duringLockedRead = model.state.value.rows }
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(CardsState.Loading, duringLockedRead)
+        assertFalse(model.shown.isSessionUnlocked)
+        assertFalse(model.state.value.isSessionUnlocked)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val model = loaded()
+        val seen = mutableListOf<CardsUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.toList(seen) }
+        store.duringRead = { if (store.reads.last().isSessionUnlocked) session.relock() }
+
+        unlock()
+
+        assertFalse(seen.any { (it.rows as? CardsState.Loaded)?.isSessionUnlocked == true })
+        assertFalse(model.shown.isSessionUnlocked)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsTheErrorStateAndNoUnlockedRow() = runTest(main) {
+        val model = loaded()
+        unlock()
+        store.failure = IllegalStateException("closed")
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(CardsState.Failed, model.state.value.rows)
+    }
+
+    @Test
+    fun aTapOnALockedCollectionOpensItOnceAfterTheUnlock() = runTest(main) {
+        val model = loaded()
+        owner = CompletableDeferred()
+
+        model.protectedOpen.ask(2, R.string.open_protected_collection)
+        model.protectedOpen.ask(2, R.string.open_protected_collection)
+        advanceUntilIdle()
+        assertNull(model.protectedOpen.id.value)
+        owner.complete(DeviceOwnerAuthOutcome.Success)
+        advanceUntilIdle()
+
+        assertEquals(listOf(R.string.open_protected_collection), prompts)
+        assertEquals(2L, model.protectedOpen.id.value)
+        model.protectedOpen.opened()
+        assertNull(model.protectedOpen.id.value)
+    }
+
+    @Test
+    fun aFailedUnlockOpensNothingAndKeepsTheRows() = runTest(main) {
+        val model = loaded()
+        model.search("amy")
+        advanceUntilIdle()
+        val before = model.state.value
+        owner = CompletableDeferred(DeviceOwnerAuthOutcome.Failed)
+        store.reads.clear()
+
+        model.protectedOpen.ask(2, R.string.open_protected_collection)
+        advanceUntilIdle()
+
+        assertNull(model.protectedOpen.id.value)
+        assertEquals(before, model.state.value)
+        assertEquals("amy", model.searchText)
+        assertEquals(emptyList<CardsRead>(), store.reads)
     }
 }

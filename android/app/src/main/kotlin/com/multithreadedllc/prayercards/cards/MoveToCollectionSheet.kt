@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -93,17 +92,9 @@ private fun MoveToCollectionContent(
 
 @Composable
 private fun CollectionChoice(name: String, isLocked: Boolean, isCurrent: Boolean, onClick: () -> Unit) {
-    val lockedDescription = stringResource(R.string.name_locked, name)
     ListItem(
-        headlineContent = { Text(name) },
-        modifier = Modifier
-            .selectable(selected = isCurrent, onClick = onClick)
-            .semantics { if (isLocked) contentDescription = lockedDescription },
-        leadingContent = if (isLocked) {
-            { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) }
-        } else {
-            null
-        },
+        headlineContent = { CollectionNameLabel(name, isLocked) },
+        modifier = Modifier.selectable(selected = isCurrent, onClick = onClick),
         trailingContent = if (isCurrent) {
             {
                 Icon(

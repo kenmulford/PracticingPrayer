@@ -119,6 +119,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
                 checkNotNull(services.database).cardList(isSessionUnlocked = isSessionUnlocked)
             },
             readCollections = { CollectionStore(checkNotNull(services.database)).collections() },
+            session = services.confidential,
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
@@ -149,12 +150,19 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     }
     AfterPrayerTime(services, model::reload)
     LaunchedEffect(state.isGone) { if (state.isGone) close() }
-    LaunchedEffect(state.cards, state.hasFailed) {
-        if (state.hasFailed) selectionModel.readFailed() else state.cards?.let(selectionModel::cardsRead)
+    LaunchedEffect(state.cards, state.hasFailed, state.isDroppedByLock) {
+        // A lock leaves nothing to act on either, until the locked read returns.
+        if (state.hasFailed || state.isDroppedByLock) {
+            selectionModel.readFailed()
+        } else {
+            state.cards?.let(selectionModel::cardsRead)
+        }
     }
     LaunchedEffect(selectionModel) {
         snapshotFlow { selectionModel.mergeName.text.toString() }.collect { selectionModel.mergeNameChanged() }
     }
+
+    OpenWhenUnlocked(model.protectedOpen) { navigator.open(CardsRoute.Card(it)) }
 
     CollectionCardsContent(
         state = state,
@@ -188,6 +196,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         ),
         mergeName = selectionModel.mergeName,
         onPray = { state.prayScope?.let(prayerTime::start) },
+        onMaskedCardClick = { model.protectedOpen.ask(it, R.string.open_protected_card) },
     )
     PrayerTimeStartDialog(prayerTime)
 
@@ -241,6 +250,7 @@ internal fun CollectionCardsContent(
     selectionActions: CardSelectionActions = CardSelectionActions(),
     mergeName: TextFieldState = rememberTextFieldState(),
     onPray: () -> Unit = {},
+    onMaskedCardClick: (cardId: Long) -> Unit = {},
 ) {
     val content = when {
         state.hasFailed -> ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), onRetry)
@@ -297,7 +307,16 @@ internal fun CollectionCardsContent(
             }
         },
     ) { contentPadding ->
-        CardRows(state.cards.orEmpty(), listState, contentPadding, onCardClick, selection, selectionActions)
+        CardRows(
+            cards = state.cards.orEmpty(),
+            hiddenIds = state.hiddenIds,
+            listState = listState,
+            scaffoldPadding = contentPadding,
+            onCardClick = onCardClick,
+            onMaskedCardClick = onMaskedCardClick,
+            selection = selection,
+            selectionActions = selectionActions,
+        )
     }
 
     if (selection.isAskingToDelete && selection.changeable.isNotEmpty()) {
@@ -369,9 +388,11 @@ private fun DeleteCardsDialog(cardCount: Int, prayerCount: Int, onConfirm: () ->
 @Composable
 private fun CardRows(
     cards: List<CardListItem>,
+    hiddenIds: Set<Long>,
     listState: LazyListState,
     scaffoldPadding: PaddingValues,
     onCardClick: (cardId: Long) -> Unit,
+    onMaskedCardClick: (cardId: Long) -> Unit,
     selection: CardSelectionState,
     selectionActions: CardSelectionActions,
 ) {
@@ -399,14 +420,18 @@ private fun CardRows(
             val isSelecting = selection.isSelecting
             val toggle = { selectionActions.onToggle(id) }
             CollectionCard(
-                content = CollectionCardContent.of(item, words),
+                content = CollectionCardContent.of(item, words, isHidden = id in hiddenIds),
                 onClick = when {
-                    item.isMasked -> null
+                    item.isMasked -> if (isSelecting) null else ({ onMaskedCardClick(id) })
                     isSelecting -> toggle
                     else -> ({ onCardClick(id) })
                 },
-                onLongClick = if (isSelecting) toggle else ({ selectionActions.onStart(id) }),
-                onLongClickLabel = if (isSelecting) null else selectLabel,
+                onLongClick = when {
+                    item.isMasked -> null
+                    isSelecting -> toggle
+                    else -> ({ selectionActions.onStart(id) })
+                },
+                onLongClickLabel = if (isSelecting || item.isMasked) null else selectLabel,
                 isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
             )
         }
@@ -569,6 +594,18 @@ private fun FilledCollectionPreview() = CollectionCardsPreview(
         isUserCollection = true,
         cards = sampleCards,
         prayScope = PrayerTimeScope.Collection(1),
+    ),
+)
+
+@FormFactorPreviews
+@Composable
+private fun HiddenCollectionPreview() = CollectionCardsPreview(
+    CollectionCardsState(
+        name = "Counseling",
+        isUserCollection = true,
+        cards = sampleCards.filterNot { it.isMasked },
+        hiddenIds = setOf(1, 3),
+        isSessionUnlocked = true,
     ),
 )
 

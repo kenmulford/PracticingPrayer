@@ -3,10 +3,13 @@ package com.multithreadedllc.prayercards.tags
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.cards.CardsViewModel
 import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.PrayersViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -62,6 +65,7 @@ class TagFilterMenuTests {
             readCards = { _, _ -> CardList(emptyList(), totalMatchCount = 0) },
             readTags = { tags },
             preferences = AppPreferences(MemoryKeyValueStore()),
+            session = ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(main), announce = {}),
             ioDispatcher = main,
         )
         advanceUntilIdle()

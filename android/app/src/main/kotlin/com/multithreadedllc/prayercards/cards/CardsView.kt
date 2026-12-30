@@ -68,6 +68,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingState
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
@@ -86,6 +87,8 @@ internal data class CardsActions(
     val onNewCollection: () -> Unit = {},
     val onCloseAddCardTip: () -> Unit = {},
     val onCloseCollectionsTip: () -> Unit = {},
+    val onToggleConfidential: () -> Unit = {},
+    val onOpenLockedCollection: (collectionId: Long) -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.cardsEntry(services: AppServices, navigator: Navigator) {
@@ -106,6 +109,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
                 TagStore(checkNotNull(services.database)).tags(isSessionUnlocked).map { it.tag }
             },
             preferences = services.preferences,
+            session = services.confidential,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -127,6 +131,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         topBar.heightOffset = 0f
         topBar.contentOffset = 0f
     }
+    OpenWhenUnlocked(viewModel.protectedOpen) { navigator.open(CardsRoute.Collection(it)) }
     CardsContent(
         state = state,
         searchText = viewModel.searchText,
@@ -143,6 +148,8 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
             onNewCollection = { navigator.open(EditorRoute.CollectionEditor(collectionId = null)) },
             onCloseAddCardTip = { services.onboarding.advance(OnboardingStage.AddCard) },
             onCloseCollectionsTip = viewModel::dismissCollectionsTip,
+            onToggleConfidential = services.confidential::toggle,
+            onOpenLockedCollection = { viewModel.protectedOpen.ask(it, R.string.open_protected_collection) },
         ),
         modifier = modifier,
         collections = collections,
@@ -205,6 +212,7 @@ internal fun CardsContent(
         topBar = {
             DestinationTopBar(stringResource(R.string.collections), scrollBehavior) {
                 TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags)
+                ConfidentialButton(state.isSessionUnlocked, actions.onToggleConfidential)
             }
         },
         header = {
@@ -247,7 +255,7 @@ internal fun CardsContent(
                     onOpen = actions.onOpenCard,
                 )
             } else {
-                CollectionRows(loaded.list.sections, collections, contentPadding, actions.onOpenCollection)
+                CollectionRows(loaded, collections, contentPadding, actions)
             }
         }
     }
@@ -255,13 +263,15 @@ internal fun CardsContent(
 
 @Composable
 private fun CollectionRows(
-    sections: List<CardSection>,
+    loaded: CardsState.Loaded,
     listState: LazyListState,
     contentPadding: PaddingValues,
-    onOpen: (collectionId: Long) -> Unit,
+    actions: CardsActions,
 ) {
-    val rows = remember(sections) {
-        val groups = CollectionProtection.rootSections(sections, isSessionUnlocked = false)
+    // The session the rows were read for, and not the one the lock button already shows.
+    val isSessionUnlocked = loaded.isSessionUnlocked
+    val rows = remember(loaded.list, isSessionUnlocked) {
+        val groups = CollectionProtection.rootSections(loaded.list.sections, isSessionUnlocked)
         groups.user + groups.system
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
@@ -274,7 +284,9 @@ private fun CollectionRows(
                     )
                 }
             }
-            item(key = section.boxId, contentType = "row") { CollectionRow(section, onOpen) }
+            item(key = section.boxId, contentType = "row") {
+                CollectionRow(section, isSessionUnlocked, actions)
+            }
         }
     }
 }
@@ -282,17 +294,17 @@ private fun CollectionRows(
 private val CardSection.isArchived: Boolean get() = box?.systemKey == "archived"
 
 @Composable
-private fun CollectionRow(section: CardSection, onOpen: (collectionId: Long) -> Unit) {
+private fun CollectionRow(section: CardSection, isSessionUnlocked: Boolean, actions: CardsActions) {
     val name = if (section.isArchived) {
         stringResource(R.string.archived_cards)
     } else {
         section.box?.name ?: stringResource(R.string.loose_cards)
     }
-    if (CollectionProtection.rootState(section.box, isSessionUnlocked = false) == CollectionRootState.Locked) {
+    if (CollectionProtection.rootState(section.box, isSessionUnlocked) == CollectionRootState.Locked) {
         val lockedDescription = stringResource(R.string.name_locked, name)
         CountRow(
             name = name,
-            onClick = null,
+            onClick = { actions.onOpenLockedCollection(section.boxId) },
             modifier = Modifier.semantics { contentDescription = lockedDescription },
             leading = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },
         )
@@ -300,7 +312,7 @@ private fun CollectionRow(section: CardSection, onOpen: (collectionId: Long) -> 
         val icon = if (section.isArchived) R.drawable.ic_archive else R.drawable.ic_cards_stack
         CountRow(
             name = name,
-            onClick = { onOpen(section.boxId) },
+            onClick = { actions.onOpenCollection(section.boxId) },
             count = RowCount(section.cards.size, R.plurals.card_count),
             leading = { Icon(painterResource(icon), contentDescription = null) },
         )
@@ -337,7 +349,11 @@ private fun ResultRows(
                 )
             }
             items(section.cards, key = { it.card.id }, contentType = { "card" }) { item ->
-                CardRow(item, onClick = { onOpen(item.card.id) })
+                CardRow(
+                    item,
+                    onClick = { onOpen(item.card.id) },
+                    isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
+                )
             }
         }
     }
@@ -465,6 +481,46 @@ private fun LockedCollectionsPreview() = CardsPreview(
         ),
     ),
 )
+
+@FormFactorPreviews
+@Composable
+private fun UnlockedCollectionsPreview() = CardsPreview(
+    CardsUiState(
+        rows = CardsState.Loaded(
+            sampleList(
+                sampleSection(1, "Church", cards = 5),
+                sampleSection(2, "Counseling", cards = 2, isLocked = true),
+            ),
+            isSessionUnlocked = true,
+        ),
+        isSessionUnlocked = true,
+    ),
+)
+
+@FormFactorPreviews
+@Composable
+private fun HiddenCardResultsPreview() {
+    val hidden = sampleResult(1, "Aunt Rosa", active = 2, isFavorite = true)
+    CardsPreview(
+        CardsUiState(
+            rows = CardsState.Loaded(
+                sampleList(
+                    CardSection(
+                        boxId = 0,
+                        box = null,
+                        cards = listOf(
+                            hidden.copy(card = hidden.card.copy(protectionMode = CardProtectionMode.Hidden)),
+                        ),
+                    ),
+                ),
+                query = "a",
+                isSessionUnlocked = true,
+            ),
+            isSessionUnlocked = true,
+        ),
+        searchText = "a",
+    )
+}
 
 @FormFactorPreviews
 @Composable

@@ -175,7 +175,8 @@ private fun CardDetailScreen(
     val model = viewModel {
         // Asked for on each call, so that a database that replaced the open one is the one used.
         val calls = StoreCardDetailCalls({ checkNotNull(services.database) }, services.preferences)
-        CardDetailModel(cardId, createSavedStateHandle(), calls, { services.reconcileReminders() })
+        val handle = createSavedStateHandle()
+        CardDetailModel(cardId, handle, calls, { services.reconcileReminders() }, services.confidential)
     }
     val state by model.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
@@ -608,8 +609,10 @@ private fun CardHeader(detail: CardDetail, modifier: Modifier = Modifier) {
     val card = detail.card
     val collection = detail.collectionName ?: stringResource(R.string.loose_cards)
     val prayed = lastPrayedText(detail.lastPrayed)
+    val hidden = stringResource(R.string.hidden).takeIf { detail.isHidden }
     val favorite = stringResource(R.string.favorite).takeIf { card.isFavorite }
-    val description = listOfNotNull(card.title, favorite, collection.ifEmpty { null }, prayed).joinToString(", ")
+    val description =
+        listOfNotNull(card.title, hidden, favorite, collection.ifEmpty { null }, prayed).joinToString(", ")
     val unread = Modifier.semantics { hideFromAccessibility() }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
@@ -630,6 +633,14 @@ private fun CardHeader(detail: CardDetail, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f, fill = false).then(unread),
                 style = PracticingPrayerTheme.typography.openedCardName,
             )
+            if (detail.isHidden) {
+                Icon(
+                    painterResource(R.drawable.ic_visibility_off),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp).testTag("hidden-mark"),
+                    tint = secondary,
+                )
+            }
             if (card.isFavorite) {
                 Icon(
                     painterResource(R.drawable.ic_star),
@@ -698,6 +709,11 @@ private fun CardDetailPreview(state: CardDetailState, searchText: String = "") {
 @FormFactorPreviews
 @Composable
 private fun FilledCardPreview() = CardDetailPreview(CardDetailState(CardContent.Loaded(sampleDetail())))
+
+@FormFactorPreviews
+@Composable
+private fun HiddenCardPreview() =
+    CardDetailPreview(CardDetailState(CardContent.Loaded(sampleDetail().copy(isHidden = true))))
 
 @FormFactorPreviews
 @Composable

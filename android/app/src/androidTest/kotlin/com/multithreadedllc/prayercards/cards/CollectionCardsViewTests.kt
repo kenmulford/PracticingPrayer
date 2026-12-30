@@ -13,7 +13,6 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -211,7 +210,7 @@ class CollectionCardsViewTests {
     }
 
     @Test
-    fun aMaskedCardOpensNothing() {
+    fun aMaskedCardOpensNothingWhenTheUnlockFails() {
         val id = collection("Masked church")
         val secret = card("Masked secret", id, mode = CardProtectionMode.LockedVisible)
         prayer(secret, "Masked prayer")
@@ -219,7 +218,7 @@ class CollectionCardsViewTests {
         openPage(id)
 
         compose.onNode(card(LOCKED))
-            .assertHasNoClickAction()
+            .assertHasClickAction()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
             .performClick()
         compose.waitForIdle()

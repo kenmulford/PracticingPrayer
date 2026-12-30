@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.collections.collection
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
@@ -18,6 +20,7 @@ import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +76,9 @@ private class FakeCardDetailCalls(
     /** Runs inside a write, before it returns. */
     var duringWrite: () -> Unit = {}
 
+    /** Runs inside a card read of an unlocked session, before it returns. */
+    var duringUnlockedRead: () -> Unit = {}
+
     private fun box(card: PrayerCardRecord) = boxes.firstOrNull { it.id == card.boxId }
 
     override fun cardList(isSessionUnlocked: Boolean): CardList {
@@ -94,6 +100,7 @@ private class FakeCardDetailCalls(
                 }
                 CardSection(boxId, boxes.firstOrNull { it.id == boxId }, items)
             }
+        if (isSessionUnlocked) duringUnlockedRead()
         return CardList(sections, sections.sumOf { it.cards.size })
     }
 
@@ -150,8 +157,17 @@ internal class CardDetailModelTests {
 
     private var rebuilds = 0
 
+    private val session by lazy {
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(main.dispatcher), announce = {})
+    }
+
+    private fun unlock() {
+        session.toggle()
+        main.idle()
+    }
+
     private fun model(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
-        CardDetailModel(CARD, savedState, calls, { rebuilds++ }, dispatcher = main.dispatcher)
+        CardDetailModel(CARD, savedState, calls, { rebuilds++ }, session, dispatcher = main.dispatcher)
 
     private fun loaded(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
         model(calls, savedState).also {
@@ -208,6 +224,63 @@ internal class CardDetailModelTests {
             assertEquals(CardContent.Loading, model.state.value.content)
             assertEquals(listOf("cards unlocked=false"), calls.reads)
         }
+    }
+
+    @Test
+    fun aProtectedCardOpenedWhileUnlockedIsReadAndAHiddenOneIsMarked() {
+        unlock()
+        listOf(CardProtectionMode.LockedVisible to false, CardProtectionMode.Hidden to true)
+            .forEach { (mode, isHidden) ->
+                val calls = FakeCardDetailCalls(card(protection = mode))
+
+                val model = loaded(calls)
+
+                assertEquals("Sarah Mitchell", model.detail.card.title)
+                assertEquals(isHidden, model.detail.isHidden)
+                assertEquals("cards unlocked=true", calls.reads.first())
+            }
+    }
+
+    @Test
+    fun aLockReadsThePageAgainAndWithholdsAHiddenCollectionsName() {
+        unlock()
+        val secret = collection(4, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden)
+        val model = loaded(FakeCardDetailCalls(card(boxId = 4), boxes = listOf(secret)))
+        assertEquals("Secret", model.detail.collectionName)
+        assertTrue(model.detail.isHidden)
+
+        session.relock()
+        main.idle()
+
+        assertFalse(model.state.value.isClosed)
+        assertEquals("", model.detail.collectionName)
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDroppedFromThePage() {
+        unlock()
+        val calls = FakeCardDetailCalls(card(protection = CardProtectionMode.LockedVisible))
+        calls.duringUnlockedRead = { session.relock() }
+
+        val model = loaded(calls)
+
+        assertEquals(CardContent.Loading, model.state.value.content)
+        assertTrue(model.state.value.isClosed)
+    }
+
+    @Test
+    fun aFailedReadAfterALockKeepsThePageAndShowsTheError() {
+        unlock()
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.readFailure = IllegalStateException("The disk is full")
+
+        session.relock()
+        main.idle()
+
+        assertEquals(ChangeFailure("The disk is full"), model.state.value.failure)
+        assertEquals("Sarah Mitchell", model.detail.card.title)
     }
 
     @Test
