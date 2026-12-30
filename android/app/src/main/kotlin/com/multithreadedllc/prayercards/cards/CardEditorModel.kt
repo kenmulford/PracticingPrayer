@@ -1,15 +1,14 @@
 package com.multithreadedllc.prayercards.cards
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.empty
+import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutationError
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -21,9 +20,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.tags.trimSpace
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -106,9 +106,6 @@ enum class CardEditorEnd(val closesCardPage: Boolean) {
     Deleted(closesCardPage = true),
 }
 
-/** A read or write that failed. [message] is the exception's own, when it has one. */
-data class CardEditorFailure(val message: String?)
-
 /** What the editor shows, apart from the title, which its text field holds. */
 data class CardEditorState(
     val isNew: Boolean,
@@ -133,7 +130,7 @@ data class CardEditorState(
     val isBusy: Boolean = false,
     /** Set when one of those ended well, so the editor closes. */
     val end: CardEditorEnd? = null,
-    val failure: CardEditorFailure? = null,
+    val failure: ChangeFailure? = null,
     /** How often "Save and Add Another" emptied the title. */
     val clearings: Int = 0,
 ) {
@@ -148,7 +145,7 @@ data class CardEditorState(
         phase == CardEditorPhase.Ready && (title.toString() != openedTitle || boxId != openedBoxId)
 
     fun canSave(title: CharSequence): Boolean =
-        phase == CardEditorPhase.Ready && isRead && isIdle && title.toString().trimSpace().isNotEmpty()
+        phase == CardEditorPhase.Ready && isRead && isIdle && title.toString().trimmed().isNotEmpty()
 }
 
 /** What has to survive process death, beside the title field. */
@@ -214,7 +211,7 @@ class CardEditorModel(
 
             var boxes: List<CardBoxRecord>? = null
             var prayerCount: Int? = null
-            var failure: CardEditorFailure? = null
+            var failure: ChangeFailure? = null
             try {
                 withContext(ioDispatcher) {
                     boxes = store.collections()
@@ -223,7 +220,7 @@ class CardEditorModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                failure = CardEditorFailure(error.localizedMessage)
+                failure = ChangeFailure(error.localizedMessage)
             }
             show(card, folder, boxes, prayerCount, failure)
         }
@@ -240,13 +237,13 @@ class CardEditorModel(
         perform {
             val now = LocalDateTime.now()
             if (cardId == null) {
-                withContext(ioDispatcher) { store.create(CardDraft(typed.trimSpace(), current.boxId), now) }
+                withContext(ioDispatcher) { store.create(CardDraft(typed.trimmed(), current.boxId), now) }
             } else if (current.isChanged(typed)) {
                 withContext(ioDispatcher) {
                     // The editor has no protection field, so what is stored now goes back.
                     val stored = store.card(cardId) ?: throw CardMutationError.CardNotFound(cardId)
                     val mode = stored.protectionMode ?: CardProtectionMode.Unprotected
-                    store.update(cardId, CardDraft(typed.trimSpace(), current.boxId, mode), now)
+                    store.update(cardId, CardDraft(typed.trimmed(), current.boxId, mode), now)
                 }
             }
             announce(R.string.card_saved)
@@ -261,10 +258,11 @@ class CardEditorModel(
         if (cardId != null || !current.canSave(typed)) return
         perform {
             withContext(ioDispatcher) {
-                store.create(CardDraft(typed.trimSpace(), current.boxId), LocalDateTime.now())
+                store.create(CardDraft(typed.trimmed(), current.boxId), LocalDateTime.now())
             }
             announce(R.string.card_saved)
-            title.empty()
+            // A title typed while the save ran belongs to the next card.
+            if (title.text.toString() == typed) title.empty()
             change { it.copy(clearings = it.clearings + 1) }
         }
     }
@@ -299,7 +297,7 @@ class CardEditorModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    mutableState.update { it.copy(failure = CardEditorFailure(error.localizedMessage)) }
+                    mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
                 }
                 mutableState.update { it.copy(isBusy = false) }
             }
@@ -311,7 +309,7 @@ class CardEditorModel(
         folder: Long,
         boxes: List<CardBoxRecord>?,
         prayerCount: Int?,
-        failure: CardEditorFailure?,
+        failure: ChangeFailure?,
     ) {
         // Hidden ones among them, which are kept as a starting collection without being named.
         val own = boxes?.filter { !it.isSystem && it.id != folder }
@@ -356,7 +354,7 @@ class CardEditorModel(
             it.copy(
                 phase = CardEditorPhase.Unreadable,
                 isRead = true,
-                failure = CardEditorFailure(error.localizedMessage),
+                failure = ChangeFailure(error.localizedMessage),
             )
         }
     }
@@ -385,16 +383,5 @@ class CardEditorModel(
         )
     }
 
-    // With no undo history, because undo must not bring back what was there before.
-    @OptIn(ExperimentalFoundationApi::class)
-    private fun TextFieldState.fill(text: String) {
-        setTextAndPlaceCursorAtEnd(text)
-        undoState.clearHistory()
-    }
 
-    @OptIn(ExperimentalFoundationApi::class)
-    private fun TextFieldState.empty() {
-        clearText()
-        undoState.clearHistory()
-    }
 }

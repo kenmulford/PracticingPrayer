@@ -11,9 +11,9 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
-import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,10 +66,10 @@ internal fun CollectionCalls.editableCollection(id: Long): CardBoxRecord? =
 private val character = Regex("\\X")
 
 // Trimmed and counted as `CollectionStore` does, so that Save is on only for a name it takes.
-private fun trimmedName(name: String) = name.trim { it.isUnicodeWhitespace() }
+
 
 private fun isAllowedName(name: String): Boolean {
-    val trimmed = trimmedName(name)
+    val trimmed = name.trimmed()
     return trimmed.isNotEmpty() && character.findAll(trimmed).count() <= CollectionStore.maxNameLength
 }
 
@@ -165,7 +165,7 @@ internal class CollectionEditorModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: CollectionError.DuplicateName) {
-                    fail(CollectionEditorError.DuplicateName(trimmedName(current.name)))
+                    fail(CollectionEditorError.DuplicateName(current.name.trimmed()))
                 } catch (error: Exception) {
                     fail(CollectionEditorError.Failure(error.localizedMessage))
                 }

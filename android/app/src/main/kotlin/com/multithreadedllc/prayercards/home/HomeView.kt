@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards.home
 
-import android.text.format.DateFormat
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -16,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
@@ -44,6 +42,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
+import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.Navigator
@@ -53,14 +52,13 @@ import com.multithreadedllc.prayercards.cards.IndexCard
 import com.multithreadedllc.prayercards.cards.IndexCardScope
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.cards.indexCardWidth
-import com.multithreadedllc.prayercards.deviceFormatted
+import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** What a person does on [HomeContent]. */
 internal data class HomeActions(
@@ -137,14 +135,7 @@ internal fun HomeContent(
         },
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            val typography = MaterialTheme.typography
-            // Material draws this bar's open title in headline small, and the design has headline medium.
-            MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
-                MediumTopAppBar(
-                    title = { Text(stringResource(R.string.home)) },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            DestinationTopBar(stringResource(R.string.home), scrollBehavior)
         },
         floatingActionButton = {
             QuickAddButton(
@@ -262,13 +253,6 @@ private fun QuickAddButton(expanded: Boolean, onClick: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
     )
-}
-
-/** [day] with the fields of [skeleton], in the order of the device's language. */
-@Composable
-private fun formattedDay(day: LocalDate, skeleton: String): String = deviceFormatted(day to skeleton) { context ->
-    val locale = context.resources.configuration.locales[0]
-    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(day)
 }
 
 private val previewNow = LocalDateTime.of(2026, 12, 26, 9, 0)

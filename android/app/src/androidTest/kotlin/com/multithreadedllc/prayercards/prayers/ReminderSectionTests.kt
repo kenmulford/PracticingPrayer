@@ -40,6 +40,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -352,7 +353,7 @@ class ReminderSectionTests {
     fun aPastNeverReminderIsRefusedAndNothingIsWritten() {
         val cardId = card()
         open(cardId = cardId)
-        await(named("Card"))
+        awaitCardField(named("Card"))
         editorField(R.string.title).performTextInput(named("Refused"))
         remindRow().performScrollTo().performClick()
         field(R.string.repeat).assertTextContains(string(R.string.never))
@@ -386,7 +387,7 @@ class ReminderSectionTests {
     fun aDailyReminderSavesAndSaysItIsOn() {
         val cardId = card()
         open(cardId = cardId)
-        await(named("Card"))
+        awaitCardField(named("Card"))
         editorField(R.string.title).performTextInput(named("Daily"))
         remindRow().performScrollTo().performClick()
         field(R.string.repeat).performScrollTo().performClick()
@@ -431,7 +432,7 @@ class ReminderSectionTests {
         val content: @Composable () -> Unit = { App() }
         compose.activityRule.scenario.onActivity { it.setContent(content = content) }
         compose.runOnIdle { navigator.open(EditorRoute.PrayerEditor(null, cardId)) }
-        await(named("Card"))
+        awaitCardField(named("Card"))
         editorField(R.string.title).performTextInput(named("Kept"))
         remindRow().performScrollTo().performClick()
         save().performClick()
@@ -451,7 +452,7 @@ class ReminderSectionTests {
     fun theRefusalCanBeReadAndClosedAtTheLargestSizes() {
         val cardId = card()
         open(cardId = cardId)
-        await(named("Card"))
+        awaitCardField(named("Card"))
         editorField(R.string.title).performTextInput(named("Large"))
         remindRow().performScrollTo().performClick()
 
@@ -502,6 +503,12 @@ class ReminderSectionTests {
     private fun await(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MILLIS)
 
     private fun awaitClosed(title: Int) = compose.waitUntilDoesNotExist(hasText(string(title)), TIMEOUT_MILLIS)
+
+    // The Card field speaks its label and value as one, and holds no text of its own.
+    private fun awaitCardField(name: String) = compose.waitUntilAtLeastOneExists(
+        hasContentDescription(compose.activity.getString(R.string.label_and_value, string(R.string.card), name)),
+        TIMEOUT_MILLIS,
+    )
 
     private fun editorField(label: Int) = compose.onNode(hasSetTextAction() and hasText(string(label)))
 

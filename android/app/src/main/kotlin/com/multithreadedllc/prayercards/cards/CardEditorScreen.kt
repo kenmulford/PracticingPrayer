@@ -8,29 +8,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -47,15 +39,16 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.ConfirmDialog
+import com.multithreadedllc.prayercards.DeleteButton
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.HomeRoute
-import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.TitleField
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
@@ -63,7 +56,6 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
-import kotlinx.coroutines.flow.first
 
 /** Registers the card editor apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.cardEditorEntry(services: AppServices, navigator: Navigator) {
@@ -157,7 +149,7 @@ internal fun CardEditorContent(
         if (state.phase == CardEditorPhase.Loading) {
             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp))
         } else {
-            TitleField(title, takesCursor = state.isNew, clearings = state.clearings)
+            TitleField(title, takesCursor = state.isNew, clearings = state.clearings, imeAction = ImeAction.Done)
             CollectionField(
                 choices = collectionChoices(state),
                 selectedId = state.boxId.takeIf { state.phase == CardEditorPhase.Ready },
@@ -171,7 +163,7 @@ internal fun CardEditorContent(
                     enabled = state.canChangeStored,
                     onClick = if (state.isArchived) onUnarchive else onArchive,
                 )
-                DeleteButton(enabled = state.canDelete, onClick = { isAskingDelete = true })
+                DeleteButton(R.string.delete_card, enabled = state.canDelete, onClick = { isAskingDelete = true })
             }
         }
     }
@@ -202,25 +194,6 @@ private fun collectionChoices(state: CardEditorState): List<CollectionChoice> = 
     state.collections.forEach { add(CollectionChoice(it.id, it.name, it.isLocked)) }
 }
 
-/** The title, which takes the cursor of a new card when it opens and after each of [clearings]. */
-@Composable
-private fun TitleField(title: TextFieldState, takesCursor: Boolean, clearings: Int) {
-    val focus = remember { FocusRequester() }
-    val window = LocalWindowInfo.current
-    // Saved, so that a rotation does not pull the cursor back from another field.
-    var focusedAt by rememberSaveable { mutableIntStateOf(-1) }
-    if (takesCursor) {
-        LaunchedEffect(clearings) {
-            if (focusedAt == clearings) return@LaunchedEffect
-            // A dialog that just opened has no focus, and a keyboard asked for before it has one never shows.
-            snapshotFlow { window.isWindowFocused }.first { it }
-            focus.requestFocus()
-            focusedAt = clearings
-        }
-    }
-    NameField(title, stringResource(R.string.title), Modifier.focusRequester(focus), imeAction = ImeAction.Done)
-}
-
 @Composable
 private fun ColumnScope.SecondaryButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
     FilledTonalButton(
@@ -229,18 +202,6 @@ private fun ColumnScope.SecondaryButton(@StringRes label: Int, enabled: Boolean,
         enabled = enabled,
     ) {
         Text(stringResource(label), textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun ColumnScope.DeleteButton(enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
-        enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) {
-        Text(stringResource(R.string.delete_card), textAlign = TextAlign.Center)
     }
 }
 

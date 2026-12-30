@@ -15,6 +15,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
 import java.io.IOException
 import java.time.LocalDateTime
+import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -424,6 +425,19 @@ class CardEditorModelTests {
     }
 
     @Test
+    fun saveAndAddAnotherKeepsATitleTypedWhileItRuns() {
+        val model = editor(collectionId = CHURCH)
+        model.type("First")
+        store.duringWrite = { model.type("Second") }
+
+        model.saveAndAddAnother()
+        settle()
+
+        assertEquals("Second", model.typed)
+        assertTrue(model.isChanged)
+    }
+
+    @Test
     fun archiveWritesTheStoredCardAndNotTheUnsavedValues() {
         val id = stored()
         val model = editor(cardId = id)
@@ -517,7 +531,7 @@ class CardEditorModelTests {
             write()
             settle()
 
-            assertEquals(CardEditorFailure("The disk is full"), model.current.failure)
+            assertEquals(ChangeFailure("The disk is full"), model.current.failure)
             assertNull(model.current.end)
             assertFalse(model.current.isBusy)
             assertEquals("Typed", model.typed)
@@ -547,7 +561,7 @@ class CardEditorModelTests {
         val model = editor(collectionId = HIDDEN)
 
         assertEquals(CardEditorPhase.Ready, model.current.phase)
-        assertEquals(CardEditorFailure("Unreadable"), model.current.failure)
+        assertEquals(ChangeFailure("Unreadable"), model.current.failure)
         // Unknown, not gone, so a Hidden collection is not traded for Loose Cards.
         assertEquals(HIDDEN, model.current.boxId)
         model.type("Still usable")

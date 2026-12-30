@@ -1,8 +1,6 @@
 package com.multithreadedllc.prayercards.prayers
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
@@ -10,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.ListedCollection
+import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -22,10 +21,13 @@ import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,9 +79,6 @@ class QuickAddEntry(val id: Int, title: String = "", details: String = "") {
 @Serializable
 data class QuickAddText(val id: Int, val title: String, val details: String)
 
-/** A read or save that failed. [message] is the exception's own, when it has one. */
-data class QuickAddFailure(val message: String?)
-
 /** What the form shows, apart from the text that its fields hold. */
 data class QuickAddState(
     val addTo: QuickAddTo,
@@ -100,8 +99,8 @@ data class QuickAddState(
     val isSaving: Boolean = false,
     /** A save ended well, so the form closes. */
     val isSaved: Boolean = false,
-    val saveFailure: QuickAddFailure? = null,
-    val readFailure: QuickAddFailure? = null,
+    val saveFailure: ChangeFailure? = null,
+    val readFailure: ChangeFailure? = null,
 ) {
     /** Whether "Existing Card" means the Quick Add card, which picking it in Select Card also does. */
     val targetsSystemCard: Boolean
@@ -131,7 +130,7 @@ private fun CharSequence.isFilled(): Boolean = any { !it.isUnicodeWhitespace() }
 private fun QuickAddEntry.text() = QuickAddText(id, title.text.toString(), details.text.toString())
 
 private fun QuickAddText.trimmed() =
-    copy(title = title.trim { it.isUnicodeWhitespace() }, details = details.trim { it.isUnicodeWhitespace() })
+    copy(title = title.trimmed(), details = details.trimmed())
 
 /** What has to survive process death. The Quick Add card's name is read again instead. */
 @Serializable
@@ -205,7 +204,7 @@ class QuickAddModel(
     fun load() {
         reading?.cancel()
         reading = viewModelScope.launch {
-            var failure: QuickAddFailure? = null
+            var failure: ChangeFailure? = null
             var collections = emptyList<ListedCollection>()
             try {
                 collections = withContext(ioDispatcher) {
@@ -215,7 +214,9 @@ class QuickAddModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                failure = QuickAddFailure(error.localizedMessage)
+                // A read that a newer one replaced can still fail, and its failure says nothing now.
+                currentCoroutineContext().ensureActive()
+                failure = ChangeFailure(error.localizedMessage)
             }
 
             var card: QuickAddSystemCard? = null
@@ -227,7 +228,9 @@ class QuickAddModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    failure = QuickAddFailure(error.localizedMessage)
+                    // A read that a newer one replaced can still fail, and its failure says nothing now.
+                    currentCoroutineContext().ensureActive()
+                    failure = ChangeFailure(error.localizedMessage)
                 }
             }
             mutableState.update {
@@ -305,7 +308,7 @@ class QuickAddModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    mutableState.update { it.copy(saveFailure = QuickAddFailure(error.localizedMessage)) }
+                    mutableState.update { it.copy(saveFailure = ChangeFailure(error.localizedMessage)) }
                 }
                 mutableState.update { it.copy(isSaving = false) }
             }
@@ -335,10 +338,4 @@ class QuickAddModel(
         startingCardTitle = current.startingCardTitle,
     )
 
-    // With no undo history, because undo must not bring back what was there before.
-    @OptIn(ExperimentalFoundationApi::class)
-    private fun TextFieldState.fill(text: String) {
-        setTextAndPlaceCursorAtEnd(text)
-        undoState.clearHistory()
-    }
 }

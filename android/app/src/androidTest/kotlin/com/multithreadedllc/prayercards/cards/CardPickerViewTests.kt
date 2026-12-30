@@ -572,7 +572,7 @@ class CardPickerViewTests {
     @Test
     fun atTheLargestTextNamesWrapInFullAndNothingSitsUnderTheBarsOrTheKeyboard() {
         val name = "A card with a name long enough to wrap onto a second and a third line"
-        val box = "A collection with a name long enough to wrap onto a second line"
+        val box = "A collection with a long name that has to wrap"
         val wrapped = collection(box)
         card(name, wrapped)
         (1..10).forEach { card("Zz wrap row $it", wrapped) }

@@ -51,6 +51,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.TimeZone
 
@@ -163,6 +164,13 @@ internal fun deviceFormatted(value: Any, format: (Context) -> String): String {
         onPauseOrDispose {}
     }
     return remember(value, context, resumes) { format(context) }
+}
+
+/** [day] with the fields of [skeleton], in the order of the device's language. */
+@Composable
+internal fun formattedDay(day: LocalDate, skeleton: String): String = deviceFormatted(day to skeleton) { context ->
+    val locale = context.resources.configuration.locales[0]
+    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(day)
 }
 
 private fun formatDay(context: Context, day: LocalDate): String {

@@ -240,7 +240,11 @@ class HomeViewTests {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertFalse(text, layout.didOverflowHeight)
-        assertFalse(text, layout.didOverflowWidth)
+        // A line is measured, because `didOverflowWidth` is true for a short text narrower than its column.
+        (0 until layout.lineCount).forEach { line ->
+            val width = layout.getLineRight(line) - layout.getLineLeft(line)
+            assertTrue("$text: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
+        }
         (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
         assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
     }

@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -9,7 +10,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -22,11 +25,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -37,12 +43,17 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
+import java.text.Normalizer
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -118,6 +129,50 @@ fun NameField(
         colors = editorFieldColors(),
     )
 }
+
+/** The title, which takes the cursor of a new item when it opens and after each of [clearings]. */
+@Composable
+internal fun TitleField(
+    title: TextFieldState,
+    takesCursor: Boolean,
+    clearings: Int,
+    imeAction: ImeAction = ImeAction.Next,
+) {
+    val focus = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    // Saved, so that a rotation does not pull the cursor back from another field.
+    var focusedAt by rememberSaveable { mutableIntStateOf(-1) }
+    if (takesCursor) {
+        LaunchedEffect(clearings) {
+            if (focusedAt == clearings) return@LaunchedEffect
+            // A dialog that just opened has no focus, and a keyboard asked for before it has one never shows.
+            snapshotFlow { window.isWindowFocused }.first { it }
+            focus.requestFocus()
+            focusedAt = clearings
+        }
+    }
+    NameField(title, stringResource(R.string.title), Modifier.focusRequester(focus), imeAction = imeAction)
+}
+
+/** Puts [text] in the field with no undo history, because undo must not bring back what was there before. */
+@OptIn(ExperimentalFoundationApi::class)
+internal fun TextFieldState.fill(text: String) {
+    setTextAndPlaceCursorAtEnd(text)
+    undoState.clearHistory()
+}
+
+/** As [fill], with no text. */
+@OptIn(ExperimentalFoundationApi::class)
+internal fun TextFieldState.empty() {
+    clearText()
+    undoState.clearHistory()
+}
+
+/** Without the Unicode white space at either end. */
+internal fun String.trimmed(): String = trim { it.isUnicodeWhitespace() }
+
+/** In one Unicode form, so that an accented letter typed and stored in different forms still match. */
+internal fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 
 /** The outlined field's own colors, with a focused label in the "Accent as text" color. */
 @Composable

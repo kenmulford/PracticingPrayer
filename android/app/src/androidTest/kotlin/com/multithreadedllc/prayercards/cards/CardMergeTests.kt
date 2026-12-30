@@ -184,7 +184,7 @@ class CardMergeTests {
         select("Page Sarah", "Page David", "Page Rosa")
 
         listOf<() -> Unit>(
-            { compose.onNodeWithContentDescription(CLOSE_PAGE).performClick() },
+            { compose.onNode(hasContentDescription(CLOSE_PAGE) and hasAnyAncestor(isDialog())).performClick() },
             { back() },
         ).forEach { leave ->
             openMergePage()
@@ -253,7 +253,7 @@ class CardMergeTests {
         compose.waitUntilAtLeastOneExists(hasText("Couldn't Merge Cards"), TIMEOUT)
         compose.onNodeWithText("OK").performClick()
         compose.waitUntilDoesNotExist(hasText("Couldn't Merge Cards"), TIMEOUT)
-        compose.onNodeWithContentDescription(CLOSE_PAGE).performClick()
+        compose.onNode(hasContentDescription(CLOSE_PAGE) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntilDoesNotExist(hasText(MESSAGE), TIMEOUT)
         compose.waitUntilAtLeastOneExists(hasText("2 Selected"), TIMEOUT)
         assertNotNull(storedCard(sarah))

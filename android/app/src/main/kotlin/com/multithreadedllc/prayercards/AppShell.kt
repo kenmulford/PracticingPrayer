@@ -1,7 +1,6 @@
 package com.multithreadedllc.prayercards
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,14 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -50,8 +47,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
@@ -149,7 +144,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     tagPrayersEntries(services, navigator)
     homeListEntries(services, navigator)
     quickAddEntry(services, navigator)
-    entry<SettingsRoute.About> { AboutView(services.diagnosticLog, onNavigateUp = navigator::goBack) }
+    entry<SettingsRoute.About> { key -> AboutView(services.diagnosticLog, onNavigateUp = { navigator.goBack(key) }) }
 }
 
 /** Registers an editor, which covers the navigation bar in a full-screen dialog that the shell owns. */
@@ -165,20 +160,6 @@ internal fun EditorWindow(content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
             content()
-        }
-    }
-}
-
-/** A dialog's window starts with light system bar icons, which would vanish into a light page. */
-@Composable
-private fun DialogSystemBars() {
-    val view = LocalView.current
-    val darkIcons = !isSystemInDarkTheme()
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = darkIcons
-            isAppearanceLightNavigationBars = darkIcons
         }
     }
 }

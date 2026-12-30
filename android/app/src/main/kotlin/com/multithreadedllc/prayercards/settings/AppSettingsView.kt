@@ -55,7 +55,7 @@ import java.time.LocalTime
 
 /** Registers App Settings apart from the other screens, so that a UI test can show it over its own settings. */
 internal fun EntryProviderScope<NavKey>.appSettingsEntry(preferences: AppPreferences, navigator: Navigator) {
-    entry<SettingsRoute.AppSettings> { AppSettingsView(preferences, onNavigateUp = navigator::goBack) }
+    entry<SettingsRoute.AppSettings> { key -> AppSettingsView(preferences, onNavigateUp = { navigator.goBack(key) }) }
 }
 
 /** The counts that minus and plus store. 1.7.2 set no upper limit, so a stored count can exceed it. */

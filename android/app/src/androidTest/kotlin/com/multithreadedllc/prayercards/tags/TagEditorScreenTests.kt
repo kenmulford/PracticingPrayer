@@ -718,7 +718,11 @@ class TagEditorScreenTests {
 
         chooseDeleteColor("#8C4A2F")
         compose.waitUntilAtLeastOneExists(hasText("Cancel"), TIMEOUT)
-        NAMES.forEach { compose.assertOnScreen(row(it).performScrollTo()) }
+        // The deleted color also reads Orange, so the palette's Orange says which of the two it is.
+        NAMES.forEach {
+            val name = hasText(it, substring = it == "Orange")
+            compose.assertOnScreen(compose.onNode(name and hasClickAction()).performScrollTo())
+        }
         compose.assertOnScreen(compose.onNodeWithText("Cancel").performScrollTo())
     }
 

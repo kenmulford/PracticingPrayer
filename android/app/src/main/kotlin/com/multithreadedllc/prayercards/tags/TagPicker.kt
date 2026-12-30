@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -184,7 +185,7 @@ internal fun TagPickerContent(
                 }
             }
             items(visible, key = { it.id }) { tag ->
-                TagRow(tag, checked = tag.id in selection, onToggle = { onToggle(tag.id) })
+                TagCheckRow(tag, checked = tag.id in selection, onToggle = { onToggle(tag.id) })
             }
         }
     }
@@ -223,12 +224,18 @@ private fun CreateError() {
 }
 
 @Composable
-private fun TagRow(tag: PrayerTagRecord, checked: Boolean, onToggle: () -> Unit) {
+internal fun TagCheckRow(
+    tag: PrayerTagRecord,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    colors: ListItemColors = ListItemDefaults.colors(),
+) {
     ListItem(
         headlineContent = { Text(tag.name) },
         modifier = Modifier.toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
         leadingContent = { TagDot(tag.color) },
         trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+        colors = colors,
     )
 }
 

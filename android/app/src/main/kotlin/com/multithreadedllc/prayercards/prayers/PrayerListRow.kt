@@ -1,7 +1,5 @@
 package com.multithreadedllc.prayercards.prayers
 
-import android.content.Context
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,15 +26,11 @@ import com.multithreadedllc.prayercards.deviceFormatted
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
-import com.multithreadedllc.prayercards.prayerkit.data.localDateTimeFromTicks
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
-import com.multithreadedllc.prayercards.toPickerMillis
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.LocalDate
-import java.util.Date
-import java.util.TimeZone
 
 /** Where a prayer's row sits, which decides what it shows. */
 enum class PrayerRowForm {
@@ -188,17 +182,10 @@ private fun AnsweredMark(date: String?, unread: Modifier) {
     }
 }
 
-/** The day of [ticks] in the device's medium date format. */
+/** The day of [ticks] in the device's medium date format, or null where there is no date to read. */
 @Composable
-private fun mediumDate(ticks: Long): String = deviceFormatted(ticks) { context ->
-    formatMediumDay(context, localDateTimeFromTicks(ticks).toLocalDate())
-}
-
-private fun formatMediumDay(context: Context, day: LocalDate): String {
-    val format = DateFormat.getMediumDateFormat(context)
-    format.timeZone = TimeZone.getTimeZone("UTC")
-    return format.format(Date(day.toPickerMillis()))
-}
+private fun mediumDate(ticks: Long): String? =
+    deviceFormatted(ticks) { context -> PrayerDetailModel.mediumDate(ticks, context) }.takeIf { it.isNotEmpty() }
 
 /** A prayer for a preview, which no store has read. */
 internal fun samplePrayer(

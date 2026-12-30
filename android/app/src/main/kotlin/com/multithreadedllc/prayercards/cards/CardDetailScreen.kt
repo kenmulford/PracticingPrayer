@@ -1,8 +1,5 @@
 package com.multithreadedllc.prayercards.cards
 
-import android.content.Context
-import android.icu.text.DateFormat
-import android.icu.util.TimeZone
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -97,7 +93,7 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
-import com.multithreadedllc.prayercards.deviceFormatted
+import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -108,12 +104,11 @@ import com.multithreadedllc.prayercards.prayers.DeletePrayerDialog
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.PrayerRowForm
 import com.multithreadedllc.prayercards.prayers.samplePrayer
-import com.multithreadedllc.prayercards.toPickerMillis
+import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.util.Date
 import kotlinx.coroutines.flow.first
 
 private val PageTopPadding = 4.dp
@@ -182,7 +177,7 @@ private fun CardDetailScreen(
         state = state,
         searchText = model.searchText,
         actions = CardDetailActions(
-            onNavigateUp = navigator::goBack,
+            onNavigateUp = { navigator.goBack(route) },
             onNewPrayer = { navigator.open(EditorRoute.PrayerEditor(prayerId = null, cardId = cardId)) },
             onEditCard = {
                 model.editingCard()
@@ -383,13 +378,7 @@ private fun resultMessage(result: CardResult): String = when (result) {
 private fun CardTopBar(detail: CardDetail?, isTitleShown: Boolean, isChanging: Boolean, actions: CardDetailActions) {
     val density = LocalDensity.current
     val large = density.fontScale >= 2f
-    val height = if (large) {
-        // Room for a title of two lines.
-        val twoLines = with(density) { (MaterialTheme.typography.titleLarge.lineHeight * 2).toDp() }
-        max(TopAppBarDefaults.TopAppBarExpandedHeight, twoLines + 8.dp)
-    } else {
-        TopAppBarDefaults.TopAppBarExpandedHeight
-    }
+    val height = topBarHeight(large, padding = 8.dp)
     TopAppBar(
         title = {
             if (detail != null && isTitleShown) {
@@ -617,16 +606,9 @@ private fun CardHeader(detail: CardDetail, modifier: Modifier = Modifier) {
 private fun lastPrayedText(prayed: LocalDateTime?): String {
     if (prayed == null) return stringResource(R.string.not_prayed_yet)
     val day = prayed.toLocalDate()
-    val words = deviceFormatted(day) { context -> monthAndDay(context, day, LocalDate.now().year) }
+    // With the year only when it is not this one.
+    val words = formattedDay(day, if (day.year == LocalDate.now().year) "MMMMd" else "yMMMMd")
     return stringResource(R.string.last_prayed_date, words)
-}
-
-/** The month and day in the order of the device's language, with the year when it is not [thisYear]. */
-private fun monthAndDay(context: Context, day: LocalDate, thisYear: Int): String {
-    val skeleton = if (day.year == thisYear) "MMMMd" else "yMMMMd"
-    val format = DateFormat.getInstanceForSkeleton(skeleton, context.resources.configuration.locales[0])
-    format.timeZone = TimeZone.getTimeZone("UTC")
-    return format.format(Date(day.toPickerMillis()))
 }
 
 private fun sampleDetail(

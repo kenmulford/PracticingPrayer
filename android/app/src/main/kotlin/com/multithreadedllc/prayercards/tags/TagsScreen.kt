@@ -15,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
@@ -47,6 +46,7 @@ import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -164,14 +164,7 @@ internal fun TagsContent(
         state = content,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            val typography = MaterialTheme.typography
-            // Material draws this bar's open title in headline small, and the design has headline medium.
-            MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
-                MediumTopAppBar(
-                    title = { Text(stringResource(R.string.tags)) },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            DestinationTopBar(stringResource(R.string.tags), scrollBehavior)
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -197,14 +190,7 @@ internal fun TagsContent(
         }
     }
 
-    state.deleting?.let {
-        ConfirmDialog(
-            title = stringResource(R.string.delete_named, it.tag.name),
-            confirm = DialogAction(stringResource(R.string.delete_tag), actions.onConfirmDelete, destructive = true),
-            onDismiss = actions.onDismissDelete,
-            message = stringResource(R.string.removed_from_all_prayers),
-        )
-    }
+    state.deleting?.let { DeleteTagDialog(it.tag.name, actions.onConfirmDelete, actions.onDismissDelete) }
     state.failure?.let {
         CollectionErrorDialog(
             title = stringResource(R.string.couldnt_delete_tag),
@@ -212,6 +198,17 @@ internal fun TagsContent(
             onDismiss = actions.onFailureShown,
         )
     }
+}
+
+/** Asks before a tag is deleted. */
+@Composable
+internal fun DeleteTagDialog(name: String, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDialog(
+        title = stringResource(R.string.delete_named, name),
+        confirm = DialogAction(stringResource(R.string.delete_tag), onDelete, destructive = true),
+        onDismiss = onDismiss,
+        message = stringResource(R.string.removed_from_all_prayers),
+    )
 }
 
 /** A tag, with a menu to edit or delete it unless it is the system tag. */

@@ -488,7 +488,7 @@ class QuickAddModelTests {
 
         model.saveAndSettle()
 
-        assertEquals(QuickAddFailure("The disk is full"), model.current.saveFailure)
+        assertEquals(ChangeFailure("The disk is full"), model.current.saveFailure)
         assertFalse(model.current.isSaved)
         assertFalse(model.current.isSaving)
         assertEquals(listOf("Healing"), model.titles)
@@ -526,7 +526,7 @@ class QuickAddModelTests {
 
         val model = quickAdd()
 
-        assertEquals(QuickAddFailure("Unreadable"), model.current.readFailure)
+        assertEquals(ChangeFailure("Unreadable"), model.current.readFailure)
         assertEquals(emptyList<String>(), model.current.collections.map { it.name })
         assertEquals("Quick Add", model.current.systemCardTitle)
         model.typeTitle("Healing")
@@ -545,7 +545,7 @@ class QuickAddModelTests {
         model.load()
         settle()
 
-        assertEquals(QuickAddFailure("Unreadable"), model.current.readFailure)
+        assertEquals(ChangeFailure("Unreadable"), model.current.readFailure)
         assertNull(model.current.systemCardTitle)
         assertTrue(model.current.targetsSystemCard)
         assertFalse(model.isChanged)

@@ -48,6 +48,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
@@ -60,6 +61,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
@@ -766,6 +768,17 @@ class CardDetailScreenTests {
     }
 
     @Test
+    fun oneBackClosesATallSheetFromFullyOpen() {
+        show(loaded().copy(moveChoices = (1L..20L).map { choice(it, "Collection $it") }))
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.move_to)).performTouchInput { swipeUp(endY = -2_000f) }
+
+        compose.pressSystemBack()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { calls == listOf("dismissMove") }
+    }
+
+    @Test
     fun aResultShowsInASnackbar() {
         show(loaded().copy(result = CardResult.Moved(null)))
         val message = quantity(R.plurals.moved_cards_to, 1, string(R.string.loose_cards))
@@ -878,7 +891,8 @@ class CardDetailScreenTests {
         val name = testName.methodName
         val card = opened.addCard("Card $name")
         opened.addPrayer(card, "Praying $name")
-        val collection = "Collection $name"
+        // A collection's name holds 50 characters at most.
+        val collection = "Church"
         opened.addCollection(collection)
         val entries = entries(opened)
         compose.setContent { App(entries) }
@@ -908,6 +922,25 @@ class CardDetailScreenTests {
             hasText(compose.activity.getString(R.string.answered_count, 1)),
             TIMEOUT_MILLIS,
         )
+    }
+
+    @Test
+    fun aSecondTapOnNavigateUpLeavesTheListUnderTheCard() {
+        val opened = openServices()
+        val card = opened.addCard("Card ${testName.methodName}")
+        val entries = entries(opened)
+        compose.setContent { App(entries) }
+        openPrayersFromHome()
+        openCard(card)
+        val navigateUp = hasContentDescription(string(R.string.navigate_up))
+        compose.waitUntilAtLeastOneExists(navigateUp, TIMEOUT_MILLIS)
+        val tap = checkNotNull(compose.onNode(navigateUp).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+        // Both before the next frame, as a double tap lands while the card page still shows.
+        compose.runOnUiThread { repeat(2) { tap() } }
+        compose.waitForIdle()
+
+        assertEquals(AppTab.Prayers, compose.runOnIdle { navigator.tab })
     }
 
     @Test

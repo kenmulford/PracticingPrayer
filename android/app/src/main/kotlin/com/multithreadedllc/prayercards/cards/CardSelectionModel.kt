@@ -11,8 +11,8 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
-import com.multithreadedllc.prayercards.tags.trimSpace
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -243,7 +243,7 @@ internal class CardSelectionModel(
 
     fun confirmMerge() {
         val ids = current.mergePage?.ids ?: return
-        val name = mergeName.text.toString().trimSpace()
+        val name = mergeName.text.toString().trimmed()
         if (current.isWorking || name.isEmpty()) return
         perform(
             announcement = { CardBulkAnnouncement.Merged(it, name) },

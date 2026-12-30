@@ -7,15 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -24,25 +20,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,17 +49,15 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppSnackbarHost
-import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DateField
-import com.multithreadedllc.prayercards.DialogAction
+import com.multithreadedllc.prayercards.DeleteButton
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
-import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
-import com.multithreadedllc.prayercards.PickerField
 import com.multithreadedllc.prayercards.R
-import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.TitleField
 import com.multithreadedllc.prayercards.cards.CardPickerView
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
@@ -85,7 +73,6 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 
 /** The side padding of [EditorScaffold]'s fields, which a list row reaches over. */
 internal val EditorSidePadding = 16.dp
@@ -105,7 +92,7 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
             prayerId = key.prayerId,
             cardId = key.cardId,
             // Only while the editor is on top, so that a second close never takes the screen under it.
-            onClose = { if (navigator.stack(navigator.tab).lastOrNull() == key) navigator.goBack() },
+            onClose = { navigator.goBack(key) },
             preferences = preferences,
         )
     }
@@ -225,12 +212,10 @@ internal fun PrayerEditorContent(
             )
 
             PrayerEditorPhase.Ready -> {
-                PickerField(
-                    label = stringResource(R.string.card),
-                    value = state.cardName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.select_card),
+                CardField(
+                    name = state.cardName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.select_card),
                     enabled = true,
                     onClick = onPickCard,
-                    trailingIcon = { Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null) },
                 )
                 TitleField(title, takesCursor = isNew, clearings = state.clearings)
                 DetailsField(details)
@@ -253,53 +238,30 @@ internal fun PrayerEditorContent(
                 if (isNew) {
                     SaveAndAddAnotherButton(enabled = canSave, onClick = onSaveAndAddAnother)
                 } else {
-                    DeleteButton(enabled = !state.isBusy, onClick = { isAskingDelete = true })
+                    DeleteButton(R.string.delete_prayer, enabled = !state.isBusy, onClick = { isAskingDelete = true })
                 }
             }
         }
     }
 
     if (isAskingDelete) {
-        ConfirmDialog(
-            title = stringResource(R.string.delete_named, title.text.toString()),
-            confirm = DialogAction(
-                label = stringResource(R.string.delete_prayer),
-                onClick = {
-                    isAskingDelete = false
-                    onDelete()
-                },
-                destructive = true,
-            ),
+        DeletePrayerDialog(
+            title = title.text.toString(),
+            onDelete = {
+                isAskingDelete = false
+                onDelete()
+            },
             onDismiss = { isAskingDelete = false },
         )
     }
     if (state.isRefused) {
-        NoticeDialog(
+        CollectionErrorDialog(
             title = stringResource(R.string.reminder),
             message = stringResource(R.string.pick_future_reminder_time),
             onDismiss = onDismissRefusal,
         )
     }
-    state.failure?.let { NoticeDialog(stringResource(R.string.couldnt_save), it.message, onDismissFailure) }
-}
-
-/** The title, which takes the cursor of a new prayer when it opens and after each of [clearings]. */
-@Composable
-private fun TitleField(title: TextFieldState, takesCursor: Boolean, clearings: Int) {
-    val focus = remember { FocusRequester() }
-    val window = LocalWindowInfo.current
-    // Saved, so that a rotation does not pull the cursor back from another field.
-    var focusedAt by rememberSaveable { mutableIntStateOf(-1) }
-    if (takesCursor) {
-        LaunchedEffect(clearings) {
-            if (focusedAt == clearings) return@LaunchedEffect
-            // A dialog that just opened has no focus, and a keyboard asked for before it has one never shows.
-            snapshotFlow { window.isWindowFocused }.first { it }
-            focus.requestFocus()
-            focusedAt = clearings
-        }
-    }
-    NameField(title, stringResource(R.string.title), Modifier.focusRequester(focus))
+    state.failure?.let { CollectionErrorDialog(stringResource(R.string.couldnt_save), it.message, onDismissFailure) }
 }
 
 @Composable
@@ -369,35 +331,6 @@ private fun ColumnScope.SaveAndAddAnotherButton(enabled: Boolean, onClick: () ->
     ) {
         Text(stringResource(R.string.save_and_add_another), textAlign = TextAlign.Center)
     }
-}
-
-@Composable
-private fun ColumnScope.DeleteButton(enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
-        enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) {
-        Text(stringResource(R.string.delete_prayer), textAlign = TextAlign.Center)
-    }
-}
-
-/** Says something that stopped a save, with OK alone. */
-@Composable
-private fun NoticeDialog(title: String, message: String?, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors()) {
-                Text(stringResource(R.string.ok))
-            }
-        },
-        title = { Text(title) },
-        text = message?.let {
-            { Text(it, Modifier.verticalScroll(rememberScrollState())) }
-        },
-    )
 }
 
 /** Stretches a row over its parent's side [padding], so that the row's own padding lines it up with the fields. */

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -25,9 +26,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,8 +45,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -178,6 +184,33 @@ fun ListScaffold(
             }
         }
     }
+}
+
+/** The medium top bar of a destination's first screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DestinationTopBar(
+    title: String,
+    scrollBehavior: TopAppBarScrollBehavior,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val typography = MaterialTheme.typography
+    // Material draws this bar's open title in headline small, and the design has headline medium.
+    MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
+        MediumTopAppBar(title = { Text(title) }, actions = actions, scrollBehavior = scrollBehavior)
+    }
+}
+
+/**
+ * The height of a top bar whose title takes two lines when it is [large], with [padding] around them. The
+ * bar keeps its height whatever its title needs, so two large lines ask for their own.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun topBarHeight(large: Boolean, padding: Dp = 0.dp): Dp {
+    if (!large) return TopAppBarDefaults.TopAppBarExpandedHeight
+    val twoLines = with(LocalDensity.current) { (MaterialTheme.typography.titleLarge.lineHeight * 2).toDp() }
+    return max(TopAppBarDefaults.TopAppBarExpandedHeight, twoLines + padding)
 }
 
 @Composable

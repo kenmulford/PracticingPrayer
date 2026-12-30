@@ -22,7 +22,7 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
-import com.multithreadedllc.prayercards.tags.trimSpace
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -42,7 +42,7 @@ internal fun MergeCardsContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val canMerge by remember(name) { derivedStateOf { name.text.toString().trimSpace().isNotEmpty() } }
+    val canMerge by remember(name) { derivedStateOf { name.text.toString().trimmed().isNotEmpty() } }
     val isChanged by remember(name, startingName) { derivedStateOf { name.text.toString() != startingName } }
 
     EditorScaffold(

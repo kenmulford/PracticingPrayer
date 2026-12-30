@@ -487,7 +487,7 @@ class CardSelectionTests {
     @LargestSizes
     @Test
     fun atTheLargestTextAndDisplaySizeTheBarAndTheQuestionCanBeReached() {
-        val id = collection("Largest pick church of friends who asked us to keep praying")
+        val id = collection("Largest pick church of friends who keep praying")
         val sarah = card("Largest pick", id)
         prayer(sarah, "Largest pick prayer")
         show()

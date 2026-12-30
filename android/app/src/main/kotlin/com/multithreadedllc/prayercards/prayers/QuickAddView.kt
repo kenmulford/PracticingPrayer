@@ -104,7 +104,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
             title = stringResource(R.string.quick_add),
             model = model,
             // Only while the form is on top, so that a second close never takes the screen under it.
-            onClose = { if (navigator.stack(navigator.tab).lastOrNull() == key) navigator.goBack() },
+            onClose = { navigator.goBack(key) },
         )
     }
 }
@@ -289,7 +289,12 @@ private fun collectionChoices(collections: List<ListedCollection>): List<Collect
 
 /** The chosen card in an outlined field that is one button, so it takes no cursor and shows no keyboard. */
 @Composable
-private fun CardField(name: String, enabled: Boolean, labelPosition: TextFieldLabelPosition, onClick: () -> Unit) {
+internal fun CardField(
+    name: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
+) {
     val label = stringResource(R.string.card)
     val spoken = stringResource(R.string.label_and_value, label, name)
     val interactions = remember { MutableInteractionSource() }
@@ -460,9 +465,9 @@ private fun QuickAddSavingPreview() = QuickAddPreview(previewState().copy(isSavi
 @FormFactorPreviews
 @Composable
 private fun QuickAddCouldntSavePreview() =
-    QuickAddPreview(previewState().copy(saveFailure = QuickAddFailure("The database is full.")))
+    QuickAddPreview(previewState().copy(saveFailure = ChangeFailure("The database is full.")))
 
 @FormFactorPreviews
 @Composable
 private fun QuickAddCantLoadPreview() =
-    QuickAddPreview(previewState().copy(readFailure = QuickAddFailure("The database is busy.")))
+    QuickAddPreview(previewState().copy(readFailure = ChangeFailure("The database is busy.")))

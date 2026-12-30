@@ -422,7 +422,8 @@ class TagFilterTests {
         val name = testName.methodName
         val family = "Family $name"
         val familyId = tag(family)
-        val church = CollectionStore(database).create("Church $name", now).id
+        val churchName = "Church"
+        val church = CollectionStore(database).create(churchName, now).id
         prayer(card("Tagged $name", church), "Praying $name", familyId)
         prayer(card("Untagged $name", church), "Waiting $name")
         val answered = prayer(card("Answered only $name", church), "Thankful $name", familyId)
@@ -430,12 +431,12 @@ class TagFilterTests {
         prayer(card("Locked $name", church, CardProtectionMode.LockedVisible), "Secret $name", familyId)
         showApp()
         choose(R.string.cards)
-        await("Church $name")
+        await(churchName)
 
         openSheet()
         choice(family).performClick()
 
-        await(string(R.string.name_and_count, "Church $name", 1))
+        await(string(R.string.name_and_count, churchName, 1))
         closeWithBack()
         compose.onNodeWithText(string(R.string.filtered_by, family)).assertIsDisplayed()
         compose.onNodeWithText("Tagged $name").assertIsDisplayed()
@@ -454,10 +455,10 @@ class TagFilterTests {
         openSheet()
         choice(family).assertIsOn().performClick()
 
-        await("Church $name")
+        await(churchName)
         awaitGone(string(R.string.filtered_by, family))
         closeWithBack()
-        compose.onNode(row("Church $name")).assertIsDisplayed()
+        compose.onNode(row(churchName)).assertIsDisplayed()
     }
 
     @Test

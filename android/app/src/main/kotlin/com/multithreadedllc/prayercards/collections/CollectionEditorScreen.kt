@@ -12,7 +12,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,7 +41,7 @@ import kotlinx.coroutines.Dispatchers
 /** Registers the collection editor apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.collectionEditorEntry(services: AppServices, navigator: Navigator) {
     editorEntry<EditorRoute.CollectionEditor> { key ->
-        CollectionEditorScreen(services, key.collectionId, onClose = navigator::goBack)
+        CollectionEditorScreen(services, key.collectionId, onClose = { navigator.goBack(key) })
     }
 }
 
@@ -60,24 +59,16 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
     }
     val state by model.state.collectAsStateWithLifecycle()
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var isLeaving by remember { mutableStateOf(false) }
-    // A save or delete can end after Close, and a second pop would take the screen below.
-    val close = {
-        if (!isLeaving) {
-            isLeaving = true
-            onClose()
-        }
-    }
 
     LaunchedEffect(model) { model.load() }
-    LaunchedEffect(state.isClosed) { if (state.isClosed) close() }
+    LaunchedEffect(state.isClosed) { if (state.isClosed) onClose() }
 
     CollectionEditorContent(
         state = state,
         isDeleting = deletingId != null,
         onNameChange = model::changeName,
         onSave = model::save,
-        onClose = close,
+        onClose = onClose,
         onDelete = { deletingId = collectionId },
         onDismissError = model::dismissError,
     )
@@ -87,7 +78,7 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
         onDismiss = { deletingId = null },
         onDeleted = {
             deletingId = null
-            close()
+            onClose()
         },
     )
 }

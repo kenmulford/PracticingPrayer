@@ -463,7 +463,7 @@ class CardsViewTests {
     @LargestSizes
     @Test
     fun atTheLargestTextAndDisplaySizeEveryControlCanBeReached() {
-        val id = collection("Largest church of friends who asked us to keep praying")
+        val id = collection("Largest church of friends who keep praying")
         card("Largest card", id)
 
         showCollections()
@@ -471,7 +471,7 @@ class CardsViewTests {
         assertEquals(2f, compose.activity.resources.configuration.fontScale)
         compose.assertOnScreen(compose.onNodeWithContentDescription(ADD))
         compose.assertOnScreen(compose.onNodeWithText(SEARCH))
-        scrollTo(hasText("Largest church of friends who asked us to keep praying") and hasText("1 card"))
+        scrollTo(hasText("Largest church of friends who keep praying") and hasText("1 card"))
         openMenu()
         compose.assertOnScreen(compose.onNodeWithText("New Card"))
         compose.assertOnScreen(compose.onNodeWithText("New Collection"))

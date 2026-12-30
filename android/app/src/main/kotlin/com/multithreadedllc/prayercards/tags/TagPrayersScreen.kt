@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards.tags
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -18,7 +17,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,12 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,10 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
-import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
-import com.multithreadedllc.prayercards.ConfirmDialog
-import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListContentState
@@ -63,9 +56,11 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayers.DeletePrayerDialog
+import com.multithreadedllc.prayercards.prayers.label
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -92,29 +87,28 @@ data class TagPrayersActions(
 /** Registers the tag's page under each destination's own key, so that its links stay in that destination. */
 internal fun EntryProviderScope<NavKey>.tagPrayersEntries(services: AppServices, navigator: Navigator) {
     entry<HomeRoute.TagPrayers> {
-        TagPrayersScreen(services, navigator, it.id, AppTab.Home, it, HomeRoute::Prayer)
+        TagPrayersScreen(services, navigator, it.id, it, HomeRoute::Prayer)
     }
     entry<CardsRoute.TagPrayers> {
-        TagPrayersScreen(services, navigator, it.id, AppTab.Cards, it, CardsRoute::Prayer)
+        TagPrayersScreen(services, navigator, it.id, it, CardsRoute::Prayer)
     }
     entry<PrayersRoute.TagPrayers> {
-        TagPrayersScreen(services, navigator, it.id, AppTab.Prayers, it, PrayersRoute::Prayer)
+        TagPrayersScreen(services, navigator, it.id, it, PrayersRoute::Prayer)
     }
     entry<TagsRoute.TagPrayers> {
-        TagPrayersScreen(services, navigator, it.id, AppTab.Tags, it, TagsRoute::Prayer)
+        TagPrayersScreen(services, navigator, it.id, it, TagsRoute::Prayer)
     }
     entry<TagsRoute.OpenedTag> {
-        TagPrayersScreen(services, navigator, it.id, AppTab.Tags, it, TagsRoute::Prayer)
+        TagPrayersScreen(services, navigator, it.id, it, TagsRoute::Prayer)
     }
 }
 
-/** The page of the tag [tagId], which sits under [key] on the stack of [destination]. */
+/** The page of the tag [tagId], which sits under [key]. */
 @Composable
 internal fun TagPrayersScreen(
     services: AppServices,
     navigator: Navigator,
     tagId: Long,
-    destination: AppTab,
     key: NavKey,
     prayerKey: (Long) -> NavKey,
     modifier: Modifier = Modifier,
@@ -133,7 +127,7 @@ internal fun TagPrayersScreen(
         state = state,
         searchText = viewModel.searchText,
         actions = TagPrayersActions(
-            onNavigateUp = navigator::goBack,
+            onNavigateUp = { navigator.goBack(key) },
             onEditTag = { navigator.open(EditorRoute.TagEditor(tagId)) },
             onRequestTagDelete = viewModel::requestTagDelete,
             onConfirmTagDelete = viewModel::confirmTagDelete,
@@ -155,7 +149,7 @@ internal fun TagPrayersScreen(
     )
     // After the content, so that the result is queued before the page goes.
     LaunchedEffect(state.isClosed) {
-        if (state.isClosed) navigator.remove(destination, key)
+        if (state.isClosed) navigator.close(key)
     }
 }
 
@@ -241,16 +235,7 @@ internal fun TagPrayersContent(
     }
     val tag = state.tag
     if (state.isAskingTagDelete && state.canDelete && tag != null) {
-        ConfirmDialog(
-            title = stringResource(R.string.delete_named, tag.name),
-            confirm = DialogAction(
-                stringResource(R.string.delete_tag),
-                actions.onConfirmTagDelete,
-                destructive = true,
-            ),
-            onDismiss = actions.onDismissTagDelete,
-            message = stringResource(R.string.removed_from_all_prayers),
-        )
+        DeleteTagDialog(tag.name, actions.onConfirmTagDelete, actions.onDismissTagDelete)
     }
     state.failure?.let {
         CollectionErrorDialog(stringResource(it.title), it.change.message, actions.onFailureShown)
@@ -261,13 +246,7 @@ internal fun TagPrayersContent(
 @Composable
 private fun TagTopBar(tag: PrayerTagRecord?, canDelete: Boolean, actions: TagPrayersActions) {
     val large = isLargeText()
-    val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
-    // The bar keeps its height whatever its title needs, so two large lines ask for their own.
-    val height = if (large) {
-        max(TopAppBarDefaults.TopAppBarExpandedHeight, with(LocalDensity.current) { lineHeight.toDp() } * 2)
-    } else {
-        TopAppBarDefaults.TopAppBarExpandedHeight
-    }
+    val height = topBarHeight(large)
     TopAppBar(
         title = {
             if (tag != null) {
@@ -317,14 +296,6 @@ private fun TagMenu(onDeleteTag: () -> Unit) {
         }
     }
 }
-
-@get:StringRes
-private val PrayerSegment.label: Int
-    get() = when (this) {
-        PrayerSegment.Active -> R.string.active
-        PrayerSegment.Answered -> R.string.answered
-        PrayerSegment.All -> R.string.all
-    }
 
 @Composable
 private fun contentState(rows: PrayerRows, onRetry: () -> Unit): ListContentState = when (rows) {

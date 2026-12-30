@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -32,12 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -81,7 +85,7 @@ fun EditorScaffold(
         isBackEnabled = isChanged,
         onBackCompleted = { asking = true },
     )
-    SystemBarIcons()
+    DialogSystemBars()
     val page = MaterialTheme.colorScheme.surface
     Scaffold(
         modifier = modifier,
@@ -138,14 +142,30 @@ fun EditorScaffold(
     }
 }
 
+/** An editor's button that deletes what it shows. */
+@Composable
+internal fun ColumnScope.DeleteButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) {
+        Text(stringResource(label), textAlign = TextAlign.Center)
+    }
+}
+
 /** For a text button in the "Accent as text" color, because `primary` is too faint for small text in light. */
 @Composable
 internal fun accentTextButtonColors(): ButtonColors =
     ButtonDefaults.textButtonColors(contentColor = PracticingPrayerTheme.colors.accentText)
 
-/** A dialog is its own window, so the activity's system bar icon color does not reach it. */
+/**
+ * A dialog is its own window, which the activity's system bar icon color does not reach, and it starts
+ * with light icons, which would vanish into a light page.
+ */
 @Composable
-private fun SystemBarIcons() {
+internal fun DialogSystemBars() {
     val view = LocalView.current
     val lightPage = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     SideEffect {

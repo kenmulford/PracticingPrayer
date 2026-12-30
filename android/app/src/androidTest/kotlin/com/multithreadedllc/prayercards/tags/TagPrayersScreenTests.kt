@@ -167,7 +167,10 @@ class TagPrayersScreenTests {
         onRequestTagDelete = { calls += "askTagDelete" },
         onConfirmTagDelete = { calls += "deleteTag" },
         onDismissTagDelete = { calls += "dismissTag" },
-        onSearchTextChange = { calls += "search $it" },
+        onSearchTextChange = {
+            searchText = it
+            calls += "search $it"
+        },
         onSelectSegment = { calls += "segment $it" },
         onRetry = { calls += "retry" },
         onOpen = { calls += "open $it" },
@@ -180,6 +183,7 @@ class TagPrayersScreenTests {
         onFailureShown = { calls += "failureShown" },
     )
     private var state by mutableStateOf(TagPrayersUiState())
+    private var searchText by mutableStateOf("")
 
     private val scope = CoroutineScope(SupervisorJob())
     private val preferences = AppPreferences(TagPageStore())
@@ -209,7 +213,7 @@ class TagPrayersScreenTests {
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale),
             ) {
-                Themed { TagPrayersContent(state, searchText = "", actions = actions) }
+                Themed { TagPrayersContent(state, searchText = searchText, actions = actions) }
             }
         }
     }

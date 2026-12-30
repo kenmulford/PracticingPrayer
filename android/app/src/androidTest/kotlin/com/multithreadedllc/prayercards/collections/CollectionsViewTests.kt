@@ -218,6 +218,9 @@ class CollectionsViewTests {
         compose.onNode(hasText(name))
             .fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
 
+    // A collection name holds 50 characters.
+    private val suffix get() = testName.methodName.take(38)
+
     private fun longPress(name: String) {
         compose.onNode(hasText(name)).performTouchInput { longClick() }
         compose.waitForIdle()
@@ -567,7 +570,7 @@ class CollectionsViewTests {
     @Test
     fun cancelBackAndATapOutsideTheDeleteQuestionWriteNothing() {
         openDatabase()
-        val name = "Kept ${testName.methodName}"
+        val name = "Kept $suffix"
         val id = collection(name)
         val card = card("Card $name", id)
         showPage()
@@ -593,8 +596,8 @@ class CollectionsViewTests {
     @Test
     fun eachDeleteChoiceRemovesTheRowAndKeepsThePage() {
         openDatabase()
-        val unassigned = "Unassigned ${testName.methodName}"
-        val removed = "Removed ${testName.methodName}"
+        val unassigned = "Unassigned $suffix"
+        val removed = "Removed $suffix"
         val kept = card("Card $unassigned", collection(unassigned))
         val gone = card("Card $removed", collection(removed))
         val gonePrayer = prayer(gone)
@@ -638,7 +641,7 @@ class CollectionsViewTests {
     @Test
     fun theRowsFollowTheStoreAndHiddenOnesShowNowhere() {
         openDatabase()
-        val name = testName.methodName
+        val name = suffix
         collection("order b $name")
         val first = collection("Order A $name")
         card("Open $name", first)
@@ -672,7 +675,7 @@ class CollectionsViewTests {
     @Test
     fun aPersonWithOnlyAHiddenCollectionIsOfferedANewOne() {
         openDatabase()
-        val name = "Unseen ${testName.methodName}"
+        val name = "Unseen $suffix"
         protect(collection(name), CardProtectionMode.Hidden)
         showPage()
 
@@ -712,7 +715,7 @@ class CollectionsViewTests {
     @Test
     fun theScrollAndTheDeleteQuestionSurviveRecreationAndAnotherDestination() {
         openDatabase()
-        val name = testName.methodName
+        val name = suffix
         (10..49).forEach { collection("$it $name") }
         val restoration = StateRestorationTester(compose)
         restoration.setContent(app)

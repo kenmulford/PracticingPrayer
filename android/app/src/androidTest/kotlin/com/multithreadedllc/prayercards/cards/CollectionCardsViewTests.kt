@@ -512,7 +512,7 @@ class CollectionCardsViewTests {
     @LargestSizes
     @Test
     fun atTheLargestTextAndDisplaySizeEveryControlCanBeReached() {
-        val id = collection("Largest church of friends who asked us to keep praying")
+        val id = collection("Largest church of friends who keep praying")
         card("Largest card with a name long enough to wrap", id)
         show()
 

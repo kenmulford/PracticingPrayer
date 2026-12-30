@@ -14,13 +14,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -30,7 +28,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +52,7 @@ import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.DeletePrayerDialog
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.Serializable
@@ -74,16 +72,17 @@ data class HomeListActions(
 )
 
 internal fun EntryProviderScope<NavKey>.homeListEntries(services: AppServices, navigator: Navigator) {
-    entry<HomeRoute.Overdue> { HomeListScreen(services, navigator, HomeListScope.Overdue) }
-    entry<HomeRoute.Unanswered> { HomeListScreen(services, navigator, HomeListScope.Unanswered) }
-    entry<HomeRoute.ActiveCards> { HomeListScreen(services, navigator, HomeListScope.ActiveCards) }
-    entry<HomeRoute.AnsweredOnThisDay> { HomeListScreen(services, navigator, HomeListScope.AnsweredOnThisDay) }
+    entry<HomeRoute.Overdue> { HomeListScreen(services, navigator, it, HomeListScope.Overdue) }
+    entry<HomeRoute.Unanswered> { HomeListScreen(services, navigator, it, HomeListScope.Unanswered) }
+    entry<HomeRoute.ActiveCards> { HomeListScreen(services, navigator, it, HomeListScope.ActiveCards) }
+    entry<HomeRoute.AnsweredOnThisDay> { HomeListScreen(services, navigator, it, HomeListScope.AnsweredOnThisDay) }
 }
 
 @Composable
 internal fun HomeListScreen(
     services: AppServices,
     navigator: Navigator,
+    key: NavKey,
     scope: HomeListScope,
     modifier: Modifier = Modifier,
 ) {
@@ -101,7 +100,7 @@ internal fun HomeListScreen(
         scope = scope,
         state = state,
         actions = HomeListActions(
-            onNavigateUp = navigator::goBack,
+            onNavigateUp = { navigator.goBack(key) },
             onRetry = viewModel::reload,
             onOpen = { navigator.open(HomeRoute.Prayer(it)) },
             onSetAnswered = viewModel::setAnswered,
@@ -228,15 +227,6 @@ private fun HomeListTopBar(scope: HomeListScope, onNavigateUp: () -> Unit) {
         },
         expandedHeight = topBarHeight(large),
     )
-}
-
-// The bar keeps its height whatever its title needs, so two large lines ask for their own.
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun topBarHeight(large: Boolean): Dp {
-    if (!large) return TopAppBarDefaults.TopAppBarExpandedHeight
-    val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
-    return max(TopAppBarDefaults.TopAppBarExpandedHeight, with(LocalDensity.current) { lineHeight.toDp() } * 2)
 }
 
 @Composable

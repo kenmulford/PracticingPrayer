@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.composed
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -19,11 +20,10 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.lastPrayed
-import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
-import java.text.Normalizer
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -177,14 +177,12 @@ internal data class CardDetailState(
 
 /** The prayers whose title holds [searchText], in any case. Text of spaces alone keeps every prayer. */
 internal fun matchingPrayers(prayers: List<PrayerListItem>, searchText: String): List<PrayerListItem> {
-    val query = composed(searchText.trim { it.isUnicodeWhitespace() })
+    val query = composed(searchText.trimmed())
     if (query.isEmpty()) return prayers
     return prayers.filter { composed(it.record.title).contains(query, ignoreCase = true) }
 }
 
 // So that an accent typed apart from its letter still finds the one stored with it.
-private fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
-
 /** One opened card. The calls into the store block, so each runs on [dispatcher]. */
 internal class CardDetailModel(
     private val cardId: Long,

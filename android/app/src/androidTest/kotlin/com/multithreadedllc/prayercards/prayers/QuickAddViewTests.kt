@@ -142,7 +142,7 @@ class QuickAddViewTests {
         directory.deleteRecursively()
     }
 
-    private fun named(name: String) = "$name ${testName.methodName}"
+    private fun named(name: String) = "$name ${testName.methodName.take(38)}"
 
     @Test
     fun aPrayerGoesToTheQuickAddCardAndTheFormCloses() {
@@ -276,7 +276,7 @@ class QuickAddViewTests {
 
     @Test
     fun aFailedSaveShowsCouldntSaveAndKeepsTheEntries() {
-        showContent(state(saveFailure = QuickAddFailure("The disk is full")))
+        showContent(state(saveFailure = ChangeFailure("The disk is full")))
 
         compose.onNodeWithText("Couldn't Save").assertIsDisplayed()
         compose.onNodeWithText("The disk is full").assertIsDisplayed()
@@ -286,7 +286,7 @@ class QuickAddViewTests {
 
     @Test
     fun aFailedReadShowsCantLoadCards() {
-        showContent(state(readFailure = QuickAddFailure("The database is busy")))
+        showContent(state(readFailure = ChangeFailure("The database is busy")))
 
         compose.onNodeWithText("Can't Load Cards").assertIsDisplayed()
         compose.onNodeWithText("The database is busy").assertIsDisplayed()
@@ -335,8 +335,8 @@ class QuickAddViewTests {
 
     private fun state(
         isSaving: Boolean = false,
-        saveFailure: QuickAddFailure? = null,
-        readFailure: QuickAddFailure? = null,
+        saveFailure: ChangeFailure? = null,
+        readFailure: ChangeFailure? = null,
     ) = QuickAddState(
         addTo = QuickAddTo.ExistingCard,
         entries = listOf(QuickAddEntry(0, "Typed")),

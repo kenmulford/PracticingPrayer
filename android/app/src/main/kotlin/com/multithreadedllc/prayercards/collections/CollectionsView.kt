@@ -95,7 +95,7 @@ internal fun CollectionsView(services: AppServices, navigator: Navigator, modifi
     CollectionsContent(
         state = state,
         actions = CollectionsActions(
-            onNavigateUp = navigator::goBack,
+            onNavigateUp = { navigator.goBack(SettingsRoute.Collections) },
             onRetry = viewModel::reload,
             onNewCollection = { navigator.open(EditorRoute.CollectionEditor(collectionId = null)) },
             onEdit = { navigator.open(EditorRoute.CollectionEditor(collectionId = it)) },

@@ -4,14 +4,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 
-private val SixHexDigits = Regex("#?([0-9a-fA-F]{6})")
-
 /** A color's hue in degrees, and its saturation and brightness from 0 to 1. */
 internal data class Hsv(val hue: Double, val saturation: Double, val brightness: Double)
 
 /** Reads `#RRGGBB`, with the `#` optional. Any other text has no color. */
 internal fun hsvOf(hex: String): Hsv? {
-    val rgb = SixHexDigits.matchEntire(hex)?.groupValues?.get(1)?.toInt(16) ?: return null
+    val rgb = rgbOf(hex) ?: return null
     val red = (rgb shr 16 and 0xFF) / 255.0
     val green = (rgb shr 8 and 0xFF) / 255.0
     val blue = (rgb and 0xFF) / 255.0

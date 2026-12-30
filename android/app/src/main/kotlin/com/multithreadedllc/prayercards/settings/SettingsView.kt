@@ -11,8 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
@@ -26,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.Navigator
@@ -81,14 +80,7 @@ internal fun SettingsContent(
         state = ListContentState.Content,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            val typography = MaterialTheme.typography
-            // Material draws this bar's open title in headline small, and the design has headline medium.
-            MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
-                MediumTopAppBar(
-                    title = { Text(stringResource(R.string.settings)) },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            DestinationTopBar(stringResource(R.string.settings), scrollBehavior)
         },
     ) { contentPadding ->
         // The width limit is the list's, because TalkBack's bounds of a ListItem ignore its modifier's.

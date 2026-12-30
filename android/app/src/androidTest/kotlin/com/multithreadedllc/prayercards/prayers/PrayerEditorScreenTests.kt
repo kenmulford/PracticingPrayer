@@ -11,10 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation3.runtime.EntryProviderScope
@@ -49,6 +53,7 @@ import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.cards.SelectionSettings
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -183,7 +188,17 @@ class PrayerEditorScreenTests {
 
     private val isButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
-    private fun cardField() = compose.onNode(hasText(string(R.string.card)) and isButton)
+    // The field speaks its label and value as one, and holds no text of its own.
+    private fun cardFieldSays(name: String) =
+        hasContentDescription(string(R.string.label_and_value, string(R.string.card), name))
+
+    private fun cardField() =
+        compose.onNode(hasContentDescription(string(R.string.card), substring = true) and isButton)
+
+    private fun assertCardField(name: String) = cardField().assert(cardFieldSays(name))
+
+    private fun awaitCardField(name: String) =
+        compose.waitUntilAtLeastOneExists(cardFieldSays(name), TIMEOUT_MILLIS)
 
     private fun tagsRow() = compose.onNode(hasText(string(R.string.tags)) and isButton)
 
@@ -216,7 +231,7 @@ class PrayerEditorScreenTests {
         open()
         await(string(R.string.new_prayer))
         awaitCursorInTitle()
-        cardField().assertTextContains(string(R.string.select_card))
+        assertCardField(string(R.string.select_card))
         save().assertIsNotEnabled()
 
         field(R.string.title).performTextInput("  ${named("Added")}  ")
@@ -224,7 +239,7 @@ class PrayerEditorScreenTests {
         cardField().performClick()
         await(named("Card"))
         compose.onNodeWithText(named("Card")).performClick()
-        cardField().assertTextContains(named("Card"))
+        assertCardField(named("Card"))
         field(R.string.details).performTextInput(named("Details"))
         save().assertIsEnabled().performClick()
 
@@ -241,7 +256,7 @@ class PrayerEditorScreenTests {
     fun aPassedCardStartsTheEditorUnchangedAndCloseLeavesAtOnce() {
         val cardId = card()
         open(cardId = cardId)
-        await(named("Card"))
+        awaitCardField(named("Card"))
 
         compose.onNodeWithContentDescription(string(R.string.close)).performClick()
 
@@ -254,8 +269,9 @@ class PrayerEditorScreenTests {
         val cardId = card(CardProtectionMode.LockedVisible)
         open(cardId = cardId)
 
-        await(string(R.string.protected_label))
+        awaitCardField(string(R.string.protected_label))
         compose.onNodeWithText(named("Card")).assertDoesNotExist()
+        compose.onNode(hasContentDescription(named("Card"), substring = true)).assertDoesNotExist()
     }
 
     @Test
@@ -265,7 +281,7 @@ class PrayerEditorScreenTests {
         await(string(R.string.new_prayer))
         field(R.string.title).performTextInput(named("Hidden"))
 
-        cardField().assertTextContains(string(R.string.select_card))
+        assertCardField(string(R.string.select_card))
         save().assertIsNotEnabled()
     }
 
@@ -278,7 +294,7 @@ class PrayerEditorScreenTests {
         open(prayerId = id)
         await(named("Prayer"))
         compose.onNodeWithText(string(R.string.save_and_add_another)).assertDoesNotExist()
-        cardField().assertTextContains(named("Card"))
+        assertCardField(named("Card"))
         field(R.string.details).assertTextContains(named("Old"))
         answeredRow().assertIsOff()
 
@@ -345,7 +361,7 @@ class PrayerEditorScreenTests {
     fun saveAndAddAnotherSaysSoKeepsTheCardAndTakesTheCursorBack() {
         val cardId = card()
         open(cardId = cardId)
-        await(named("Card"))
+        awaitCardField(named("Card"))
         addAnother().assertIsNotEnabled()
         field(R.string.title).performTextInput(named("First"))
         field(R.string.details).performTextInput(named("Details"))
@@ -357,7 +373,7 @@ class PrayerEditorScreenTests {
         compose.onNodeWithText(named("First")).assertDoesNotExist()
         compose.onNodeWithText(named("Details")).assertDoesNotExist()
         answeredRow().assertIsOff()
-        cardField().assertTextContains(named("Card"))
+        assertCardField(named("Card"))
         awaitCursorInTitle()
         save().assertIsNotEnabled()
         assertEquals(listOf(named("First")), storedOn(cardId).map { it.record.title })
@@ -368,9 +384,10 @@ class PrayerEditorScreenTests {
         val cardId = card()
         tags.createTag(named("Family"), "#2E5A9A", now)
         open(cardId = cardId)
-        await(named("Card"))
+        awaitCardField(named("Card"))
 
-        tagsRow().performScrollTo().performClick()
+        // The keyboard of the new prayer can still be rising, which moves the row from under a touch.
+        tagsRow().performSemanticsAction(SemanticsActions.OnClick)
         await(named("Family"))
         compose.onNodeWithText(named("Family")).performClick()
         compose.onNode(hasSetTextAction() and hasText(string(R.string.search_or_create_tags)))
@@ -405,11 +422,14 @@ class PrayerEditorScreenTests {
     fun aPrayerOnAnArchivedCardOpens() {
         val cardId = card()
         val id = prayer(cardId)
-        CardMutations(database, AppPreferences(UnusedSettings())).archive(cardId, now, ownerVerified = true)
+        // The app keeps the Archived Cards id in its settings, which an archive reads.
+        val preferences = AppPreferences(SelectionSettings())
+        preferences.archivedFolderId = checkNotNull(SchemaUpkeep.archivedBoxId(database)).toInt()
+        CardMutations(database, preferences).archive(cardId, now, ownerVerified = true)
         open(prayerId = id)
 
         await(named("Prayer"))
-        cardField().assertTextContains(named("Card"))
+        assertCardField(named("Card"))
     }
 
     @Test
@@ -446,7 +466,7 @@ class PrayerEditorScreenTests {
                         answeredOn = LocalDate.of(2026, 3, 9),
                         cardId = 1,
                         cardName = named("Card"),
-                        failure = PrayerEditorFailure(named("The disk is full")),
+                        failure = ChangeFailure(named("The disk is full")),
                     ),
                     title = rememberTextFieldState(named("Prayer")),
                     details = rememberTextFieldState(),

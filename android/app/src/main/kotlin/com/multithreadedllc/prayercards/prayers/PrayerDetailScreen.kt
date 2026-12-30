@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -56,8 +55,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.CardsRoute
-import com.multithreadedllc.prayercards.ConfirmDialog
-import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListContentState
@@ -67,6 +64,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.deviceFormatted
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -88,16 +86,16 @@ private val PageWidth = 632.dp
 /** Registers the prayer's page under each destination's own key, so that its links stay in that destination. */
 internal fun EntryProviderScope<NavKey>.prayerDetailEntries(database: () -> PrayerDatabase, navigator: Navigator) {
     entry<HomeRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, HomeRoute::Card, HomeRoute::TagPrayers)
+        PrayerDetailEntry(database(), it.id, navigator, it, HomeRoute::Card, HomeRoute::TagPrayers)
     }
     entry<CardsRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, CardsRoute::Card, CardsRoute::TagPrayers)
+        PrayerDetailEntry(database(), it.id, navigator, it, CardsRoute::Card, CardsRoute::TagPrayers)
     }
     entry<PrayersRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, PrayersRoute::Card, PrayersRoute::TagPrayers)
+        PrayerDetailEntry(database(), it.id, navigator, it, PrayersRoute::Card, PrayersRoute::TagPrayers)
     }
     entry<TagsRoute.Prayer> {
-        PrayerDetailEntry(database(), it.id, navigator, TagsRoute::Card, TagsRoute::OpenedTag)
+        PrayerDetailEntry(database(), it.id, navigator, it, TagsRoute::Card, TagsRoute::OpenedTag)
     }
 }
 
@@ -106,13 +104,14 @@ private fun PrayerDetailEntry(
     database: PrayerDatabase,
     prayerId: Long,
     navigator: Navigator,
+    key: NavKey,
     cardKey: (Long) -> NavKey,
     tagKey: (Long) -> NavKey,
 ) {
     PrayerDetailScreen(
         prayerId = prayerId,
         database = database,
-        onNavigateUp = navigator::goBack,
+        onNavigateUp = { navigator.goBack(key) },
         onEdit = { navigator.open(EditorRoute.PrayerEditor(prayerId, cardId = null)) },
         onOpenCard = { navigator.open(cardKey(it)) },
         onOpenTag = { navigator.open(tagKey(it)) },
@@ -256,20 +255,16 @@ internal fun PrayerDetailContent(
     }
 
     if (loaded != null && isAskingDelete) {
-        ConfirmDialog(
-            title = stringResource(R.string.delete_named, loaded.prayer.title),
-            confirm = DialogAction(
-                label = stringResource(R.string.delete_prayer),
-                onClick = {
-                    onAskingDeleteChange(false)
-                    onDelete()
-                },
-                destructive = true,
-            ),
+        DeletePrayerDialog(
+            title = loaded.prayer.title,
+            onDelete = {
+                onAskingDeleteChange(false)
+                onDelete()
+            },
             onDismiss = { onAskingDeleteChange(false) },
         )
     }
-    state.error?.let { ChangeErrorDialog(it, onDismiss = onErrorShown) }
+    state.error?.let { CollectionErrorDialog(stringResource(R.string.couldnt_update_prayer), it, onErrorShown) }
 }
 
 @Composable
@@ -463,24 +458,6 @@ private fun PrayerButtons(
             Text(stringResource(R.string.delete_prayer), textAlign = TextAlign.Center)
         }
     }
-}
-
-/** A failed read or change, with the error's own message. */
-@Composable
-private fun ChangeErrorDialog(message: String, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
-            ) {
-                Text(stringResource(R.string.ok))
-            }
-        },
-        title = { Text(stringResource(R.string.couldnt_update_prayer)) },
-        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
-    )
 }
 
 private val previewPage = PrayerPage.Loaded(

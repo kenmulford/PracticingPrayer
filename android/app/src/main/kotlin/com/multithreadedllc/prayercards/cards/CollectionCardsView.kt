@@ -22,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -34,14 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,7 +52,6 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.multithreadedllc.prayercards.AppServices
-import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
@@ -75,6 +71,7 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -132,7 +129,8 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     // Above the loading branch, so that a restored position waits there for the first read.
     val listState = rememberLazyListState()
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val close = { navigator.remove(AppTab.Cards, CardsRoute.Collection(collectionId)) }
+    val route = CardsRoute.Collection(collectionId)
+    val close = { navigator.close(route) }
 
     // The entry resumes again when an editor over it closes, so a change made there is read.
     LifecycleResumeEffect(model) {
@@ -149,7 +147,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
 
     CollectionCardsContent(
         state = state,
-        onNavigateUp = navigator::goBack,
+        onNavigateUp = { navigator.goBack(route) },
         onCardClick = { cardId -> navigator.open(CardsRoute.Card(cardId)) },
         onNewCard = { navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = collectionId)) },
         onEditCollection = { navigator.open(EditorRoute.CollectionEditor(collectionId)) },
@@ -401,13 +399,7 @@ private fun CardRows(
 @Composable
 private fun CollectionTopBar(title: String, onNavigateUp: () -> Unit, menu: @Composable () -> Unit) {
     val large = isLargeText()
-    val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
-    // The bar keeps its height whatever its title needs, so two large lines ask for their own.
-    val height = if (large) {
-        max(TopAppBarDefaults.TopAppBarExpandedHeight, with(LocalDensity.current) { lineHeight.toDp() } * 2)
-    } else {
-        TopAppBarDefaults.TopAppBarExpandedHeight
-    }
+    val height = topBarHeight(large)
     TopAppBar(
         title = { Text(title, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {

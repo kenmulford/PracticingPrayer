@@ -25,6 +25,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -166,6 +168,8 @@ class PrayerDetailModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
             mutableState.update {
                 it.copy(
                     page = if (it.page == PrayerPage.Loading) PrayerPage.NotFound else it.page,

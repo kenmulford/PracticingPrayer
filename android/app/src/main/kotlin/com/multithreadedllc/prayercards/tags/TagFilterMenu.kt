@@ -7,14 +7,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -32,15 +28,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
-import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
 /** The ids of [selection] that [tags] still holds. */
@@ -124,7 +119,7 @@ private fun TagFilterContent(
             if (selection.isNotEmpty()) {
                 TextButton(
                     onClick = { onSelectionChange(emptySet()) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
+                    colors = accentTextButtonColors(),
                 ) {
                     Text(stringResource(R.string.clear_filter))
                 }
@@ -133,13 +128,10 @@ private fun TagFilterContent(
         LazyColumn {
             items(tags, key = { it.id }) { tag ->
                 val checked = tag.id in selection
-                ListItem(
-                    headlineContent = { Text(tag.name) },
-                    modifier = Modifier.toggleable(value = checked, role = Role.Checkbox) { isChecked ->
-                        onSelectionChange(if (isChecked) selection + tag.id else selection - tag.id)
-                    },
-                    leadingContent = { TagDot(tag.color) },
-                    trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+                TagCheckRow(
+                    tag = tag,
+                    checked = checked,
+                    onToggle = { onSelectionChange(if (checked) selection - tag.id else selection + tag.id) },
                     // The sheet's own color shows through.
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )

@@ -8,13 +8,13 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.UserColorRecord
-import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import com.multithreadedllc.prayercards.prayerkit.tags.TagError
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,7 +92,7 @@ internal sealed interface TagEditorError {
     data class DeleteFailed(val message: String?) : TagEditorError
 }
 
-private fun trimmedName(name: String) = name.trim { it.isUnicodeWhitespace() }
+
 
 internal data class TagEditorState(
     val isNew: Boolean,
@@ -137,7 +137,7 @@ internal data class TagEditorState(
         get() = when {
             !hasFields || isBusy -> false
             isSystem -> true
-            else -> trimmedName(name).isNotEmpty() && (!isNew || selectedHex != null)
+            else -> name.trimmed().isNotEmpty() && (!isNew || selectedHex != null)
         }
 }
 
@@ -238,7 +238,7 @@ internal class TagEditorModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: TagError.DuplicateName) {
-                    fail(TagEditorError.DuplicateName(trimmedName(current.name)))
+                    fail(TagEditorError.DuplicateName(current.name.trimmed()))
                 } catch (error: Exception) {
                     fail(TagEditorError.SaveFailed(error.localizedMessage))
                 }
@@ -333,7 +333,7 @@ internal class TagEditorModel(
 
     private fun write(edited: TagEditorState) {
         val now = LocalDateTime.now()
-        val name = trimmedName(edited.name)
+        val name = edited.name.trimmed()
         val color = edited.selectedHex
         if (tagId == null) {
             calls.create(name, checkNotNull(color), now)

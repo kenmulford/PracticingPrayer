@@ -50,7 +50,9 @@ class Navigator internal constructor(
 
     /** Opens a page or an editor over the screens of the destination that shows. */
     fun open(key: NavKey) {
-        stacks.getValue(tab).add(key)
+        // A second tap can arrive before the screen that the first one opened covers its row.
+        val stack = stacks.getValue(tab)
+        if (stack.lastOrNull() != key) stack.add(key)
     }
 
     /** Shows [destination], or returns it to the top of its first screen when it already shows. */
@@ -65,7 +67,7 @@ class Navigator internal constructor(
 
     /** Takes [key]'s page off its destination, wherever it sits, because a screen can be on top of it by then. */
     fun close(key: NavKey) {
-        stacks.values.forEach { stack -> stack.lastIndexOf(key).takeIf { it > 0 }?.let(stack::removeAt) }
+        stacks.values.forEach { stack -> stack.removeAll { it == key } }
     }
 
     /** Goes up one screen, or from another destination's first screen to Home. */
@@ -74,9 +76,9 @@ class Navigator internal constructor(
         if (stack.size > 1) stack.removeAt(stack.lastIndex) else selected.value = AppTab.Home
     }
 
-    /** Takes every copy of [key] off the screens of [destination], for a page whose subject is gone. */
-    internal fun remove(destination: AppTab, key: NavKey) {
-        stacks.getValue(destination).removeAll { it == key }
+    /** Goes up from [from]'s page, and does nothing once it left the top, as after a second tap. */
+    fun goBack(from: NavKey) {
+        if (stacks.getValue(tab).lastOrNull() == from) goBack()
     }
 
     internal fun isScrollToTopPending(destination: AppTab) = pendingTop == destination

@@ -70,7 +70,7 @@ import kotlinx.coroutines.Dispatchers
 /** Registers the tag editor apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.tagEditorEntry(services: AppServices, navigator: Navigator) {
     editorEntry<EditorRoute.TagEditor> { key ->
-        TagEditorScreen(services, key.tagId, onClose = navigator::goBack)
+        TagEditorScreen(services, key.tagId, onClose = { navigator.goBack(key) })
     }
 }
 
@@ -99,24 +99,16 @@ internal fun TagEditorScreen(services: AppServices, tagId: Long?, onClose: () ->
     }
     val state by model.state.collectAsStateWithLifecycle()
     var isAskingToDelete by rememberSaveable { mutableStateOf(false) }
-    var isLeaving by remember { mutableStateOf(false) }
-    // A save or delete can end after Close, and a second pop would take the screen below.
-    val close = {
-        if (!isLeaving) {
-            isLeaving = true
-            onClose()
-        }
-    }
 
     LaunchedEffect(model) { model.load() }
-    LaunchedEffect(state.isClosed) { if (state.isClosed) close() }
+    LaunchedEffect(state.isClosed) { if (state.isClosed) onClose() }
 
     TagEditorContent(
         state = state,
         onNameChange = model::changeName,
         onSelectColor = model::select,
         onSave = model::save,
-        onClose = close,
+        onClose = onClose,
         onDelete = { isAskingToDelete = true },
         onConfirmDelete = {
             isAskingToDelete = false
@@ -169,12 +161,7 @@ internal fun TagEditorContent(
     }
     // A restored question waits here until the tag is read again.
     if (isAskingToDelete && state.canDelete) {
-        ConfirmDialog(
-            title = stringResource(R.string.delete_named, state.openedName.orEmpty()),
-            confirm = DialogAction(stringResource(R.string.delete_tag), onConfirmDelete, destructive = true),
-            onDismiss = onDismissDelete,
-            message = stringResource(R.string.removed_from_all_prayers),
-        )
+        DeleteTagDialog(state.openedName.orEmpty(), onConfirmDelete, onDismissDelete)
     }
     // A restored dialog waits here, with its values, until the swatches are read again.
     if (state.isColorDialogOpen && state.isRead) {

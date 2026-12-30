@@ -41,7 +41,7 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** Registers the Help page apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.helpEntry(navigator: Navigator) {
-    entry<SettingsRoute.Help> { HelpView(onNavigateUp = navigator::goBack) }
+    entry<SettingsRoute.Help> { key -> HelpView(onNavigateUp = { navigator.goBack(key) }) }
 }
 
 private val OpenIdsSaver = listSaver<Set<Int>, Int>(save = { it.toList() }, restore = { it.toSet() })

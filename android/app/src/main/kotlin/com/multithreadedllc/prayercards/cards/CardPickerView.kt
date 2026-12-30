@@ -62,6 +62,8 @@ import java.io.Serializable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** The test tag of the chosen card's check, which TalkBack passes over. */
@@ -128,6 +130,8 @@ fun CardPickerView(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
             // The class only, because an exception's message can quote a card.
             Log.w("CardPickerView", "Could not read the cards: ${error.javaClass.simpleName}")
             CardPickerState.Failed

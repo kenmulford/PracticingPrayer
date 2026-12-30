@@ -150,7 +150,11 @@ class PrayersScreenTests {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val calls = mutableListOf<String>()
     private val actions = PrayersActions(
-        onSearchTextChange = { calls += "search $it" },
+        // Held as the screen holds it, because a field whose text never comes back reports it emptied.
+        onSearchTextChange = {
+            calls += "search $it"
+            searchText = it
+        },
         onSelectSegment = { calls += "segment $it" },
         onRetry = { calls += "retry" },
         onNewPrayer = { calls += "new" },
@@ -286,7 +290,6 @@ class PrayersScreenTests {
 
         choice(R.string.answered).performClick()
         searchField().performTextInput("eli")
-        compose.runOnIdle { searchText = "eli" }
         compose.onNodeWithContentDescription(string(R.string.clear_text)).performClick()
 
         compose.runOnIdle { assertEquals(listOf("segment Answered", "search eli", "search "), calls) }
@@ -721,7 +724,8 @@ class PrayersScreenTests {
         newPrayer().performClick()
         awaitDialogFocus()
         services.addPrayer(card, "Fourth $name")
-        compose.pressSystemBack()
+        // Not the system back, which the first time can only hide the editor's keyboard.
+        compose.onNodeWithContentDescription(string(R.string.close)).performClick()
         await("Fourth $name")
     }
 

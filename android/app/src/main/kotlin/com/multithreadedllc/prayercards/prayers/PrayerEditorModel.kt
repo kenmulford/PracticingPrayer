@@ -1,15 +1,14 @@
 package com.multithreadedllc.prayercards.prayers
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.empty
+import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -26,12 +25,12 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderTrigger
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
-import com.multithreadedllc.prayercards.tags.trimSpace
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,9 +131,6 @@ data class PrayerEditorValues(
     val reminder: ReminderValues = ReminderValues(),
 )
 
-/** A read or write that failed. [message] is the exception's own, when it has one. */
-data class PrayerEditorFailure(val message: String?)
-
 /** What the editor shows, apart from the title and details, which their text fields hold. */
 data class PrayerEditorState(
     val answeredOn: LocalDate,
@@ -154,7 +150,7 @@ data class PrayerEditorState(
     val isBusy: Boolean = false,
     /** A save or a delete ended well, so the editor closes. */
     val isFinished: Boolean = false,
-    val failure: PrayerEditorFailure? = null,
+    val failure: ChangeFailure? = null,
     /** How often "Save and Add Another" emptied the fields. */
     val clearings: Int = 0,
 ) {
@@ -180,7 +176,7 @@ data class PrayerEditorState(
         phase == PrayerEditorPhase.Ready && values(title, details) != opened
 
     fun canSave(title: CharSequence): Boolean =
-        phase == PrayerEditorPhase.Ready && title.toString().trimSpace().isNotEmpty() && cardId != null &&
+        phase == PrayerEditorPhase.Ready && title.toString().trimmed().isNotEmpty() && cardId != null &&
             !isBusy && !isFinished
 }
 
@@ -286,7 +282,7 @@ class PrayerEditorModel(
                 mutableState.update {
                     it.copy(
                         phase = if (needsPrayer) PrayerEditorPhase.NotFound else it.phase,
-                        failure = PrayerEditorFailure(error.localizedMessage),
+                        failure = ChangeFailure(error.localizedMessage),
                     )
                 }
             }
@@ -337,14 +333,17 @@ class PrayerEditorModel(
     fun saveAndAddAnother() {
         if (prayerId != null || !state.value.canSave(title.text) || refusesReminder()) return
         val entry = entry()
+        val typedTitle = title.text.toString()
+        val typedDetails = details.text.toString()
         perform {
             write(entry)
             announce(entry.message)
             createdId = null
             originalAnswered = false
             sentReminder = false
-            title.empty()
-            details.empty()
+            // Text typed while the save ran belongs to the next prayer.
+            if (title.text.toString() == typedTitle) title.empty()
+            if (details.text.toString() == typedDetails) details.empty()
             change {
                 val cleared = it.copy(
                     isAnswered = false,
@@ -403,8 +402,8 @@ class PrayerEditorModel(
         return Entry(
             draft = PrayerDraft(
                 prayerCardId = checkNotNull(current.cardId),
-                title = title.text.toString().trimSpace(),
-                details = typedDetails.takeIf { it.trimSpace().isNotEmpty() },
+                title = title.text.toString().trimmed(),
+                details = typedDetails.takeIf { it.trimmed().isNotEmpty() },
                 tagIds = current.tagIds.sorted(),
                 reminder = if (sentReminder) draft(current.reminder) else null,
             ),
@@ -516,7 +515,7 @@ class PrayerEditorModel(
     }
 
     private fun fail(error: Exception) {
-        mutableState.update { it.copy(failure = PrayerEditorFailure(error.localizedMessage)) }
+        mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
     }
 
     private fun show(item: PrayerListItem?) {
@@ -610,16 +609,5 @@ class PrayerEditorModel(
         )
     }
 
-    // With no undo history, because undo must not bring back another prayer's text.
-    @OptIn(ExperimentalFoundationApi::class)
-    private fun TextFieldState.fill(text: String) {
-        setTextAndPlaceCursorAtEnd(text)
-        undoState.clearHistory()
-    }
 
-    @OptIn(ExperimentalFoundationApi::class)
-    private fun TextFieldState.empty() {
-        clearText()
-        undoState.clearHistory()
-    }
 }

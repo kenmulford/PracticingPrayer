@@ -2,17 +2,20 @@ package com.multithreadedllc.prayercards.tags
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.composed
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.tags.TagError
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
-import java.text.Normalizer
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,24 +35,19 @@ data class TagPickerState(
     val createdTag: PrayerTagRecord? = null,
 ) {
     fun visibleTags(searchText: String): List<PrayerTagRecord> {
-        val typed = composed(searchText.trimSpace())
+        val typed = composed(searchText.trimmed())
         if (typed.isEmpty()) return if (searchText.isEmpty()) tags else emptyList()
         return tags.filter { composed(it.name).contains(typed, ignoreCase = true) }
     }
 
     /** The name the Create row offers, or null when there is no such row. */
     fun createCandidate(searchText: String): String? {
-        val typed = searchText.trimSpace()
+        val typed = searchText.trimmed()
         if (typed.isEmpty()) return null
         val order = TextOrder.caseInsensitive()
         return typed.takeIf { tags.none { order.compare(it.name, typed) == 0 } }
     }
 }
-
-// `isWhitespace` leaves out the no-break spaces, which `isSpaceChar` holds.
-internal fun String.trimSpace() = trim { it.isWhitespace() || Character.isSpaceChar(it) }
-
-private fun composed(text: String) = Normalizer.normalize(text, Normalizer.Form.NFC)
 
 /** The tags of the picker. [readTags] and [createTag] block, so they run on [dispatcher]. */
 class TagPickerModel(
@@ -129,6 +127,8 @@ class TagPickerModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
             mutableState.update { it.copy(loadState = TagLoadState.Failed) }
         }
     }

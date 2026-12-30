@@ -350,6 +350,20 @@ class PrayerEditorModelTests {
     }
 
     @Test
+    fun saveAndAddAnotherKeepsTextTypedWhileItRuns() {
+        val model = editor(cardId = CARD)
+        model.type("First", "Notes")
+        store.duringCreate = { model.type("Second", "More") }
+
+        model.saveAndAddAnother()
+        settle()
+
+        assertEquals("Second", model.title.text.toString())
+        assertEquals("More", model.details.text.toString())
+        assertTrue(model.isChanged)
+    }
+
+    @Test
     fun aDeleteRemovesThePrayerAndAnnouncesIt() {
         val id = stored("Deleted")
         val model = editor(prayerId = id)
@@ -396,7 +410,7 @@ class PrayerEditorModelTests {
 
         model.saveAndSettle()
 
-        assertEquals(PrayerEditorFailure("The disk is full"), model.current.failure)
+        assertEquals(ChangeFailure("The disk is full"), model.current.failure)
         assertFalse(model.current.isFinished)
         assertEquals(emptyList<Int>(), announced)
         assertEquals("First try", model.title.text.toString())
@@ -422,7 +436,7 @@ class PrayerEditorModelTests {
         store.markFailure = IOException()
         model.saveAndAddAnother()
         settle()
-        assertEquals(PrayerEditorFailure(null), model.current.failure)
+        assertEquals(ChangeFailure(null), model.current.failure)
         assertEquals("Retried", model.title.text.toString())
 
         store.markFailure = null
@@ -533,7 +547,7 @@ class PrayerEditorModelTests {
         model.delete()
         settle()
 
-        assertEquals(PrayerEditorFailure("Locked"), model.current.failure)
+        assertEquals(ChangeFailure("Locked"), model.current.failure)
         assertFalse(model.current.isFinished)
         assertFalse(model.current.isBusy)
         assertEquals(emptyList<Int>(), announced)
@@ -548,7 +562,7 @@ class PrayerEditorModelTests {
         val model = editor(prayerId = id)
 
         assertEquals(PrayerEditorPhase.NotFound, model.current.phase)
-        assertEquals(PrayerEditorFailure("Unreadable"), model.current.failure)
+        assertEquals(ChangeFailure("Unreadable"), model.current.failure)
         assertFalse(model.canSave)
     }
 
@@ -559,7 +573,7 @@ class PrayerEditorModelTests {
         val model = editor(cardId = CARD)
 
         assertEquals(PrayerEditorPhase.Ready, model.current.phase)
-        assertEquals(PrayerEditorFailure("Unreadable"), model.current.failure)
+        assertEquals(ChangeFailure("Unreadable"), model.current.failure)
         model.type("Still usable")
         model.selectCard(3, "Church")
         assertTrue(model.canSave)

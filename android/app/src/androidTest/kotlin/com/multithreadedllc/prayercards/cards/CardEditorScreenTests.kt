@@ -50,6 +50,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
+import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -155,7 +156,7 @@ class CardEditorScreenTests {
         directory.deleteRecursively()
     }
 
-    private fun named(name: String) = "$name ${testName.methodName}"
+    private fun named(name: String) = "$name ${testName.methodName.take(38)}"
 
     @Test
     fun aNewCardTakesTheCursorAndIsSavedUnprotectedIntoItsCollection() {
@@ -441,7 +442,7 @@ class CardEditorScreenTests {
     @Test
     fun aFailedReadForANewCardShowsItsMessageAndKeepsTheTitle() {
         showContent(
-            CardEditorState(isNew = true, isRead = true, failure = CardEditorFailure("The disk is full")),
+            CardEditorState(isNew = true, isRead = true, failure = ChangeFailure("The disk is full")),
             title = "Typed",
         )
 

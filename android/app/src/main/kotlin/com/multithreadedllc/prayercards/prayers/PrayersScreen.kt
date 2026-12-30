@@ -7,15 +7,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
@@ -41,6 +36,7 @@ import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -51,6 +47,7 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -179,14 +176,8 @@ internal fun PrayersContent(
         state = contentState(state.rows, actions),
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            val typography = MaterialTheme.typography
-            // Material draws this bar's open title in headline small, and the design has headline medium.
-            MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
-                MediumTopAppBar(
-                    title = { Text(stringResource(R.string.prayers)) },
-                    actions = { TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags) },
-                    scrollBehavior = scrollBehavior,
-                )
+            DestinationTopBar(stringResource(R.string.prayers), scrollBehavior) {
+                TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags)
             }
         },
         header = {
@@ -235,11 +226,13 @@ internal fun PrayersContent(
             onDismiss = actions.onDismissDelete,
         )
     }
-    state.failure?.let { UpdateFailedDialog(it.message, actions.onFailureShown) }
+    state.failure?.let {
+        CollectionErrorDialog(stringResource(R.string.couldnt_update_prayer), it.message, actions.onFailureShown)
+    }
 }
 
 @get:StringRes
-private val PrayerSegment.label: Int
+internal val PrayerSegment.label: Int
     get() = when (this) {
         PrayerSegment.Active -> R.string.active
         PrayerSegment.Answered -> R.string.answered
@@ -267,23 +260,6 @@ private fun contentState(rows: PrayerRows, actions: PrayersActions): ListContent
             PrayerSegment.All -> ListContentState.Empty(stringResource(R.string.no_prayers))
         }
     }
-}
-
-@Composable
-private fun UpdateFailedDialog(message: String?, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
-            ) {
-                Text(stringResource(R.string.ok))
-            }
-        },
-        title = { Text(stringResource(R.string.couldnt_update_prayer)) },
-        text = message?.let { { Text(it) } },
-    )
 }
 
 private val SAMPLE_PRAYERS = listOf(

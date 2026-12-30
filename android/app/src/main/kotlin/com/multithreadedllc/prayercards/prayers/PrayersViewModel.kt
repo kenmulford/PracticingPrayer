@@ -183,6 +183,8 @@ class PrayersViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
             PrayerRows.Failed
         }
         mutableState.update { it.copy(rows = rows) }

@@ -273,7 +273,8 @@ class TagsScreenTests {
         rowNode(FAMILY.tag.name).performTouchInput { swipeRight() }
         compose.waitForIdle()
 
-        assertEquals(emptyList<String>(), calls)
+        // A swipe on a row with no swipe action can still land as a tap.
+        assertEquals(emptyList<String>(), calls.filterNot { it.startsWith("open") })
     }
 
     @Test
