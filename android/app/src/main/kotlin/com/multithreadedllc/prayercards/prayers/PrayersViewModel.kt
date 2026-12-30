@@ -14,6 +14,9 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareRequests
+import com.multithreadedllc.prayercards.sharing.ShareState
 import com.multithreadedllc.prayercards.tags.pruned
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
@@ -73,6 +76,9 @@ data class PrayersUiState(
     val selectedTagIds: Set<Long> = emptySet(),
     /** What the lock button shows, which a lock or unlock changes before the rows follow. */
     val isSessionUnlocked: Boolean = false,
+    /** The cards whose rows offer Share. */
+    val shareableCardIds: Set<Long> = emptySet(),
+    val share: ShareState = ShareState(),
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? PrayerRows.Loaded)?.items?.firstOrNull { it.record.id == deletingId }
@@ -99,6 +105,7 @@ class PrayersViewModel(
     private val markActive: (id: Long, now: LocalDateTime) -> Unit,
     private val delete: (id: Long) -> Unit,
     private val reconcileReminders: () -> Unit,
+    private val shareLauncher: ShareLauncher,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -115,6 +122,14 @@ class PrayersViewModel(
         ),
     )
     val state: StateFlow<PrayersUiState> = mutableState.asStateFlow()
+
+    private val shareRequests = ShareRequests(
+        shareLauncher,
+        viewModelScope,
+        shown = { state.value.share },
+        show = { share -> mutableState.update { it.copy(share = share) } },
+        nothingToSend = ::reload,
+    )
 
     private data class Query(
         val segment: PrayerSegment,
@@ -201,6 +216,12 @@ class PrayersViewModel(
         change(R.string.prayer_deleted) { delete(id) }
     }
 
+    fun share(id: Long) = shareRequests.prayer(id)
+
+    fun shareOpened() = shareRequests.opened()
+
+    fun shareFailureShown() = shareRequests.failureShown()
+
     fun resultShown() {
         mutableState.update { it.copy(result = null) }
     }
@@ -216,22 +237,23 @@ class PrayersViewModel(
 
     private suspend fun read(query: Query) {
         val isSessionUnlocked = query.isSessionUnlocked
-        val rows = try {
-            val items = withContext(dispatcher) {
+        val (rows, shareableCardIds) = try {
+            val (items, shareable) = withContext(dispatcher) {
                 // No list here shows Archived Cards.
-                readPrayers(query.segment, query.search, query.tagIds, isSessionUnlocked, false)
+                val items = readPrayers(query.segment, query.search, query.tagIds, isSessionUnlocked, false)
+                items to shareLauncher.shareableCardIds(items.map { it.record.prayerCardId })
             }
-            PrayerRows.Loaded(items, query.segment, query.search, query.tagIds, isSessionUnlocked)
+            PrayerRows.Loaded(items, query.segment, query.search, query.tagIds, isSessionUnlocked) to shareable
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             // A read that a newer one replaced can still fail, and its failure says nothing now.
             currentCoroutineContext().ensureActive()
-            PrayerRows.Failed
+            PrayerRows.Failed to emptySet()
         }
         // A lock can come between the end of the read and the cancel that it brings.
         if (session.isOutdated(isSessionUnlocked)) return
-        mutableState.update { it.copy(rows = rows) }
+        mutableState.update { it.copy(rows = rows, shareableCardIds = shareableCardIds) }
         // The question goes with a prayer that the list no longer holds.
         if (rows is PrayerRows.Loaded && state.value.deletingId != null && state.value.deleting == null) {
             dismissDelete()

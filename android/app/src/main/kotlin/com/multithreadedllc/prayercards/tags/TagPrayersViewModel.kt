@@ -16,6 +16,9 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.PrayerRows
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareRequests
+import com.multithreadedllc.prayercards.sharing.ShareState
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -52,6 +55,9 @@ data class TagPrayersUiState(
     val failure: TagPrayersFailure? = null,
     /** The tag no longer exists, so the page has nothing to show. */
     val isClosed: Boolean = false,
+    /** The cards whose rows offer Share. */
+    val shareableCardIds: Set<Long> = emptySet(),
+    val share: ShareState = ShareState(),
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? PrayerRows.Loaded)?.items?.firstOrNull { it.record.id == deletingId }
@@ -80,6 +86,7 @@ class TagPrayersViewModel(
     private val delete: (id: Long) -> Unit,
     private val deleteTag: (id: Long) -> Unit,
     private val reconcileReminders: () -> Unit,
+    private val shareLauncher: ShareLauncher,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -105,6 +112,14 @@ class TagPrayersViewModel(
 
     // One flow for every input, so that a newer read cancels an older one before it can land.
     private val query = MutableStateFlow(Query(mutableState.value.segment, searchText, session.isUnlocked.value))
+
+    private val shareRequests = ShareRequests(
+        shareLauncher,
+        viewModelScope,
+        shown = { state.value.share },
+        show = { share -> mutableState.update { it.copy(share = share) } },
+        nothingToSend = ::reload,
+    )
 
     private var reading = startReading()
 
@@ -187,6 +202,12 @@ class TagPrayersViewModel(
         }
     }
 
+    fun share(id: Long) = shareRequests.prayer(id)
+
+    fun shareOpened() = shareRequests.opened()
+
+    fun shareFailureShown() = shareRequests.failureShown()
+
     fun resultShown() {
         mutableState.update { it.copy(result = null) }
     }
@@ -219,7 +240,8 @@ class TagPrayersViewModel(
                 // No list here shows Archived Cards.
                 val tag = readTags(isSessionUnlocked).firstOrNull { it.tag.id == tagId }?.tag
                 tag?.let {
-                    it to readPrayers(query.segment, query.search, setOf(tagId), isSessionUnlocked, false)
+                    val items = readPrayers(query.segment, query.search, setOf(tagId), isSessionUnlocked, false)
+                    Triple(it, items, shareLauncher.shareableCardIds(items.map { item -> item.record.prayerCardId }))
                 }
             }
             // A lock can come between the end of the read and the cancel that it brings.
@@ -228,15 +250,15 @@ class TagPrayersViewModel(
                 mutableState.update { it.copy(isClosed = true) }
                 return
             }
-            val (tag, items) = page
+            val (tag, items, shareableCardIds) = page
             val rows = PrayerRows.Loaded(items, query.segment, query.search, isSessionUnlocked = isSessionUnlocked)
-            mutableState.update { it.copy(tag = tag, rows = rows) }
+            mutableState.update { it.copy(tag = tag, rows = rows, shareableCardIds = shareableCardIds) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             // A read that a newer one replaced can still fail, and its failure says nothing now.
             currentCoroutineContext().ensureActive()
-            mutableState.update { it.copy(rows = PrayerRows.Failed) }
+            mutableState.update { it.copy(rows = PrayerRows.Failed, shareableCardIds = emptySet()) }
             return
         }
         // The question goes with a prayer that the list no longer holds.

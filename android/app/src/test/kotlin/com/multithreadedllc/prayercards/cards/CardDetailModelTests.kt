@@ -18,12 +18,18 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.sharing.ShareButton
+import com.multithreadedllc.prayercards.sharing.ShareItem
+import com.multithreadedllc.prayercards.sharing.ShareItemBuilder
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +45,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 private const val CARD = 1L
 private const val ARCHIVED = 9L
@@ -193,6 +200,9 @@ internal class CardDetailModelTests {
     @get:Rule
     val main = MainDispatcherRule()
 
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private var rebuilds = 0
 
     private var outcome = DeviceOwnerAuthOutcome.Success
@@ -221,10 +231,24 @@ internal class CardDetailModelTests {
         prompts.clear()
     }
 
+    private fun shareLauncher(
+        calls: CardDetailCalls,
+        buildCard: (PrayerCardRecord, List<PrayerRequestRecord>) -> ShareItem? = ShareItemBuilder::card,
+    ) = ShareLauncher(
+        readPrayers = { calls.prayers(CARD) },
+        readCard = { id -> calls.cardList(false).sections.flatMap { it.cards }.firstOrNull { it.card.id == id } },
+        readCardPrayers = calls::prayers,
+        isShareable = { true },
+        directory = folder.root,
+        dispatcher = main.dispatcher,
+        buildCard = buildCard,
+    )
+
     private fun model(
         calls: CardDetailCalls,
         savedState: SavedStateHandle = SavedStateHandle(),
         dispatcher: CoroutineDispatcher = main.dispatcher,
+        launcher: ShareLauncher = shareLauncher(calls),
     ) = CardDetailModel(
         CARD,
         savedState,
@@ -232,6 +256,7 @@ internal class CardDetailModelTests {
         { rebuilds++ },
         session,
         { it in hiddenCards },
+        launcher,
         dispatcher = dispatcher,
     )
 
@@ -339,6 +364,7 @@ internal class CardDetailModelTests {
         val calls = FakeCardDetailCalls(card())
         val model = loaded(calls)
         assertFalse(model.detail.isProtected)
+        assertTrue(model.detail.shareButton.isShown)
 
         model.settle {
             calls.cards = listOf(card(protection = CardProtectionMode.LockedVisible))
@@ -346,8 +372,78 @@ internal class CardDetailModelTests {
         }
 
         assertTrue(model.detail.isProtected)
+        assertFalse(model.detail.shareButton.isShown)
         assertEquals("Sarah Mitchell", model.detail.card.title)
         assertEquals(listOf(PEACE, KNEE), model.detail.prayers)
+    }
+
+    @Test
+    fun onlyAnUnprotectedCardOffersShare() {
+        unlock()
+        listOf(
+            CardProtectionMode.Unprotected to true,
+            CardProtectionMode.LockedVisible to false,
+            CardProtectionMode.Hidden to false,
+        ).forEach { (mode, offersShare) ->
+            val model = loaded(FakeCardDetailCalls(card(protection = mode)))
+
+            assertEquals("$mode", offersShare, model.detail.shareButton.isShown)
+            assertEquals("$mode", offersShare, model.detail.shareButton.isEnabled)
+        }
+    }
+
+    @Test
+    fun theQuickAddCardOffersNoShare() {
+        val model = loaded(FakeCardDetailCalls(card().copy(isSystem = true)))
+
+        assertEquals(ShareButton(), model.detail.shareButton)
+    }
+
+    @Test
+    fun aCardWithNoUnansweredPrayerShowsShareDisabled() {
+        listOf(emptyList(), listOf(KNEE)).forEach { prayers ->
+            val model = loaded(FakeCardDetailCalls(card()).also { it.prayers = prayers })
+
+            assertEquals(ShareButton(isShown = true), model.detail.shareButton)
+        }
+    }
+
+    @Test
+    fun aShareThatCannotBeBuiltDisablesShareAndShowsTheFailure() {
+        val calls = FakeCardDetailCalls(card())
+        val model = model(calls, launcher = shareLauncher(calls) { _, _ -> throw IOException("Too big") })
+
+        model.settle { reload() }
+
+        assertFalse(model.detail.shareButton.isEnabled)
+        assertEquals(ChangeFailure("Too big"), model.state.value.share.failure)
+        model.shareFailureShown()
+        assertNull(model.state.value.share.failure)
+    }
+
+    @Test
+    fun aTapOnShareHoldsTheShareUntilTheSheetOpens() {
+        val model = loaded(FakeCardDetailCalls(card()))
+
+        model.settle { share() }
+        assertEquals("Sarah Mitchell", model.state.value.share.pending?.title)
+        model.shareOpened()
+        assertNull(model.state.value.share.pending)
+
+        model.settle { sharePrayer(PEACE.record.id) }
+        assertEquals(PEACE.record.title, model.state.value.share.pending?.title)
+    }
+
+    @Test
+    fun aTapOnShareOfACardProtectedSinceItWasReadSendsNothingAndReadsAgain() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.cards = listOf(card(protection = CardProtectionMode.LockedVisible))
+
+        model.settle { share() }
+
+        assertNull(model.state.value.share.pending)
+        assertTrue(model.detail.isProtected)
     }
 
     @Test
@@ -993,6 +1089,7 @@ internal class CardDetailModelTests {
                 { rebuilds++ },
                 session,
                 { it in hiddenCards },
+                ShareLauncher({ database }, folder.root),
                 dispatcher = main.dispatcher,
             )
             model.settle { reload() }

@@ -10,6 +10,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStoreError
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
+import com.multithreadedllc.prayercards.sharing.ShareButton
+import com.multithreadedllc.prayercards.sharing.ShareItemBuilder
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
@@ -137,6 +141,21 @@ class PrayerDetailModelTests {
         announce = {},
     )
 
+    private var isShareable = true
+    private var protectionFailure: Exception? = null
+    private var buildFailure: Exception? = null
+
+    // Only text shares are made here, so nothing is written.
+    private val shareLauncher = ShareLauncher(
+        readPrayers = { listOfNotNull(store.item?.takeUnless { store.isProtected }) },
+        readCard = { null },
+        readCardPrayers = { emptyList() },
+        isShareable = { protectionFailure?.let { throw it } ?: isShareable },
+        directory = File("unwritten"),
+        dispatcher = dispatcher,
+        buildPrayer = { prayer -> buildFailure?.let { throw it } ?: ShareItemBuilder.prayer(prayer) },
+    )
+
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
 
@@ -153,6 +172,7 @@ class PrayerDetailModelTests {
         writeActive = store::markActive,
         writeDelete = store::delete,
         reconcile = { store.rebuild() },
+        shareLauncher = shareLauncher,
         savedState = savedState,
         dispatcher = dispatcher,
     )
@@ -191,6 +211,68 @@ class PrayerDetailModelTests {
         // Locked, and with Archived Cards, so that a prayer on one never counts as deleted.
         assertEquals(listOf(false to true), store.reads)
         assertEquals(listOf(false), store.tagReads)
+    }
+
+    @Test
+    fun aPrayerOnAnUnprotectedCardOffersShare() = runTest(dispatcher) {
+        val model = loadedModel()
+
+        assertEquals(ShareButton(isShown = true, isEnabled = true), model.loaded.shareButton)
+    }
+
+    @Test
+    fun aPrayerOnAProtectedCardOffersNoShare() = runTest(dispatcher) {
+        isShareable = false
+
+        val model = loadedModel()
+
+        assertEquals(ShareButton(), model.loaded.shareButton)
+    }
+
+    @Test
+    fun aProtectionReadThatFailsLeavesShareOut() = runTest(dispatcher) {
+        protectionFailure = IOException("no read")
+
+        val model = loadedModel()
+
+        assertEquals(ShareButton(), model.loaded.shareButton)
+        assertNull(model.state.value.error)
+    }
+
+    @Test
+    fun aShareThatCannotBeBuiltDisablesShareAndShowsTheFailure() = runTest(dispatcher) {
+        buildFailure = IOException("Too big")
+
+        val model = loadedModel()
+
+        assertEquals(false, model.loaded.shareButton.isEnabled)
+        assertEquals(ChangeFailure("Too big"), model.state.value.share.failure)
+        model.shareFailureShown()
+        assertNull(model.state.value.share.failure)
+    }
+
+    @Test
+    fun aTapOnShareHoldsTheShareUntilTheSheetOpens() = runTest(dispatcher) {
+        val model = loadedModel()
+
+        model.share()
+        advanceUntilIdle()
+
+        assertEquals("PrayerDetailModelTests", model.state.value.share.pending?.title)
+        model.shareOpened()
+        assertNull(model.state.value.share.pending)
+    }
+
+    @Test
+    fun aTapOnShareOfADeletedPrayerSendsNothingAndReadsAgain() = runTest(dispatcher) {
+        val model = loadedModel()
+        store.item = null
+
+        model.share()
+        advanceUntilIdle()
+
+        assertNull(model.state.value.share.pending)
+        assertEquals(PrayerPage.NotFound, model.page)
     }
 
     @Test

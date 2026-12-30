@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -113,6 +114,11 @@ import com.multithreadedllc.prayercards.prayertime.PrayBar
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.sharing.ShareButton
+import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
+import com.multithreadedllc.prayercards.sharing.ShareIconButton
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -152,6 +158,9 @@ internal data class CardDetailActions(
     val onFailureShown: () -> Unit = {},
     val onPray: () -> Unit = {},
     val onPrayPrayer: (Long) -> Unit = {},
+    val onShare: () -> Unit = {},
+    val onSharePrayer: (Long) -> Unit = {},
+    val onShareFailureShown: () -> Unit = {},
     /** The page has nothing more to show. */
     val onClose: () -> Unit = {},
 )
@@ -173,6 +182,7 @@ private fun CardDetailScreen(
     cardId: Long,
     prayerRoute: (Long) -> NavKey,
 ) {
+    val cacheDirectory = LocalContext.current.cacheDir
     val model = viewModel {
         // Asked for on each call, so that a database that replaced the open one is the one used.
         val calls = StoreCardDetailCalls({ checkNotNull(services.database) }, services.preferences)
@@ -184,6 +194,7 @@ private fun CardDetailScreen(
             reconcileReminders = { services.reconcileReminders() },
             session = services.confidential,
             hidesCard = { ProtectedContent(services).hidesCard(it) },
+            shareLauncher = ShareLauncher({ checkNotNull(services.database) }, cacheDirectory),
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
@@ -196,6 +207,7 @@ private fun CardDetailScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, model::reload)
+    ShareSheetEffect(state.share.pending, model::shareOpened)
     CardDetailContent(
         state = state,
         searchText = model.searchText,
@@ -236,6 +248,9 @@ private fun CardDetailScreen(
             onPray = { if (!state.isClosed) prayerTime.start(PrayerTimeScope.Cards(setOf(cardId))) },
             onPrayPrayer = { if (!state.isClosed) prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
             onClose = { navigator.close(route) },
+            onShare = model::share,
+            onSharePrayer = model::sharePrayer,
+            onShareFailureShown = model::shareFailureShown,
         ),
         showsNewPrayerTip = onboarding.activeTip == OnboardingStage.AddPrayer,
     )
@@ -388,6 +403,7 @@ internal fun CardDetailContent(
     state.failure?.let {
         CollectionErrorDialog(stringResource(R.string.couldnt_update_card), it.message, actions.onFailureShown)
     }
+    ShareFailureDialog(state.share.failure, actions.onShareFailureShown)
 }
 
 @Composable
@@ -444,6 +460,9 @@ private fun CardTopBar(
                 }
                 if (CardRowAction.Edit in detail.actions) {
                     BarButton(R.drawable.ic_edit, R.string.edit_card, actions.onEditCard, enabled = !isChanging)
+                }
+                if (detail.shareButton.isShown) {
+                    ShareIconButton(actions.onShare, enabled = detail.shareButton.isEnabled && !isChanging)
                 }
                 MoreOptions(detail.actions, isChanging, actions)
             }
@@ -581,6 +600,7 @@ private fun CardSheet(
                     onDelete = { actions.onRequestDeletePrayer(id) },
                     onEdit = { actions.onEditPrayer(id) },
                     onPray = { actions.onPrayPrayer(id) },
+                    onShare = { actions.onSharePrayer(id) }.takeUnless { detail.isProtected },
                     form = PrayerRowForm.OnCard,
                 )
             }
@@ -701,6 +721,7 @@ private fun sampleDetail(
     isArchived = false,
     lastPrayed = LocalDateTime.of(2025, 12, 3, 9, 30),
     prayers = prayers,
+    shareButton = ShareButton(isShown = !isSystem, isEnabled = prayers.any { !it.record.isAnswered }),
 )
 
 @Composable

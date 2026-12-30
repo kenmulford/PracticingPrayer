@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -59,9 +60,13 @@ import com.multithreadedllc.prayercards.prayertime.PrayIconButton
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.io.File
 
 /** What a person does on [PrayersContent]. */
 data class PrayersActions(
@@ -81,6 +86,8 @@ data class PrayersActions(
     val onPrayerTime: () -> Unit = {},
     val onPray: (Long) -> Unit = {},
     val onToggleConfidential: () -> Unit = {},
+    val onShare: (Long) -> Unit = {},
+    val onShareFailureShown: () -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.prayersEntry(services: AppServices, navigator: Navigator) {
@@ -90,7 +97,8 @@ internal fun EntryProviderScope<NavKey>.prayersEntry(services: AppServices, navi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifier = Modifier) {
-    val viewModel = viewModel { prayersViewModel(createSavedStateHandle(), services) }
+    val cacheDirectory = LocalContext.current.cacheDir
+    val viewModel = viewModel { prayersViewModel(createSavedStateHandle(), services, cacheDirectory) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
     val list = rememberLazyListState()
@@ -107,6 +115,7 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
         topBar.heightOffset = 0f
         topBar.contentOffset = 0f
     }
+    ShareSheetEffect(state.share.pending, viewModel::shareOpened)
     PrayersContent(
         state = state,
         searchText = viewModel.searchText,
@@ -127,6 +136,8 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
             onPrayerTime = { state.prayScope?.let(prayerTime::start) },
             onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
             onToggleConfidential = services.confidential::toggle,
+            onShare = viewModel::share,
+            onShareFailureShown = viewModel::shareFailureShown,
         ),
         modifier = modifier,
         list = list,
@@ -135,7 +146,11 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
     PrayerTimeStartDialog(prayerTime)
 }
 
-private fun prayersViewModel(savedState: SavedStateHandle, services: AppServices): PrayersViewModel {
+private fun prayersViewModel(
+    savedState: SavedStateHandle,
+    services: AppServices,
+    cacheDirectory: File,
+): PrayersViewModel {
     // Made for each call, so that a database that replaced the open one is the one used.
     fun store() = PrayerStore(checkNotNull(services.database))
     return PrayersViewModel(
@@ -158,6 +173,7 @@ private fun prayersViewModel(savedState: SavedStateHandle, services: AppServices
         markActive = { id, now -> store().markActive(id, now) },
         delete = { id -> store().delete(id) },
         reconcileReminders = { services.reconcileReminders() },
+        shareLauncher = ShareLauncher({ checkNotNull(services.database) }, cacheDirectory),
     )
 }
 
@@ -240,6 +256,7 @@ internal fun PrayersContent(
                     onDelete = { actions.onRequestDelete(id) },
                     onEdit = { actions.onEdit(id) },
                     onPray = { actions.onPray(id) },
+                    onShare = { actions.onShare(id) }.takeIf { item.record.prayerCardId in state.shareableCardIds },
                 )
             }
         }
@@ -255,6 +272,7 @@ internal fun PrayersContent(
     state.failure?.let {
         CollectionErrorDialog(stringResource(R.string.couldnt_update_prayer), it.message, actions.onFailureShown)
     }
+    ShareFailureDialog(state.share.failure, actions.onShareFailureShown)
 }
 
 @get:StringRes

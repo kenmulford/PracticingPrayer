@@ -39,6 +39,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/diagnostic_paths" />
         </provider>
+        <provider
+            android:name=".sharing.PrayerCardFileProvider"
+            android:authorities="${applicationId}.prayercards"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/prayercard_paths" />
+        </provider>
 
         <receiver
             android:name=".reminders.ReminderAlarmReceiver"

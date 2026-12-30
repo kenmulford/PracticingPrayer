@@ -42,6 +42,7 @@ import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.sharing.ShareMenuItem
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -56,6 +57,7 @@ import kotlinx.coroutines.launch
  * [onSetAnswered] takes the state to set. [onDelete] asks first, with [DeletePrayerDialog]. With no
  * [onEdit] the menu and the screen reader's actions leave "Edit" out. With [onPray] the menu offers
  * "Pray" first, which an answered prayer cannot take, and a screen reader offers it on an active one.
+ * With [onShare] both offer "Share" before the mark.
  * [form] says where the row sits. [secondLine] takes the card name's place under the title of a row in
  * a list.
  */
@@ -70,9 +72,11 @@ fun PrayerRow(
     form: PrayerRowForm = PrayerRowForm.InList,
     secondLine: String? = null,
     onPray: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     val isAnswered = item.record.isAnswered
     val prayLabel = stringResource(R.string.pray)
+    val shareLabel = stringResource(R.string.share)
     val markLabel = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)
     val markIcon = if (isAnswered) R.drawable.ic_undo else R.drawable.ic_check_circle
     val editLabel = stringResource(R.string.edit)
@@ -123,6 +127,12 @@ fun PrayerRow(
                                     true
                                 }
                             },
+                            onShare?.let { share ->
+                                CustomAccessibilityAction(shareLabel) {
+                                    share()
+                                    true
+                                }
+                            },
                             CustomAccessibilityAction(markLabel) {
                                 mark()
                                 true
@@ -149,6 +159,7 @@ fun PrayerRow(
                 if (onPray != null) {
                     MenuItem(prayLabel, R.drawable.ic_folded_hands, enabled = !isAnswered) { choose(onPray) }
                 }
+                if (onShare != null) ShareMenuItem { choose(onShare) }
                 MenuItem(markLabel, markIcon) { choose(mark) }
                 if (onEdit != null) MenuItem(editLabel, R.drawable.ic_edit) { choose(onEdit) }
                 MenuItem(deleteLabel, R.drawable.ic_delete) { choose(onDelete) }

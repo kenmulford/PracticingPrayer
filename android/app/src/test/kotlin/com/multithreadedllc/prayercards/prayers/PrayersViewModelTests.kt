@@ -8,6 +8,8 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
@@ -122,6 +124,19 @@ class PrayersViewModelTests {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
+    /** The cards whose prayers may not be shared. */
+    private val protectedCards = mutableSetOf<Long>()
+
+    // Only text shares are made here, so nothing is written.
+    private val shareLauncher = ShareLauncher(
+        readPrayers = { store.items },
+        readCard = { null },
+        readCardPrayers = { emptyList() },
+        isShareable = { it !in protectedCards },
+        directory = File("unwritten"),
+        dispatcher = io,
+    )
+
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = PrayersViewModel(
         savedState = savedState,
         session = session,
@@ -132,9 +147,39 @@ class PrayersViewModelTests {
         markActive = { id, now -> store.write("active $id $now") },
         delete = { id -> store.write("delete $id") },
         reconcileReminders = { store.rebuilds++ },
+        shareLauncher = shareLauncher,
         dispatcher = io,
         now = { NOW },
     )
+
+    @Test
+    fun theRowsOfferShareByTheirCardAndATapHoldsTheShare() = runTest(main) {
+        val protected = prayer(2).let { it.copy(record = it.record.copy(prayerCardId = 2)) }
+        store.items = listOf(prayer(1), protected)
+        protectedCards += 2L
+        val model = model()
+        advanceUntilIdle()
+
+        assertEquals(setOf(1L), model.state.value.shareableCardIds)
+        model.share(1)
+        advanceUntilIdle()
+        assertEquals("Prayer 1", model.state.value.share.pending?.title)
+        model.shareOpened()
+        assertNull(model.state.value.share.pending)
+    }
+
+    @Test
+    fun aTapOnShareWithNothingToSendReadsTheListAgain() = runTest(main) {
+        val model = model()
+        advanceUntilIdle()
+        store.items = emptyList()
+
+        model.share(1)
+        advanceUntilIdle()
+
+        assertNull(model.state.value.share.pending)
+        assertEquals(emptyList<PrayerListItem>(), (model.state.value.rows as PrayerRows.Loaded).items)
+    }
 
     private fun TestScope.unlock() {
         session.toggle()
