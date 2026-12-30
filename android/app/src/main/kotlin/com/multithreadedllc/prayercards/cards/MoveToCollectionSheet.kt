@@ -18,6 +18,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -27,6 +28,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
@@ -180,7 +182,7 @@ private fun MoveToCollectionContent(
 private fun CollectionChoice(name: String, isLocked: Boolean, isCurrent: Boolean, onClick: () -> Unit) {
     ListItem(
         headlineContent = { CollectionNameLabel(name, isLocked) },
-        modifier = Modifier.selectable(selected = isCurrent, onClick = onClick),
+        modifier = Modifier.focusRing(RectangleShape).selectable(selected = isCurrent, onClick = onClick),
         trailingContent = if (isCurrent) {
             {
                 Icon(

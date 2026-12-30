@@ -34,12 +34,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -98,24 +92,8 @@ fun NameField(
             .onSizeChanged { height = it.height }
             .onFocusChanged { focused = it.hasFocus }
             // A field of more than one line takes Enter and Tab as text.
-            .onPreviewKeyEvent { event ->
-                when (event.key) {
-                    Key.Enter, Key.NumPadEnter -> {
-                        // On release, so that the next control never sees the other half of the press.
-                        if (event.type == KeyEventType.KeyUp) runAction()
-                        true
-                    }
-
-                    Key.Tab -> {
-                        if (event.type == KeyEventType.KeyDown) {
-                            focus.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
-                        }
-                        true
-                    }
-
-                    else -> false
-                }
-            },
+            // Enter acts on release, so that the next control never sees the other half of the press.
+            .fieldKeys(onEnter = runAction),
         enabled = enabled,
         labelPosition = labelPosition,
         label = { Text(label) },

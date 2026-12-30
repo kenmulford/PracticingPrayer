@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,6 +45,8 @@ import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
+import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
@@ -153,7 +157,7 @@ internal fun TagPickerContent(
             TopAppBar(
                 title = { Text(stringResource(R.string.tags)) },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = onClose, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(
                             painterResource(R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.navigate_up),
@@ -198,6 +202,7 @@ private fun CreateRow(name: String, enabled: Boolean, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(R.string.create_quoted_name, name)) },
         modifier = Modifier
+            .focusRing(RectangleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             // Spoken without the quote marks.
             .semantics { contentDescription = description },
@@ -232,7 +237,7 @@ internal fun TagCheckRow(
 ) {
     ListItem(
         headlineContent = { Text(tag.name) },
-        modifier = Modifier.toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
+        modifier = Modifier.focusRing(RectangleShape).toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
         leadingContent = { TagDot(tag.color) },
         trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
         colors = colors,

@@ -18,16 +18,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumTopAppBar
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -96,7 +97,7 @@ private val FloatingButtonSpacing = 16.dp
 fun ListScaffold(
     state: ListContentState,
     modifier: Modifier = Modifier,
-    topBar: @Composable () -> Unit = {},
+    topBar: (@Composable () -> Unit)? = null,
     header: @Composable ColumnScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
@@ -108,7 +109,7 @@ fun ListScaffold(
     // message stays low and moves the button up.
     val lift by animateIntAsState(snackbarHeight, label = "snackbarLift")
 
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
         topBar = topBar,
         bottomBar = bottomBar,
@@ -217,7 +218,7 @@ private fun ListBody(
                     fills = fills,
                 ) {
                     state.action?.let {
-                        FilledTonalButton(onClick = it.onClick) { ButtonLabel(it.label) }
+                        FilledTonalButton(onClick = it.onClick, modifier = Modifier.keepsFocus("empty-action").focusRing(CircleShape, 0.dp, TouchTargetMargin)) { ButtonLabel(it.label) }
                     }
                 }
                 is ListContentState.NoResults -> StateWords(
@@ -236,7 +237,7 @@ private fun ListBody(
                     contentPadding = bottomPadding,
                     fills = fills,
                 ) {
-                    Button(onClick = state.onRetry) { ButtonLabel(stringResource(R.string.retry)) }
+                    Button(onClick = state.onRetry, modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) { ButtonLabel(stringResource(R.string.retry)) }
                 }
             }
         }
@@ -339,6 +340,7 @@ private fun ListScaffoldPreview(state: ListContentState) {
             },
             floatingActionButton = {
                 FloatingActionButton(
+                    modifier = Modifier.keepsFocus("dialog-add").focusRing(FloatingActionButtonDefaults.shape),
                     onClick = {},
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

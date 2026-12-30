@@ -4,6 +4,7 @@ import android.os.Build
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +57,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -818,17 +826,20 @@ internal fun DestinationSuite(selected: AppTab, onSelect: (AppTab) -> Unit, cont
     val type = if (layout.hasRail) NavigationSuiteType.NavigationRail else NavigationSuiteType.ShortNavigationBarCompact
     var height by remember { mutableIntStateOf(0) }
     var contentHeight by remember { mutableIntStateOf(0) }
+    val firstDestination = remember { FocusRequester() }
+    var hasFocus by remember { mutableStateOf(false) }
     NavigationSuiteScaffold(
         navigationItems = {
             if (layout.hasRail) {
                 RailItems(layout.fold) { DestinationItems(selected, onSelect, type) }
             } else {
-                DestinationItems(selected, onSelect, type)
+                DestinationItems(selected, onSelect, type, Modifier.focusRequester(firstDestination))
             }
         },
         modifier = Modifier
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-            .onSizeChanged { height = it.height },
+            .onSizeChanged { height = it.height }
+            .onFocusChanged { hasFocus = it.hasFocus },
         navigationSuiteType = type,
         navigationSuiteColors = NavigationSuiteDefaults.colors(
             navigationRailContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -841,7 +852,16 @@ internal fun DestinationSuite(selected: AppTab, onSelect: (AppTab) -> Unit, cont
                 .fillMaxSize()
                 .testTag("shell-content")
                 .onSizeChanged { contentHeight = it.height }
-                .consumeWindowInsets(WindowInsets(bottom = (height - contentHeight).coerceAtLeast(0))),
+                .consumeWindowInsets(WindowInsets(bottom = (height - contentHeight).coerceAtLeast(0)))
+                // The bar is first in the focus order, and is placed after the content.
+                .focusProperties {
+                    onEnter = {
+                        if (!layout.hasRail && !hasFocus && requestedFocusDirection == FocusDirection.Next) {
+                            firstDestination.requestFocus()
+                        }
+                    }
+                }
+                .focusGroup(),
         ) {
             content()
         }
@@ -849,16 +869,21 @@ internal fun DestinationSuite(selected: AppTab, onSelect: (AppTab) -> Unit, cont
 }
 
 @Composable
-private fun DestinationItems(selected: AppTab, onSelect: (AppTab) -> Unit, type: NavigationSuiteType) {
+private fun DestinationItems(
+    selected: AppTab,
+    onSelect: (AppTab) -> Unit,
+    type: NavigationSuiteType,
+    first: Modifier = Modifier,
+) {
     AppTab.entries.forEach { destination ->
         NavigationSuiteItem(
             selected = destination == selected,
             onClick = { onSelect(destination) },
             icon = { Icon(painterResource(destination.icon), contentDescription = null) },
             label = { DestinationLabel(destination.label, destination == selected) },
-            modifier = Modifier.testTag(
+            modifier = (if (destination == AppTab.entries.first()) first else Modifier).testTag(
                 if (type == NavigationSuiteType.NavigationRail) "navigation-rail-item" else "navigation-bar-item",
-            ),
+            ).focusRing(RoundedCornerShape(16.dp)),
             navigationSuiteType = type,
             colors = ShortNavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
         )
@@ -1030,7 +1055,7 @@ private fun FailedState(onTryAgain: () -> Unit) {
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
-        Button(onClick = onTryAgain, modifier = Modifier.heightIn(min = 56.dp)) {
+        Button(onClick = onTryAgain, modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape)) {
             Text(stringResource(R.string.try_again))
         }
     }

@@ -81,7 +81,7 @@ private val DialogMargin = 16.dp
 private const val SCRIM_ALPHA = 0.5f
 
 /** The name of the field with the focus in a dialog, which outlives a rebuilt activity. */
-private val LocalKeptFocus = compositionLocalOf<MutableState<String?>?> { null }
+internal val LocalKeptFocus = compositionLocalOf<MutableState<String?>?> { null }
 
 /**
  * The one container of the screens that cover the app: full screen below 600 dp, and from 600 dp a dialog
@@ -252,6 +252,7 @@ internal fun overlayRegion(): DpRect? {
 @SuppressLint("RtlHardcoded")
 @Composable
 internal fun BoundOverlayWindow() {
+    EscapeActsAsBack()
     val region = overlayRegion() ?: return
     val view = LocalView.current
     val window = generateSequence(view.parent) { it.parent }

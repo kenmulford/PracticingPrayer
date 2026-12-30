@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -27,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -64,6 +67,7 @@ fun CollectionField(
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
+                .fieldKeys()
                 .testTag("collection-field")
                 .semantics { spokenWhenLocked?.let { contentDescription = it } },
             enabled = enabled,
@@ -98,6 +102,7 @@ fun CollectionField(
 private fun ChoiceItem(choice: CollectionChoice, onClick: () -> Unit) {
     val spoken = stringResource(R.string.name_locked, choice.name)
     DropdownMenuItem(
+        modifier = Modifier.focusRing(RectangleShape),
         text = {
             Text(
                 text = choice.name,

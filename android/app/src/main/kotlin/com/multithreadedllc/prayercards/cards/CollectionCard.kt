@@ -23,9 +23,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isContrastRaised
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.secondaryClick
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 private val SymbolSize = 20.dp
@@ -130,11 +132,15 @@ internal fun CollectionCard(
             .clip(IndexCardShape)
             .then(
                 if (onClick != null) {
-                    Modifier.combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onLongClick,
-                        onLongClickLabel = onLongClickLabel,
-                    )
+                    Modifier
+                        .secondaryClick(onLongClick)
+                        // Inside a selected card's outline, so that both show.
+                        .focusRing(IndexCardShape, if (isSelected == true) SelectedOutlineWidth else 0.dp)
+                        .combinedClickable(
+                            onClick = onClick,
+                            onLongClick = onLongClick,
+                            onLongClickLabel = onLongClickLabel,
+                        )
                 } else {
                     Modifier
                 },

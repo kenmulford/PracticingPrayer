@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -98,11 +99,12 @@ private fun <T> Segments(
             val chosen = choice == selected
             val start = if (index == 0) OuterCorner else InnerCorner
             val end = if (index == choices.lastIndex) OuterCorner else InnerCorner
+            val shape = if (chosen) CircleShape else RoundedCornerShape(start, end, end, start)
             SegmentedButton(
                 selected = chosen,
                 onClick = { onSelect(choice) },
-                shape = if (chosen) CircleShape else RoundedCornerShape(start, end, end, start),
-                modifier = Modifier.fillMaxHeight(),
+                shape = shape,
+                modifier = Modifier.focusRing(shape).fillMaxHeight(),
                 enabled = enabled,
                 colors = SegmentedButtonDefaults.colors(
                     activeContainerColor = MaterialTheme.colorScheme.primary,
@@ -134,7 +136,7 @@ private fun <T> ChoiceMenu(
             onClick = { open = true },
             modifier = Modifier
                 .heightIn(min = 48.dp)
-                .semantics { role = Role.DropdownList },
+                .semantics { role = Role.DropdownList }.keepsFocus("choice").focusRing(RoundedCornerShape(12.dp)),
             enabled = enabled,
             shape = RoundedCornerShape(12.dp),
         ) {
@@ -152,7 +154,7 @@ private fun <T> ChoiceMenu(
                         open = false
                         onSelect(choice)
                     },
-                    modifier = Modifier.semantics { isSelected = current },
+                    modifier = Modifier.semantics { isSelected = current }.focusRing(RectangleShape),
                     trailingIcon = if (current) {
                         { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
                     } else {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -22,7 +23,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -47,8 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.sharing.fileSendIntent
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -140,7 +144,7 @@ private fun AboutContent(
     modifier: Modifier = Modifier,
     showsNavigateUp: Boolean = true,
 ) {
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
         topBar = {
@@ -148,7 +152,7 @@ private fun AboutContent(
                 title = { Text(stringResource(R.string.about)) },
                 navigationIcon = {
                     if (showsNavigateUp) {
-                        IconButton(onClick = onNavigateUp) {
+                        IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(
                                 painterResource(R.drawable.ic_arrow_back),
                                 contentDescription = stringResource(R.string.navigate_up),
@@ -246,7 +250,7 @@ private fun AboutRow(
     Box(modifier) {
         ListItem(
             headlineContent = { Text(stringResource(title)) },
-            modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+            modifier = Modifier.focusRing(RectangleShape).clickable(role = Role.Button, onClick = onClick),
             trailingContent = trailingContent,
             colors = ListItemDefaults.colors(headlineColor = PracticingPrayerTheme.colors.accentText),
         )

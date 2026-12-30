@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -73,6 +75,7 @@ import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SegmentButtons
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.CardPickerView
 import com.multithreadedllc.prayercards.cards.CollectionChoice
 import com.multithreadedllc.prayercards.cards.CollectionField
@@ -81,11 +84,15 @@ import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
@@ -216,6 +223,7 @@ internal fun QuickAddContent(
         scrolls = false,
     ) {
         Box {
+            val rows = rememberListFocus(state.entries.map { it.id })
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 state = rememberLazyListState(),
@@ -257,7 +265,7 @@ internal fun QuickAddContent(
                 }
                 itemsIndexed(state.entries, key = { _, entry -> entry.id }) { index, entry ->
                     Column(
-                        Modifier.testTag(prayerTestTag(entry.id)),
+                        rows.row(entry.id).testTag(prayerTestTag(entry.id)),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         PrayerFields(
@@ -363,7 +371,7 @@ internal fun CardField(
         )
         // Over the field, which would otherwise take the tap for itself.
         Box(
-            Modifier.matchParentSize().clickable(
+            Modifier.matchParentSize().keepsFocus("card").focusRing(RoundedCornerShape(4.dp)).clickable(
                 interactionSource = interactions,
                 indication = LocalIndication.current,
                 enabled = enabled,
@@ -386,7 +394,7 @@ private fun ColumnScope.PrayerFields(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionHeading(stringResource(R.string.prayer_number, number), Modifier.weight(1f))
         if (onRemove != null) {
-            IconButton(onClick = onRemove, enabled = enabled) {
+            IconButton(onClick = onRemove, enabled = enabled, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                 Icon(
                     painterResource(R.drawable.ic_delete),
                     contentDescription = stringResource(R.string.delete_prayer_number, number),
@@ -403,7 +411,7 @@ private fun ColumnScope.PrayerFields(
     )
     OutlinedTextField(
         state = entry.details,
-        modifier = Modifier.fillMaxWidth().keepsFocus("details-${entry.id}"),
+        modifier = Modifier.fillMaxWidth().keepsFocus("details-${entry.id}").fieldKeys(),
         enabled = enabled,
         labelPosition = labelPosition,
         label = { Text(stringResource(R.string.details)) },
@@ -417,7 +425,7 @@ private fun ColumnScope.PrayerFields(
 private fun AddPrayerButton(enabled: Boolean, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
         enabled = enabled,
     ) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))

@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.stepFocus
 
 private val Spacing = 16.dp
 private val MinHeight = 96.dp
@@ -87,6 +89,7 @@ internal fun PrayerTimeLargeControls(
             above + if (fits(moves)) listOf(moves) else moves.map { listOf(it) }
         }
 
+        val (previousFocus, nextFocus) = stepFocus(state.isFirst)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing)) {
             rows.forEach { row ->
                 // All as tall as the tallest.
@@ -101,7 +104,7 @@ internal fun PrayerTimeLargeControls(
                         when (control) {
                             PrayerSession.BarControl.Previous -> FilledTonalButton(
                                 onClick = actions.onPrevious,
-                                modifier = size,
+                                modifier = size.then(previousFocus).focusRing(ButtonShape),
                                 enabled = !state.isFirst,
                                 shape = ButtonShape,
                                 contentPadding = PaddingValues(Padding),
@@ -120,7 +123,7 @@ internal fun PrayerTimeLargeControls(
                             }
                             PrayerSession.BarControl.Next -> Button(
                                 onClick = actions.onNext,
-                                modifier = size,
+                                modifier = size.then(nextFocus).focusRing(ButtonShape),
                                 shape = ButtonShape,
                                 contentPadding = PaddingValues(Padding),
                             ) {

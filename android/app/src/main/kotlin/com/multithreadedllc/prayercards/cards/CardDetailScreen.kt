@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,7 +31,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,21 +88,26 @@ import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
+import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
@@ -119,6 +125,8 @@ import com.multithreadedllc.prayercards.prayertime.PrayBar
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.sharing.ShareButton
 import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
 import com.multithreadedllc.prayercards.sharing.ShareIconButton
@@ -314,7 +322,7 @@ internal fun CardDetailContent(
         onBackCompleted = actions.onCloseSearch,
     )
 
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
         topBar = {
             CardTopBar(
@@ -383,7 +391,7 @@ internal fun CardDetailContent(
                             .padding(bottom = bottom),
                         description = content.message,
                     ) {
-                        Button(onClick = actions.onRetry) { Text(stringResource(R.string.retry)) }
+                        Button(onClick = actions.onRetry, modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) { Text(stringResource(R.string.retry)) }
                     }
                     is CardContent.Loaded -> CardBody(
                         detail = content.detail,
@@ -498,7 +506,11 @@ private fun CardTopBar(
 
 @Composable
 private fun BarButton(icon: Int, description: Int, onClick: () -> Unit, enabled: Boolean = true) {
-    IconButton(onClick = onClick, enabled = enabled) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.keepsFocus("bar-$description").focusRing(CircleShape, TouchTargetMargin),
+    ) {
         Icon(painterResource(icon), contentDescription = stringResource(description))
     }
 }
@@ -518,6 +530,7 @@ private fun MoreOptions(offered: List<CardRowAction>, isChanging: Boolean, actio
             @Composable
             fun item(label: Int, onClick: () -> Unit) {
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(stringResource(label)) },
                     onClick = {
                         open = false
@@ -568,6 +581,9 @@ private fun CardBody(
             detail = detail,
             active = active,
             answered = answered,
+            rows = rememberListFocus(
+                (if (isAnsweredExpanded) active + answered else active).map { it.record.id },
+            ),
             isAnsweredExpanded = isAnsweredExpanded,
             actions = actions,
             headerModifier = Modifier.onSizeChanged { onHeaderBottom(above + it.height) },
@@ -592,7 +608,7 @@ private fun CardBody(
                 modifier = Modifier.indexCardWidth(),
                 description = stringResource(R.string.add_a_prayer_to_this_card),
             ) {
-                FilledTonalButton(onClick = actions.onNewPrayer) {
+                FilledTonalButton(onClick = actions.onNewPrayer, modifier = Modifier.keepsFocus("new-prayer").focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                     Text(stringResource(R.string.new_prayer), textAlign = TextAlign.Center)
                 }
             }
@@ -605,6 +621,7 @@ private fun CardSheet(
     detail: CardDetail,
     active: List<PrayerListItem>,
     answered: List<PrayerListItem>,
+    rows: ListFocus,
     isAnsweredExpanded: Boolean,
     actions: CardDetailActions,
     headerModifier: Modifier,
@@ -613,7 +630,7 @@ private fun CardSheet(
     val expandedWords = stringResource(if (isAnsweredExpanded) R.string.expanded else R.string.collapsed)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     IndexCard(header = { CardHeader(detail, headerModifier) }) {
-        fun rows(items: List<PrayerListItem>) = items.forEach { item ->
+        fun prayerRows(items: List<PrayerListItem>) = items.forEach { item ->
             val id = item.record.id
             fullLine(key = id) {
                 PrayerRow(
@@ -625,13 +642,15 @@ private fun CardSheet(
                     onPray = { actions.onPrayPrayer(id) },
                     onShare = { actions.onSharePrayer(id) }.takeUnless { detail.isProtected },
                     form = PrayerRowForm.OnCard,
+                    modifier = rows.row(id),
                 )
             }
         }
-        rows(active)
+        prayerRows(active)
         if (answered.isNotEmpty()) {
             line(
                 Modifier
+                    .focusRing(RectangleShape)
                     .clickable(role = Role.Button, onClick = actions.onToggleAnswered)
                     .semantics { stateDescription = expandedWords },
             ) {
@@ -649,7 +668,7 @@ private fun CardSheet(
                     tint = secondary,
                 )
             }
-            if (isAnsweredExpanded) rows(answered)
+            if (isAnsweredExpanded) prayerRows(answered)
         }
     }
 }

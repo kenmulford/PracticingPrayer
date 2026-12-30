@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +62,7 @@ import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -254,7 +256,7 @@ private fun ProtectionField(selected: CardProtectionMode, onSelect: (CardProtect
 private fun ColumnScope.SecondaryButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
         enabled = enabled,
     ) {
         Text(stringResource(label), textAlign = TextAlign.Center)

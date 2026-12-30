@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,9 +44,11 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.defaultAppSnackbar
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayers.QuickAddContent
 import com.multithreadedllc.prayercards.prayers.QuickAddEntry
@@ -198,7 +201,7 @@ private fun DuplicateRow(title: String, enabled: Boolean, onAdd: () -> Unit) {
         }
         TextButton(
             onClick = onAdd,
-            modifier = Modifier.semantics { contentDescription = spoken },
+            modifier = Modifier.semantics { contentDescription = spoken }.focusRing(CircleShape, 0.dp, TouchTargetMargin),
             enabled = enabled,
             colors = accentTextButtonColors(),
         ) {

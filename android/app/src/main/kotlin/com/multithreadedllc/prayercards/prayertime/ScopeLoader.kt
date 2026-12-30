@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,10 +22,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.topBarHeight
 import kotlin.coroutines.cancellation.CancellationException
@@ -105,12 +109,12 @@ internal fun <T> ScopeScaffold(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = onClose, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
                     }
                 },
                 actions = {
-                    TextButton(onClick = onStart, enabled = canStart, colors = accentTextButtonColors()) {
+                    TextButton(onClick = onStart, enabled = canStart, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                         Text(stringResource(R.string.start))
                     }
                 },

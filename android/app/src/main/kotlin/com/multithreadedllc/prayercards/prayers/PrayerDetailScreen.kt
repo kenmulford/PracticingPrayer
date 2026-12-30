@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -67,11 +69,14 @@ import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.deviceFormatted
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -275,7 +280,7 @@ internal fun PrayerDetailContent(
                 title = {},
                 navigationIcon = {
                     if (showsNavigateUp) {
-                        IconButton(onClick = onNavigateUp) {
+                        IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(
                                 painterResource(R.drawable.ic_arrow_back),
                                 contentDescription = stringResource(R.string.navigate_up),
@@ -286,7 +291,7 @@ internal fun PrayerDetailContent(
                 actions = {
                     if (loaded != null) {
                         if (loaded.shareButton.isShown) ShareIconButton(onShare, loaded.shareButton.isEnabled)
-                        IconButton(onClick = onEdit, enabled = !state.isChanging) {
+                        IconButton(onClick = onEdit, enabled = !state.isChanging, modifier = Modifier.keepsFocus("edit").focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(
                                 painterResource(R.drawable.ic_edit),
                                 contentDescription = stringResource(R.string.edit_prayer),
@@ -392,7 +397,7 @@ private fun PrayerRows(page: PrayerPage.Loaded, onOpenCard: (Long) -> Unit) {
     DetailRow(
         label = stringResource(R.string.card),
         value = page.cardTitle,
-        modifier = Modifier.clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
+        modifier = Modifier.focusRing(RectangleShape).clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
         valueColor = PracticingPrayerTheme.colors.accentText,
         valueWeight = FontWeight.Medium,
     )
@@ -494,7 +499,7 @@ private fun PrayerButtons(
         // One button for both states, so a tap never removes the element TalkBack is on.
         FilledTonalButton(
             onClick = if (isAnswered) onMarkActive else onMarkAnswered,
-            modifier = size,
+            modifier = size.focusRing(CircleShape),
             enabled = enabled,
         ) {
             Icon(
@@ -510,7 +515,7 @@ private fun PrayerButtons(
         }
         TextButton(
             onClick = onAskDelete,
-            modifier = size,
+            modifier = size.keepsFocus("delete").focusRing(CircleShape),
             enabled = enabled,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {

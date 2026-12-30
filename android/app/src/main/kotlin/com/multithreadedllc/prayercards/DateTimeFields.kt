@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -130,6 +131,7 @@ internal fun PickerField(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = labelOverhang)
+            .keepsFocus(label)
             .clickable(
                 interactionSource = interactions,
                 indication = LocalIndication.current,
@@ -236,6 +238,7 @@ private fun DayPickerDialog(
         confirmButton = {
             BoundOverlayWindow()
             TextButton(
+                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 onClick = {
                     state.selectedDateMillis?.let { onPick(pickerDay(it)) }
                     onDismiss()
@@ -251,7 +254,7 @@ private fun DayPickerDialog(
             scaleY = scale
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors()) {
+            TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -279,6 +282,7 @@ internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss:
         confirmButton = {
             BoundOverlayWindow()
             TextButton(
+                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 onClick = {
                     onPick(LocalTime.of(state.hour, state.minute))
                     onDismiss()
@@ -291,7 +295,7 @@ internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss:
             TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typing = !typing }, displayMode = mode)
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors()) {
+            TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
             }
         },

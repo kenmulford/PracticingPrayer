@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -41,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -56,15 +56,18 @@ import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TimeDialog
 import com.multithreadedllc.prayercards.TimeField
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.backup.GroupHeading
 import com.multithreadedllc.prayercards.backup.GroupNote
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
@@ -313,7 +316,7 @@ internal fun AppSettingsContent(
     scroll: ScrollState = rememberScrollState(),
     showsNavigateUp: Boolean = true,
 ) {
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
         topBar = {
@@ -321,7 +324,7 @@ internal fun AppSettingsContent(
                 title = { Text(stringResource(R.string.app_settings)) },
                 navigationIcon = {
                     if (showsNavigateUp) {
-                        IconButton(onClick = actions.onNavigateUp) {
+                        IconButton(onClick = actions.onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(
                                 painterResource(R.drawable.ic_arrow_back),
                                 contentDescription = stringResource(R.string.navigate_up),
@@ -375,7 +378,7 @@ internal fun AppSettingsContent(
 private fun SwitchRow(@StringRes label: Int, isOn: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(label)) },
-        modifier = Modifier.toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
+        modifier = Modifier.focusRing(RectangleShape).toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
         trailingContent = { Switch(checked = isOn, onCheckedChange = null) },
     )
 }
@@ -423,7 +426,7 @@ private fun StepButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp), enabled = enabled) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).focusRing(CircleShape), enabled = enabled) {
         Icon(painterResource(icon), contentDescription = stringResource(description))
     }
 }

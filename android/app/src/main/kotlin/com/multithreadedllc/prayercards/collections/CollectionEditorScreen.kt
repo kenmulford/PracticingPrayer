@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.collections
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
@@ -22,11 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,9 +45,12 @@ import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SegmentButtons
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.EditorSidePadding
 import com.multithreadedllc.prayercards.prayers.overSidePadding
@@ -165,6 +171,7 @@ private fun ColumnScope.CollectionFields(
         headlineContent = { Text(stringResource(R.string.protect_all_cards)) },
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
+            .focusRing(RectangleShape)
             .toggleable(value = state.protectAllCards, role = Role.Switch, onValueChange = onProtectAllChange),
         trailingContent = { Switch(checked = state.protectAllCards, onCheckedChange = null) },
     )
@@ -187,7 +194,7 @@ private fun ColumnScope.CollectionFields(
     if (!state.isNew) {
         TextButton(
             onClick = onDelete,
-            modifier = Modifier.align(Alignment.Start),
+            modifier = Modifier.align(Alignment.Start).keepsFocus("delete").focusRing(CircleShape, 0.dp, TouchTargetMargin),
             enabled = !isBusy,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {

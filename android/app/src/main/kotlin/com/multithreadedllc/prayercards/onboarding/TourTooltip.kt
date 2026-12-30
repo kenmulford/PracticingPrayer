@@ -5,6 +5,8 @@ import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -26,9 +28,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -40,8 +53,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
+import com.multithreadedllc.prayercards.ringWhile
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -65,6 +80,9 @@ internal fun TourTooltip(
 ) {
     var isScrolledAway by remember { mutableStateOf(false) }
     val shows = isShown && !isScrolledAway
+    var isStopFocused by remember { mutableStateOf(false) }
+    val control = remember { FocusRequester() }
+    val showsStopRing = isStopFocused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
     // Each tip has its own lock, because under the shared one a tip that opens closes every other.
     val lock = remember { MutatorMutex() }
     val state = rememberTooltipState(
@@ -86,7 +104,11 @@ internal fun TourTooltip(
                 RichTooltip(
                     title = { Text(title) },
                     action = {
-                        TextButton(onClick = onClose, colors = accentTextButtonColors()) {
+                        TextButton(
+                            onClick = onClose,
+                            modifier = Modifier.ringWhile(showsStopRing, CircleShape, TouchTargetMargin),
+                            colors = accentTextButtonColors(),
+                        ) {
                             Text(stringResource(R.string.close))
                         }
                     },
@@ -104,8 +126,28 @@ internal fun TourTooltip(
             focusable = false,
             enableUserInput = false,
             hasAction = true,
-            content = content,
-        )
+        ) {
+            Box(Modifier.focusRequester(control), propagateMinConstraints = true) { content() }
+        }
+        // The tip's window takes no keys, or the control under it could not be used, so this stands for "Close"
+        // next to that control in the focus order. A bare focus target says nothing to TalkBack.
+        if (shows) {
+            Box(
+                Modifier
+                    .size(0.dp)
+                    .onFocusChanged { isStopFocused = it.isFocused }
+                    .onKeyEvent { event ->
+                        val isPress = event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                            event.key == Key.Spacebar || event.key == Key.DirectionCenter
+                        if (isPress && event.type == KeyEventType.KeyUp) {
+                            control.requestFocus()
+                            onClose()
+                        }
+                        isPress
+                    }
+                    .focusTarget(),
+            )
+        }
     }
 }
 

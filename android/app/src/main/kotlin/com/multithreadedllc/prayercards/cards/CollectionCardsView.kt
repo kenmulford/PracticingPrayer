@@ -11,12 +11,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -58,17 +62,21 @@ import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
+import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.collections.CollectionDeleteFlow
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -80,6 +88,8 @@ import com.multithreadedllc.prayercards.prayertime.PrayIconButton
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -290,6 +300,8 @@ internal fun CollectionCardsContent(
         isBackEnabled = selection.isSelecting,
         onBackCompleted = selectionActions.onEnd,
     )
+    val rows = rememberListFocus(state.cards?.map { it.card.id })
+
     ListScaffold(
         state = content,
         modifier = modifier,
@@ -325,6 +337,7 @@ internal fun CollectionCardsContent(
                 Spacer(Modifier.size(FloatingButtonSize))
             } else {
                 FloatingActionButton(
+                    modifier = Modifier.focusRequester(rows.fallback).keepsFocus("new-card").focusRing(FloatingActionButtonDefaults.shape),
                     onClick = onNewCard,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -336,6 +349,7 @@ internal fun CollectionCardsContent(
     ) { contentPadding ->
         CardRows(
             cards = state.cards.orEmpty(),
+            rows = rows,
             hiddenIds = state.hiddenIds,
             listState = listState,
             scaffoldPadding = contentPadding,
@@ -422,6 +436,7 @@ private fun CardRows(
     selection: CardSelectionState,
     selectionActions: CardSelectionActions,
     openCardId: Long?,
+    rows: ListFocus,
 ) {
     val resources = LocalResources.current
     val words = remember(resources) {
@@ -461,6 +476,7 @@ private fun CardRows(
                 onLongClickLabel = if (isSelecting || item.isMasked) null else selectLabel,
                 isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
                 isMarked = id == openCardId,
+                modifier = rows.row(id),
             )
         }
     }
@@ -475,7 +491,7 @@ private fun CollectionTopBar(title: String, onNavigateUp: (() -> Unit)?, menu: @
         title = { Text(title, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             if (onNavigateUp != null) {
-                IconButton(onClick = onNavigateUp) {
+                IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                     Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
                 }
             }
@@ -496,7 +512,7 @@ private fun CollectionMenu(
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { isOpen = true }) {
+        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("collection-menu").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
         }
         DropdownMenu(
@@ -506,6 +522,7 @@ private fun CollectionMenu(
         ) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.select_cards)) },
                 onClick = {
                     isOpen = false
@@ -515,6 +532,7 @@ private fun CollectionMenu(
             )
             if (isUserCollection) {
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(stringResource(R.string.edit_collection)) },
                     onClick = {
                         isOpen = false
@@ -522,6 +540,7 @@ private fun CollectionMenu(
                     },
                 )
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(stringResource(R.string.delete_collection_ellipsis)) },
                     onClick = {
                         isOpen = false

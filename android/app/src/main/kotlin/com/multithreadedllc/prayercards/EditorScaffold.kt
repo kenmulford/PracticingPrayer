@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -89,6 +90,8 @@ fun EditorScaffold(
         onBackCompleted = { asking = true },
     )
     val close = { if (isChanged) asking = true else onClose() }
+    // Or a dialog's own Escape would close a changed form without asking.
+    EscapeActsAsBack()
     val page = MaterialTheme.colorScheme.surface
     AdaptiveDialog(
         title = title,
@@ -98,7 +101,7 @@ fun EditorScaffold(
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = close) {
+                    IconButton(onClick = close, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
                     }
                 },
@@ -110,6 +113,7 @@ fun EditorScaffold(
                         )
                     } else {
                         TextButton(
+                            modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                             onClick = onSave,
                             enabled = saveEnabled && !isSaving,
                             colors = accentTextButtonColors(),
@@ -140,6 +144,7 @@ fun EditorScaffold(
             confirmButton = {
                 BoundOverlayWindow()
                 TextButton(
+                    modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                     onClick = {
                         asking = false
                         onClose()
@@ -148,7 +153,7 @@ fun EditorScaffold(
                 ) { Text(stringResource(R.string.discard_changes)) }
             },
             dismissButton = {
-                TextButton(onClick = { asking = false }, colors = accentTextButtonColors()) {
+                TextButton(onClick = { asking = false }, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                     Text(stringResource(R.string.keep_editing))
                 }
             },
@@ -161,7 +166,7 @@ fun EditorScaffold(
 internal fun ColumnScope.DeleteButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
-        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
+        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp).keepsFocus("delete").focusRing(CircleShape),
         enabled = enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) {

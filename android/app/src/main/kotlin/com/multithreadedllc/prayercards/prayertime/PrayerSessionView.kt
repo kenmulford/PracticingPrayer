@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,6 +66,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -106,17 +108,21 @@ import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalFoldLayout
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.stepFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -626,7 +632,7 @@ private fun SessionTopRow(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        IconButton(onClick = actions.onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) {
+        IconButton(onClick = actions.onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp).focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_prayer_time))
         }
         val card = state.card ?: return@Box
@@ -636,7 +642,7 @@ private fun SessionTopRow(
         if (state.cardCount > 1) {
             TextButton(
                 onClick = onChoose,
-                modifier = title,
+                modifier = title.keepsFocus("collection").focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
             ) {
                 CollectionName(name, Modifier.weight(1f, fill = false))
@@ -672,7 +678,7 @@ private fun AutoAdvanceMenu(
         val on = stringResource(R.string.on)
         IconButton(
             onClick = { isOpen = true },
-            modifier = Modifier.semantics { if (isAuto) stateDescription = on },
+            modifier = Modifier.semantics { if (isAuto) stateDescription = on }.keepsFocus("auto-advance").focusRing(CircleShape, TouchTargetMargin),
         ) {
             Icon(
                 painterResource(R.drawable.ic_timer),
@@ -696,7 +702,7 @@ private fun AutoAdvanceMenu(
                 modifier = Modifier.semantics {
                     role = Role.Switch
                     toggleableState = ToggleableState(isAuto)
-                },
+                }.focusRing(RectangleShape),
                 trailingIcon = { Switch(checked = isAuto, onCheckedChange = null) },
             )
             PrayerSession.AUTO_INTERVALS.zip(IntervalWords).forEach { (seconds, words) ->
@@ -710,7 +716,7 @@ private fun AutoAdvanceMenu(
                     modifier = Modifier.semantics {
                         role = Role.RadioButton
                         selected = isChosen
-                    },
+                    }.focusRing(RectangleShape),
                     // Every row keeps the room, so that the intervals line up.
                     leadingIcon = {
                         if (isChosen) {
@@ -767,16 +773,17 @@ private fun MoveButtons(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
+            val (previousFocus, nextFocus) = stepFocus(state.isFirst)
             FilledTonalButton(
                 onClick = actions.onPrevious,
-                modifier = size,
+                modifier = size.then(previousFocus).focusRing(CircleShape),
                 enabled = !state.isFirst,
                 contentPadding = padding,
             ) {
                 ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
             }
             if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
-            Button(onClick = actions.onNext, modifier = size, contentPadding = padding) {
+            Button(onClick = actions.onNext, modifier = size.then(nextFocus).focusRing(CircleShape), contentPadding = padding) {
                 ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
             }
         }
@@ -799,7 +806,7 @@ internal fun PauseResumeButton(
 ) {
     OutlinedButton(
         onClick = if (isPaused) actions.onResume else actions.onPause,
-        modifier = modifier,
+        modifier = modifier.focusRing(shape),
         shape = shape,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -861,7 +868,7 @@ private fun SessionEnd(
 
 @Composable
 private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(onClick = onClick, modifier = modifier.widthIn(min = 200.dp).heightIn(min = 56.dp)) {
+    Button(onClick = onClick, modifier = modifier.widthIn(min = 200.dp).heightIn(min = 56.dp).focusRing(CircleShape)) {
         Text(stringResource(R.string.done))
     }
 }
@@ -872,12 +879,12 @@ private fun RecordingFailureDialog(message: String?, actions: PrayerSessionActio
         onDismissRequest = actions.onDismissFailure,
         confirmButton = {
             BoundOverlayWindow()
-            TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors()) {
+            TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.try_again))
             }
         },
         dismissButton = {
-            TextButton(onClick = actions.onContinueWithoutRecording, colors = accentTextButtonColors()) {
+            TextButton(onClick = actions.onContinueWithoutRecording, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.continue_without_recording))
             }
         },

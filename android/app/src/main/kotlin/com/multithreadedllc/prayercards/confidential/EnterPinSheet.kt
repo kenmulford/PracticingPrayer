@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.multithreadedllc.prayercards.AdaptiveDialog
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.Duration
@@ -116,7 +119,7 @@ internal fun EnterPinForm(
             TopAppBar(
                 title = { Text(stringResource(R.string.enter_pin), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = onClose, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
                     }
                 },
@@ -159,6 +162,7 @@ private fun PinEntry(entry: TextFieldState, isLocked: Boolean, modifier: Modifie
             state = entry,
             modifier = modifier
                 .fillMaxWidth()
+                .fieldKeys()
                 .semantics {
                     contentDescription = label
                     stateDescription = typed

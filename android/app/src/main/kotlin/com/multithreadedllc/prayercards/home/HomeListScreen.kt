@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,8 +44,10 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -58,6 +61,8 @@ import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayBar
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
@@ -186,6 +191,10 @@ internal fun HomeListContent(
         }
     }
 
+    val rows = rememberListFocus(
+        (state.rows as? HomeListRows.Loaded)?.sections?.flatMap { section -> section.items.map { it.record.id } },
+    )
+
     ListScaffold(
         state = contentState(scope, state.rows, actions.onRetry),
         modifier = modifier,
@@ -209,6 +218,7 @@ internal fun HomeListContent(
                 items(section.items, key = { it.record.id }, contentType = { "prayer" }) { item ->
                     val id = item.record.id
                     PrayerRow(
+                        modifier = rows.row(id),
                         item = item,
                         onOpen = { actions.onOpen(id) },
                         onSetAnswered = { actions.onSetAnswered(id, it) },
@@ -250,7 +260,7 @@ private fun HomeListTopBar(scope: HomeListScope, onNavigateUp: () -> Unit) {
             Text(stringResource(scope.title), maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
         },
         navigationIcon = {
-            IconButton(onClick = onNavigateUp) {
+            IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                 Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
             }
         },

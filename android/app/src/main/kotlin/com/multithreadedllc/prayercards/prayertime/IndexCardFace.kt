@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,12 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardHeaderTopPadding
 import com.multithreadedllc.prayercards.cards.IndexCardShape
 import com.multithreadedllc.prayercards.cards.indexCardSidePadding
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -246,6 +252,7 @@ private fun PrayedCheckbox(
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
+            .focusRing(RoundedCornerShape(8.dp))
             .toggleable(value = isChecked, role = Role.Checkbox, onValueChange = onCheckedChange)
             .semantics { contentDescription = name }
             .heightIn(min = 48.dp),
@@ -303,12 +310,13 @@ private fun MoreButton(
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
-        IconButton(onClick = { isOpen = true }) {
+        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("more").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options_for, title))
         }
         EndAlignedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)) },
                 onClick = {
                     isOpen = false

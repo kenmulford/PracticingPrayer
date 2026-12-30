@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -34,7 +35,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -89,9 +93,9 @@ private fun TagFilterButton(
         Icon(painterResource(R.drawable.ic_filter_list), contentDescription = stringResource(R.string.filter))
     }
     if (selection.isEmpty()) {
-        IconButton(onClick = onClick, modifier = stated, enabled = tags.isNotEmpty(), content = icon)
+        IconButton(onClick = onClick, modifier = stated.keepsFocus("tag-filter").focusRing(CircleShape, TouchTargetMargin), enabled = tags.isNotEmpty(), content = icon)
     } else {
-        FilledTonalIconButton(onClick = onClick, modifier = stated, enabled = tags.isNotEmpty(), content = icon)
+        FilledTonalIconButton(onClick = onClick, modifier = stated.keepsFocus("tag-filter").focusRing(CircleShape, TouchTargetMargin), enabled = tags.isNotEmpty(), content = icon)
     }
 }
 
@@ -120,6 +124,7 @@ private fun TagFilterContent(
             )
             if (selection.isNotEmpty()) {
                 TextButton(
+                    modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                     onClick = { onSelectionChange(emptySet()) },
                     colors = accentTextButtonColors(),
                 ) {

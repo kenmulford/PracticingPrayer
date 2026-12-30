@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -47,7 +48,10 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -180,6 +184,8 @@ internal fun PassphraseForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
+                // Enter does what the confirm button does, and nothing while that button is disabled.
+                .fieldKeys(onEnter = { if (use.canConfirm(passphrase.text.toString())) onConfirm() })
                 // The error text takes the place of the supporting text, so the field carries it too.
                 .semantics { refusal?.let { error(it) } },
             label = { Text(stringResource(R.string.passphrase)) },
@@ -214,7 +220,7 @@ private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
         TextButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.heightIn(min = 56.dp),
+            modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
             Text(stringResource(R.string.restore_without_protected_cards))
@@ -231,7 +237,7 @@ private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ShowButton(isShown: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
         Icon(
             painterResource(if (isShown) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
             contentDescription = stringResource(if (isShown) R.string.hide_passphrase else R.string.show_passphrase),

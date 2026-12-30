@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -274,7 +275,8 @@ internal fun ListPaneContent(content: @Composable () -> Unit) {
     val inPane = isInTwoPanes()
     val isStacked = layout.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
     val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Bottom else WindowInsetsSides.End)
-    Row(Modifier.fillMaxSize().consumeWindowInsets(shared)) {
+    // A group of its own, so that focus goes through one pane before the other.
+    Row(Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup()) {
         Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { content() }
         if (inPane && !isStacked && layout.fold?.runsTopToBottom != true) VerticalDivider()
     }
@@ -286,7 +288,7 @@ internal fun DetailPaneContent(content: @Composable () -> Unit) {
     val inPane = isInTwoPanes()
     val isStacked = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
     val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Top else WindowInsetsSides.Start)
-    Box(Modifier.fillMaxSize().consumeWindowInsets(shared), propagateMinConstraints = true) { content() }
+    Box(Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup(), propagateMinConstraints = true) { content() }
 }
 
 // The insets of the edge that a pane shares with the other one, which nothing in it pads for.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
@@ -26,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -55,8 +57,10 @@ import com.multithreadedllc.prayercards.ListPaneContent
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.ReloadOnWrite
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.listPaneMetadata
 import com.multithreadedllc.prayercards.rememberListDetailScene
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -80,6 +84,8 @@ import com.multithreadedllc.prayercards.prayertime.PrayIconButton
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
@@ -249,6 +255,8 @@ internal fun PrayersContent(
         }
     }
 
+    val rows = rememberListFocus((state.rows as? PrayerRows.Loaded)?.items?.map { it.record.id })
+
     ListScaffold(
         state = contentState(state.rows, actions),
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -279,6 +287,7 @@ internal fun PrayersContent(
         },
         floatingActionButton = {
             FloatingActionButton(
+                modifier = Modifier.focusRequester(rows.fallback).keepsFocus("new-prayer").focusRing(FloatingActionButtonDefaults.shape),
                 onClick = actions.onNewPrayer,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -300,6 +309,7 @@ internal fun PrayersContent(
                     onPray = { actions.onPray(id) },
                     onShare = { actions.onShare(id) }.takeIf { item.record.prayerCardId in state.shareableCardIds },
                     isMarked = id == openPrayerId,
+                    modifier = rows.row(id),
                 )
             }
         }

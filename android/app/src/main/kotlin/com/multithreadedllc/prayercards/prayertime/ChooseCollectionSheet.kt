@@ -10,9 +10,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -44,7 +46,7 @@ internal fun ChooseCollectionSheet(
                 ScopeOptionRow(
                     name = option.name,
                     activeCount = option.activeCount,
-                    modifier = Modifier.selectable(
+                    modifier = Modifier.focusRing(RectangleShape).selectable(
                         selected = chosen,
                         role = Role.RadioButton,
                         onClick = { onChoose(option.id) },

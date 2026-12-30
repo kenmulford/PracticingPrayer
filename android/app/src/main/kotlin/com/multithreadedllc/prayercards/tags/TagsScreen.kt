@@ -14,6 +14,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,7 +79,9 @@ import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.listPaneMetadata
 import com.multithreadedllc.prayercards.rememberListDetailScene
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -87,6 +92,8 @@ import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -203,6 +210,8 @@ internal fun TagsContent(
             )
         }
     }
+    val rows = rememberListFocus((state.rows as? TagRows.Loaded)?.tags?.map { it.tag.id })
+
     ListScaffold(
         state = content,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -211,6 +220,7 @@ internal fun TagsContent(
         },
         floatingActionButton = {
             FloatingActionButton(
+                modifier = Modifier.focusRequester(rows.fallback).keepsFocus("new-tag").focusRing(FloatingActionButtonDefaults.shape),
                 onClick = actions.onNewTag,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -223,13 +233,15 @@ internal fun TagsContent(
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
             items(tags, key = { it.tag.id }) { summary ->
                 val id = summary.tag.id
-                TagRow(
-                    summary = summary,
-                    onOpen = { actions.onOpen(id) },
-                    onEdit = { actions.onEdit(id) },
-                    onDelete = { actions.onRequestDelete(id) },
-                    isMarked = id == openTagId,
-                )
+                Box(rows.row(id), propagateMinConstraints = true) {
+                    TagRow(
+                        summary = summary,
+                        onOpen = { actions.onOpen(id) },
+                        onEdit = { actions.onEdit(id) },
+                        onDelete = { actions.onRequestDelete(id) },
+                        isMarked = id == openTagId,
+                    )
+                }
             }
         }
     }
@@ -303,6 +315,7 @@ private fun TagRow(
         ) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(editLabel) },
                 onClick = {
                     isMenuOpen = false
@@ -311,6 +324,7 @@ private fun TagRow(
                 leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
             )
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(deleteLabel) },
                 onClick = {
                     isMenuOpen = false

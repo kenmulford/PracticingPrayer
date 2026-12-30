@@ -12,15 +12,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -33,7 +34,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,8 +57,10 @@ import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
@@ -63,8 +68,11 @@ import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.onboarding.showsCollectionsTip
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
@@ -81,6 +89,8 @@ import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingState
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -186,13 +196,13 @@ internal fun CardsPlaceholder() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UpperCardsPlaceholder(isCardOpen: Boolean, onNavigateUp: () -> Unit) {
-    Scaffold(
+    PageScaffold(
         topBar = {
             if (isCardOpen) {
                 TopAppBar(
                     title = {},
                     navigationIcon = {
-                        IconButton(onClick = onNavigateUp) {
+                        IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
                         }
                     },
@@ -259,6 +269,8 @@ internal fun CardsContent(
             action = StateAction(stringResource(R.string.add_card), actions.onNewCard),
         )
     }
+    val rows = rememberListFocus(loaded?.let(::rowKeys))
+
     ListScaffold(
         state = content,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -276,24 +288,26 @@ internal fun CardsContent(
             )
         },
         floatingActionButton = {
-            AddMenu(actions.onNewCard, actions.onNewCollection) { button ->
-                TourTooltip(
-                    isShown = onboarding.activeTip == OnboardingStage.AddCard,
-                    title = stringResource(R.string.create_first_prayer_card),
-                    message = stringResource(R.string.give_it_a_name),
-                    onClose = actions.onCloseAddCardTip,
-                ) {
+            Box(Modifier.focusRequester(rows.fallback)) {
+                AddMenu(actions.onNewCard, actions.onNewCollection) { button ->
                     TourTooltip(
-                        isShown = showsCollectionsTip(
-                            isDismissed = state.isCollectionsTipDismissed,
-                            onboarding = onboarding,
-                            showsRows = content == ListContentState.Content,
-                        ),
-                        title = stringResource(R.string.collections),
-                        message = stringResource(R.string.collections_help),
-                        onClose = actions.onCloseCollectionsTip,
-                        content = button,
-                    )
+                        isShown = onboarding.activeTip == OnboardingStage.AddCard,
+                        title = stringResource(R.string.create_first_prayer_card),
+                        message = stringResource(R.string.give_it_a_name),
+                        onClose = actions.onCloseAddCardTip,
+                    ) {
+                        TourTooltip(
+                            isShown = showsCollectionsTip(
+                                isDismissed = state.isCollectionsTipDismissed,
+                                onboarding = onboarding,
+                                showsRows = content == ListContentState.Content,
+                            ),
+                            title = stringResource(R.string.collections),
+                            message = stringResource(R.string.collections_help),
+                            onClose = actions.onCloseCollectionsTip,
+                            content = button,
+                        )
+                    }
                 }
             }
         },
@@ -307,9 +321,10 @@ internal fun CardsContent(
                     contentPadding = contentPadding,
                     onOpen = actions.onOpenCard,
                     openCardId = openCardId,
+                    rows = rows,
                 )
             } else {
-                CollectionRows(loaded, collections, contentPadding, actions, openCollectionId)
+                CollectionRows(loaded, collections, contentPadding, actions, openCollectionId, rows)
             }
         }
     }
@@ -322,6 +337,7 @@ private fun CollectionRows(
     contentPadding: PaddingValues,
     actions: CardsActions,
     openCollectionId: Long?,
+    focus: ListFocus,
 ) {
     // The session the rows were read for, and not the one the lock button already shows.
     val isSessionUnlocked = loaded.isSessionUnlocked
@@ -340,10 +356,22 @@ private fun CollectionRows(
                 }
             }
             item(key = section.boxId, contentType = "row") {
-                CollectionRow(section, isSessionUnlocked, actions, isMarked = section.boxId == openCollectionId)
+                Box(focus.row(collectionKey(section)), propagateMinConstraints = true) {
+                    CollectionRow(section, isSessionUnlocked, actions, isMarked = section.boxId == openCollectionId)
+                }
             }
         }
     }
+}
+
+private fun collectionKey(section: CardSection): String = "collection ${section.boxId}"
+
+// The rows that take focus, in the order that they are listed.
+private fun rowKeys(loaded: CardsState.Loaded): List<Any> = if (loaded.isNarrowed) {
+    loaded.list.sections.flatMap { section -> section.cards.map { it.card.id } }
+} else {
+    val groups = CollectionProtection.rootSections(loaded.list.sections, loaded.isSessionUnlocked)
+    (groups.user + groups.system).map(::collectionKey)
 }
 
 private val CardSection.isArchived: Boolean get() = box?.systemKey == "archived"
@@ -389,6 +417,7 @@ private fun ResultRows(
     contentPadding: PaddingValues,
     onOpen: (cardId: Long) -> Unit,
     openCardId: Long?,
+    rows: ListFocus,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         if (filteredBy.isNotEmpty()) {
@@ -412,12 +441,14 @@ private fun ResultRows(
                 )
             }
             items(section.cards, key = { it.card.id }, contentType = { "card" }) { item ->
-                CardRow(
-                    item,
-                    onClick = { onOpen(item.card.id) },
-                    isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
-                    isMarked = item.card.id == openCardId,
-                )
+                Box(rows.row(item.card.id), propagateMinConstraints = true) {
+                    CardRow(
+                        item,
+                        onClick = { onOpen(item.card.id) },
+                        isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
+                        isMarked = item.card.id == openCardId,
+                    )
+                }
             }
         }
     }
@@ -433,6 +464,7 @@ private fun AddMenu(
     Box {
         tips {
             FloatingActionButton(
+                modifier = Modifier.keepsFocus("add").focusRing(FloatingActionButtonDefaults.shape),
                 onClick = { isOpen = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -447,6 +479,7 @@ private fun AddMenu(
         ) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.new_card)) },
                 onClick = {
                     isOpen = false
@@ -454,6 +487,7 @@ private fun AddMenu(
                 },
             )
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.new_collection)) },
                 onClick = {
                     isOpen = false

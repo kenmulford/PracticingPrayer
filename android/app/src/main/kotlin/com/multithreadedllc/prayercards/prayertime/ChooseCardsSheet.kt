@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -34,6 +35,7 @@ import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.cards.CollectionHeader
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -180,7 +182,7 @@ private fun ChooseCardRow(item: CardListItem, isChecked: Boolean, onCheckedChang
     val countWithUnit = pluralStringResource(R.plurals.prayer_count, count, count)
     ListItem(
         headlineContent = { Text(item.card.title) },
-        modifier = Modifier.toggleable(value = isChecked, role = Role.Checkbox, onValueChange = onCheckedChange),
+        modifier = Modifier.focusRing(RectangleShape).toggleable(value = isChecked, role = Role.Checkbox, onValueChange = onCheckedChange),
         supportingContent = if (large) {
             { Text(countWithUnit) }
         } else {

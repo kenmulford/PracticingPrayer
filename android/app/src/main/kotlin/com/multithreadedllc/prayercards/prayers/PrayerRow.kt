@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -39,11 +40,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
+import com.multithreadedllc.prayercards.MarkedRowShape
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isContrastRaised
 import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.secondaryClick
 import com.multithreadedllc.prayercards.sharing.ShareMenuItem
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -131,6 +135,8 @@ fun PrayerRow(
                 modifier = Modifier
                     .background(background)
                     .then(marked)
+                    .secondaryClick { menuOpen = true }
+                    .focusRing(if (isMarked) MarkedRowShape else RectangleShape)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = listOfNotNull(
@@ -194,6 +200,7 @@ fun DeletePrayerDialog(title: String, onDelete: () -> Unit, onDismiss: () -> Uni
 @Composable
 private fun MenuItem(label: String, @DrawableRes icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
     DropdownMenuItem(
+        modifier = Modifier.focusRing(RectangleShape),
         text = { Text(label) },
         onClick = onClick,
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -101,7 +102,10 @@ fun CountRow(
     val interaction = if (onClick == null) {
         Modifier.semantics(mergeDescendants = true) {}
     } else {
-        Modifier.combinedClickable(role = role, onClick = onClick, onLongClick = onLongClick)
+        Modifier
+            .secondaryClick(onLongClick)
+            .focusRing(if (isMarked) markedShape else RectangleShape)
+            .combinedClickable(role = role, onClick = onClick, onLongClick = onLongClick)
     }
 
     Row(

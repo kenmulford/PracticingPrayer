@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -64,6 +66,8 @@ import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
@@ -315,7 +319,7 @@ internal fun PrayerEditorContent(
 private fun DetailsField(details: TextFieldState) {
     OutlinedTextField(
         state = details,
-        modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.details)),
+        modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.details)).fieldKeys(),
         label = { Text(stringResource(R.string.details)) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
@@ -329,6 +333,7 @@ private fun AnsweredRow(isAnswered: Boolean, onChange: (Boolean) -> Unit) {
         headlineContent = { Text(stringResource(R.string.answered)) },
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
+            .focusRing(RectangleShape)
             .toggleable(value = isAnswered, role = Role.Switch, onValueChange = onChange),
         leadingContent = { Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null) },
         trailingContent = { Switch(checked = isAnswered, onCheckedChange = null) },
@@ -359,6 +364,7 @@ private fun TagsRow(names: List<String>, onClick: () -> Unit) {
         },
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
+            .keepsFocus("tags").focusRing(RectangleShape)
             .clickable(role = Role.Button, onClick = onClick),
         supportingContent = if (under && chosen.isNotEmpty()) {
             { Text(chosen) }
@@ -373,7 +379,7 @@ private fun TagsRow(names: List<String>, onClick: () -> Unit) {
 private fun ColumnScope.SaveAndAddAnotherButton(enabled: Boolean, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
         enabled = enabled,
     ) {
         Text(stringResource(R.string.save_and_add_another), textAlign = TextAlign.Center)
