@@ -1,8 +1,8 @@
 package com.multithreadedllc.prayercards
 
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -103,28 +103,19 @@ class UpgradeGateTests {
         if (PinHasher.verify("135791", record)) failures += "PIN 135791: expected refused, actual passed"
     }
 
+    /** The destinations show only once the database opened. */
     private fun checkScreen() {
-        val expected = listOf(
-            "cards" to R.plurals.card_count,
-            "prayers" to R.plurals.prayer_count,
-            "tags" to R.plurals.tag_count,
-            "collections" to R.plurals.collection_count,
-        ).mapNotNull { (argument, unit) ->
-            arguments.getString(argument)?.toIntOrNull()?.let { context.resources.getQuantityString(unit, it, it) }
-        }
+        val home = hasText(context.getString(R.string.home)) and isSelectable()
         ActivityScenario.launch(MainActivity::class.java).use {
             try {
-                compose.waitUntil(SCREEN_TIMEOUT_MILLIS) { shownTexts().containsAll(expected) }
+                compose.waitUntil(SCREEN_TIMEOUT_MILLIS) {
+                    compose.onAllNodes(home).fetchSemanticsNodes().isNotEmpty()
+                }
             } catch (_: ComposeTimeoutException) {
-                failures += "counts screen: expected $expected, actual ${shownTexts()}"
+                failures += "Home destination: expected it on screen, actual none"
             }
         }
     }
-
-    private fun shownTexts(): List<String> = compose
-        .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
-        .fetchSemanticsNodes()
-        .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
 
     private companion object {
         const val REMINDERS = 5

@@ -1,17 +1,21 @@
 package com.multithreadedllc.prayercards
 
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,6 +28,8 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
+/** The process opens the app's database once, so no test here depends on which of them runs first. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
     private val databaseFile =
@@ -44,8 +50,24 @@ class MainActivityTest {
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(noDatabase).around(compose)
 
+    private fun destination(label: String) = hasText(label) and isSelectable()
+
+    private fun waitForShell() = compose.waitUntilAtLeastOneExists(destination("Home"), TIMEOUT_MILLIS)
+
+    @Test
+    fun aLaunchShowsTheFiveDestinationsInOrderAndStartsOnHome() {
+        waitForShell()
+
+        val lefts = listOf("Home", "Cards", "Prayers", "Tags", "Settings").map {
+            compose.onNode(destination(it)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+        }
+        assertEquals(lefts.sorted(), lefts)
+        compose.onNode(destination("Home")).assertIsSelected()
+    }
+
     @Test
     fun fillsTheWindowWithThePageColor() {
+        waitForShell()
         val surface = compose.onNodeWithTag("main-surface")
 
         surface.assertIsDisplayed()
@@ -60,32 +82,32 @@ class MainActivityTest {
         assertEquals(expected.toArgb(), pixels[1, pixels.height / 2].toArgb())
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
-    fun aFailedOpenStaysThroughRecreationUntilTryAgainFindsTheDatabase() {
-        compose.waitUntilAtLeastOneExists(hasText("Can't Open Your Prayers"), TIMEOUT_MILLIS)
-        assertFalse(databaseFile.exists())
+    fun theChosenDestinationSurvivesRecreationAndSystemBackGoesHome() {
+        waitForShell()
+        compose.onNode(destination("Tags")).performClick()
 
-        createDatabase()
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithText("Can't Open Your Prayers").assertIsDisplayed()
+        compose.waitUntilAtLeastOneExists(destination("Tags"), TIMEOUT_MILLIS)
+        compose.onNode(destination("Tags")).assertIsSelected()
 
-        compose.onNodeWithText("Try Again").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("1 card"), TIMEOUT_MILLIS)
-        compose.onNodeWithText("0 prayers").assertIsDisplayed()
-        compose.onNodeWithText("1 tag").assertIsDisplayed()
-        compose.onNodeWithText("2 collections").assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        compose.onNode(destination("Home")).assertIsSelected()
     }
 
-    private fun createDatabase() {
-        SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { database ->
-            listOf("PrayerCard", "PrayerRequest", "PrayerTag", "CardBox").forEach {
-                database.execSQL("CREATE TABLE $it (Id integer primary key)")
-            }
-            listOf("PrayerCard", "PrayerTag", "CardBox", "CardBox").forEach {
-                database.execSQL("INSERT INTO $it DEFAULT VALUES")
-            }
+    @Test
+    fun onlyAWindowUnder600IsHeldInPortraitAndTheNavigationBarHasNoScrim() {
+        waitForShell()
+        val activity = compose.activity
+
+        val expected = if (activity.resources.configuration.smallestScreenWidthDp < 600) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+        assertEquals(expected, activity.requestedOrientation)
+        if (Build.VERSION.SDK_INT >= 29) assertFalse(activity.window.isNavigationBarContrastEnforced)
     }
 
     private companion object {

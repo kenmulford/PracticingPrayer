@@ -1,15 +1,17 @@
 package com.multithreadedllc.prayercards
 
 import android.util.Log
+import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
+import com.multithreadedllc.prayercards.prayerkit.backup.LeftoverRecovery
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.data.RowCounts
+import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
-import com.multithreadedllc.prayercards.prayerkit.data.rowCounts
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
+import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class AppServices(
@@ -27,16 +30,22 @@ class AppServices(
     val diagnosticLog: DiagnosticLog,
     reminderCenter: (prayerIds: () -> List<Long>) -> ReminderCenter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val openDatabase: (String) -> PrayerDatabase = ::PrayerDatabase,
+    private val openDatabase: (String) -> PrayerDatabase = { PrayerDatabase.openOrCreate(it) },
 ) {
     sealed interface Phase {
         data object Opening : Phase
-        data class Open(val counts: RowCounts) : Phase
+        data object Open : Phase
+        data object Restoring : Phase
         data object Failed : Phase
     }
 
     private val mutablePhase = MutableStateFlow<Phase>(Phase.Opening)
     val phase: StateFlow<Phase> = mutablePhase.asStateFlow()
+
+    private val mutableDatabaseGeneration = MutableStateFlow(0)
+
+    /** Rises each time another database takes the open one's place, so that no screen keeps the old data. */
+    val databaseGeneration: StateFlow<Int> = mutableDatabaseGeneration.asStateFlow()
 
     /** Set by a successful open and left open for as long as the process lives. */
     @Volatile
@@ -61,11 +70,24 @@ class AppServices(
         openJob?.takeIf { phase.value != Phase.Failed }?.let { return it }
         mutablePhase.value = Phase.Opening
         return scope.launch(ioDispatcher) {
-            mutablePhase.value = openAndCount()
+            mutablePhase.value = recoverAndOpen()
             // Waited for, so that a rebuild asked for after this job runs after this one. Otherwise
             // this one could still be replacing the alarms when the update's receiver finishes.
             reconcileReminders().join()
         }.also { openJob = it }
+    }
+
+    fun beginRestore() {
+        mutablePhase.value = Phase.Restoring
+    }
+
+    /** Only for a restore that stopped before it touched the open database. */
+    fun endRestoreBeforeSwap() {
+        mutablePhase.value = Phase.Open
+    }
+
+    fun didReplaceDatabase() {
+        mutableDatabaseGeneration.update { it + 1 }
     }
 
     /**
@@ -94,10 +116,17 @@ class AppServices(
         }
     }
 
-    private fun openAndCount(): Phase = try {
+    private fun recoverAndOpen(): Phase = try {
+        val file = File(databasePath)
+        // Before the open, which creates a database where a leftover may belong.
+        val recovery = BackupArchive.recoverLeftover(file)
         val opened = openDatabase(databasePath)
         try {
-            Phase.Open(opened.rowCounts()).also { database = opened }
+            SchemaUpkeep.runAtLaunch(opened)
+            preferences.archivedFolderId = SchemaUpkeep.archivedBoxId(opened)?.toInt() ?: 0
+            if (recovery == LeftoverRecovery.KeptBoth) keepLeftover(file)
+            database = opened
+            Phase.Open
         } catch (error: Throwable) {
             opened.close()
             throw error
@@ -105,7 +134,16 @@ class AppServices(
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        Log.w("AppServices", "Could not open the database", error)
+        Log.w("AppServices", "Could not open the database: ${error.javaClass.simpleName}")
         Phase.Failed
+    }
+
+    // A failed rename leaves the leftover for a later launch, which must not cost this one the app.
+    private fun keepLeftover(file: File) {
+        try {
+            BackupArchive.keepLeftover(file)
+        } catch (error: Exception) {
+            Log.w("AppServices", "Could not set the leftover database aside: ${error.javaClass.simpleName}")
+        }
     }
 }
