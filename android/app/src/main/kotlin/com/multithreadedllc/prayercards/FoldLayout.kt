@@ -17,8 +17,16 @@ data class FoldLayout(
 ) {
     enum class Arrangement { OneColumn, TwoColumns, SplitAboveAndBelow }
 
-    /** A hinge, with [bounds] in the app window's coordinates. */
-    data class Fold(val bounds: DpRect, val runsTopToBottom: Boolean, val isHalfFolded: Boolean)
+    /**
+     * A hinge, with [bounds] in the app window's coordinates. [isSeparating] is true for a half-folded one and
+     * for a hinge between two screens even when flat.
+     */
+    data class Fold(
+        val bounds: DpRect,
+        val runsTopToBottom: Boolean,
+        val isHalfFolded: Boolean,
+        val isSeparating: Boolean = isHalfFolded,
+    )
 
     companion object {
         fun pick(size: DpSize, fold: Fold?): FoldLayout {

@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +49,7 @@ import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ScrollToTopEffect
@@ -163,29 +166,32 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
             }
         },
     )
-    // Outside the list, so that scrolling or folding never drops an open sheet or screen.
-    PrayerTimeLauncherContent(
-        sheet = sheet,
-        failure = failure,
-        onStart = launcher::start,
-        onChooseCards = launcher::chooseCards,
-        eligibleCards = {
-            PrayerTimeLauncher(checkNotNull(services.database)).eligibleCards(it, isSessionUnlocked = false)
-        },
-        onDismissSheet = launcher::dismissSheet,
-        onDismissFailure = launcher::dismissFailure,
-        rows = rows,
-        onOpen = launcher::openScreen,
-        screens = PrayerTimeScreens(
-            tags = launcher.tags,
-            collections = launcher.collections,
-            selectedTagIds = selectedTagIds,
-            selectedCollectionId = selectedCollectionId,
-            onToggleTag = launcher::toggleTag,
-            onChooseCollection = launcher::chooseCollection,
-            onRetry = launcher::load,
-        ),
-    )
+    // Its sheets and pickers are not screens of one pane, so their lists take no width limit from Home.
+    CompositionLocalProvider(LocalColumnWidth provides Dp.Unspecified) {
+        // Outside the list, so that scrolling or folding never drops an open sheet or screen.
+        PrayerTimeLauncherContent(
+            sheet = sheet,
+            failure = failure,
+            onStart = launcher::start,
+            onChooseCards = launcher::chooseCards,
+            eligibleCards = {
+                PrayerTimeLauncher(checkNotNull(services.database)).eligibleCards(it, isSessionUnlocked = false)
+            },
+            onDismissSheet = launcher::dismissSheet,
+            onDismissFailure = launcher::dismissFailure,
+            rows = rows,
+            onOpen = launcher::openScreen,
+            screens = PrayerTimeScreens(
+                tags = launcher.tags,
+                collections = launcher.collections,
+                selectedTagIds = selectedTagIds,
+                selectedCollectionId = selectedCollectionId,
+                onToggleTag = launcher::toggleTag,
+                onChooseCollection = launcher::chooseCollection,
+                onRetry = launcher::load,
+            ),
+        )
+    }
 }
 
 /** [prayerTime] is the place above the "Last prayed" line, which takes no height while it is null. */

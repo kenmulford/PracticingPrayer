@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -85,7 +86,8 @@ private val FloatingButtonSpacing = 16.dp
 
 /**
  * A list screen. [topBar], [header], [floatingActionButton] and [bottomBar] stay in place in every
- * [state].
+ * [state]. [header] and what shows under it keep to [LocalColumnWidth], and the bars and the floating button
+ * stay at the screen's edges.
  *
  * [list] shows for [ListContentState.Content] and scrolls behind the floating button, the bottom bar
  * and the keyboard, so it passes its argument to its lazy list as the content padding.
@@ -142,6 +144,7 @@ fun ListScaffold(
             0.dp
         }
         val bottomPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + buttonRoom)
+        val columnWidth = LocalColumnWidth.current
 
         Column(
             Modifier
@@ -153,8 +156,8 @@ fun ListScaffold(
                 )
                 .consumeWindowInsets(innerPadding),
         ) {
-            Column(Modifier.fillMaxWidth(), content = header)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.indexCardWidth(columnWidth), content = header)
+            Box(Modifier.weight(1f).indexCardWidth(columnWidth)) {
                 when (state) {
                     ListContentState.Loading -> CircularProgressIndicator(
                         Modifier

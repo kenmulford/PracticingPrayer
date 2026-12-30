@@ -98,6 +98,7 @@ import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
 import com.multithreadedllc.prayercards.cards.cardsEntry
 import com.multithreadedllc.prayercards.cards.collectionCardsEntry
+import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
@@ -598,15 +599,18 @@ fun AppShell(
                     // Welcome shows or a restore runs.
                     val shellEntries = rememberShellEntries(navigator, entries)
                     if (showsWelcome) {
-                        WelcomeSheet(
-                            getStarted = {
-                                // Only from another destination, because choosing the one that shows
-                                // cuts its stack, which a second tap must not do.
-                                if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
-                                onGetStarted()
-                            },
-                            skip = onSkipTour,
-                        )
+                        OnePaneColumn {
+                            WelcomeSheet(
+                                getStarted = {
+                                    // Only from another destination, because choosing the one that shows
+                                    // cuts its stack, which a second tap must not do.
+                                    if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
+                                    onGetStarted()
+                                },
+                                skip = onSkipTour,
+                                modifier = Modifier.indexCardWidth(LocalColumnWidth.current),
+                            )
+                        }
                     } else if (!areSavedPagesChecked) {
                         OpeningState()
                     } else {
@@ -645,6 +649,7 @@ private fun currentFoldLayout(): FoldLayout {
                 ),
                 runsTopToBottom = it.isVertical,
                 isHalfFolded = !it.isFlat,
+                isSeparating = it.isSeparating,
             )
         }
     }
@@ -849,7 +854,10 @@ private fun rememberShellEntries(
 
 // The same key can sit in two stacks, whose screens must not share their state.
 private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<NavKey> =
-    NavEntry(key = key, contentKey = prefix + contentKey, metadata = metadata) { Content() }
+    NavEntry(key = key, contentKey = prefix + contentKey, metadata = metadata) {
+        // Home and what opens over it keep one pane at every width.
+        if (key == AppTab.Home || key is HomeRoute) OnePaneColumn { Content() } else Content()
+    }
 
 private fun fallbackEntry(key: NavKey): NavEntry<NavKey> = when (key) {
     is AppTab -> NavEntry(key) { UntilRegistered(key.title) }
@@ -890,16 +898,19 @@ private fun DestinationLabel(@StringRes label: Int, selected: Boolean) {
 /** A launch state, centered, which scrolls where large text makes it taller than the screen. */
 @Composable
 private fun LaunchState(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content,
-    )
+    OnePaneColumn {
+        Column(
+            modifier = Modifier
+                .indexCardWidth(LocalColumnWidth.current)
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
 }
 
 @Composable

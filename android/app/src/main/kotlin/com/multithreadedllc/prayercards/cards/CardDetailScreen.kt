@@ -87,6 +87,7 @@ import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
@@ -359,6 +360,7 @@ internal fun CardDetailContent(
                         title = stringResource(R.string.couldnt_update_card),
                         modifier = Modifier
                             .fillMaxSize()
+                            .indexCardWidth(LocalColumnWidth.current)
                             .verticalScroll(rememberScrollState())
                             .padding(bottom = bottom),
                         description = content.message,
