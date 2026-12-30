@@ -1,6 +1,8 @@
 package com.multithreadedllc.prayercards.prayertime
 
 import com.multithreadedllc.prayercards.cards.listItem
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
@@ -44,7 +46,9 @@ class PrayerTimeStartTests {
 
     private var found = LISTED
     private var failure: Exception? = null
-    private val reads = mutableListOf<Pair<PrayerTimeScope, Boolean>>()
+    private val reads = mutableListOf<Pair<PrayerTimeScope, ConfidentialSession>>()
+    private val confidential =
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Failed }, CoroutineScope(main)) {}
     private val sessions = mutableListOf<PrayerSession>()
 
     @Before
@@ -54,8 +58,9 @@ class PrayerTimeStartTests {
     fun resetMain() = Dispatchers.resetMain()
 
     private fun model() = PrayerTimeStartModel(
-        items = { scope, isSessionUnlocked ->
-            reads += scope to isSessionUnlocked
+        session = confidential,
+        items = { scope, session, _ ->
+            reads += scope to session
             failure?.let { throw it }
             found
         },
@@ -80,13 +85,13 @@ class PrayerTimeStartTests {
     private fun prayed() = sessions.single().items.map { it.record.id }
 
     @Test
-    fun aStartReadsItsScopeLockedAndOpensASessionOnWhatItFinds() = runTest(main) {
+    fun aStartAsksWithTheSessionForItsScopeAndOpensASessionOnWhatItFinds() = runTest(main) {
         val model = model()
 
         model.start(PrayerTimeScope.Collection(7))
         advanceUntilIdle()
 
-        assertEquals(listOf<Pair<PrayerTimeScope, Boolean>>(PrayerTimeScope.Collection(7) to false), reads)
+        assertEquals(listOf(PrayerTimeScope.Collection(7) to confidential), reads)
         assertEquals(1, sessions.size)
         assertNull(model.failure.value)
     }
@@ -127,7 +132,7 @@ class PrayerTimeStartTests {
         model.start(PrayerTimeScope.All)
         advanceUntilIdle()
 
-        assertEquals("The disk is full", model.failure.value)
+        assertEquals(PrayerTimeFailure.ReadFailed("The disk is full"), model.failure.value)
         assertEquals(emptyList<PrayerSession>(), sessions)
 
         model.dismissFailure()
@@ -142,7 +147,19 @@ class PrayerTimeStartTests {
         model.start(PrayerTimeScope.All)
         advanceUntilIdle()
 
-        assertEquals("", model.failure.value)
+        assertEquals(PrayerTimeFailure.ReadFailed(null), model.failure.value)
+    }
+
+    @Test
+    fun aCheckThatRevealsNothingSaysThereIsNothingToPray() = runTest(main) {
+        failure = PrayerTimeLauncherError.NoActivePrayers()
+        val model = model()
+
+        model.start(PrayerTimeScope.Collection(7))
+        advanceUntilIdle()
+
+        assertEquals(PrayerTimeFailure.NothingToPray, model.failure.value)
+        assertEquals(emptyList<PrayerSession>(), sessions)
     }
 
     @Test

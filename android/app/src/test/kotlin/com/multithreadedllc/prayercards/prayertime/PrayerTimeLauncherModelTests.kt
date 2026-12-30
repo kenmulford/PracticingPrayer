@@ -1,13 +1,20 @@
 package com.multithreadedllc.prayercards.prayertime
 
 import androidx.lifecycle.SavedStateHandle
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -33,38 +40,53 @@ private val COLLECTIONS = listOf(
 /** Stands for the database and the app's session, and records each call. */
 private class FakeLauncherCalls {
     var active = PRAYERS
+    var lockedActive: List<PrayerListItem>? = null
     var found = PRAYERS
     var tags = TAGS
+    var lockedTags: List<PrayerTimeOption>? = null
     var collections = COLLECTIONS
+    var lockedCollections: List<PrayerTimeOption>? = null
     var tagFailure: Exception? = null
     var collectionFailure: Exception? = null
     var tagReads = 0
     var failure: Exception? = null
     var startFailure: Exception? = null
     var activeReads = 0
+    val activeLockStates = mutableListOf<Boolean>()
+
+    /** Holds the owner check of a start open until the test completes it. */
+    var check: CompletableDeferred<Unit>? = null
+    var revealsNothing = false
     val scopes = mutableListOf<PrayerTimeScope>()
     val sessions = mutableListOf<List<PrayerListItem>>()
 
-    fun activePrayers(): List<PrayerListItem> {
+    fun activePrayers(isSessionUnlocked: Boolean): List<PrayerListItem> {
         activeReads++
+        activeLockStates += isSessionUnlocked
         failure?.let { throw it }
-        return active
+        return lockedActive.takeUnless { isSessionUnlocked } ?: active
     }
 
-    fun tagOptions(): List<PrayerTimeOption> {
+    fun tagOptions(isSessionUnlocked: Boolean): List<PrayerTimeOption> {
         tagReads++
         tagFailure?.let { throw it }
-        return tags
+        return lockedTags.takeUnless { isSessionUnlocked } ?: tags
     }
 
-    fun collectionOptions(): List<PrayerTimeOption> {
+    fun collectionOptions(isSessionUnlocked: Boolean): List<PrayerTimeOption> {
         collectionFailure?.let { throw it }
-        return collections
+        return lockedCollections.takeUnless { isSessionUnlocked } ?: collections
     }
 
-    fun items(scope: PrayerTimeScope): List<PrayerListItem> {
+    suspend fun items(
+        scope: PrayerTimeScope,
+        session: ConfidentialSession,
+        io: CoroutineDispatcher,
+    ): List<PrayerListItem> {
         scopes += scope
+        check?.await()
         failure?.let { throw it }
+        if (revealsNothing) throw PrayerTimeLauncherError.NoActivePrayers()
         return found
     }
 
@@ -81,6 +103,21 @@ class PrayerTimeLauncherModelTests {
     // A second dispatcher on the same clock, so that a move to it is a real dispatch.
     private val io = StandardTestDispatcher(main.scheduler)
     private val calls = FakeLauncherCalls()
+    private val session =
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(main)) {}
+
+    private suspend fun unlock() {
+        session.authenticate(R.string.show_confidential_cards)
+    }
+
+    // The reads wait on [held], which shares no clock with the model.
+    private fun TestScope.finishReads(held: TestDispatcher) {
+        advanceUntilIdle()
+        held.scheduler.advanceUntilIdle()
+        advanceUntilIdle()
+    }
+
+    private fun slowReads() = StandardTestDispatcher(TestCoroutineScheduler())
 
     @Before
     fun setMain() = Dispatchers.setMain(main)
@@ -93,6 +130,7 @@ class PrayerTimeLauncherModelTests {
         dispatcher: CoroutineDispatcher = io,
     ) = PrayerTimeLauncherModel(
         savedState,
+        session,
         calls::activePrayers,
         calls::tagOptions,
         calls::collectionOptions,
@@ -429,5 +467,170 @@ class PrayerTimeLauncherModelTests {
         assertEquals(PrayerTimeFailure.ReadFailed("The disk is full"), model.failure.value)
         assertNull(model.sheet.value)
         assertEquals(emptyList<List<PrayerListItem>>(), calls.sessions)
+    }
+
+    @Test
+    fun theButtonReadsWithTheSessionsLockState() = runTest(main) {
+        val model = model()
+        model.openChoices()
+        advanceUntilIdle()
+        assertEquals(PrayerTimeRows(byTags = true, byCollection = true), model.rows.value)
+        model.dismissSheet()
+        unlock()
+
+        model.openChoices()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, true), calls.activeLockStates)
+        assertEquals(PrayerTimeRows(byTags = true, byCollection = true, isSessionUnlocked = true), model.rows.value)
+    }
+
+    @Test
+    fun aLockWhileTheButtonReadsReadsAgainLocked() = runTest(main) {
+        val held = slowReads()
+        calls.lockedActive = emptyList()
+        unlock()
+        val model = model(dispatcher = held)
+        model.openChoices()
+        advanceUntilIdle()
+
+        session.relock()
+        finishReads(held)
+        finishReads(held)
+
+        assertEquals(PrayerTimeFailure.NothingToPray, model.failure.value)
+        assertNull(model.sheet.value)
+        assertEquals(listOf(true, false), calls.activeLockStates)
+    }
+
+    @Test
+    fun aLockDropsTheRowsReadUnlockedBeforeTheLockedReadStarts() = runTest(main) {
+        val held = slowReads()
+        calls.lockedTags = emptyList()
+        unlock()
+        val model = model(dispatcher = held)
+        model.openChoices()
+        finishReads(held)
+
+        session.relock()
+        advanceUntilIdle()
+        assertEquals(PrayerTimeRows(), model.rows.value)
+
+        finishReads(held)
+        assertEquals(PrayerTimeRows(byTags = false, byCollection = true), model.rows.value)
+    }
+
+    @Test
+    fun aSheetRestoredAfterTheProcessEndedDropsTheRowsReadUnlocked() = runTest(main) {
+        val held = slowReads()
+        calls.lockedTags = emptyList()
+        val savedState = SavedStateHandle()
+        unlock()
+        model(savedState).openChoices()
+        advanceUntilIdle()
+        // The saved values alone, as a new process has them.
+        val saved = SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) })
+        session.relock()
+
+        val restored = model(saved, dispatcher = held)
+        advanceUntilIdle()
+        assertEquals(PrayerTimeRows(), restored.rows.value)
+
+        finishReads(held)
+        assertEquals(PrayerTimeRows(byTags = false, byCollection = true), restored.rows.value)
+    }
+
+    @Test
+    fun aLockDropsTheNamesReadUnlockedWhileTheLockedReadIsSlowOrFails() = runTest(main) {
+        val held = slowReads()
+        unlock()
+        val model = model(dispatcher = held)
+        model.openScreen(PrayerTimeSheet.Tags)
+        finishReads(held)
+        assertEquals(ScopeLoad.Loaded(TAGS), model.tags)
+
+        session.relock()
+        advanceUntilIdle()
+        assertEquals(ScopeLoad.Loading, model.tags)
+
+        calls.tagFailure = IllegalStateException("No tags")
+        finishReads(held)
+        assertEquals(ScopeLoad.Failed("No tags"), model.tags)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val held = slowReads()
+        calls.lockedCollections = COLLECTIONS.drop(1)
+        unlock()
+        val model = model(dispatcher = held)
+        model.openScreen(PrayerTimeSheet.Collection)
+        advanceUntilIdle()
+
+        // The read has its answer and the model has not taken it when the lock comes.
+        held.scheduler.advanceUntilIdle()
+        session.relock()
+        advanceUntilIdle()
+        assertEquals(ScopeLoad.Loading, model.collections)
+
+        finishReads(held)
+        assertEquals(ScopeLoad.Loaded(COLLECTIONS.drop(1)), model.collections)
+    }
+
+    @Test
+    fun aLockClearsACheckedTagAndAChosenCollectionThatAreNoLongerListed() = runTest(main) {
+        calls.lockedTags = TAGS.drop(1)
+        calls.lockedCollections = COLLECTIONS.drop(1)
+        unlock()
+        val model = model()
+        model.openScreen(PrayerTimeSheet.Tags)
+        advanceUntilIdle()
+        model.toggleTag(1)
+        model.toggleTag(2)
+        session.relock()
+        advanceUntilIdle()
+        assertEquals(setOf(2L), model.selectedTagIds.value)
+
+        unlock()
+        model.openScreen(PrayerTimeSheet.Collection)
+        advanceUntilIdle()
+        model.chooseCollection(5)
+        session.relock()
+        advanceUntilIdle()
+        assertNull(model.selectedCollectionId.value)
+        assertEquals(ScopeLoad.Loaded(COLLECTIONS.drop(1)), model.collections)
+    }
+
+    @Test
+    fun aCheckThatRevealsNothingSaysThereIsNothingToPray() = runTest(main) {
+        calls.revealsNothing = true
+        val model = model()
+
+        model.start(PrayerTimeScope.Collection(5))
+        advanceUntilIdle()
+
+        assertEquals(PrayerTimeFailure.NothingToPray, model.failure.value)
+        assertEquals(emptyList<List<PrayerListItem>>(), calls.sessions)
+    }
+
+    @Test
+    fun theScreenClosesBeforeTheCheckAndFurtherTapsStartNothing() = runTest(main) {
+        calls.check = CompletableDeferred()
+        val model = model()
+        model.openScreen(PrayerTimeSheet.Collection)
+        advanceUntilIdle()
+
+        model.start(PrayerTimeScope.Collection(5))
+        advanceUntilIdle()
+        assertNull(model.sheet.value)
+        model.start(PrayerTimeScope.All)
+        model.openChoices()
+        advanceUntilIdle()
+
+        calls.check?.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<PrayerTimeScope>(PrayerTimeScope.Collection(5)), calls.scopes)
+        assertEquals(0, calls.activeReads)
+        assertEquals(listOf(PRAYERS), calls.sessions)
     }
 }

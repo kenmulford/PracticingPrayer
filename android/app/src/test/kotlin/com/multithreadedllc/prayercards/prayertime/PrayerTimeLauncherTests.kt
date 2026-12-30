@@ -1,6 +1,10 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -14,8 +18,13 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import java.io.File
 import java.time.LocalDateTime
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +39,22 @@ private val NOW = LocalDateTime.of(2026, 12, 3, 9, 30)
 
 private fun List<PrayerListItem>.ids() = map { it.record.id }.toSet()
 
+/** Answers every owner check with [outcome] and records the reason of each. */
+private class CountingOwnerAuthenticator(
+    var outcome: DeviceOwnerAuthOutcome = DeviceOwnerAuthOutcome.Success,
+    private val onPrompt: () -> Unit = {},
+) : DeviceOwnerAuthenticating {
+    val reasons = mutableListOf<Int>()
+    val calls get() = reasons.size
+
+    override suspend fun authenticate(reason: Int): DeviceOwnerAuthOutcome {
+        reasons += reason
+        onPrompt()
+        return outcome
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class PrayerTimeLauncherTests {
     // Gradle runs a module's tests from the module's directory.
     private val file = File.createTempFile("launcher", ".db").also {
@@ -244,6 +269,227 @@ internal class PrayerTimeLauncherTests {
 
         assertEquals(PrayerTimeScope.Prayers(listOf(active)), PrayerTimeScope.activePrayers(items))
         assertNull(PrayerTimeScope.activePrayers(items.filter { it.record.isAnswered }))
+    }
+
+    private fun TestScope.session(authenticator: DeviceOwnerAuthenticating) =
+        ConfidentialSession(authenticator, this) {}
+
+    private suspend fun TestScope.started(scope: PrayerTimeScope, session: ConfidentialSession) =
+        launcher.items(scope, session, StandardTestDispatcher(testScheduler))
+
+    private fun lockedCard(title: String, boxId: Long = 0) = card(title, boxId, CardProtectionMode.LockedVisible)
+
+    private fun protectedCollection(name: String, mode: CardProtectionMode, fill: (Long) -> Unit): Long {
+        val collections = CollectionStore(database)
+        val box = collections.create(name, NOW).id
+        fill(box)
+        collections.setProtection(box, protectAllCards = true, mode = mode, now = NOW, ownerVerified = true)
+        return box
+    }
+
+    @Test
+    fun allPrayersPromptsOnEveryStartAlsoWhileTheSessionIsUnlocked() = runTest {
+        val secret = prayer(lockedCard("Secret allScope"), "secret")
+        val authenticator = CountingOwnerAuthenticator()
+        val session = session(authenticator)
+
+        assertTrue(secret in started(PrayerTimeScope.All, session).ids())
+        assertEquals(1, authenticator.calls)
+        assertTrue(session.isUnlocked.value)
+        assertTrue(secret in started(PrayerTimeScope.All, session).ids())
+        assertEquals(2, authenticator.calls)
+
+        authenticator.outcome = DeviceOwnerAuthOutcome.Failed
+        assertFalse(secret in started(PrayerTimeScope.All, session).ids())
+        assertEquals(List(3) { R.string.start_prayer_time_with_protected }, authenticator.reasons)
+        assertTrue(session.isUnlocked.value)
+    }
+
+    @Test
+    fun aCancelledCheckStartsTheUnprotectedPrayersAloneAndStaysLocked() = runTest {
+        val open = prayer(card("Open cancelled"), "open")
+        val secret = prayer(lockedCard("Secret cancelled"), "secret")
+        val authenticator = CountingOwnerAuthenticator(DeviceOwnerAuthOutcome.Failed)
+        val session = session(authenticator)
+
+        val items = started(PrayerTimeScope.All, session)
+
+        assertEquals(launcher.items(PrayerTimeScope.All), items)
+        assertTrue(open in items.ids())
+        assertFalse(secret in items.ids())
+        assertEquals(1, authenticator.calls)
+        assertFalse(session.isUnlocked.value)
+    }
+
+    @Test
+    fun aChoiceWithNoProtectedPrayerStartsWithNoPrompt() = runTest {
+        val open = card("Open noPrompt")
+        val prayer = prayer(open, "open")
+        lockedCard("Secret noPrompt")
+        val authenticator = CountingOwnerAuthenticator()
+        val session = session(authenticator)
+        session.authenticate(R.string.show_confidential_cards)
+        authenticator.reasons.clear()
+
+        val items = started(PrayerTimeScope.All, session)
+
+        assertTrue(prayer in items.ids())
+        assertEquals(0, authenticator.calls)
+    }
+
+    @Test
+    fun aLockedCollectionStartPromptsWithNoActivePrayer() = runTest {
+        val box = protectedCollection("Locked startNoActive", CardProtectionMode.LockedVisible) {
+            store.markAnswered(prayer(card("Secret startNoActive", it), "done"), now = NOW)
+        }
+
+        val allowing = CountingOwnerAuthenticator()
+        val thrown = runCatching { started(PrayerTimeScope.Collection(box), session(allowing)) }.exceptionOrNull()
+        assertTrue("$thrown", thrown is PrayerTimeLauncherError.NoActivePrayers)
+        assertEquals(1, allowing.calls)
+
+        val failing = CountingOwnerAuthenticator(DeviceOwnerAuthOutcome.Failed)
+        assertTrue(started(PrayerTimeScope.Collection(box), session(failing)).isEmpty())
+        assertEquals(1, failing.calls)
+    }
+
+    @Test
+    fun aLockedCollectionStartPromptsAndReturnsProtectedPrayers() = runTest {
+        var secret = 0L
+        val box = protectedCollection("Locked startProtected", CardProtectionMode.LockedVisible) {
+            secret = prayer(card("Secret startProtected", it), "secret")
+        }
+        val authenticator = CountingOwnerAuthenticator()
+
+        val items = started(PrayerTimeScope.Collection(box), session(authenticator))
+
+        assertEquals(setOf(secret), items.ids())
+        assertEquals(1, authenticator.calls)
+    }
+
+    @Test
+    fun aLockedAllStartPromptsForALockedCardWithNoActivePrayer() = runTest {
+        store.markAnswered(prayer(lockedCard("Secret allLockedAnswered"), "done"), now = NOW)
+        val open = prayer(card("Open allLockedAnswered"), "open")
+        val authenticator = CountingOwnerAuthenticator()
+
+        val items = started(PrayerTimeScope.All, session(authenticator))
+
+        assertTrue(open in items.ids())
+        assertEquals(1, authenticator.calls)
+    }
+
+    @Test
+    fun aLockedAllStartAsksNothingForAHiddenCollection() = runTest {
+        var hidden = 0L
+        protectedCollection("Hidden allHidden", CardProtectionMode.Hidden) {
+            hidden = prayer(card("Secret allHidden", it), "hidden")
+        }
+        val authenticator = CountingOwnerAuthenticator()
+
+        val items = started(PrayerTimeScope.All, session(authenticator))
+
+        assertEquals(launcher.items(PrayerTimeScope.All).ids(), items.ids())
+        assertFalse(hidden in items.ids())
+        assertEquals(0, authenticator.calls)
+    }
+
+    @Test
+    fun byTagsAsksNothingForALockedArchivedCard() = runTest {
+        val tag = TagStore(database).createTag("tagsArchived", "#FF0000", NOW).id
+        val open = prayer(card("Open tagsArchived"), "open", listOf(tag))
+        val locked = lockedCard("Secret tagsArchived")
+        store.markAnswered(prayer(locked, "done", listOf(tag)), now = NOW)
+        cards.archive(locked, NOW, ownerVerified = false)
+        val authenticator = CountingOwnerAuthenticator()
+
+        val items = started(PrayerTimeScope.Tags(setOf(tag)), session(authenticator))
+
+        assertEquals(setOf(open), items.ids())
+        assertEquals(0, authenticator.calls)
+    }
+
+    @Test
+    fun byTagsAsksForALockedCardWhateverItsTags() = runTest {
+        val tag = TagStore(database).createTag("tagsUntagged", "#FF0000", NOW).id
+        val open = prayer(card("Open tagsUntagged"), "open", listOf(tag))
+        lockedCard("Secret tagsUntagged")
+        val authenticator = CountingOwnerAuthenticator()
+
+        val items = started(PrayerTimeScope.Tags(setOf(tag)), session(authenticator))
+
+        assertEquals(setOf(open), items.ids())
+        assertEquals(1, authenticator.calls)
+    }
+
+    @Test
+    fun aLockedCardsStartPromptsForAMaskedCardWithNoActivePrayer() = runTest {
+        val card = lockedCard("Secret cardsMasked")
+        store.markAnswered(prayer(card, "done"), now = NOW)
+
+        val allowing = CountingOwnerAuthenticator()
+        val thrown = runCatching { started(PrayerTimeScope.Cards(setOf(card)), session(allowing)) }.exceptionOrNull()
+        assertTrue("$thrown", thrown is PrayerTimeLauncherError.NoActivePrayers)
+        assertEquals(1, allowing.calls)
+
+        val failing = CountingOwnerAuthenticator(DeviceOwnerAuthOutcome.Failed)
+        assertTrue(started(PrayerTimeScope.Cards(setOf(card)), session(failing)).isEmpty())
+        assertEquals(1, failing.calls)
+    }
+
+    @Test
+    fun aLockedCardsStartAsksNothingForUnmaskedCards() = runTest {
+        val card = card("Open cardsUnmasked")
+        val prayer = prayer(card, "p")
+        lockedCard("Secret cardsUnmasked")
+        val authenticator = CountingOwnerAuthenticator()
+
+        val items = started(PrayerTimeScope.Cards(setOf(card)), session(authenticator))
+
+        assertEquals(setOf(prayer), items.ids())
+        assertEquals(0, authenticator.calls)
+    }
+
+    @Test
+    fun chosenPrayersAskNothingWhileLocked() = runTest {
+        val open = prayer(card("Open chosen"), "open")
+        val secret = prayer(lockedCard("Secret chosen"), "secret")
+        val authenticator = CountingOwnerAuthenticator()
+        val session = session(authenticator)
+
+        for (scope in listOf(
+            PrayerTimeScope.Prayers(listOf(open, secret)),
+            PrayerTimeScope.Overdue(listOf(open, secret)),
+        )) {
+            assertEquals(setOf(open), started(scope, session).ids())
+        }
+        assertEquals(0, authenticator.calls)
+    }
+
+    @Test
+    fun aSystemCardNeverCountsAsAProtectedCardInReach() {
+        database.write { connection ->
+            connection.prepare(
+                "UPDATE PrayerCard SET ProtectionMode = ${CardProtectionMode.LockedVisible.rawValue} " +
+                    "WHERE Id = $SYSTEM_CARD",
+            ).use { it.step() }
+        }
+
+        assertFalse(launcher.holdsMaskedUserCard(PrayerTimeScope.All))
+        assertFalse(launcher.holdsMaskedUserCard(PrayerTimeScope.Cards(setOf(SYSTEM_CARD))))
+    }
+
+    @Test
+    fun aReadThatFailsAfterTheCheckThrows() = runTest {
+        prayer(lockedCard("Secret failsAfter"), "secret")
+        val authenticator = CountingOwnerAuthenticator(
+            onPrompt = { database.write { it.prepare("DROP TABLE PrayerRequest").use { drop -> drop.step() } } },
+        )
+
+        val result = runCatching { started(PrayerTimeScope.All, session(authenticator)) }
+
+        assertTrue(result.isFailure)
+        assertEquals(1, authenticator.calls)
     }
 
     private fun boxOf(cardId: Long): Long = database.read { connection ->

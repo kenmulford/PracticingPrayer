@@ -102,16 +102,19 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
     val launcher = viewModel {
         PrayerTimeLauncherModel(
             savedState = createSavedStateHandle(),
-            activePrayers = {
+            session = services.confidential,
+            activePrayers = { isSessionUnlocked ->
                 PrayerStore(checkNotNull(services.database)).prayers(
                     segment = PrayerSegment.Active,
-                    isSessionUnlocked = false,
+                    isSessionUnlocked = isSessionUnlocked,
                     includesArchived = false,
                 )
             },
-            tagOptions = { PrayerTimeLauncher(checkNotNull(services.database)).tagOptions() },
-            collectionOptions = { PrayerTimeLauncher(checkNotNull(services.database)).collectionOptions() },
-            items = { PrayerTimeLauncher(checkNotNull(services.database)).items(it) },
+            tagOptions = { PrayerTimeLauncher(checkNotNull(services.database)).tagOptions(it) },
+            collectionOptions = { PrayerTimeLauncher(checkNotNull(services.database)).collectionOptions(it) },
+            items = { scope, session, io ->
+                PrayerTimeLauncher(checkNotNull(services.database)).items(scope, session, io)
+            },
             startSession = { services.showPrayerTime(it) },
         )
     }
