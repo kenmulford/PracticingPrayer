@@ -73,6 +73,7 @@ import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.helpEntry
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
+import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -134,6 +135,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     prayerDetailEntries({ checkNotNull(services.database) }, navigator)
     collectionCardsEntry(services, navigator)
     cardEditorEntry(services, navigator)
+    tagPrayersEntries(services, navigator)
     entry<SettingsRoute.About> { AboutView(services.diagnosticLog, onNavigateUp = navigator::goBack) }
 }
 
