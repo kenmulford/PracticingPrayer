@@ -8,16 +8,22 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.tags.pruned
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +31,7 @@ import kotlinx.coroutines.withContext
 private const val SEGMENT = "segment"
 private const val SEARCH = "search"
 private const val DELETING = "deleting"
+private const val TAG_IDS = "tagIds"
 
 /** What the last read of the list gave. */
 sealed interface PrayerRows {
@@ -34,13 +41,14 @@ sealed interface PrayerRows {
     data object Failed : PrayerRows
 
     /**
-     * [segment] and [searchText] are what [items] were read for, which the words of an empty list
-     * follow while a newer read runs.
+     * [segment], [searchText] and [tagIds] are what [items] were read for, which the words of an empty
+     * list follow while a newer read runs.
      */
     data class Loaded(
         val items: List<PrayerListItem>,
         val segment: PrayerSegment = PrayerSegment.Active,
         val searchText: String = "",
+        val tagIds: Set<Long> = emptySet(),
     ) : PrayerRows
 }
 
@@ -55,6 +63,9 @@ data class PrayersUiState(
     /** The result of a change, until the screen has shown it. */
     @param:StringRes val result: Int? = null,
     val failure: ChangeFailure? = null,
+    /** The tags to choose from. Empty before the first read and after one that failed. */
+    val tags: List<PrayerTagRecord> = emptyList(),
+    val selectedTagIds: Set<Long> = emptySet(),
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? PrayerRows.Loaded)?.items?.firstOrNull { it.record.id == deletingId }
@@ -66,9 +77,11 @@ class PrayersViewModel(
     private val readPrayers: (
         segment: PrayerSegment,
         search: String,
+        tagIds: Set<Long>,
         isSessionUnlocked: Boolean,
         includesArchived: Boolean,
     ) -> List<PrayerListItem>,
+    private val readTags: (isSessionUnlocked: Boolean) -> List<PrayerTagRecord>,
     private val markAnswered: (id: Long, now: LocalDateTime) -> Unit,
     private val markActive: (id: Long, now: LocalDateTime) -> Unit,
     private val delete: (id: Long) -> Unit,
@@ -83,16 +96,26 @@ class PrayersViewModel(
         PrayersUiState(
             segment = savedState[SEGMENT] ?: PrayerSegment.Active,
             deletingId = savedState[DELETING],
+            selectedTagIds = savedState.get<LongArray>(TAG_IDS)?.toSet().orEmpty(),
         ),
     )
     val state: StateFlow<PrayersUiState> = mutableState.asStateFlow()
 
-    private data class Query(val segment: PrayerSegment, val search: String, val reload: Int = 0)
+    private data class Query(
+        val segment: PrayerSegment,
+        val search: String,
+        val tagIds: Set<Long>,
+        val reload: Int = 0,
+    )
 
-    private val query = MutableStateFlow(Query(mutableState.value.segment, searchText))
+    private val query = MutableStateFlow(
+        Query(mutableState.value.segment, searchText, mutableState.value.selectedTagIds),
+    )
 
     init {
         viewModelScope.launch { query.collectLatest(::read) }
+        // The tags are read with the first list and again with each reload.
+        viewModelScope.launch { query.map { it.reload }.distinctUntilChanged().collectLatest { refreshTags() } }
     }
 
     fun select(segment: PrayerSegment) {
@@ -107,7 +130,13 @@ class PrayersViewModel(
         query.update { it.copy(search = text) }
     }
 
-    /** Reads the list again, keeping the shown rows until the new ones arrive. */
+    fun selectTags(ids: Set<Long>) {
+        savedState[TAG_IDS] = ids.toLongArray()
+        mutableState.update { it.copy(selectedTagIds = ids) }
+        query.update { it.copy(tagIds = ids) }
+    }
+
+    /** Reads the list and the tags again, keeping the shown rows until the new ones arrive. */
     fun reload() {
         query.update { it.copy(reload = it.reload + 1) }
     }
@@ -148,9 +177,9 @@ class PrayersViewModel(
         val rows = try {
             val items = withContext(dispatcher) {
                 // Nothing unlocks a session yet, and no list here shows Archived Cards.
-                readPrayers(query.segment, query.search, false, false)
+                readPrayers(query.segment, query.search, query.tagIds, false, false)
             }
-            PrayerRows.Loaded(items, query.segment, query.search)
+            PrayerRows.Loaded(items, query.segment, query.search, query.tagIds)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -161,6 +190,24 @@ class PrayersViewModel(
         if (rows is PrayerRows.Loaded && state.value.deletingId != null && state.value.deleting == null) {
             dismissDelete()
         }
+    }
+
+    // A read that fails gives no tags, which drops every choice and so lists everything.
+    private suspend fun refreshTags() {
+        val tags = try {
+            // Nothing unlocks a session yet.
+            withContext(dispatcher) { readTags(false) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
+            emptyList()
+        }
+        mutableState.update { it.copy(tags = tags) }
+        val chosen = state.value.selectedTagIds
+        val kept = pruned(chosen, tags)
+        if (kept != chosen) selectTags(kept)
     }
 
     private fun change(@StringRes result: Int, write: () -> Unit) {

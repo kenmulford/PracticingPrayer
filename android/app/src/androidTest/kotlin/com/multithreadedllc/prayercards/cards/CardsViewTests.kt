@@ -546,7 +546,7 @@ class CardsViewTests {
 
     private fun showContent(state: CardsState, actions: CardsActions = CardsActions()) = compose.setContent {
         DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
-            PracticingPrayerTheme { CardsContent(state = state, searchText = "", actions = actions) }
+            PracticingPrayerTheme { CardsContent(state = CardsUiState(state), searchText = "", actions = actions) }
         }
     }
 

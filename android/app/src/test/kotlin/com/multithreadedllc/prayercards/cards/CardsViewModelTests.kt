@@ -2,7 +2,9 @@ package com.multithreadedllc.prayercards.cards
 
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,7 +24,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private data class CardsRead(val searchText: String, val isSessionUnlocked: Boolean = false)
+private data class CardsRead(
+    val searchText: String,
+    val isSessionUnlocked: Boolean = false,
+    val tagIds: Set<Long> = emptySet(),
+)
+
+private fun tag(id: Long) =
+    PrayerTagRecord(id, "Tag $id", color = null, isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)
 
 /** A list that tells which read gave it, with [count] cards as far as the screen asks. */
 private fun listOfBox(boxId: Long, count: Int = 1) =
@@ -37,8 +46,20 @@ private class FakeCards {
     /** Runs inside a read, before it returns. */
     var duringRead: (String) -> Unit = {}
 
-    fun read(searchText: String, isSessionUnlocked: Boolean): CardList {
-        reads += CardsRead(searchText, isSessionUnlocked)
+    /** The session of each tag read. */
+    val tagReads = mutableListOf<Boolean>()
+    var tags = emptyList<PrayerTagRecord>()
+    var tagFailure: Exception? = null
+
+    fun readTags(isSessionUnlocked: Boolean): List<PrayerTagRecord> {
+        tagReads += isSessionUnlocked
+        tagFailure?.let { throw it }
+        return tags
+    }
+
+    fun read(filter: CardListFilter, isSessionUnlocked: Boolean): CardList {
+        val searchText = filter.searchText
+        reads += CardsRead(searchText, isSessionUnlocked, filter.tagIds)
         val result = lists(searchText)
         val error = failure
         duringRead(searchText)
@@ -62,27 +83,27 @@ class CardsViewModelTests {
     fun resetMain() = Dispatchers.resetMain()
 
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) =
-        CardsViewModel(savedState, store::read, io)
+        CardsViewModel(savedState, store::read, store::readTags, io)
 
-    private fun TestScope.loaded(): CardsViewModel {
-        val model = model()
+    private fun TestScope.loaded(savedState: SavedStateHandle = SavedStateHandle()): CardsViewModel {
+        val model = model(savedState)
         advanceUntilIdle()
         store.reads.clear()
         return model
     }
 
     private val CardsViewModel.shown: CardsState.Loaded
-        get() = state.value as CardsState.Loaded
+        get() = state.value.rows as CardsState.Loaded
 
     @Test
     fun theFirstReadHasNoSearchAndTheSessionLocked() = runTest(main) {
         val model = model()
-        assertEquals(CardsState.Loading, model.state.value)
+        assertEquals(CardsState.Loading, model.state.value.rows)
 
         advanceUntilIdle()
 
         assertEquals(listOf(CardsRead("")), store.reads)
-        assertEquals(CardsState.Loaded(listOfBox(1), query = ""), model.state.value)
+        assertEquals(CardsState.Loaded(listOfBox(1), query = ""), model.state.value.rows)
         assertFalse(model.shown.isSearch)
     }
 
@@ -91,7 +112,7 @@ class CardsViewModelTests {
         store.failure = IllegalStateException("closed")
         val model = model()
         advanceUntilIdle()
-        assertEquals(CardsState.Failed, model.state.value)
+        assertEquals(CardsState.Failed, model.state.value.rows)
         model.search("peace")
         advanceUntilIdle()
         store.reads.clear()
@@ -101,7 +122,7 @@ class CardsViewModelTests {
         advanceUntilIdle()
 
         assertEquals(listOf(CardsRead("peace")), store.reads)
-        assertEquals(CardsState.Loaded(listOfBox(1), query = "peace"), model.state.value)
+        assertEquals(CardsState.Loaded(listOfBox(1), query = "peace"), model.state.value.rows)
     }
 
     @Test
@@ -111,12 +132,12 @@ class CardsViewModelTests {
 
         model.search("amy")
         advanceUntilIdle()
-        assertEquals(CardsState.Loaded(listOfBox(2, count = 3), query = "amy"), model.state.value)
+        assertEquals(CardsState.Loaded(listOfBox(2, count = 3), query = "amy"), model.state.value.rows)
         assertTrue(model.shown.isSearch)
 
         model.search("zzz")
         advanceUntilIdle()
-        assertEquals(CardsState.Loaded(listOfBox(1, count = 0), query = "zzz"), model.state.value)
+        assertEquals(CardsState.Loaded(listOfBox(1, count = 0), query = "zzz"), model.state.value.rows)
         assertTrue(model.shown.isSearch)
         assertEquals("zzz", model.searchText)
     }
@@ -135,7 +156,7 @@ class CardsViewModelTests {
     @Test
     fun aNewerSearchReplacesAnOlderOne() = runTest(main) {
         val model = loaded()
-        val seen = mutableListOf<CardsState>()
+        val seen = mutableListOf<CardsUiState>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.toList(seen) }
         // The person types while the read of the first letter is still running.
         store.duringRead = { if (it == "a") model.search("ab") }
@@ -143,13 +164,13 @@ class CardsViewModelTests {
         model.search("a")
         advanceUntilIdle()
 
-        assertEquals(listOf("", "ab"), seen.map { (it as CardsState.Loaded).query })
+        assertEquals(listOf("", "ab"), seen.map { (it.rows as CardsState.Loaded).query })
     }
 
     @Test
     fun anOlderReadThatFailsGivesNoErrorState() = runTest(main) {
         val model = loaded()
-        val seen = mutableListOf<CardsState>()
+        val seen = mutableListOf<CardsUiState>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.toList(seen) }
         store.failure = IllegalStateException("late")
         store.duringRead = {
@@ -162,7 +183,7 @@ class CardsViewModelTests {
         model.search("a")
         advanceUntilIdle()
 
-        assertFalse(CardsState.Failed in seen)
+        assertFalse(seen.any { it.rows == CardsState.Failed })
         assertEquals("ab", model.shown.query)
     }
 
@@ -185,7 +206,7 @@ class CardsViewModelTests {
 
         advanceUntilIdle()
 
-        assertEquals(CardsState.Loading, model.state.value)
+        assertEquals(CardsState.Loading, model.state.value.rows)
     }
 
     @Test
@@ -201,5 +222,121 @@ class CardsViewModelTests {
         assertEquals("amy", restored.searchText)
         assertEquals("amy", restored.shown.query)
         assertEquals(listOf(CardsRead("amy")), store.reads)
+    }
+
+    @Test
+    fun theChosenTagIdsArePassedToEachReadWithTheSearchText() = runTest(main) {
+        store.tags = listOf(tag(1), tag(2))
+        val model = loaded()
+
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+        assertTrue(model.shown.isNarrowed)
+        assertFalse(model.shown.isSearch)
+        model.search("amy")
+        advanceUntilIdle()
+        model.selectTags(setOf(1, 2))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                CardsRead("", tagIds = setOf(1)),
+                CardsRead("amy", tagIds = setOf(1)),
+                CardsRead("amy", tagIds = setOf(1, 2)),
+            ),
+            store.reads,
+        )
+        assertEquals(CardsState.Loaded(listOfBox(1), "amy", setOf(1, 2)), model.state.value.rows)
+        assertEquals(setOf(1L, 2L), model.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun clearingTheFilterReadsTheCollectionsAgain() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+        store.reads.clear()
+
+        model.selectTags(emptySet())
+        advanceUntilIdle()
+
+        assertEquals(listOf(CardsRead("")), store.reads)
+        assertFalse(model.shown.isNarrowed)
+    }
+
+    @Test
+    fun eachReloadReadsTheTagsLockedAndDropsADeletedOne() = runTest(main) {
+        store.tags = listOf(tag(1), tag(2))
+        val model = loaded()
+        assertEquals(store.tags, model.state.value.tags)
+        model.selectTags(setOf(1, 2))
+        advanceUntilIdle()
+
+        store.tags = listOf(tag(2))
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, false), store.tagReads)
+        assertEquals(setOf(2L), model.state.value.selectedTagIds)
+        assertEquals(CardsRead("", tagIds = setOf(2)), store.reads.last())
+
+        store.tags = emptyList()
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(emptySet<Long>(), model.state.value.selectedTagIds)
+        assertEquals(CardsRead(""), store.reads.last())
+    }
+
+    @Test
+    fun restoredChoicesStayAndReadTheListBeforeTheFirstTagReadReturns() = runTest(main) {
+        store.tags = listOf(tag(1), tag(2))
+        val savedState = SavedStateHandle()
+        loaded(savedState).selectTags(setOf(2))
+        advanceUntilIdle()
+        store.reads.clear()
+
+        val restored = model(savedState)
+        assertEquals(setOf(2L), restored.state.value.selectedTagIds)
+        assertEquals(emptyList<PrayerTagRecord>(), restored.state.value.tags)
+        advanceUntilIdle()
+
+        assertEquals(listOf(CardsRead("", tagIds = setOf(2))), store.reads)
+        assertEquals(setOf(2L), restored.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun aFailedTagReadDropsEveryChoiceAndShowsTheCollections() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+
+        store.tagFailure = IllegalStateException()
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<PrayerTagRecord>(), model.state.value.tags)
+        assertEquals(emptySet<Long>(), model.state.value.selectedTagIds)
+        assertFalse(model.shown.isNarrowed)
+    }
+
+    @Test
+    fun aRetryOfAFailedFilteredReadUsesTheSameTags() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        store.failure = IllegalStateException()
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+        assertEquals(CardsState.Failed, model.state.value.rows)
+        store.reads.clear()
+
+        store.failure = null
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(listOf(CardsRead("", tagIds = setOf(1))), store.reads)
+        assertEquals(setOf(1L), model.shown.tagIds)
     }
 }

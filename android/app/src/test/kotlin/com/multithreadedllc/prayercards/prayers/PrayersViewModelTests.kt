@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.prayers
 
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import java.time.LocalDateTime
@@ -31,10 +32,14 @@ private data class Read(
     val search: String,
     val isSessionUnlocked: Boolean,
     val includesArchived: Boolean,
+    val tagIds: Set<Long> = emptySet(),
 )
 
-private fun read(segment: PrayerSegment, search: String = "") =
-    Read(segment, search, isSessionUnlocked = false, includesArchived = false)
+private fun read(segment: PrayerSegment, search: String = "", tagIds: Set<Long> = emptySet()) =
+    Read(segment, search, isSessionUnlocked = false, includesArchived = false, tagIds = tagIds)
+
+private fun tag(id: Long) =
+    PrayerTagRecord(id, "Tag $id", color = null, isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)
 
 private fun prayer(id: Long, title: String = "Prayer $id") = samplePrayer(id, title, "Card")
 
@@ -46,16 +51,28 @@ private class FakePrayers {
     var readFailure: Exception? = null
     var writeFailure: Exception? = null
 
+    /** The session of each tag read. */
+    val tagReads = mutableListOf<Boolean>()
+    var tags = emptyList<PrayerTagRecord>()
+    var tagFailure: Exception? = null
+
+    fun readTags(isSessionUnlocked: Boolean): List<PrayerTagRecord> {
+        tagReads += isSessionUnlocked
+        tagFailure?.let { throw it }
+        return tags
+    }
+
     /** Runs inside a read, before it returns. */
     var duringRead: (Read) -> Unit = {}
 
     fun read(
         segment: PrayerSegment,
         search: String,
+        tagIds: Set<Long>,
         isSessionUnlocked: Boolean,
         includesArchived: Boolean,
     ): List<PrayerListItem> {
-        val read = Read(segment, search, isSessionUnlocked, includesArchived)
+        val read = Read(segment, search, isSessionUnlocked, includesArchived, tagIds)
         reads += read
         val result = items
         duringRead(read)
@@ -86,6 +103,7 @@ class PrayersViewModelTests {
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = PrayersViewModel(
         savedState = savedState,
         readPrayers = store::read,
+        readTags = store::readTags,
         markAnswered = { id, now -> store.write("answered $id $now") },
         markActive = { id, now -> store.write("active $id $now") },
         delete = { id -> store.write("delete $id") },
@@ -299,5 +317,126 @@ class PrayersViewModelTests {
         advanceUntilIdle()
 
         assertNull(model.state.value.deletingId)
+    }
+
+    @Test
+    fun theChosenTagIdsArePassedToEachReadWithTheSegmentAndSearchText() = runTest(main) {
+        store.tags = listOf(tag(1), tag(2))
+        val model = loaded()
+
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+        model.search("peace")
+        advanceUntilIdle()
+        model.select(PrayerSegment.All)
+        advanceUntilIdle()
+        model.selectTags(setOf(1, 2))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                read(PrayerSegment.Active, tagIds = setOf(1)),
+                read(PrayerSegment.Active, "peace", setOf(1)),
+                read(PrayerSegment.All, "peace", setOf(1)),
+                read(PrayerSegment.All, "peace", setOf(1, 2)),
+            ),
+            store.reads,
+        )
+        assertEquals(
+            PrayerRows.Loaded(store.items, PrayerSegment.All, "peace", setOf(1, 2)),
+            model.state.value.rows,
+        )
+        assertEquals(setOf(1L, 2L), model.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun clearingTheFilterReadsWithNoTagId() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+        store.reads.clear()
+
+        model.selectTags(emptySet())
+        advanceUntilIdle()
+
+        assertEquals(listOf(read(PrayerSegment.Active)), store.reads)
+        assertEquals(emptySet<Long>(), model.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun eachReloadReadsTheTagsLockedAndDropsADeletedOne() = runTest(main) {
+        store.tags = listOf(tag(1), tag(2))
+        val model = loaded()
+        assertEquals(store.tags, model.state.value.tags)
+        model.selectTags(setOf(1, 2))
+        advanceUntilIdle()
+
+        store.tags = listOf(tag(2))
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, false), store.tagReads)
+        assertEquals(store.tags, model.state.value.tags)
+        assertEquals(setOf(2L), model.state.value.selectedTagIds)
+        assertEquals(read(PrayerSegment.Active, tagIds = setOf(2)), store.reads.last())
+
+        store.tags = emptyList()
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(emptySet<Long>(), model.state.value.selectedTagIds)
+        assertEquals(read(PrayerSegment.Active), store.reads.last())
+    }
+
+    @Test
+    fun restoredChoicesStayAndReadTheListBeforeTheFirstTagReadReturns() = runTest(main) {
+        store.tags = listOf(tag(1), tag(2))
+        val savedState = SavedStateHandle()
+        loaded(savedState).selectTags(setOf(2))
+        advanceUntilIdle()
+        store.reads.clear()
+
+        val restored = model(savedState)
+        assertEquals(setOf(2L), restored.state.value.selectedTagIds)
+        assertEquals(emptyList<PrayerTagRecord>(), restored.state.value.tags)
+        advanceUntilIdle()
+
+        assertEquals(listOf(read(PrayerSegment.Active, tagIds = setOf(2))), store.reads)
+        assertEquals(setOf(2L), restored.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun aFailedTagReadDropsEveryChoiceAndReadsTheWholeList() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+
+        store.tagFailure = IllegalStateException()
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<PrayerTagRecord>(), model.state.value.tags)
+        assertEquals(emptySet<Long>(), model.state.value.selectedTagIds)
+        assertEquals(read(PrayerSegment.Active), store.reads.last())
+    }
+
+    @Test
+    fun aRetryOfAFailedFilteredReadUsesTheSameTags() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        store.readFailure = IllegalStateException()
+        model.selectTags(setOf(1))
+        advanceUntilIdle()
+        assertEquals(PrayerRows.Failed, model.state.value.rows)
+        store.reads.clear()
+
+        store.readFailure = null
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(listOf(read(PrayerSegment.Active, tagIds = setOf(1))), store.reads)
+        assertEquals(setOf(1L), (model.state.value.rows as PrayerRows.Loaded).tagIds)
     }
 }

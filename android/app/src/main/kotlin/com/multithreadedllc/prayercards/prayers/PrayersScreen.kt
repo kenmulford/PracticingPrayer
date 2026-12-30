@@ -21,7 +21,11 @@ import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
@@ -47,8 +51,11 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -56,6 +63,7 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 data class PrayersActions(
     val onSearchTextChange: (String) -> Unit = {},
     val onSelectSegment: (PrayerSegment) -> Unit = {},
+    val onSelectTags: (Set<Long>) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onNewPrayer: () -> Unit = {},
     val onOpen: (Long) -> Unit = {},
@@ -96,6 +104,7 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
         actions = PrayersActions(
             onSearchTextChange = viewModel::search,
             onSelectSegment = viewModel::select,
+            onSelectTags = viewModel::selectTags,
             onRetry = viewModel::reload,
             onNewPrayer = { navigator.open(EditorRoute.PrayerEditor(prayerId = null, cardId = null)) },
             onOpen = { navigator.open(PrayersRoute.Prayer(it)) },
@@ -118,13 +127,17 @@ private fun prayersViewModel(savedState: SavedStateHandle, services: AppServices
     fun store() = PrayerStore(checkNotNull(services.database))
     return PrayersViewModel(
         savedState = savedState,
-        readPrayers = { segment, search, isSessionUnlocked, includesArchived ->
+        readPrayers = { segment, search, tagIds, isSessionUnlocked, includesArchived ->
             store().prayers(
                 segment = segment,
                 search = search,
+                tagIds = tagIds,
                 isSessionUnlocked = isSessionUnlocked,
                 includesArchived = includesArchived,
             )
+        },
+        readTags = { isSessionUnlocked ->
+            TagStore(checkNotNull(services.database)).tags(isSessionUnlocked).map { it.tag }
         },
         markAnswered = { id, now -> store().markAnswered(id, now = now) },
         markActive = { id, now -> store().markActive(id, now) },
@@ -152,6 +165,16 @@ internal fun PrayersContent(
         }
     }
 
+    // The list would otherwise hold on to its first row, with the rows a change of tags adds above it.
+    var listedTags by rememberSaveable { mutableStateOf("") }
+    SideEffect {
+        val tags = (state.rows as? PrayerRows.Loaded)?.tagIds?.sorted()?.joinToString()
+        if (tags != null && tags != listedTags) {
+            list.requestScrollToItem(0)
+            listedTags = tags
+        }
+    }
+
     ListScaffold(
         state = contentState(state.rows, actions),
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -161,6 +184,7 @@ internal fun PrayersContent(
             MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
                 MediumTopAppBar(
                     title = { Text(stringResource(R.string.prayers)) },
+                    actions = { TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags) },
                     scrollBehavior = scrollBehavior,
                 )
             }
@@ -229,6 +253,10 @@ private fun contentState(rows: PrayerRows, actions: PrayersActions): ListContent
     is PrayerRows.Loaded -> when {
         rows.items.isNotEmpty() -> ListContentState.Content
         rows.searchText.isNotBlank() -> ListContentState.NoResults(rows.searchText)
+        rows.tagIds.isNotEmpty() -> ListContentState.Empty(
+            title = stringResource(R.string.no_matching_prayers),
+            description = stringResource(R.string.no_prayers_with_selected_tags),
+        )
         else -> when (rows.segment) {
             PrayerSegment.Active -> ListContentState.Empty(
                 title = stringResource(R.string.no_active_prayers),
@@ -270,16 +298,24 @@ private val SAMPLE_PRAYERS = listOf(
 )
 
 @Composable
-private fun PrayersPreview(rows: PrayerRows, segment: PrayerSegment = PrayerSegment.Active) {
-    PracticingPrayerTheme {
-        PrayersContent(PrayersUiState(segment = segment, rows = rows), searchText = "", actions = PrayersActions())
-    }
+private fun PrayersPreview(state: PrayersUiState) {
+    PracticingPrayerTheme { PrayersContent(state, searchText = "", actions = PrayersActions()) }
 }
 
 @FormFactorPreviews
 @Composable
-private fun PrayersListPreview() = PrayersPreview(PrayerRows.Loaded(SAMPLE_PRAYERS))
+private fun PrayersListPreview() = PrayersPreview(PrayersUiState(rows = PrayerRows.Loaded(SAMPLE_PRAYERS)))
 
 @FormFactorPreviews
 @Composable
-private fun PrayersEmptyPreview() = PrayersPreview(PrayerRows.Loaded(emptyList()))
+private fun PrayersEmptyPreview() = PrayersPreview(PrayersUiState(rows = PrayerRows.Loaded(emptyList())))
+
+@FormFactorPreviews
+@Composable
+private fun PrayersNoMatchPreview() = PrayersPreview(
+    PrayersUiState(
+        rows = PrayerRows.Loaded(emptyList(), tagIds = setOf(1L)),
+        tags = listOf(PrayerTagRecord(1, "Family", "#B84040", isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)),
+        selectedTagIds = setOf(1L),
+    ),
+)

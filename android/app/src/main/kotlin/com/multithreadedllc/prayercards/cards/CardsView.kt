@@ -3,6 +3,7 @@ package com.multithreadedllc.prayercards.cards
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -54,7 +55,6 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
-import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -62,12 +62,17 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.tags.TagFilterMenu
+import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** What a person does on [CardsContent]. */
 internal data class CardsActions(
     val onSearchTextChange: (String) -> Unit = {},
+    val onSelectTags: (Set<Long>) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onOpenCollection: (collectionId: Long) -> Unit = {},
     val onOpenCard: (cardId: Long) -> Unit = {},
@@ -86,8 +91,11 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
     val viewModel = viewModel {
         CardsViewModel(
             savedState = createSavedStateHandle(),
-            readCards = { searchText, isSessionUnlocked ->
-                checkNotNull(services.database).cardList(CardListFilter(searchText = searchText), isSessionUnlocked)
+            readCards = { filter, isSessionUnlocked ->
+                checkNotNull(services.database).cardList(filter, isSessionUnlocked)
+            },
+            readTags = { isSessionUnlocked ->
+                TagStore(checkNotNull(services.database)).tags(isSessionUnlocked).map { it.tag }
             },
         )
     }
@@ -103,8 +111,8 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         onPauseOrDispose {}
     }
     ScrollToTopEffect(navigator, AppTab.Cards) {
-        val isSearch = (viewModel.state.value as? CardsState.Loaded)?.isSearch == true
-        (if (isSearch) results else collections).scrollToItem(0)
+        val isNarrowed = (viewModel.state.value.rows as? CardsState.Loaded)?.isNarrowed == true
+        (if (isNarrowed) results else collections).scrollToItem(0)
         topBar.heightOffset = 0f
         topBar.contentOffset = 0f
     }
@@ -113,6 +121,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         searchText = viewModel.searchText,
         actions = CardsActions(
             onSearchTextChange = viewModel::search,
+            onSelectTags = viewModel::selectTags,
             onRetry = viewModel::reload,
             onOpenCollection = { navigator.open(CardsRoute.Collection(it)) },
             onOpenCard = { navigator.open(CardsRoute.Card(it)) },
@@ -129,7 +138,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CardsContent(
-    state: CardsState,
+    state: CardsUiState,
     searchText: String,
     actions: CardsActions,
     modifier: Modifier = Modifier,
@@ -138,24 +147,35 @@ internal fun CardsContent(
     topBarState: TopAppBarState = rememberTopAppBarState(),
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
-    val loaded = state as? CardsState.Loaded
+    // Restored tag choices wait for the tag read, so that the line naming them is there with the first
+    // row, where a line added later would sit above the top of the list.
+    val loaded = (state.rows as? CardsState.Loaded)?.takeIf { it.tagIds.isEmpty() || state.tags.isNotEmpty() }
 
-    // The list would otherwise hold on to its first row, with the rows of a wider search above it.
+    // The list would otherwise hold on to its first row, with the rows of a wider search or filter
+    // above it.
     var listedQuery by rememberSaveable { mutableStateOf("") }
+    var listedTags by rememberSaveable { mutableStateOf("") }
     SideEffect {
-        val query = loaded?.query
-        if (query != null && query != listedQuery) {
+        if (loaded == null) return@SideEffect
+        val tags = loaded.tagIds.sorted().joinToString()
+        if (loaded.query != listedQuery || tags != listedTags) {
             results.requestScrollToItem(0)
-            listedQuery = query
+            listedQuery = loaded.query
+            listedTags = tags
         }
     }
 
     val content = when {
-        state == CardsState.Failed ->
+        state.rows == CardsState.Failed ->
             ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), actions.onRetry)
         loaded == null -> ListContentState.Loading
         loaded.list.totalMatchCount > 0 -> ListContentState.Content
         loaded.isSearch -> ListContentState.NoResults(loaded.query)
+        loaded.tagIds.isNotEmpty() -> ListContentState.Empty(
+            title = stringResource(R.string.no_matching_cards),
+            description = stringResource(R.string.no_cards_with_selected_tags),
+            action = StateAction(stringResource(R.string.clear_filter)) { actions.onSelectTags(emptySet()) },
+        )
         else -> ListContentState.Empty(
             title = stringResource(R.string.no_prayer_cards),
             action = StateAction(stringResource(R.string.add_card), actions.onNewCard),
@@ -170,6 +190,7 @@ internal fun CardsContent(
             MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
                 MediumTopAppBar(
                     title = { Text(stringResource(R.string.collections)) },
+                    actions = { TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags) },
                     scrollBehavior = scrollBehavior,
                 )
             }
@@ -184,8 +205,14 @@ internal fun CardsContent(
         floatingActionButton = { AddMenu(actions.onNewCard, actions.onNewCollection) },
     ) { contentPadding ->
         if (loaded != null) {
-            if (loaded.isSearch) {
-                ResultRows(loaded.list.sections, results, contentPadding, actions.onOpenCard)
+            if (loaded.isNarrowed) {
+                ResultRows(
+                    sections = loaded.list.sections,
+                    filteredBy = selectedNames(loaded.tagIds, state.tags).joinToString(),
+                    listState = results,
+                    contentPadding = contentPadding,
+                    onOpen = actions.onOpenCard,
+                )
             } else {
                 CollectionRows(loaded.list.sections, collections, contentPadding, actions.onOpenCollection)
             }
@@ -250,11 +277,24 @@ private fun CollectionRow(section: CardSection, onOpen: (collectionId: Long) -> 
 @Composable
 private fun ResultRows(
     sections: List<CardSection>,
+    filteredBy: String,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onOpen: (cardId: Long) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        if (filteredBy.isNotEmpty()) {
+            item(key = "filtered by", contentType = "filter") {
+                Text(
+                    stringResource(R.string.filtered_by, filteredBy),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
         sections.filter { it.cards.isNotEmpty() }.forEach { section ->
             item(key = "collection ${section.boxId}", contentType = "header") {
                 val name = section.box?.name ?: stringResource(R.string.loose_cards)
@@ -363,7 +403,10 @@ private val sampleCollections = sampleList(
 )
 
 @Composable
-private fun CardsPreview(state: CardsState, searchText: String = "") {
+private fun CardsPreview(rows: CardsState, searchText: String = "") = CardsPreview(CardsUiState(rows), searchText)
+
+@Composable
+private fun CardsPreview(state: CardsUiState, searchText: String = "") {
     PracticingPrayerTheme { CardsContent(state = state, searchText = searchText, actions = CardsActions()) }
 }
 
@@ -421,3 +464,13 @@ private fun NoCardResultsPreview() =
 @FormFactorPreviews
 @Composable
 private fun FailedCardsPreview() = CardsPreview(CardsState.Failed)
+
+@FormFactorPreviews
+@Composable
+private fun NoMatchingCardsPreview() = CardsPreview(
+    CardsUiState(
+        rows = CardsState.Loaded(sampleList(), tagIds = setOf(1L)),
+        tags = listOf(PrayerTagRecord(1, "Family", "#B84040", isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)),
+        selectedTagIds = setOf(1L),
+    ),
+)
