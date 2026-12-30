@@ -2,6 +2,8 @@ package com.multithreadedllc.prayercards.prayers
 
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -9,6 +11,7 @@ import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
@@ -22,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,8 +41,12 @@ private data class Read(
     val tagIds: Set<Long> = emptySet(),
 )
 
-private fun read(segment: PrayerSegment, search: String = "", tagIds: Set<Long> = emptySet()) =
-    Read(segment, search, isSessionUnlocked = false, includesArchived = false, tagIds = tagIds)
+private fun read(
+    segment: PrayerSegment,
+    search: String = "",
+    tagIds: Set<Long> = emptySet(),
+    isSessionUnlocked: Boolean = false,
+) = Read(segment, search, isSessionUnlocked, includesArchived = false, tagIds = tagIds)
 
 private fun tag(id: Long) =
     PrayerTagRecord(id, "Tag $id", color = null, isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)
@@ -97,6 +105,14 @@ class PrayersViewModelTests {
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakePrayers()
 
+    /** What the next unlock prompt answers. */
+    private var owner = DeviceOwnerAuthOutcome.Success
+    private val session = ConfidentialSession(
+        authenticator = { owner },
+        scope = CoroutineScope(main),
+        announce = {},
+    )
+
     @Before
     fun setMain() = Dispatchers.setMain(main)
 
@@ -105,6 +121,7 @@ class PrayersViewModelTests {
 
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = PrayersViewModel(
         savedState = savedState,
+        session = session,
         readPrayers = store::read,
         readTags = store::readTags,
         markAnswered = { id, now -> store.write("answered $id $now") },
@@ -114,6 +131,11 @@ class PrayersViewModelTests {
         dispatcher = io,
         now = { NOW },
     )
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
+    }
 
     private fun TestScope.loaded(savedState: SavedStateHandle = SavedStateHandle()): PrayersViewModel {
         val model = model(savedState)
@@ -466,5 +488,92 @@ class PrayersViewModelTests {
 
         assertEquals(listOf(read(PrayerSegment.Active, tagIds = setOf(1))), store.reads)
         assertEquals(setOf(1L), (model.state.value.rows as PrayerRows.Loaded).tagIds)
+    }
+
+    @Test
+    fun anUnlockReadsTheListAndTheTagsAgainWithTheSameSearchSegmentAndTags() = runTest(main) {
+        store.tags = listOf(tag(1))
+        val model = loaded()
+        model.select(PrayerSegment.All)
+        model.selectTags(setOf(1))
+        model.search("peace")
+        advanceUntilIdle()
+        store.reads.clear()
+        store.tagReads.clear()
+        assertFalse(model.state.value.isSessionUnlocked)
+
+        unlock()
+
+        assertEquals(
+            listOf(read(PrayerSegment.All, "peace", setOf(1), isSessionUnlocked = true)),
+            store.reads,
+        )
+        assertEquals(listOf(true), store.tagReads)
+        assertTrue(model.state.value.isSessionUnlocked)
+        assertTrue((model.state.value.rows as PrayerRows.Loaded).isSessionUnlocked)
+        assertEquals("peace", model.searchText)
+        assertEquals(PrayerSegment.All, model.state.value.segment)
+        assertEquals(setOf(1L), model.state.value.selectedTagIds)
+    }
+
+    @Test
+    fun anUnlockThatFailsLeavesTheListAsItWas() = runTest(main) {
+        val model = loaded()
+        model.search("peace")
+        advanceUntilIdle()
+        store.reads.clear()
+        val shown = model.state.value
+        owner = DeviceOwnerAuthOutcome.Failed
+
+        unlock()
+
+        assertEquals(shown, model.state.value)
+        assertEquals("peace", model.searchText)
+        assertEquals(emptyList<Read>(), store.reads)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedRowsBeforeTheLockedReadAndKeepsTheDeleteQuestionUntilThen() = runTest(main) {
+        val model = loaded()
+        unlock()
+        model.requestDelete(1)
+        var duringLockedRead: PrayersUiState? = null
+        store.duringRead = { duringLockedRead = model.state.value }
+        store.items = listOf(prayer(2))
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerRows.Loading, duringLockedRead?.rows)
+        assertNull(duringLockedRead?.prayScope)
+        assertEquals(1L, duringLockedRead?.deletingId)
+        assertFalse(model.state.value.isSessionUnlocked)
+        assertEquals(store.items, model.items)
+        assertNull(model.state.value.deletingId)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val model = loaded()
+        val seen = mutableListOf<PrayersUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.toList(seen) }
+        store.duringRead = { read -> if (read.isSessionUnlocked) session.relock() }
+
+        unlock()
+
+        assertTrue("$seen", seen.none { (it.rows as? PrayerRows.Loaded)?.isSessionUnlocked == true })
+        assertFalse((model.state.value.rows as PrayerRows.Loaded).isSessionUnlocked)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsFailedAndNoUnlockedRow() = runTest(main) {
+        val model = loaded()
+        unlock()
+        store.readFailure = IllegalStateException("closed")
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerRows.Failed, model.state.value.rows)
     }
 }

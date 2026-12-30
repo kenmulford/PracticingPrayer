@@ -93,6 +93,7 @@ internal fun TagsScreen(services: AppServices, navigator: Navigator, modifier: M
         fun store() = TagStore(checkNotNull(services.database))
         TagsViewModel(
             savedState = createSavedStateHandle(),
+            session = services.confidential,
             readTags = { isSessionUnlocked -> store().tags(isSessionUnlocked) },
             delete = { id -> store().deleteTag(id) },
         )

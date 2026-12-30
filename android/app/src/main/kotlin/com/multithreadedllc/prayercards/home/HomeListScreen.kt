@@ -135,6 +135,7 @@ private fun homeListViewModel(
     return HomeListViewModel(
         scope = scope,
         savedState = savedState,
+        session = services.confidential,
         readPrayers = { segment, isSessionUnlocked, includesArchived ->
             store().prayers(
                 segment = segment,

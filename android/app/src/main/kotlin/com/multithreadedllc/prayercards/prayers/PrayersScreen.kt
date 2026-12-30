@@ -47,6 +47,7 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.cards.ConfidentialButton
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -78,6 +79,7 @@ data class PrayersActions(
     val onFailureShown: () -> Unit = {},
     val onPrayerTime: () -> Unit = {},
     val onPray: (Long) -> Unit = {},
+    val onToggleConfidential: () -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.prayersEntry(services: AppServices, navigator: Navigator) {
@@ -123,6 +125,7 @@ fun PrayersScreen(services: AppServices, navigator: Navigator, modifier: Modifie
             onFailureShown = viewModel::failureShown,
             onPrayerTime = { state.prayScope?.let(prayerTime::start) },
             onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
+            onToggleConfidential = services.confidential::toggle,
         ),
         modifier = modifier,
         list = list,
@@ -136,6 +139,7 @@ private fun prayersViewModel(savedState: SavedStateHandle, services: AppServices
     fun store() = PrayerStore(checkNotNull(services.database))
     return PrayersViewModel(
         savedState = savedState,
+        session = services.confidential,
         readPrayers = { segment, search, tagIds, isSessionUnlocked, includesArchived ->
             store().prayers(
                 segment = segment,
@@ -196,6 +200,7 @@ internal fun PrayersContent(
                     enabled = state.prayScope != null,
                 )
                 TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags)
+                ConfidentialButton(state.isSessionUnlocked, actions.onToggleConfidential)
             }
         },
         header = {

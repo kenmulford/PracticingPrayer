@@ -22,6 +22,8 @@ import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
@@ -30,6 +32,8 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.shell
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
@@ -115,6 +119,11 @@ class NotificationPermissionDialogTests {
                             prayerEditorEntry(
                                 current,
                                 reconcile = {},
+                                ConfidentialSession(
+                                    { DeviceOwnerAuthOutcome.Success },
+                                    CoroutineScope(Dispatchers.Main),
+                                    announce = {},
+                                ),
                                 AppPreferences(UnsetSettings),
                                 SystemNotificationAuthorization(RECORD),
                             ) { checkNotNull(database) }

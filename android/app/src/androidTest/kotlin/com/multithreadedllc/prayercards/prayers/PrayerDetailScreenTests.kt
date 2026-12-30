@@ -60,6 +60,8 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -83,6 +85,8 @@ import java.time.LocalDateTime
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -157,6 +161,8 @@ class PrayerDetailScreenTests {
     private val store by lazy { PrayerStore(database) }
     private lateinit var navigator: Navigator
     private val snackbar = AppSnackbar()
+    private val session =
+        ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(Dispatchers.Main), announce = {})
 
     private var state by mutableStateOf(PrayerDetailState())
     private var locale by mutableStateOf("en-US")
@@ -465,7 +471,7 @@ class PrayerDetailScreenTests {
                     onTryAgain = {},
                     entries = { current ->
                         navigator = current
-                        prayerDetailEntries({ database }, current) {}
+                        prayerDetailEntries({ database }, current, session) {}
                         otherScreens(current)
                     },
                 )
@@ -669,15 +675,21 @@ class PrayerDetailScreenTests {
     }
 
     @Test
-    fun aFailedFirstReadShowsNotFoundUnderItsMessage() {
+    fun aFailedFirstReadShowsItsMessageAndRetryReadsAgain() {
         val seeded = seed()
         database.write { it.execSQL("ALTER TABLE PrayerInteraction RENAME TO PrayerInteractionAway") }
         showPrayer(seeded.prayerId)
 
         await(string(R.string.couldnt_update_prayer))
-        compose.onNodeWithText(string(R.string.ok)).performClick()
-        compose.onNodeWithText(string(R.string.prayer_not_found)).assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText(named("Prayer")).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.edit_prayer)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.navigate_up)).assertIsDisplayed()
+
+        database.write { it.execSQL("ALTER TABLE PrayerInteractionAway RENAME TO PrayerInteraction") }
+        compose.onNodeWithText(string(R.string.retry)).performClick()
+
+        await(named("Prayer"))
     }
 
     @Test

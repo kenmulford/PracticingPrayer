@@ -174,6 +174,7 @@ private fun tagPrayersViewModel(
     return TagPrayersViewModel(
         tagId = tagId,
         savedState = savedState,
+        session = services.confidential,
         readTags = { isSessionUnlocked -> tags().tags(isSessionUnlocked) },
         readPrayers = { segment, search, tagIds, isSessionUnlocked, includesArchived ->
             prayers().prayers(segment, search, tagIds, isSessionUnlocked, includesArchived)

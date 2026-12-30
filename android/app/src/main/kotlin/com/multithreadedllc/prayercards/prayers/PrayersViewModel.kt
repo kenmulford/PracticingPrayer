@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -43,14 +44,15 @@ sealed interface PrayerRows {
     data object Failed : PrayerRows
 
     /**
-     * [segment], [searchText] and [tagIds] are what [items] were read for, which the words of an empty
-     * list follow while a newer read runs.
+     * [segment], [searchText], [tagIds] and [isSessionUnlocked] are what [items] were read for, which
+     * the words of an empty list follow while a newer read runs.
      */
     data class Loaded(
         val items: List<PrayerListItem>,
         val segment: PrayerSegment = PrayerSegment.Active,
         val searchText: String = "",
         val tagIds: Set<Long> = emptySet(),
+        val isSessionUnlocked: Boolean = false,
     ) : PrayerRows
 }
 
@@ -68,6 +70,8 @@ data class PrayersUiState(
     /** The tags to choose from. Empty before the first read and after one that failed. */
     val tags: List<PrayerTagRecord> = emptyList(),
     val selectedTagIds: Set<Long> = emptySet(),
+    /** What the lock button shows, which a lock or unlock changes before the rows follow. */
+    val isSessionUnlocked: Boolean = false,
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? PrayerRows.Loaded)?.items?.firstOrNull { it.record.id == deletingId }
@@ -80,6 +84,7 @@ data class PrayersUiState(
 /** The Prayers list. The calls into the store block, so each runs on [dispatcher]. */
 class PrayersViewModel(
     private val savedState: SavedStateHandle,
+    private val session: ConfidentialSession,
     private val readPrayers: (
         segment: PrayerSegment,
         search: String,
@@ -104,6 +109,7 @@ class PrayersViewModel(
             segment = savedState[SEGMENT] ?: PrayerSegment.Active,
             deletingId = savedState[DELETING],
             selectedTagIds = savedState.get<LongArray>(TAG_IDS)?.toSet().orEmpty(),
+            isSessionUnlocked = session.isUnlocked.value,
         ),
     )
     val state: StateFlow<PrayersUiState> = mutableState.asStateFlow()
@@ -112,17 +118,39 @@ class PrayersViewModel(
         val segment: PrayerSegment,
         val search: String,
         val tagIds: Set<Long>,
+        val isSessionUnlocked: Boolean,
         val reload: Int = 0,
     )
 
+    // One flow for every input, so that a newer read cancels an older one before it can land.
     private val query = MutableStateFlow(
-        Query(mutableState.value.segment, searchText, mutableState.value.selectedTagIds),
+        Query(
+            mutableState.value.segment,
+            searchText,
+            mutableState.value.selectedTagIds,
+            session.isUnlocked.value,
+        ),
     )
 
     init {
+        viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
         viewModelScope.launch { query.collectLatest(::read) }
-        // The tags are read with the first list and again with each reload.
-        viewModelScope.launch { query.map { it.reload }.distinctUntilChanged().collectLatest { refreshTags() } }
+        // The tags are read with the first list and again with each reload, lock and unlock.
+        viewModelScope.launch {
+            query.map { it.reload to it.isSessionUnlocked }
+                .distinctUntilChanged()
+                .collectLatest { (_, isSessionUnlocked) -> refreshTags(isSessionUnlocked) }
+        }
+    }
+
+    // A lock drops the rows here and not in the read, so that nothing read unlocked stays up while the
+    // locked read runs or after it fails.
+    private fun sessionChanged(isSessionUnlocked: Boolean) {
+        mutableState.update {
+            val isExposed = !isSessionUnlocked && (it.rows as? PrayerRows.Loaded)?.isSessionUnlocked == true
+            it.copy(isSessionUnlocked = isSessionUnlocked, rows = if (isExposed) PrayerRows.Loading else it.rows)
+        }
+        query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
     }
 
     fun select(segment: PrayerSegment) {
@@ -143,7 +171,7 @@ class PrayersViewModel(
         query.update { it.copy(tagIds = ids) }
     }
 
-    /** Reads the list and the tags again, keeping the shown rows until the new ones arrive. */
+    /** Reads the list and the tags again, keeping the shown rows until the new ones arrive. A lock drops them. */
     fun reload() {
         query.update { it.copy(reload = it.reload + 1) }
     }
@@ -181,12 +209,13 @@ class PrayersViewModel(
     }
 
     private suspend fun read(query: Query) {
+        val isSessionUnlocked = query.isSessionUnlocked
         val rows = try {
             val items = withContext(dispatcher) {
-                // Nothing unlocks a session yet, and no list here shows Archived Cards.
-                readPrayers(query.segment, query.search, query.tagIds, false, false)
+                // No list here shows Archived Cards.
+                readPrayers(query.segment, query.search, query.tagIds, isSessionUnlocked, false)
             }
-            PrayerRows.Loaded(items, query.segment, query.search, query.tagIds)
+            PrayerRows.Loaded(items, query.segment, query.search, query.tagIds, isSessionUnlocked)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -194,6 +223,8 @@ class PrayersViewModel(
             currentCoroutineContext().ensureActive()
             PrayerRows.Failed
         }
+        // A lock can come between the end of the read and the cancel that it brings.
+        if (isSessionUnlocked && !session.isUnlocked.value) return
         mutableState.update { it.copy(rows = rows) }
         // The question goes with a prayer that the list no longer holds.
         if (rows is PrayerRows.Loaded && state.value.deletingId != null && state.value.deleting == null) {
@@ -202,10 +233,9 @@ class PrayersViewModel(
     }
 
     // A read that fails gives no tags, which drops every choice and so lists everything.
-    private suspend fun refreshTags() {
+    private suspend fun refreshTags(isSessionUnlocked: Boolean) {
         val tags = try {
-            // Nothing unlocks a session yet.
-            withContext(dispatcher) { readTags(false) }
+            withContext(dispatcher) { readTags(isSessionUnlocked) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

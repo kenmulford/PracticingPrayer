@@ -3,6 +3,8 @@ package com.multithreadedllc.prayercards.home
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
@@ -19,6 +21,7 @@ import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -87,8 +90,8 @@ private fun section(box: CardBoxRecord?, vararg cardIds: Long) =
 
 private data class Read(val segment: PrayerSegment, val isSessionUnlocked: Boolean, val includesArchived: Boolean)
 
-private fun read(segment: PrayerSegment = PrayerSegment.Active) =
-    Read(segment, isSessionUnlocked = false, includesArchived = false)
+private fun read(segment: PrayerSegment = PrayerSegment.Active, isSessionUnlocked: Boolean = false) =
+    Read(segment, isSessionUnlocked, includesArchived = false)
 
 /** Stands for every store call of the list, and records each. */
 private class FakeStores {
@@ -151,6 +154,11 @@ class HomeListViewModelTests {
     // A second dispatcher on the same clock, so that a move to it is a real dispatch.
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakeStores()
+    private val session = ConfidentialSession(
+        authenticator = { DeviceOwnerAuthOutcome.Success },
+        scope = CoroutineScope(main),
+        announce = {},
+    )
 
     @Before
     fun setMain() = Dispatchers.setMain(main)
@@ -161,6 +169,7 @@ class HomeListViewModelTests {
     private fun model(scope: HomeListScope, savedState: SavedStateHandle = SavedStateHandle()) = HomeListViewModel(
         scope = scope,
         savedState = savedState,
+        session = session,
         readPrayers = store::read,
         readOverdue = store::readOverdue,
         readAnsweredOnThisDay = store::readAnswered,
@@ -173,6 +182,11 @@ class HomeListViewModelTests {
         dispatcher = io,
         now = { NOW },
     )
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
+    }
 
     private fun TestScope.loaded(
         scope: HomeListScope = HomeListScope.Unanswered,
@@ -473,5 +487,81 @@ class HomeListViewModelTests {
                 .map { it.record.id }
                 .filter { it != 9L },
         )
+    }
+
+    @Test
+    fun anUnlockReadsEveryListAgainWithTheSessionUnlocked() = runTest(main) {
+        store.overdue = listOf(overdue(1))
+        for (scope in HomeListScope.entries) {
+            session.relock()
+            val model = loaded(scope)
+            store.reads.clear()
+            store.sessionFlags.clear()
+
+            unlock()
+
+            val segment =
+                if (scope == HomeListScope.AnsweredOnThisDay) PrayerSegment.Answered else PrayerSegment.Active
+            assertEquals("$scope", listOf(read(segment, isSessionUnlocked = true)), store.reads)
+            assertTrue("$scope ${store.sessionFlags}", store.sessionFlags.all { it })
+            assertTrue("$scope", model.rows().isSessionUnlocked)
+            model.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun anUnlockedSessionNamesAProtectedCollection() = runTest(main) {
+        store.cards = cardList(section(box(10, "Secret", CardProtectionMode.Hidden), 1))
+        store.overdue = listOf(overdue(1))
+        val model = loaded(HomeListScope.Overdue)
+
+        unlock()
+
+        assertEquals(HomeListCollection.Listed(10, "Secret"), model.rows().sections.single().collection)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedRowsBeforeTheLockedReadReturns() = runTest(main) {
+        val model = loaded()
+        unlock()
+        model.requestDelete(1)
+        var duringLockedRead: HomeListUiState? = null
+        store.duringRead = { duringLockedRead = model.state.value }
+        store.items = listOf(prayer(2))
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(HomeListRows.Loading, duringLockedRead?.rows)
+        assertEquals(1L, duringLockedRead?.deletingId)
+        assertEquals(listOf(listOf(2L)), model.ids())
+        assertNull(model.state.value.deletingId)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val model = loaded()
+        val shown = mutableListOf<HomeListRows>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.state.collect { shown += it.rows }
+        }
+        store.duringRead = { if (store.reads.last().isSessionUnlocked) session.relock() }
+
+        unlock()
+
+        assertTrue("$shown", shown.none { (it as? HomeListRows.Loaded)?.isSessionUnlocked == true })
+        assertEquals(false, model.rows().isSessionUnlocked)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsFailedAndNoUnlockedRow() = runTest(main) {
+        val model = loaded()
+        unlock()
+        store.readFailure = IllegalStateException("Broken")
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(HomeListRows.Failed, model.state.value.rows)
     }
 }

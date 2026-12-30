@@ -2,6 +2,8 @@ package com.multithreadedllc.prayercards.tags
 
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -11,6 +13,7 @@ import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
@@ -41,8 +44,8 @@ private data class Read(
     val includesArchived: Boolean,
 )
 
-private fun read(segment: PrayerSegment, search: String = "") =
-    Read(segment, search, setOf(TAG_ID), isSessionUnlocked = false, includesArchived = false)
+private fun read(segment: PrayerSegment, search: String = "", isSessionUnlocked: Boolean = false) =
+    Read(segment, search, setOf(TAG_ID), isSessionUnlocked, includesArchived = false)
 
 private fun prayer(id: Long) = samplePrayer(id, "Prayer $id", "Card")
 
@@ -98,6 +101,11 @@ class TagPrayersViewModelTests {
     // A second dispatcher on the same clock, so that a move to it is a real dispatch.
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakeStores()
+    private val session = ConfidentialSession(
+        authenticator = { DeviceOwnerAuthOutcome.Success },
+        scope = CoroutineScope(main),
+        announce = {},
+    )
 
     @Before
     fun setMain() = Dispatchers.setMain(main)
@@ -108,6 +116,7 @@ class TagPrayersViewModelTests {
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = TagPrayersViewModel(
         tagId = TAG_ID,
         savedState = savedState,
+        session = session,
         readTags = store::readTags,
         readPrayers = store::read,
         markAnswered = { id, now -> store.write("answered $id $now") },
@@ -118,6 +127,11 @@ class TagPrayersViewModelTests {
         dispatcher = io,
         now = { NOW },
     )
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
+    }
 
     private fun TestScope.loaded(savedState: SavedStateHandle = SavedStateHandle()): TagPrayersViewModel {
         val model = model(savedState)
@@ -433,5 +447,66 @@ class TagPrayersViewModelTests {
         advanceUntilIdle()
 
         assertNull(model.state.value.deletingId)
+    }
+
+    @Test
+    fun anUnlockReadsTheTagAndItsPrayersAgainWithTheSameSearchAndSegment() = runTest(main) {
+        val model = loaded()
+        model.select(PrayerSegment.All)
+        model.search("peace")
+        advanceUntilIdle()
+        store.reads.clear()
+        store.tagReads.clear()
+
+        unlock()
+
+        assertEquals(listOf(true), store.tagReads)
+        assertEquals(listOf(read(PrayerSegment.All, "peace", isSessionUnlocked = true)), store.reads)
+        assertTrue((model.state.value.rows as PrayerRows.Loaded).isSessionUnlocked)
+        assertEquals("peace", model.searchText)
+        assertEquals(PrayerSegment.All, model.state.value.segment)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedRowsBeforeTheLockedReadAndKeepsTheDeleteQuestionUntilThen() = runTest(main) {
+        val model = loaded()
+        unlock()
+        model.requestDelete(1)
+        var duringLockedRead: TagPrayersUiState? = null
+        store.duringRead = { duringLockedRead = model.state.value }
+        store.items = listOf(prayer(2))
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerRows.Loading, duringLockedRead?.rows)
+        assertEquals(1L, duringLockedRead?.deletingId)
+        assertEquals(store.items, model.items)
+        assertNull(model.state.value.deletingId)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val model = loaded()
+        val seen = mutableListOf<TagPrayersUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.toList(seen) }
+        store.duringRead = { read -> if (read.isSessionUnlocked) session.relock() }
+
+        unlock()
+
+        assertTrue("$seen", seen.none { (it.rows as? PrayerRows.Loaded)?.isSessionUnlocked == true })
+        assertFalse((model.state.value.rows as PrayerRows.Loaded).isSessionUnlocked)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsFailedAndNoUnlockedRow() = runTest(main) {
+        val model = loaded()
+        unlock()
+        store.readFailure = IllegalStateException("closed")
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(PrayerRows.Failed, model.state.value.rows)
     }
 }

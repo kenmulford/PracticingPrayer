@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -31,6 +32,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,9 +54,13 @@ sealed interface PrayerPage {
         val cardTitle: String,
         val tags: List<PrayerTagRecord>,
         val prayedCount: Int,
+        val isSessionUnlocked: Boolean = false,
     ) : PrayerPage
 
     data object NotFound : PrayerPage
+
+    /** A read failed with no prayer on the page. */
+    data class Failed(val message: String) : PrayerPage
 
     /** An editor that the page opened left no prayer to show, so the page closes. */
     data object Closed : PrayerPage
@@ -71,6 +77,7 @@ data class PrayerDetailState(
 /** One prayer's page. The calls block, so they run on [dispatcher]. [reconcile] runs after each write. */
 class PrayerDetailModel(
     private val prayerId: Long,
+    private val session: ConfidentialSession,
     private val readPrayers: (isSessionUnlocked: Boolean, includesArchived: Boolean) -> List<PrayerListItem>,
     private val readTags: (isSessionUnlocked: Boolean) -> List<TagSummary>,
     private val countPrayed: (prayerId: Long) -> Int,
@@ -86,18 +93,47 @@ class PrayerDetailModel(
 
     private var reading: Job? = null
     private var isDeleting = false
+    private var isUnderEditor = false
 
+    init {
+        val first = session.isUnlocked.value
+        viewModelScope.launch { session.isUnlocked.dropWhile { it == first }.collect(::sessionChanged) }
+    }
+
+    /** Call as the page shows. A lock or unlock reads again by itself. */
     fun load() {
+        isUnderEditor = false
+        startReading()
+    }
+
+    /** Reads again after a read that left the page [PrayerPage.Failed]. */
+    fun retry() {
+        mutableState.update { it.copy(page = PrayerPage.Loading) }
+        load()
+    }
+
+    private fun startReading() {
         // A read during a delete could find no prayer and show "Prayer Not Found" as the page closes.
         if (isDeleting) return
         reading?.cancel()
         reading = viewModelScope.launch { read() }
     }
 
+    // A lock drops the prayer here and not in the read, so that nothing read unlocked stays up while the
+    // locked read runs or after it fails.
+    private fun sessionChanged(isSessionUnlocked: Boolean) {
+        mutableState.update {
+            val isExposed = !isSessionUnlocked && (it.page as? PrayerPage.Loaded)?.isSessionUnlocked == true
+            if (isExposed) it.copy(page = PrayerPage.Loading) else it
+        }
+        startReading()
+    }
+
     /** Call as the page opens an editor, so that a read which then finds no prayer closes the page. */
     fun onEditorOpened() {
         // A read still running would find the prayer and forget the editor.
         reading?.cancel()
+        isUnderEditor = true
         savedState[OPENED_EDITOR_KEY] = true
     }
 
@@ -171,34 +207,40 @@ class PrayerDetailModel(
     }
 
     private suspend fun read() {
+        val isSessionUnlocked = session.isUnlocked.value
         val found = try {
-            withContext(dispatcher) { find() }
+            withContext(dispatcher) { find(isSessionUnlocked) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             // A read that a newer one replaced can still fail, and its failure says nothing now.
             currentCoroutineContext().ensureActive()
+            val message = error.message.orEmpty()
             mutableState.update {
-                it.copy(
-                    page = if (it.page == PrayerPage.Loading) PrayerPage.NotFound else it.page,
-                    error = error.message.orEmpty(),
-                )
+                if (it.page == PrayerPage.Loading || it.page is PrayerPage.Failed) {
+                    it.copy(page = PrayerPage.Failed(message))
+                } else {
+                    it.copy(error = message)
+                }
             }
             return
         }
+        // A lock can come between the end of the read and the cancel that it brings.
+        if (isSessionUnlocked && !session.isUnlocked.value) return
         val page = when {
-            found != null -> found.also { savedState[OPENED_EDITOR_KEY] = false }
+            // A read that runs under the editor keeps what tells a delete made there.
+            found != null -> found.also { if (!isUnderEditor) savedState[OPENED_EDITOR_KEY] = false }
             savedState.get<Boolean>(OPENED_EDITOR_KEY) == true -> PrayerPage.Closed
             else -> PrayerPage.NotFound
         }
         mutableState.update { it.copy(page = page) }
     }
 
-    private fun find(): PrayerPage.Loaded? {
+    private fun find(isSessionUnlocked: Boolean): PrayerPage.Loaded? {
         // With Archived Cards, so that a prayer on one never counts as deleted or protected.
-        val item = readPrayers(false, true).firstOrNull { it.record.id == prayerId } ?: return null
-        val tags = readTags(false).map { it.tag }.filter { it.id in item.tagIds }
-        return PrayerPage.Loaded(item.record, item.cardTitle, tags, countPrayed(prayerId))
+        val item = readPrayers(isSessionUnlocked, true).firstOrNull { it.record.id == prayerId } ?: return null
+        val tags = readTags(isSessionUnlocked).map { it.tag }.filter { it.id in item.tagIds }
+        return PrayerPage.Loaded(item.record, item.cardTitle, tags, countPrayed(prayerId), isSessionUnlocked)
     }
 
     companion object {

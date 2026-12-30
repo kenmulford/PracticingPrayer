@@ -1,10 +1,13 @@
 package com.multithreadedllc.prayercards.home
 
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.HomeMetrics
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
@@ -58,8 +61,14 @@ private fun metrics(
     answeredOnThisDay = List(answeredOnThisDay) { prayer(it + 100L) },
 )
 
-private fun loadedValues(unanswered: Int) =
-    HomeValues.Loaded(overdue = 0, unanswered = unanswered, activeCards = 0, answeredOnThisDay = 0, lastPrayed = null)
+private fun loadedValues(unanswered: Int, isSessionUnlocked: Boolean = false) = HomeValues.Loaded(
+    overdue = 0,
+    unanswered = unanswered,
+    activeCards = 0,
+    answeredOnThisDay = 0,
+    lastPrayed = null,
+    isSessionUnlocked = isSessionUnlocked,
+)
 
 /** Stands for the database, and records each read of it. */
 private class FakeHome {
@@ -89,6 +98,11 @@ class HomeModelTests {
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakeHome()
     private var now = NOW
+    private val session = ConfidentialSession(
+        authenticator = { DeviceOwnerAuthOutcome.Success },
+        scope = CoroutineScope(main),
+        announce = {},
+    )
 
     @Before
     fun setMain() = Dispatchers.setMain(main)
@@ -96,7 +110,12 @@ class HomeModelTests {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
-    private fun model() = HomeModel(store::read, io) { now }
+    private fun model() = HomeModel(store::read, session, io) { now }
+
+    private fun TestScope.unlock() {
+        session.toggle()
+        advanceUntilIdle()
+    }
 
     private fun TestScope.loaded(): HomeModel {
         val model = model()
@@ -149,7 +168,7 @@ class HomeModelTests {
     fun theReadRunsOnTheInjectedDispatcher() = runTest(main) {
         // A clock of its own, so that nothing on it runs with the main dispatcher's work.
         val other = StandardTestDispatcher(TestCoroutineScheduler())
-        val model = HomeModel(store::read, other) { now }
+        val model = HomeModel(store::read, session, other) { now }
         advanceUntilIdle()
         assertTrue(store.reads.isEmpty())
 
@@ -213,6 +232,73 @@ class HomeModelTests {
         advanceUntilIdle()
 
         assertTrue("$seen", seen.none { it.values == HomeValues.Failed })
+    }
+
+    @Test
+    fun theFirstReadFollowsASessionThatIsAlreadyUnlocked() = runTest(main) {
+        unlock()
+
+        val model = model()
+        advanceUntilIdle()
+
+        assertEquals(listOf(NOW to true), store.reads)
+        assertEquals(loadedValues(1, isSessionUnlocked = true), model.state.value.values)
+    }
+
+    @Test
+    fun anUnlockReadsAgainAndKeepsTheShownCountsUntilTheReadReturns() = runTest(main) {
+        val model = loaded()
+        store.metrics = metrics(unanswered = 4)
+        var duringUnlockedRead: HomeValues? = null
+        store.duringRead = { duringUnlockedRead = model.state.value.values }
+
+        unlock()
+
+        assertEquals(loadedValues(1), duringUnlockedRead)
+        assertEquals(listOf(NOW to true), store.reads)
+        assertEquals(loadedValues(4, isSessionUnlocked = true), model.state.value.values)
+    }
+
+    @Test
+    fun aLockDropsTheUnlockedCountsBeforeTheLockedReadAndKeepsTheDayOfTheLastPraying() = runTest(main) {
+        store.metrics = metrics(unanswered = 4, answeredOnThisDay = 2, lastPrayed = NOW.minusDays(1))
+        val model = loaded()
+        unlock()
+        store.reads.clear()
+        store.metrics = metrics(unanswered = 1, lastPrayed = NOW.minusDays(1))
+        var duringLockedRead: HomeValues? = null
+        store.duringRead = { duringLockedRead = model.state.value.values }
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(HomeValues.Relocking(NOW.minusDays(1)), duringLockedRead)
+        assertEquals(listOf(NOW to false), store.reads)
+        assertEquals(HomeValues.Loaded(0, 1, 0, 0, NOW.minusDays(1)), model.state.value.values)
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDropped() = runTest(main) {
+        val model = loaded()
+        val seen = record(model)
+        store.duringRead = { if (store.reads.last().second) session.relock() }
+
+        unlock()
+
+        assertTrue("$seen", seen.none { (it.values as? HomeValues.Loaded)?.isSessionUnlocked == true })
+        assertEquals(loadedValues(1), model.state.value.values)
+    }
+
+    @Test
+    fun aFailedReadAfterALockShowsFailedAndNoUnlockedCounts() = runTest(main) {
+        val model = loaded()
+        unlock()
+        store.failure = IllegalStateException()
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(HomeValues.Failed, model.state.value.values)
     }
 
     @Test

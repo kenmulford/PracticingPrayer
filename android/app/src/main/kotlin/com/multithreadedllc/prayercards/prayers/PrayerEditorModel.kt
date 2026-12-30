@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -47,13 +48,13 @@ import kotlinx.serialization.json.Json
 
 /** The prayer editor's calls into the database. Every function blocks. */
 interface PrayerEditorStore {
-    /** Null when no prayer has the id, or it is on a card that is Locked or Hidden. */
-    fun prayer(id: Long): PrayerListItem?
+    /** Null when no prayer has the id, or the session is locked and it is on a Locked or Hidden card. */
+    fun prayer(id: Long, isSessionUnlocked: Boolean): PrayerListItem?
 
-    /** The card's name as a locked session may show it, or null when the card is Hidden or gone. */
-    fun cardName(id: Long): String?
+    /** The card's name as the session may show it, or null when it lists no such card. */
+    fun cardName(id: Long, isSessionUnlocked: Boolean): String?
 
-    fun tags(): List<PrayerTagRecord>
+    fun tags(isSessionUnlocked: Boolean): List<PrayerTagRecord>
 
     fun create(draft: PrayerDraft, now: LocalDateTime): Long
 
@@ -70,18 +71,20 @@ class DatabasePrayerEditorStore(private val database: PrayerDatabase) : PrayerEd
     private val prayers = PrayerStore(database)
 
     // A prayer on an archived card is not gone and not protected, so it opens.
-    override fun prayer(id: Long): PrayerListItem? = prayers
-        .prayers(PrayerSegment.All, isSessionUnlocked = false, includesArchived = true)
+    override fun prayer(id: Long, isSessionUnlocked: Boolean): PrayerListItem? = prayers
+        .prayers(PrayerSegment.All, isSessionUnlocked = isSessionUnlocked, includesArchived = true)
         .firstOrNull { it.record.id == id }
 
-    override fun cardName(id: Long): String? = database.cardList(isSessionUnlocked = false)
+    override fun cardName(id: Long, isSessionUnlocked: Boolean): String? = database
+        .cardList(isSessionUnlocked = isSessionUnlocked)
         .sections
         .flatMap { it.cards }
         .firstOrNull { it.card.id == id }
         ?.card
         ?.title
 
-    override fun tags(): List<PrayerTagRecord> = TagStore(database).tags(isSessionUnlocked = false).map { it.tag }
+    override fun tags(isSessionUnlocked: Boolean): List<PrayerTagRecord> =
+        TagStore(database).tags(isSessionUnlocked).map { it.tag }
 
     override fun create(draft: PrayerDraft, now: LocalDateTime): Long = prayers.create(draft, now)
 
@@ -229,6 +232,7 @@ class PrayerEditorModel(
     private val prayerId: Long?,
     private val cardId: Long?,
     private val store: PrayerEditorStore,
+    private val session: ConfidentialSession,
     private val savedState: SavedStateHandle,
     private val announce: (message: Int) -> Unit,
     private val preferences: AppPreferences,
@@ -264,7 +268,10 @@ class PrayerEditorModel(
     private var isStarted = false
     private var reading: Job? = null
 
-    /** Reads the tags, and the prayer or the passed card, once. It never writes over an edit. */
+    /**
+     * Reads the tags, and the prayer or the passed card, once, so that a later lock or unlock writes over
+     * no edit.
+     */
     fun load() {
         if (isStarted) return
         isStarted = true
@@ -272,11 +279,15 @@ class PrayerEditorModel(
         val needsCard = prayerId == null && cardId != null && !isCardResolved
         reading = viewModelScope.launch {
             try {
-                val read = withContext(ioDispatcher) {
+                val read = readInSession { isSessionUnlocked ->
                     TagsAndPrayer(
-                        tags = store.tags(),
-                        prayer = if (needsPrayer) store.prayer(checkNotNull(prayerId)) else null,
-                        passedCardName = if (needsCard) store.cardName(checkNotNull(cardId)) else null,
+                        tags = store.tags(isSessionUnlocked),
+                        prayer = if (needsPrayer) store.prayer(checkNotNull(prayerId), isSessionUnlocked) else null,
+                        passedCardName = if (needsCard) {
+                            store.cardName(checkNotNull(cardId), isSessionUnlocked)
+                        } else {
+                            null
+                        },
                     )
                 }
                 if (needsPrayer) show(read.prayer)
@@ -295,6 +306,21 @@ class PrayerEditorModel(
         }
     }
 
+    // A read that a lock or unlock overtook is of the other session state, so it is made again.
+    private suspend fun <T> readInSession(read: (isSessionUnlocked: Boolean) -> T): T {
+        while (true) {
+            val isSessionUnlocked = session.isUnlocked.value
+            val result = try {
+                Result.success(withContext(ioDispatcher) { read(isSessionUnlocked) })
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+            if (isSessionUnlocked == session.isUnlocked.value) return result.getOrThrow()
+        }
+    }
+
     fun selectCard(id: Long, name: String) = change { it.copy(cardId = id, cardName = name) }
 
     /** Takes the chosen set of the tag picker, and reads the tags again, because it can create one. */
@@ -305,7 +331,7 @@ class PrayerEditorModel(
             // Waits, because cancelling would drop the first read and ending first would show an older list.
             earlier?.join()
             try {
-                val tags = withContext(ioDispatcher) { store.tags() }
+                val tags = readInSession(store::tags)
                 mutableState.update { it.copy(tags = tags) }
             } catch (error: CancellationException) {
                 throw error

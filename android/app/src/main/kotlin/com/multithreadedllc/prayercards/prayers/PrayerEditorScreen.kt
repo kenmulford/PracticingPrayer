@@ -59,6 +59,7 @@ import com.multithreadedllc.prayercards.TitleField
 import com.multithreadedllc.prayercards.cards.CardPickerView
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
@@ -90,6 +91,7 @@ internal val EditorSidePadding = 16.dp
 internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
     navigator: Navigator,
     reconcile: suspend () -> Unit,
+    session: ConfidentialSession,
     preferences: AppPreferences? = null,
     notifications: NotificationAuthorization? = null,
     database: () -> PrayerDatabase,
@@ -97,6 +99,7 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
     editorEntry<EditorRoute.PrayerEditor> { key ->
         PrayerEditorScreen(
             database = database(),
+            session = session,
             prayerId = key.prayerId,
             cardId = key.cardId,
             // Only while the editor is on top, so that a second close never takes the screen under it.
@@ -112,6 +115,7 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
 @Composable
 fun PrayerEditorScreen(
     database: PrayerDatabase,
+    session: ConfidentialSession,
     prayerId: Long?,
     cardId: Long?,
     onClose: () -> Unit,
@@ -128,6 +132,7 @@ fun PrayerEditorScreen(
             prayerId = prayerId,
             cardId = cardId,
             store = DatabasePrayerEditorStore(database),
+            session = session,
             savedState = createSavedStateHandle(),
             announce = announce,
             preferences = preferences ?: AppPreferences(SharedPreferencesKeyValueStore.defaultFile(context)),

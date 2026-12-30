@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.OverduePrayer
@@ -75,6 +76,7 @@ sealed interface HomeListRows {
         val sections: List<HomeListSection>,
         /** Null outside It's Been a While. */
         val overdue: OverdueDetails? = null,
+        val isSessionUnlocked: Boolean = false,
     ) : HomeListRows {
         val isEmpty: Boolean get() = sections.all { it.items.isEmpty() }
     }
@@ -105,6 +107,7 @@ data class HomeListUiState(
 class HomeListViewModel(
     private val scope: HomeListScope,
     private val savedState: SavedStateHandle,
+    private val session: ConfidentialSession,
     private val readPrayers: (
         segment: PrayerSegment,
         isSessionUnlocked: Boolean,
@@ -124,15 +127,29 @@ class HomeListViewModel(
     private val mutableState = MutableStateFlow(HomeListUiState(deletingId = savedState[DELETING]))
     val state: StateFlow<HomeListUiState> = mutableState.asStateFlow()
 
-    private val reloads = MutableStateFlow(0)
+    private data class Query(val isSessionUnlocked: Boolean, val reload: Int = 0)
+
+    // One flow for every input, so that a newer read cancels an older one before it can land.
+    private val query = MutableStateFlow(Query(session.isUnlocked.value))
 
     init {
-        viewModelScope.launch { reloads.collectLatest { read() } }
+        viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
+        viewModelScope.launch { query.collectLatest { read(it.isSessionUnlocked) } }
     }
 
-    /** Reads the list again, keeping the shown rows until the new ones arrive. */
+    // A lock drops the rows here and not in the read, so that nothing read unlocked stays up while the
+    // locked read runs or after it fails.
+    private fun sessionChanged(isSessionUnlocked: Boolean) {
+        mutableState.update {
+            val isExposed = !isSessionUnlocked && (it.rows as? HomeListRows.Loaded)?.isSessionUnlocked == true
+            if (isExposed) it.copy(rows = HomeListRows.Loading) else it
+        }
+        query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
+    }
+
+    /** Reads the list again, keeping the shown rows until the new ones arrive. A lock drops them. */
     fun reload() {
-        reloads.update { it + 1 }
+        query.update { it.copy(reload = it.reload + 1) }
     }
 
     fun setAnswered(id: Long, answered: Boolean) {
@@ -167,45 +184,53 @@ class HomeListViewModel(
         mutableState.update { it.copy(deletingId = id) }
     }
 
-    private suspend fun read() {
-        try {
-            val rows = withContext(dispatcher) { load() }
-            mutableState.update { it.copy(rows = rows) }
+    private suspend fun read(isSessionUnlocked: Boolean) {
+        val rows = try {
+            withContext(dispatcher) { load(isSessionUnlocked) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             // A read that a newer one replaced can still fail, and its failure says nothing now.
             currentCoroutineContext().ensureActive()
-            mutableState.update { it.copy(rows = HomeListRows.Failed) }
-            return
+            HomeListRows.Failed
         }
+        // A lock can come between the end of the read and the cancel that it brings.
+        if (isSessionUnlocked && !session.isUnlocked.value) return
+        mutableState.update { it.copy(rows = rows) }
         // The question goes with a prayer that the list no longer holds.
-        if (state.value.deletingId != null && state.value.deleting == null) dismissDelete()
+        val isListRead = rows is HomeListRows.Loaded
+        if (isListRead && state.value.deletingId != null && state.value.deleting == null) dismissDelete()
     }
 
-    // Nothing unlocks a session yet, so every read is a locked one, and no list shows Archived Cards.
-    private fun load(): HomeListRows.Loaded {
+    // No list shows Archived Cards.
+    private fun load(isSessionUnlocked: Boolean): HomeListRows.Loaded {
         val time = now()
         val segment =
             if (scope == HomeListScope.AnsweredOnThisDay) PrayerSegment.Answered else PrayerSegment.Active
-        val listed = readPrayers(segment, false, false)
-        return when (scope) {
-            HomeListScope.Overdue -> overdue(listed, time)
+        val listed = readPrayers(segment, isSessionUnlocked, false)
+        val loaded = when (scope) {
+            HomeListScope.Overdue -> overdue(listed, time, isSessionUnlocked)
             HomeListScope.Unanswered -> flat(listed)
             HomeListScope.ActiveCards -> HomeListRows.Loaded(cardSections(listed))
             HomeListScope.AnsweredOnThisDay ->
-                flat(listed.items(withIds = readAnsweredOnThisDay(time, false).map { it.id }))
+                flat(listed.items(withIds = readAnsweredOnThisDay(time, isSessionUnlocked).map { it.id }))
         }
+        return loaded.copy(isSessionUnlocked = isSessionUnlocked)
     }
 
     private fun flat(items: List<PrayerListItem>) =
         HomeListRows.Loaded(listOf(HomeListSection(id = 0, title = null, items = items)))
 
-    private fun overdue(listed: List<PrayerListItem>, time: LocalDateTime): HomeListRows.Loaded {
+    private fun overdue(
+        listed: List<PrayerListItem>,
+        time: LocalDateTime,
+        isSessionUnlocked: Boolean,
+    ): HomeListRows.Loaded {
         val days = maxOf(1, overdueDayThreshold())
-        val overdue = readOverdue(time, days, false)
+        val overdue = readOverdue(time, days, isSessionUnlocked)
+        val items = listed.items(withIds = overdue.map { it.record.id })
         return HomeListRows.Loaded(
-            sections = collectionSections(listed.items(withIds = overdue.map { it.record.id })),
+            sections = collectionSections(items, isSessionUnlocked),
             overdue = OverdueDetails(
                 days = days,
                 readAt = time,
@@ -220,9 +245,12 @@ class HomeListViewModel(
             .map { (cardId, prayers) -> HomeListSection(cardId, prayers.first().cardTitle, prayers) }
 
     /** The card sections gathered by collection, in the order the collections first appear. */
-    private fun collectionSections(items: List<PrayerListItem>): List<HomeListSection> {
-        val list = readCardList(false)
-        val names = CollectionProtection.listed(list.sections.mapNotNull { it.box }, isSessionUnlocked = false)
+    private fun collectionSections(
+        items: List<PrayerListItem>,
+        isSessionUnlocked: Boolean,
+    ): List<HomeListSection> {
+        val list = readCardList(isSessionUnlocked)
+        val names = CollectionProtection.listed(list.sections.mapNotNull { it.box }, isSessionUnlocked)
             .associate { it.id to it.name }
         val boxIds = list.sections
             .flatMap { section -> section.cards.map { it.card.id to section.boxId } }

@@ -396,7 +396,12 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     )
     // The prayer editor and page wait for the rebuild, so that they can say it failed.
     val reconcile: suspend () -> Unit = { services.reminders.reconcile() }
-    prayerEditorEntry(navigator, reconcile, notifications = services.notificationAuthorization) {
+    prayerEditorEntry(
+        navigator,
+        reconcile,
+        services.confidential,
+        notifications = services.notificationAuthorization,
+    ) {
         checkNotNull(services.database)
     }
     cardDetailEntries(services, navigator)
@@ -406,6 +411,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     prayerDetailEntries(
         { checkNotNull(services.database) },
         navigator,
+        services.confidential,
         afterPrayerTime = { reload -> AfterPrayerTime(services, reload) },
         reconcile = reconcile,
     )

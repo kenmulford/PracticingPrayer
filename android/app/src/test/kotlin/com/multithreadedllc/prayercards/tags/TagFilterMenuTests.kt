@@ -52,6 +52,7 @@ class TagFilterMenuTests {
         val tags = listOf(tag(1, "Work"), tag(2, "Family"))
         val prayers = PrayersViewModel(
             savedState = SavedStateHandle(),
+            session = ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(main), announce = {}),
             readPrayers = { _, _, _, _, _ -> emptyList() },
             readTags = { tags },
             markAnswered = { _, _ -> },
