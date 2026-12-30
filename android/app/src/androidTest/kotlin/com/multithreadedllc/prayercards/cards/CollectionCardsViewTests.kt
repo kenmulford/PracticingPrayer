@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -291,14 +293,14 @@ class CollectionCardsViewTests {
         openPage(LOOSE_CARDS_ID)
 
         compose.onNodeWithText("Loose Cards").assertIsDisplayed()
-        compose.onNodeWithContentDescription(MORE).assertDoesNotExist()
+        assertMenuOffersSelectCardsAlone(enabled = true)
         compose.onNodeWithContentDescription(NEW_CARD).performClick()
 
         compose.waitUntilAtLeastOneExists(hasText("Card editor null $LOOSE_CARDS_ID"), TIMEOUT)
     }
 
     @Test
-    fun theSystemAndArchivedPagesHaveNoMenu() {
+    fun theSystemAndArchivedPagesOfferSelectCardsAlone() {
         val system = CollectionStore(database).collections().single { it.systemKey == "system" }.id
         val archived = checkNotNull(SchemaUpkeep.archivedBoxId(database))
         show()
@@ -307,7 +309,8 @@ class CollectionCardsViewTests {
             openPage(id)
 
             compose.waitUntilAtLeastOneExists(hasText(name), TIMEOUT)
-            compose.onNodeWithContentDescription(MORE).assertDoesNotExist()
+            // A new database has no card in either, so there is nothing to select.
+            assertMenuOffersSelectCardsAlone(enabled = false)
             compose.onNodeWithContentDescription(NEW_CARD).assertIsDisplayed()
             compose.runOnIdle { navigator.goBack() }
             compose.waitUntilDoesNotExist(hasText(name), TIMEOUT)
@@ -687,6 +690,17 @@ class CollectionCardsViewTests {
         compose.waitUntilAtLeastOneExists(hasText(EDIT), TIMEOUT)
     }
 
+    private fun assertMenuOffersSelectCardsAlone(enabled: Boolean) {
+        compose.onNodeWithContentDescription(MORE).performClick()
+        compose.waitUntilAtLeastOneExists(hasText(SELECT), TIMEOUT)
+        val select = compose.onNodeWithText(SELECT)
+        if (enabled) select.assertIsEnabled() else select.assertIsNotEnabled()
+        compose.onNodeWithText(EDIT).assertDoesNotExist()
+        compose.onNodeWithText(DELETE).assertDoesNotExist()
+        back()
+        compose.waitUntilDoesNotExist(hasText(SELECT), TIMEOUT)
+    }
+
     private fun askToDelete() {
         openMenu()
         compose.onNodeWithText(DELETE).performClick()
@@ -731,6 +745,7 @@ class CollectionCardsViewTests {
         const val NEW_CARD = "New Card"
         const val NO_CARDS = "No Cards"
         const val LOCKED = "Protected, locked"
+        const val SELECT = "Select Cards"
         const val EDIT = "Edit Collection"
         const val DELETE = "Delete Collection…"
         const val UNASSIGN = "Unassign Cards"

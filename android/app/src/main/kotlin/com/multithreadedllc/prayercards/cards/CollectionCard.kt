@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.cards
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,6 +19,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
@@ -26,6 +28,7 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 private val SymbolSize = 20.dp
+private val SelectedOutlineWidth = 3.dp
 
 /** Where a card's words come from, so that a JVM test can read them with no resources. */
 internal class CardWords(
@@ -102,21 +105,41 @@ internal data class CollectionCardContent(
 
 /**
  * One card of a collection's page, which a screen reader takes as one item. A null [onClick] is for a
- * card that opens nothing and shows no press effect.
+ * card that takes no tap or long press and shows no press effect. [isSelected] is null outside selection
+ * and for a card that cannot be selected.
  */
 @Composable
 internal fun CollectionCard(
     content: CollectionCardContent,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    isSelected: Boolean? = null,
 ) {
+    val outline = MaterialTheme.colorScheme.primary
     Box(
         modifier
             // Before the clip, so that the press effect stops at the card's own corners.
             .indexCardWidth()
             .clip(IndexCardShape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = content.voiceOverLabel },
+            .then(
+                if (onClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                        onLongClickLabel = onLongClickLabel,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            // After the width, so that the outline stays at the card's edges in a wide window.
+            .then(if (isSelected == true) Modifier.border(SelectedOutlineWidth, outline, IndexCardShape) else Modifier)
+            .semantics(mergeDescendants = true) {
+                contentDescription = content.voiceOverLabel
+                if (isSelected != null) selected = isSelected
+            },
     ) {
         // Cleared, or a screen reader would read every line again after the label.
         CollectionCardFace(content, Modifier.clearAndSetSemantics {})

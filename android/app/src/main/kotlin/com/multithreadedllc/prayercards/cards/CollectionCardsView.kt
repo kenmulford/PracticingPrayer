@@ -1,9 +1,12 @@
 package com.multithreadedllc.prayercards.cards
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -19,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,27 +30,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
+import com.multithreadedllc.prayercards.ConfirmDialog
+import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.CollectionDeleteFlow
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -55,6 +71,24 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+private val FloatingButtonSize = 56.dp
+
+/** What a person does with the selection on [CollectionCardsContent]. */
+internal data class CardSelectionActions(
+    /** A null [cardId] starts with no card selected. */
+    val onStart: (cardId: Long?) -> Unit = {},
+    val onToggle: (cardId: Long) -> Unit = {},
+    val onEnd: () -> Unit = {},
+    val onOpenMoveTo: () -> Unit = {},
+    val onMove: (boxId: Long) -> Unit = {},
+    val onDismissMoveTo: () -> Unit = {},
+    val onArchive: () -> Unit = {},
+    val onRequestDelete: () -> Unit = {},
+    val onConfirmDelete: () -> Unit = {},
+    val onDismissDelete: () -> Unit = {},
+    val onFailureShown: () -> Unit = {},
+)
 
 /** Registers the page of one collection apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.collectionCardsEntry(services: AppServices, navigator: Navigator) {
@@ -74,6 +108,17 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
+    val announce = rememberCardBulkAnnouncer()
+    val selectionModel = viewModel {
+        CardSelectionModel(
+            savedState = createSavedStateHandle(),
+            actions = storeCardBulkActions({ checkNotNull(services.database) }, services.preferences),
+            readCollections = { CollectionStore(checkNotNull(services.database)).collections() },
+            announce = announce,
+            reload = model::reload,
+        )
+    }
+    val selection by selectionModel.state.collectAsStateWithLifecycle()
     // Above the loading branch, so that a restored position waits there for the first read.
     val listState = rememberLazyListState()
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -85,6 +130,9 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         onPauseOrDispose {}
     }
     LaunchedEffect(state.isGone) { if (state.isGone) close() }
+    LaunchedEffect(state.cards, state.hasFailed) {
+        if (state.hasFailed) selectionModel.readFailed() else state.cards?.let(selectionModel::cardsRead)
+    }
 
     CollectionCardsContent(
         state = state,
@@ -95,6 +143,20 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         onDeleteCollection = { deletingId = collectionId },
         onRetry = model::reload,
         listState = listState,
+        selection = selection,
+        selectionActions = CardSelectionActions(
+            onStart = selectionModel::start,
+            onToggle = selectionModel::toggle,
+            onEnd = selectionModel::end,
+            onOpenMoveTo = selectionModel::openMoveTo,
+            onMove = selectionModel::move,
+            onDismissMoveTo = selectionModel::dismissMoveTo,
+            onArchive = selectionModel::archive,
+            onRequestDelete = selectionModel::requestDelete,
+            onConfirmDelete = selectionModel::confirmDelete,
+            onDismissDelete = selectionModel::dismissDelete,
+            onFailureShown = selectionModel::failureShown,
+        ),
     )
 
     CollectionDeleteFlow(
@@ -106,6 +168,27 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             close()
         },
     )
+}
+
+/** Posts a result to the shared snackbar. The model keeps it past the screen, so it holds no activity. */
+@Composable
+private fun rememberCardBulkAnnouncer(): (CardBulkAnnouncement) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val snackbar = LocalAppSnackbar.current
+    return remember(context, snackbar) { { done -> snackbar.show(announcementText(context.resources, done)) } }
+}
+
+private fun announcementText(resources: Resources, done: CardBulkAnnouncement): String = when (done) {
+    is CardBulkAnnouncement.Moved -> resources.getQuantityString(
+        R.plurals.moved_cards_to,
+        done.count,
+        done.count,
+        done.collectionName ?: resources.getString(R.string.loose_cards),
+    )
+    is CardBulkAnnouncement.Archived ->
+        resources.getQuantityString(R.plurals.archived_cards, done.count, done.count)
+    is CardBulkAnnouncement.Deleted ->
+        resources.getQuantityString(R.plurals.deleted_cards, done.count, done.count)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,6 +203,8 @@ internal fun CollectionCardsContent(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    selection: CardSelectionState = CardSelectionState(),
+    selectionActions: CardSelectionActions = CardSelectionActions(),
 ) {
     val content = when {
         state.hasFailed -> ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), onRetry)
@@ -127,30 +212,93 @@ internal fun CollectionCardsContent(
         state.cards.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
         else -> ListContentState.Content
     }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = selection.isSelecting,
+        onBackCompleted = selectionActions.onEnd,
+    )
     ListScaffold(
         state = content,
         modifier = modifier,
         topBar = {
-            CollectionTopBar(
-                title = if (state.isLooseCards) stringResource(R.string.loose_cards) else state.name,
-                hasMenu = state.isUserCollection,
-                onNavigateUp = onNavigateUp,
-                onEditCollection = onEditCollection,
-                onDeleteCollection = onDeleteCollection,
-            )
+            if (selection.isSelecting) {
+                CardSelectionBar(
+                    selection = selection,
+                    onClose = selectionActions.onEnd,
+                    onMoveTo = selectionActions.onOpenMoveTo,
+                    onArchive = selectionActions.onArchive,
+                    onDelete = selectionActions.onRequestDelete,
+                )
+            } else {
+                CollectionTopBar(
+                    title = if (state.isLooseCards) stringResource(R.string.loose_cards) else state.name,
+                    onNavigateUp = onNavigateUp,
+                ) {
+                    CollectionMenu(
+                        isUserCollection = state.isUserCollection,
+                        canSelect = state.canSelect,
+                        onSelectCards = { selectionActions.onStart(null) },
+                        onEditCollection = onEditCollection,
+                        onDeleteCollection = onDeleteCollection,
+                    )
+                }
+            }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNewCard,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_card))
+            if (selection.isSelecting) {
+                // Holds the button's room at the end of the list, so that a list scrolled there stays put.
+                Spacer(Modifier.size(FloatingButtonSize))
+            } else {
+                FloatingActionButton(
+                    onClick = onNewCard,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_card))
+                }
             }
         },
     ) { contentPadding ->
-        CardRows(state.cards.orEmpty(), listState, contentPadding, onCardClick)
+        CardRows(state.cards.orEmpty(), listState, contentPadding, onCardClick, selection, selectionActions)
     }
+
+    if (selection.isAskingToDelete && selection.changeable.isNotEmpty()) {
+        DeleteCardsDialog(
+            cardCount = selection.changeable.size,
+            prayerCount = selection.prayerCount,
+            onConfirm = selectionActions.onConfirmDelete,
+            onDismiss = selectionActions.onDismissDelete,
+        )
+    }
+    selection.moveChoices?.let {
+        MoveToCollectionSheet(
+            choices = it,
+            currentCollectionId = null,
+            onSelect = selectionActions.onMove,
+            onDismiss = selectionActions.onDismissMoveTo,
+        )
+    }
+    selection.failure?.let {
+        CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_update_cards),
+            message = it.message,
+            onDismiss = selectionActions.onFailureShown,
+        )
+    }
+}
+
+@Composable
+private fun DeleteCardsDialog(cardCount: Int, prayerCount: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDialog(
+        title = pluralStringResource(R.plurals.delete_cards_title, cardCount, cardCount),
+        confirm = DialogAction(stringResource(R.string.delete_cards), onConfirm, destructive = true),
+        onDismiss = onDismiss,
+        message = if (prayerCount > 0) {
+            pluralStringResource(R.plurals.also_deletes_active_prayers, prayerCount, prayerCount)
+        } else {
+            null
+        },
+    )
 }
 
 @Composable
@@ -159,6 +307,8 @@ private fun CardRows(
     listState: LazyListState,
     scaffoldPadding: PaddingValues,
     onCardClick: (cardId: Long) -> Unit,
+    selection: CardSelectionState,
+    selectionActions: CardSelectionActions,
 ) {
     val resources = LocalResources.current
     val words = remember(resources) {
@@ -167,6 +317,7 @@ private fun CardRows(
             plural = { id, count -> resources.getQuantityString(id, count, count) },
         )
     }
+    val selectLabel = stringResource(R.string.select_cards)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
@@ -179,9 +330,19 @@ private fun CardRows(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         items(cards, key = { it.card.id }) { item ->
+            val id = item.card.id
+            val isSelecting = selection.isSelecting
+            val toggle = { selectionActions.onToggle(id) }
             CollectionCard(
                 content = CollectionCardContent.of(item, words),
-                onClick = if (item.isMasked) null else ({ onCardClick(item.card.id) }),
+                onClick = when {
+                    item.isMasked -> null
+                    isSelecting -> toggle
+                    else -> ({ onCardClick(id) })
+                },
+                onLongClick = if (isSelecting) toggle else ({ selectionActions.onStart(id) }),
+                onLongClickLabel = if (isSelecting) null else selectLabel,
+                isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
             )
         }
     }
@@ -189,13 +350,7 @@ private fun CardRows(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CollectionTopBar(
-    title: String,
-    hasMenu: Boolean,
-    onNavigateUp: () -> Unit,
-    onEditCollection: () -> Unit,
-    onDeleteCollection: () -> Unit,
-) {
+private fun CollectionTopBar(title: String, onNavigateUp: () -> Unit, menu: @Composable () -> Unit) {
     val large = isLargeText()
     val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
     // The bar keeps its height whatever its title needs, so two large lines ask for their own.
@@ -211,13 +366,20 @@ private fun CollectionTopBar(
                 Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
             }
         },
-        actions = { if (hasMenu) CollectionMenu(onEditCollection, onDeleteCollection) },
+        actions = { menu() },
         expandedHeight = height,
     )
 }
 
+/** A collection the person made can be edited and deleted too. */
 @Composable
-private fun CollectionMenu(onEditCollection: () -> Unit, onDeleteCollection: () -> Unit) {
+private fun CollectionMenu(
+    isUserCollection: Boolean,
+    canSelect: Boolean,
+    onSelectCards: () -> Unit,
+    onEditCollection: () -> Unit,
+    onDeleteCollection: () -> Unit,
+) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box {
         IconButton(onClick = { isOpen = true }) {
@@ -229,19 +391,29 @@ private fun CollectionMenu(onEditCollection: () -> Unit, onDeleteCollection: () 
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.edit_collection)) },
+                text = { Text(stringResource(R.string.select_cards)) },
                 onClick = {
                     isOpen = false
-                    onEditCollection()
+                    onSelectCards()
                 },
+                enabled = canSelect,
             )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.delete_collection_ellipsis)) },
-                onClick = {
-                    isOpen = false
-                    onDeleteCollection()
-                },
-            )
+            if (isUserCollection) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.edit_collection)) },
+                    onClick = {
+                        isOpen = false
+                        onEditCollection()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.delete_collection_ellipsis)) },
+                    onClick = {
+                        isOpen = false
+                        onDeleteCollection()
+                    },
+                )
+            }
         }
     }
 }
@@ -290,19 +462,44 @@ private val sampleCards = listOf(
 )
 
 @Composable
-private fun CollectionCardsPreview(state: CollectionCardsState) {
+private fun CollectionCardsPreview(
+    state: CollectionCardsState,
+    selection: CardSelectionState = CardSelectionState(),
+) {
     PracticingPrayerTheme {
-        CollectionCardsContent(
-            state = state,
-            onNavigateUp = {},
-            onCardClick = {},
-            onNewCard = {},
-            onEditCollection = {},
-            onDeleteCollection = {},
-            onRetry = {},
-        )
+        CompositionLocalProvider(
+            LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
+        ) {
+            CollectionCardsContent(
+                state = state,
+                onNavigateUp = {},
+                onCardClick = {},
+                onNewCard = {},
+                onEditCollection = {},
+                onDeleteCollection = {},
+                onRetry = {},
+                selection = selection,
+            )
+        }
     }
 }
+
+private val sampleSelection =
+    CardSelectionState(isSelecting = true, selectedIds = setOf(1, 4), cards = sampleCards)
+
+@FormFactorPreviews
+@Composable
+private fun SelectingCollectionPreview() = CollectionCardsPreview(
+    CollectionCardsState(name = "Church", isUserCollection = true, cards = sampleCards),
+    sampleSelection,
+)
+
+@FormFactorPreviews
+@Composable
+private fun DeleteCardsDialogPreview() = CollectionCardsPreview(
+    CollectionCardsState(name = "Church", isUserCollection = true, cards = sampleCards),
+    sampleSelection.copy(isAskingToDelete = true),
+)
 
 @FormFactorPreviews
 @Composable

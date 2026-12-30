@@ -31,14 +31,14 @@ import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
 /**
  * Asks where to move: Loose Cards, then each of [choices]. [onSelect] gets the collection's id, 0 for
- * Loose Cards, also for the one of [currentCollectionId], which is checked. The caller holds whether
- * the sheet shows.
+ * Loose Cards, also for the one of [currentCollectionId], which is checked. It is null to check none, as
+ * for several cards. The caller holds whether the sheet shows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MoveToCollectionSheet(
     choices: List<ListedCollection>,
-    currentCollectionId: Long,
+    currentCollectionId: Long?,
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -56,7 +56,7 @@ internal fun MoveToCollectionSheet(
 @Composable
 private fun MoveToCollectionContent(
     choices: List<ListedCollection>,
-    currentCollectionId: Long,
+    currentCollectionId: Long?,
     onSelect: (Long) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {

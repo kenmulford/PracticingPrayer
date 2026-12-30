@@ -36,7 +36,10 @@ internal data class CollectionCardsState(
     val hasFailed: Boolean = false,
     /** The collection no longer exists or is protected, so the page has nothing left to show. */
     val isGone: Boolean = false,
-)
+) {
+    /** There is a card to select: none while the first read runs, after a failed one or with every card masked. */
+    val canSelect: Boolean get() = !hasFailed && cards.orEmpty().any { !it.isMasked }
+}
 
 /** The cards of the collection [collectionId]. Both reads block and run on [ioDispatcher]. */
 internal class CollectionCardsViewModel(

@@ -61,4 +61,11 @@ object CollectionProtection {
             .sortedWith(compareBy<CardBoxRecord, String>(byName) { it.name }.thenBy { it.id })
         return listed(own, isSessionUnlocked)
     }
+
+    /**
+     * What a move to [boxId] calls its destination: null for Loose Cards, and empty for a collection
+     * that [targets] lacks, so that a name Move To never offered is never said.
+     */
+    fun moveTargetName(targets: List<ListedCollection>, boxId: Long): String? =
+        if (boxId == LOOSE_CARDS_ID) null else targets.firstOrNull { it.id == boxId }?.name.orEmpty()
 }
