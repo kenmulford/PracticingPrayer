@@ -22,9 +22,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
-import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -189,7 +189,7 @@ class AppSettingsViewTests {
     }
 
     private fun setPhone(height: Int = 800) =
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, height.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, height.dp)))
 
     private fun string(id: Int) = compose.activity.getString(id)
 
@@ -418,7 +418,7 @@ class AppSettingsViewTests {
         showAskingPermission()
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, 800.dp))) { Shell() }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, 800.dp))) { Shell() }
         }
         openFromHome()
         toggle(R.string.allow_notifications)
@@ -436,7 +436,7 @@ class AppSettingsViewTests {
     fun atTheLargestTextTheRefusedNoteAndOpenSettingsShowInFull() {
         notifications.current = NotificationPermissionStatus.Denied
         setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 640.dp)) then
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openFromHome()
@@ -615,7 +615,7 @@ class AppSettingsViewTests {
         var size by mutableStateOf(DpSize(360.dp, 480.dp))
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) { Shell() }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(size)) { Shell() }
         }
         openFromHome()
         compose.onNodeWithText(string(R.string.been_a_while_days_note)).performScrollTo()
@@ -655,11 +655,11 @@ class AppSettingsViewTests {
     fun atTheLargestTextEveryLabelWrapsAndEveryControlKeepsItsSizeOnScreen() {
         seed(mapOf("OverdueDayThreshold" to 365))
         setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 640.dp)) then
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openFromHome()
-        val page = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode().boundsInRoot
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
 
         listOf(
             string(R.string.notifications),
@@ -697,18 +697,17 @@ class AppSettingsViewTests {
         val last = compose.onNodeWithText(string(R.string.landscape_mode_description))
             .assertIsDisplayed()
             .fetchSemanticsNode()
-        val bar = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode()
-        assertTrue(last.positionInRoot.y + last.size.height <= bar.positionInRoot.y + 1f)
+        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
     }
 
     @Test
     fun aWideWindowCentersThePageAt600() {
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 800.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(900.dp, 800.dp)))
         openFromHome()
 
         // The forced size can be a few pixels off the device window, so the page is measured by the
-        // shell's bar, which is as wide as the page.
-        val page = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode().boundsInRoot
+        // shell's content, which is the page's place.
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
         val row = switchRow(R.string.allow_notifications).fetchSemanticsNode()
         assertEquals(600 * density, row.size.width.toFloat(), 2f)
         assertEquals(page.center.x, row.boundsInRoot.center.x, 2f)

@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -183,7 +184,7 @@ class CardSelectionTests {
             compose.onNodeWithContentDescription(it).assertIsEnabled()
         }
         compose.onNodeWithContentDescription(NEW_CARD).assertDoesNotExist()
-        compose.onNodeWithTag("navigation-bar").assertIsDisplayed()
+        compose.onNode(hasText("Home") and isSelectable()).assertIsDisplayed()
     }
 
     @Test

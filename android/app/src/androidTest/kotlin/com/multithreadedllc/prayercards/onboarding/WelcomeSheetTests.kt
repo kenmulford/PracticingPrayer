@@ -29,7 +29,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -161,18 +160,19 @@ class WelcomeSheetTests {
 
     private fun destination(label: Int) = hasText(string(label)) and isSelectable()
 
-    private fun navigationBar() = compose.onNodeWithTag("navigation-bar")
+    /** Home's item of the navigation bar or rail. */
+    private fun homeItem() = compose.onNode(destination(R.string.home))
 
     private fun assertWelcome() {
         text(R.string.welcome).assertIsDisplayed()
         text(R.string.get_started).assertIsDisplayed()
         text(R.string.skip_tour).assertIsDisplayed()
-        navigationBar().assertDoesNotExist()
+        homeItem().assertDoesNotExist()
     }
 
     private fun assertNoWelcome() {
         text(R.string.welcome).assertDoesNotExist()
-        navigationBar().assertIsDisplayed()
+        homeItem().assertIsDisplayed()
     }
 
     @Test

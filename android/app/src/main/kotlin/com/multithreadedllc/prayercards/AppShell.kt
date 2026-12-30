@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import android.os.Build
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
@@ -25,18 +26,25 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumTopAppBar
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowDpSize
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -45,6 +53,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -57,6 +68,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -125,7 +138,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Above this the labels of the navigation bar no longer fit on one line. */
+/** Above this the labels of the navigation bar and rail no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
 
 /** The window of an editor's dialog, which covers the screen. */
@@ -166,34 +179,39 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         navigator = navigator,
         isCutPending = isCutPending,
         areSavedPagesChecked = areSavedPagesChecked,
+        beside = {
+            PrayerTime(
+                services = services,
+                phase = phase,
+                kept = keptPrayerTime,
+                isCutPending = isCutPending,
+                showsWelcome = onboarding.showsWelcome,
+                showsRestoreResult = restoreResult != null,
+                navigator = navigator,
+            )
+            BackupPresentation(backup)
+            RestorePresentation(restore)
+            // Outside the launch states too, so that a failed restore's message is over "Can't Open Your
+            // Prayers".
+            restoreResult?.let {
+                // The result is set just before the restore ends.
+                if (phase != AppServices.Phase.Restoring) {
+                    RestoreResultDialog(it, onDismiss = services::closeRestoreResult)
+                }
+            }
+            ClipboardHandoffEffect(services)
+            if (restoreResult == null) {
+                ClipboardHandoffDialogs(
+                    prompt = handoffPrompt,
+                    onImport = services::importClipboard,
+                    onCancel = services.clipboardHandoff::cancel,
+                    onCloseNothingFound = services.clipboardHandoff::acknowledgeNothingFound,
+                )
+            }
+            PinSheetHost(services.pinFlow)
+        },
         entries = { current -> screenEntries(services, backup, restore, current) },
     )
-    PrayerTime(
-        services = services,
-        phase = phase,
-        kept = keptPrayerTime,
-        isCutPending = isCutPending,
-        showsWelcome = onboarding.showsWelcome,
-        showsRestoreResult = restoreResult != null,
-        navigator = navigator,
-    )
-    BackupPresentation(backup)
-    RestorePresentation(restore)
-    // Outside the launch states too, so that a failed restore's message is over "Can't Open Your Prayers".
-    restoreResult?.let {
-        // The result is set just before the restore ends.
-        if (phase != AppServices.Phase.Restoring) RestoreResultDialog(it, onDismiss = services::closeRestoreResult)
-    }
-    ClipboardHandoffEffect(services)
-    if (restoreResult == null) {
-        ClipboardHandoffDialogs(
-            prompt = handoffPrompt,
-            onImport = services::importClipboard,
-            onCancel = services.clipboardHandoff::cancel,
-            onCloseNothingFound = services.clipboardHandoff::acknowledgeNothingFound,
-        )
-    }
-    PinSheetHost(services.pinFlow)
 }
 
 // Owned by the activity, so that leaving the page does not stop a backup.
@@ -552,7 +570,7 @@ private fun LaunchNotificationAsk(services: AppServices, isClear: Boolean) {
 
 /**
  * The database's launch states, and the destinations once it is open, which Welcome takes the place
- * of while [showsWelcome].
+ * of while [showsWelcome]. [beside] holds what covers the app in windows of its own.
  */
 @Composable
 fun AppShell(
@@ -566,41 +584,71 @@ fun AppShell(
     navigator: Navigator = rememberNavigator(),
     isCutPending: Boolean = false,
     areSavedPagesChecked: Boolean = true,
+    beside: @Composable () -> Unit = {},
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
     LaunchedEffect(navigator, databaseGeneration) { navigator.onDatabaseGeneration(databaseGeneration) }
-    Surface(modifier.fillMaxSize()) {
-        when (phase) {
-            AppServices.Phase.Opening -> OpeningState()
-            AppServices.Phase.Failed -> FailedState(onTryAgain)
-            AppServices.Phase.Open, AppServices.Phase.Restoring -> {
-                // Above the branch, so that each screen keeps its saved state and ViewModel while
-                // Welcome shows or a restore runs.
-                val shellEntries = rememberShellEntries(navigator, entries)
-                if (showsWelcome) {
-                    WelcomeSheet(
-                        getStarted = {
-                            // Only from another destination, because choosing the one that shows
-                            // cuts its stack, which a second tap must not do.
-                            if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
-                            onGetStarted()
-                        },
-                        skip = onSkipTour,
-                    )
-                } else if (!areSavedPagesChecked) {
-                    OpeningState()
-                } else if (
-                    phase == AppServices.Phase.Open && navigator.isClearedFor(databaseGeneration) && !isCutPending
-                ) {
-                    // Not while Restoring, so that no screen reads the closed database, as one does on
-                    // resume. Not before the stacks are cleared, so that no screen of replaced data shows,
-                    // nor before they are cut for a lock, so that no protected screen does.
-                    Destinations(navigator, shellEntries)
+    CompositionLocalProvider(LocalFoldLayout provides currentFoldLayout()) {
+        Surface(modifier.fillMaxSize()) {
+            when (phase) {
+                AppServices.Phase.Opening -> OpeningState()
+                AppServices.Phase.Failed -> FailedState(onTryAgain)
+                AppServices.Phase.Open, AppServices.Phase.Restoring -> {
+                    // Above the branch, so that each screen keeps its saved state and ViewModel while
+                    // Welcome shows or a restore runs.
+                    val shellEntries = rememberShellEntries(navigator, entries)
+                    if (showsWelcome) {
+                        WelcomeSheet(
+                            getStarted = {
+                                // Only from another destination, because choosing the one that shows
+                                // cuts its stack, which a second tap must not do.
+                                if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
+                                onGetStarted()
+                            },
+                            skip = onSkipTour,
+                        )
+                    } else if (!areSavedPagesChecked) {
+                        OpeningState()
+                    } else {
+                        Destinations(
+                            navigator = navigator,
+                            entries = shellEntries,
+                            // Not while Restoring, so that no screen reads the closed database, as one does
+                            // on resume. Not before the stacks are cleared, so that no screen of replaced
+                            // data shows, nor before they are cut for a lock, so that no protected screen does.
+                            showsScreens = phase == AppServices.Phase.Open &&
+                                navigator.isClearedFor(databaseGeneration) && !isCutPending,
+                        )
+                    }
+                    if (phase == AppServices.Phase.Restoring) RestoringOverlay()
                 }
-                if (phase == AppServices.Phase.Restoring) RestoringOverlay()
             }
         }
+        beside()
     }
+}
+
+/** The one place where the window's size and fold are read. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun currentFoldLayout(): FoldLayout {
+    val size = currentWindowDpSize()
+    val hinge = currentWindowAdaptiveInfo().windowPosture.hingeList.firstOrNull()
+    val fold = hinge?.let {
+        with(LocalDensity.current) {
+            FoldLayout.Fold(
+                bounds = DpRect(
+                    left = it.bounds.left.toDp(),
+                    top = it.bounds.top.toDp(),
+                    right = it.bounds.right.toDp(),
+                    bottom = it.bounds.bottom.toDp(),
+                ),
+                runsTopToBottom = it.isVertical,
+                isHalfFolded = !it.isFlat,
+            )
+        }
+    }
+    return FoldLayout.pick(size, fold)
 }
 
 /** Where each screen registers its keys, an editor's through [editorEntry]. */
@@ -654,7 +702,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     entry<SettingsRoute.About> { key -> AboutView(services.diagnosticLog, onNavigateUp = { navigator.goBack(key) }) }
 }
 
-/** Registers an editor, which covers the navigation bar in a full-screen dialog that the shell owns. */
+/** Registers an editor, which covers the navigation bar or rail in a full-screen dialog that the shell owns. */
 internal inline fun <reified K : EditorRoute> EntryProviderScope<NavKey>.editorEntry(
     noinline content: @Composable (K) -> Unit,
 ) {
@@ -672,21 +720,101 @@ internal fun EditorWindow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>) {
-    Scaffold(
-        modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
-        bottomBar = { DestinationBar(selected = navigator.tab, onSelect = navigator::select) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { innerPadding ->
-        NavDisplay(
-            entries = entries,
-            modifier = Modifier
+private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, showsScreens: Boolean) {
+    // Three button navigation draws over the screens of a rail, which have no bar under them.
+    val hasRail = LocalFoldLayout.current.hasRail
+    val window = LocalActivity.current?.window
+    DisposableEffect(window, hasRail) {
+        if (Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = hasRail
+        onDispose {
+            if (Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = false
+        }
+    }
+    DestinationSuite(selected = navigator.tab, onSelect = navigator::select) {
+        if (showsScreens) {
+            NavDisplay(
+                entries = entries,
+                modifier = Modifier.fillMaxSize(),
+                sceneStrategies = listOf(remember { DialogSceneStrategy() }),
+                onBack = navigator::goBack,
+            )
+        }
+    }
+}
+
+/** The navigation bar below [content], or the rail at its start. */
+@Composable
+internal fun DestinationSuite(selected: AppTab, onSelect: (AppTab) -> Unit, content: @Composable () -> Unit) {
+    val layout = LocalFoldLayout.current
+    val type = if (layout.hasRail) NavigationSuiteType.NavigationRail else NavigationSuiteType.ShortNavigationBarCompact
+    var height by remember { mutableIntStateOf(0) }
+    var contentHeight by remember { mutableIntStateOf(0) }
+    NavigationSuiteScaffold(
+        navigationItems = {
+            if (layout.hasRail) {
+                RailItems(layout.fold) { DestinationItems(selected, onSelect, type) }
+            } else {
+                DestinationItems(selected, onSelect, type)
+            }
+        },
+        modifier = Modifier
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .onSizeChanged { height = it.height },
+        navigationSuiteType = type,
+        navigationSuiteColors = NavigationSuiteDefaults.colors(
+            navigationRailContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        // The suite consumes only the system bar's inset under a bar, so the keyboard's inset would add
+        // the bar's height to the screen a second time.
+        Box(
+            Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
-            sceneStrategies = listOf(remember { DialogSceneStrategy() }),
-            onBack = navigator::goBack,
+                .testTag("shell-content")
+                .onSizeChanged { contentHeight = it.height }
+                .consumeWindowInsets(WindowInsets(bottom = (height - contentHeight).coerceAtLeast(0))),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DestinationItems(selected: AppTab, onSelect: (AppTab) -> Unit, type: NavigationSuiteType) {
+    AppTab.entries.forEach { destination ->
+        NavigationSuiteItem(
+            selected = destination == selected,
+            onClick = { onSelect(destination) },
+            icon = { Icon(painterResource(destination.icon), contentDescription = null) },
+            label = { DestinationLabel(destination.label, destination == selected) },
+            modifier = Modifier.testTag(
+                if (type == NavigationSuiteType.NavigationRail) "navigation-rail-item" else "navigation-bar-item",
+            ),
+            navigationSuiteType = type,
+            colors = ShortNavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
         )
+    }
+}
+
+/** The rail's items, which stay above a level half-fold and scroll in what is too short for them. */
+@Composable
+private fun RailItems(fold: FoldLayout.Fold?, items: @Composable () -> Unit) {
+    var top by remember { mutableFloatStateOf(0f) }
+    val foldTop = fold?.takeIf { !it.runsTopToBottom && it.isHalfFolded }?.bounds?.top
+    val maxHeight = if (foldTop == null) {
+        Dp.Unspecified
+    } else {
+        with(LocalDensity.current) { (foldTop - top.toDp()).coerceAtLeast(0.dp) }
+    }
+    Column(
+        modifier = Modifier
+            .onGloballyPositioned { top = it.positionInWindow().y }
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        items()
     }
 }
 
@@ -736,23 +864,6 @@ private fun UntilRegistered(@StringRes title: Int) {
         Column {
             MediumTopAppBar(
                 title = { Text(stringResource(title), style = MaterialTheme.typography.headlineMedium) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun DestinationBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
-    ShortNavigationBar(modifier = Modifier.testTag("navigation-bar")) {
-        AppTab.entries.forEach { destination ->
-            ShortNavigationBarItem(
-                selected = destination == selected,
-                onClick = { onSelect(destination) },
-                icon = { Icon(painterResource(destination.icon), contentDescription = null) },
-                label = { DestinationLabel(destination.label, destination == selected) },
-                colors = ShortNavigationBarItemDefaults.colors(
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                ),
             )
         }
     }
@@ -844,10 +955,16 @@ private fun RestoringState() {
     }
 }
 
+/** The bar on the phone's previews and the rail on the wider ones. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @FormFactorPreviews
 @Composable
-private fun DestinationBarPreview() {
-    PracticingPrayerTheme { DestinationBar(selected = AppTab.Home, onSelect = {}) }
+private fun ShellPreview() {
+    PracticingPrayerTheme {
+        CompositionLocalProvider(LocalFoldLayout provides FoldLayout.pick(currentWindowDpSize(), fold = null)) {
+            DestinationSuite(selected = AppTab.Home, onSelect = {}) { UntilRegistered(AppTab.Home.title) }
+        }
+    }
 }
 
 @Composable

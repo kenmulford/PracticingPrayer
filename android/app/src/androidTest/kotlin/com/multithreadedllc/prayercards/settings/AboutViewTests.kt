@@ -21,8 +21,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
-import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -34,6 +34,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -205,7 +206,8 @@ class AboutViewTests {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Text, lines.map(::AnnotatedString)))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val title = compose.onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode()
-        assertEquals(compose.activity.window.decorView.width / 2f, title.boundsInRoot.center.x, 2f)
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+        assertEquals(page.center.x, title.boundsInRoot.center.x, 2f)
     }
 
     @Test
@@ -378,7 +380,7 @@ class AboutViewTests {
 
     @Test
     fun aWideWindowKeepsTheContent600dpWideAndCentered() {
-        setAbout(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 700.dp)))
+        setAbout(DeviceConfigurationOverride.WindowSize(DpSize(900.dp, 700.dp)))
 
         val privacy = row(R.string.privacy_policy).fetchSemanticsNode()
         val screen = compose.onNode(hasScrollAction()).fetchSemanticsNode()
@@ -394,7 +396,7 @@ class AboutViewTests {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             DeviceConfigurationOverride(
-                DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(2f),
+                DeviceConfigurationOverride.WindowSize(size) then DeviceConfigurationOverride.FontScale(2f),
             ) { Shell() }
         }
         openAbout()

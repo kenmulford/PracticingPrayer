@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -79,7 +78,8 @@ class MainActivityTest {
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val expected = if (night) Color(0xFF12110B) else Color(0xFFEBE4D3)
         val pixels = surface.captureToImage().toPixelMap()
-        assertEquals(expected.toArgb(), pixels[1, pixels.height / 2].toArgb())
+        // At the end edge, because a rail is over the start edge.
+        assertEquals(expected.toArgb(), pixels[pixels.width - 2, pixels.height / 2].toArgb())
     }
 
     @Test
@@ -97,7 +97,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun onlyAWindowUnder600IsHeldInPortraitAndTheNavigationBarHasNoScrim() {
+    fun onlyAWindowUnder600IsHeldInPortraitAndOnlyARailHasTheNavigationScrim() {
         waitForShell()
         val activity = compose.activity
 
@@ -107,7 +107,8 @@ class MainActivityTest {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
         assertEquals(expected, activity.requestedOrientation)
-        if (Build.VERSION.SDK_INT >= 29) assertFalse(activity.window.isNavigationBarContrastEnforced)
+        val hasRail = activity.resources.configuration.screenWidthDp >= 600
+        if (Build.VERSION.SDK_INT >= 29) assertEquals(hasRail, activity.window.isNavigationBarContrastEnforced)
     }
 
     private companion object {

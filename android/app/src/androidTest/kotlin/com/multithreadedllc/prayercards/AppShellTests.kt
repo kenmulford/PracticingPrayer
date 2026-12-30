@@ -5,12 +5,15 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,12 +31,14 @@ import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
@@ -41,6 +46,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,6 +55,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -63,12 +70,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 private val DESTINATIONS = listOf("Home", "Cards", "Prayers", "Tags", "Settings")
+
+private val PHONE = DpSize(360.dp, 640.dp)
+
+private val TABLET = DpSize(840.dp, 640.dp)
 
 /** Home and Cards have a long first screen here, and the other destinations register none. */
 @OptIn(ExperimentalTestApi::class)
@@ -91,6 +103,7 @@ class AppShellTests {
                 phase = phase,
                 databaseGeneration = generation,
                 onTryAgain = { retries++ },
+                modifier = Modifier.testTag("shell"),
                 entries = { current ->
                     navigator = current
                     screens(current)
@@ -103,6 +116,7 @@ class AppShellTests {
         entry(AppTab.Home) { Root(navigator, it) }
         entry(AppTab.Cards) { Root(navigator, it) }
         entry<CardsRoute.Card> { Text("Card page ${it.id}") }
+        entry<CardsRoute.Collection> { Box(Modifier.fillMaxSize().imePadding().testTag("above-keyboard")) }
         editorEntry<EditorRoute.TagEditor> { Text("Tag editor") }
     }
 
@@ -139,6 +153,13 @@ class AppShellTests {
     }
 
     private fun assertShown(text: String) = compose.onNodeWithText(text).assertIsDisplayed()
+
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    /** The shell's pixels in one dp of the window that [size] forces, at whatever density fits it. */
+    private fun pixelsPerDp(size: DpSize) = bounds("shell").width / size.width.value
+
+    private fun assertItems(tag: String, count: Int) = compose.onAllNodesWithTag(tag).assertCountEquals(count)
 
     private fun pressBack() {
         compose.waitForIdle()
@@ -182,7 +203,7 @@ class AppShellTests {
         val center = indicator.fetchSemanticsNode().boundsInRoot.center
         assertEquals(window.width / 2f, center.x, 2f)
         assertEquals(window.height / 2f, center.y, window.height / 8f)
-        compose.onNodeWithTag("navigation-bar").assertDoesNotExist()
+        compose.onNode(destination("Home")).assertDoesNotExist()
     }
 
     @Test
@@ -201,7 +222,7 @@ class AppShellTests {
             .performClick()
 
         assertEquals(1, retries)
-        compose.onNodeWithTag("navigation-bar").assertDoesNotExist()
+        compose.onNode(destination("Home")).assertDoesNotExist()
     }
 
     @Test
@@ -217,6 +238,8 @@ class AppShellTests {
         awaitDialogFocus()
         compose.onNode(hasText(string(R.string.restoring_ellipsis)) and hasAnyAncestor(isDialog()))
             .assertIsDisplayed()
+        // The bar or rail stays under the overlay.
+        compose.onNode(destination("Home")).assertExists()
         tap(homeX, homeY)
         pressBack()
 
@@ -229,37 +252,137 @@ class AppShellTests {
         compose.onNode(destination("Tags")).assertIsSelected()
     }
 
+    /** Each destination's bounds, after checking that it is a tab that names only its label. */
+    private fun destinationBounds() = DESTINATIONS.map { label ->
+        compose.onNode(destination(label))
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .fetchSemanticsNode()
+            .boundsInRoot
+    }
+
     @Test
     fun theDestinationsAreTabsInOrderWithDecorativeIcons() {
-        setShell()
+        setShell(DeviceConfigurationOverride.WindowSize(PHONE))
 
-        val lefts = DESTINATIONS.map { label ->
-            compose.onNode(destination(label))
-                .assertIsDisplayed()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
-                .fetchSemanticsNode()
-                .boundsInRoot
-                .left
-        }
+        val lefts = destinationBounds().map { it.left }
 
         assertEquals(lefts.sorted(), lefts)
+        assertItems("navigation-bar-item", 5)
         compose.onNode(destination("Home")).assertIsSelected()
         compose.onNode(destination("Cards")).assertIsNotSelected()
     }
 
     @Test
+    fun theRailsDestinationsAreTheSameTabsFromTheTop() {
+        setShell(DeviceConfigurationOverride.WindowSize(TABLET))
+
+        val tops = destinationBounds().map { it.top }
+
+        assertEquals(tops.sorted(), tops)
+        assertItems("navigation-rail-item", 5)
+        assertItems("navigation-bar-item", 0)
+        compose.onNode(destination("Home")).assertIsSelected()
+        compose.onNode(destination("Cards")).assertIsNotSelected()
+    }
+
+    private fun navigationAreaOf(height: Int) = DeviceConfigurationOverride.WindowInsets(
+        WindowInsetsCompat.Builder()
+            .setInsets(
+                WindowInsetsCompat.Type.navigationBars(),
+                Insets.of(0, 0, 0, with(compose.density) { height.dp.roundToPx() }),
+            )
+            .build(),
+    )
+
+    @Test
     fun theNavigationBarIs64dpAboveTheSystemNavigationArea() {
+        setShell(DeviceConfigurationOverride.WindowSize(PHONE) then navigationAreaOf(48))
+
+        val under = bounds("shell").bottom - bounds("shell-content").bottom
+
+        assertEquals(112f, under / pixelsPerDp(PHONE), 1f)
+    }
+
+    @Test
+    fun theRailIs80dpAtTheStartAndLeavesTheBottomInsetToTheScreens() {
+        setShell(DeviceConfigurationOverride.WindowSize(TABLET) then navigationAreaOf(48))
+
+        val shell = bounds("shell")
+        val content = bounds("shell-content")
+
+        assertEquals(80f, (content.left - shell.left) / pixelsPerDp(TABLET), 1f)
+        assertEquals(shell.bottom, content.bottom, 1f)
+    }
+
+    @Test
+    fun theKeyboardDoesNotAddTheBarsHeightToAScreen() {
+        val keyboard = with(compose.density) { 300.dp.roundToPx() }
         val area = with(compose.density) { 48.dp.roundToPx() }
         setShell(
-            DeviceConfigurationOverride.WindowInsets(
+            DeviceConfigurationOverride.WindowSize(PHONE) then DeviceConfigurationOverride.WindowInsets(
                 WindowInsetsCompat.Builder()
                     .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, area))
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
                     .build(),
             ),
         )
+        choose("Cards")
+        open(CardsRoute.Collection(1))
 
-        compose.onNodeWithTag("navigation-bar").assertHeightIsEqualTo(112.dp)
+        val under = bounds("shell").bottom - bounds("above-keyboard").bottom
+
+        assertEquals(300f, under / pixelsPerDp(PHONE), 1f)
+    }
+
+    @Test
+    fun aShortWindowsRailScrollsToItsLastDestination() {
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(700.dp, 300.dp)))
+
+        compose.onNode(destination("Settings")).performScrollTo().assertIsDisplayed().performClick()
+
+        compose.onNode(destination("Settings")).assertIsSelected()
+    }
+
+    @Test
+    fun aLevelHalfFoldsRailScrollsInThePartAboveTheFold() {
+        val fold = FoldLayout.Fold(
+            bounds = DpRect(left = 0.dp, top = 240.dp, right = 840.dp, bottom = 240.dp),
+            runsTopToBottom = false,
+            isHalfFolded = true,
+        )
+        compose.setContent {
+            PracticingPrayerTheme {
+                CompositionLocalProvider(LocalFoldLayout provides FoldLayout(fold = fold, hasRail = true)) {
+                    DestinationSuite(selected = AppTab.Home, onSelect = {}) {}
+                }
+            }
+        }
+
+        DESTINATIONS.forEach { label ->
+            val bottom = compose.onNode(destination(label))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+                .bottom
+            assertTrue("$label ends at $bottom", bottom <= 241.dp)
+        }
+    }
+
+    @Test
+    fun onlyTheRailTakesTheSystemsContrastScrim() {
+        var size by mutableStateOf(PHONE)
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(size)) { Shell() }
+        }
+        compose.runOnIdle { assertFalse(compose.activity.window.isNavigationBarContrastEnforced) }
+
+        compose.runOnIdle { size = TABLET }
+        compose.runOnIdle { assertTrue(compose.activity.window.isNavigationBarContrastEnforced) }
+
+        compose.runOnIdle { size = PHONE }
+        compose.runOnIdle { assertFalse(compose.activity.window.isNavigationBarContrastEnforced) }
     }
 
     @Test
@@ -280,16 +403,22 @@ class AppShellTests {
     }
 
     @Test
-    fun theLabelsStopGrowingAndStayOnOneLine() {
-        setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
-                DeviceConfigurationOverride.FontScale(2f),
-        )
+    fun theBarsLabelsStopGrowingAndStayOnOneLine() {
+        assertLabelsOnOneLine(DpSize(320.dp, 640.dp), "navigation-bar-item")
+    }
+
+    @Test
+    fun theRailsLabelsStopGrowingAndStayOnOneLine() {
+        assertLabelsOnOneLine(TABLET, "navigation-rail-item")
+    }
+
+    private fun assertLabelsOnOneLine(size: DpSize, itemTag: String) {
+        setShell(DeviceConfigurationOverride.WindowSize(size) then DeviceConfigurationOverride.FontScale(2f))
 
         DESTINATIONS.forEach { label ->
             val results = mutableListOf<TextLayoutResult>()
             compose.onNode(
-                hasText(label) and hasAnyAncestor(hasTestTag("navigation-bar")),
+                hasText(label) and hasAnyAncestor(hasTestTag(itemTag)),
                 useUnmergedTree = true,
             ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
 
@@ -304,11 +433,12 @@ class AppShellTests {
 
     @Test
     fun eachDestinationKeepsItsScreensAndScrollThroughChangesAndRestoration() {
-        var size by mutableStateOf(DpSize(360.dp, 640.dp))
+        var size by mutableStateOf(PHONE)
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) { Shell() }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(size)) { Shell() }
         }
+        assertItems("navigation-bar-item", 5)
         scrollTo(AppTab.Home, 40)
         choose("Cards")
         scrollTo(AppTab.Cards, 60)
@@ -321,6 +451,7 @@ class AppShellTests {
 
         compose.runOnIdle { size = DpSize(700.dp, 500.dp) }
         compose.waitForIdle()
+        assertItems("navigation-rail-item", 5)
         assertShown("Card page 1")
 
         restoration.emulateSavedInstanceStateRestore()
@@ -419,7 +550,7 @@ class AppShellTests {
 
         open(PrayersRoute.Prayer(1))
         compose.onNode(title).assertDoesNotExist()
-        compose.onNodeWithTag("navigation-bar").assertIsDisplayed()
+        compose.onNode(destination("Home")).assertIsDisplayed()
 
         open(EditorRoute.QuickAdd)
         awaitDialogFocus()
