@@ -106,12 +106,13 @@ fun TimeField(
 /** An outlined field that is one button, so it takes no cursor and shows no keyboard. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickerField(
+internal fun PickerField(
     label: String,
     value: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val colors = editorFieldColors()
@@ -146,6 +147,7 @@ private fun PickerField(
             // Draws the focused outline and label while the button has the focus.
             interactionSource = interactions,
             label = { Text(label) },
+            trailingIcon = trailingIcon,
             colors = colors,
         )
     }

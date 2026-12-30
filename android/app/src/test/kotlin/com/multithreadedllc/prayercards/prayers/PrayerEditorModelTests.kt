@@ -1,0 +1,564 @@
+package com.multithreadedllc.prayercards.prayers
+
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import java.io.IOException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+private val TODAY = LocalDate.of(2026, 3, 9)
+
+private const val CARD = 2L
+
+private data class StoredPrayer(
+    val draft: PrayerDraft,
+    val answeredOn: LocalDateTime? = null,
+)
+
+/** The store's calls, in place of a database. */
+private class FakePrayerEditorStore : PrayerEditorStore {
+    val prayers = mutableMapOf<Long, StoredPrayer>()
+    val cardNames = mutableMapOf(CARD to "Sarah Mitchell", 3L to "Church")
+    var tagRecords = listOf(tag(1, "Health"), tag(2, "Family"))
+    val calls = mutableListOf<String>()
+    val drafts = mutableListOf<PrayerDraft>()
+
+    var readFailure: Exception? = null
+    var writeFailure: Exception? = null
+    var markFailure: Exception? = null
+    var duringCreate: () -> Unit = {}
+
+    private var nextId = 100L
+
+    override fun prayer(id: Long): PrayerListItem? {
+        readFailure?.let { throw it }
+        val stored = prayers[id] ?: return null
+        return PrayerListItem(
+            record = record(id, stored),
+            cardTitle = cardNames[stored.draft.prayerCardId].orEmpty(),
+            tagIds = stored.draft.tagIds,
+        )
+    }
+
+    override fun cardName(id: Long): String? {
+        readFailure?.let { throw it }
+        return cardNames[id]
+    }
+
+    override fun tags(): List<PrayerTagRecord> {
+        readFailure?.let { throw it }
+        return tagRecords
+    }
+
+    override fun create(draft: PrayerDraft, now: LocalDateTime): Long {
+        calls += "create"
+        writeFailure?.let { throw it }
+        val id = nextId++
+        drafts += draft
+        prayers[id] = StoredPrayer(draft)
+        duringCreate()
+        return id
+    }
+
+    override fun update(id: Long, draft: PrayerDraft, now: LocalDateTime) {
+        calls += "update"
+        writeFailure?.let { throw it }
+        drafts += draft
+        prayers[id] = prayers.getValue(id).copy(draft = draft)
+    }
+
+    override fun markAnswered(id: Long, answeredDate: LocalDateTime, now: LocalDateTime) {
+        calls += "markAnswered"
+        markFailure?.let { throw it }
+        prayers[id] = prayers.getValue(id).copy(answeredOn = answeredDate)
+    }
+
+    override fun markActive(id: Long, now: LocalDateTime) {
+        calls += "markActive"
+        markFailure?.let { throw it }
+        prayers[id] = prayers.getValue(id).copy(answeredOn = null)
+    }
+
+    override fun delete(id: Long) {
+        calls += "delete"
+        writeFailure?.let { throw it }
+        prayers.remove(id)
+    }
+}
+
+private fun tag(id: Long, name: String) =
+    PrayerTagRecord(id, name, "#505050", isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)
+
+private fun record(id: Long, stored: StoredPrayer) = PrayerRequestRecord(
+    id = id,
+    prayerCardId = stored.draft.prayerCardId,
+    title = stored.draft.title,
+    details = stored.draft.details,
+    canNotify = false,
+    prayerFrequency = PrayerFrequency.Weekly,
+    isAnswered = stored.answeredOn != null,
+    answeredAtTicks = stored.answeredOn?.ticks,
+    notifyHour = 9,
+    notifyMinute = 0,
+    notifyDayOfWeek = -1,
+    notifyDayOfMonth = -1,
+    notifyDateTicks = null,
+    isImported = false,
+    createdAtTicks = 0,
+    updatedAtTicks = 0,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PrayerEditorModelTests {
+    private val dispatcher = StandardTestDispatcher()
+    private val store = FakePrayerEditorStore()
+    private val announced = mutableListOf<Int>()
+
+    @Before
+    fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun restoreTheMainDispatcher() = Dispatchers.resetMain()
+
+    private fun unloaded(
+        prayerId: Long? = null,
+        cardId: Long? = null,
+        savedState: SavedStateHandle = SavedStateHandle(),
+    ) = PrayerEditorModel(
+        prayerId = prayerId,
+        cardId = cardId,
+        store = store,
+        savedState = savedState,
+        announce = { announced += it },
+        ioDispatcher = dispatcher,
+        today = TODAY,
+    )
+
+    private fun editor(
+        prayerId: Long? = null,
+        cardId: Long? = null,
+        savedState: SavedStateHandle = SavedStateHandle(),
+    ) = unloaded(prayerId, cardId, savedState).also {
+        it.load()
+        settle()
+    }
+
+    private fun settle() = dispatcher.scheduler.advanceUntilIdle()
+
+    private fun PrayerEditorModel.type(title: String, details: String? = null) {
+        this.title.setTextAndPlaceCursorAtEnd(title)
+        if (details != null) this.details.setTextAndPlaceCursorAtEnd(details)
+    }
+
+    private val PrayerEditorModel.current get() = state.value
+
+    private val PrayerEditorModel.isChanged get() = current.isChanged(title.text, details.text)
+
+    private val PrayerEditorModel.canSave get() = current.canSave(title.text)
+
+    private fun PrayerEditorModel.saveAndSettle() {
+        save()
+        settle()
+    }
+
+    private fun stored(
+        title: String,
+        details: String? = null,
+        tagIds: List<Long> = emptyList(),
+        answeredOn: LocalDate? = null,
+    ): Long {
+        val id = 7L
+        store.prayers[id] = StoredPrayer(
+            PrayerDraft(prayerCardId = CARD, title = title, details = details, tagIds = tagIds),
+            answeredOn?.atStartOfDay(),
+        )
+        return id
+    }
+
+    @Test
+    fun aNewEditorWithoutACardCannotSave() {
+        val model = editor()
+
+        assertEquals("", model.title.text.toString())
+        assertEquals("", model.details.text.toString())
+        assertFalse(model.current.isAnswered)
+        assertEquals(emptySet<Long>(), model.current.tagIds)
+        assertNull(model.current.cardId)
+        model.type("No card")
+        assertFalse(model.canSave)
+        model.saveAndSettle()
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun aPassedCardIsPreselectedAndCountsAsNoChange() {
+        val model = editor(cardId = CARD)
+
+        assertEquals(CARD, model.current.cardId)
+        assertEquals("Sarah Mitchell", model.current.cardName)
+        assertFalse(model.isChanged)
+        assertFalse(model.canSave)
+        model.type("Typed")
+        assertTrue(model.isChanged)
+        assertTrue(model.canSave)
+    }
+
+    @Test
+    fun aPassedCardThatMayNotBeShownIsNotPreselected() {
+        val model = editor(cardId = 99)
+
+        assertNull(model.current.cardId)
+        assertNull(model.current.cardName)
+        assertFalse(model.isChanged)
+    }
+
+    @Test
+    fun anExistingPrayerLoadsItsStoredValuesAndIsUnchanged() {
+        val id = stored("Loaded", "Notes", tagIds = listOf(2), answeredOn = TODAY.minusDays(3))
+        val loading = unloaded(prayerId = id)
+        assertEquals(PrayerEditorPhase.Loading, loading.current.phase)
+        assertFalse(loading.canSave)
+
+        loading.load()
+        settle()
+
+        assertEquals(PrayerEditorPhase.Ready, loading.current.phase)
+        assertEquals("Loaded", loading.title.text.toString())
+        assertEquals("Notes", loading.details.text.toString())
+        assertEquals(CARD, loading.current.cardId)
+        assertEquals("Sarah Mitchell", loading.current.cardName)
+        assertTrue(loading.current.isAnswered)
+        assertEquals(TODAY.minusDays(3), loading.current.answeredOn)
+        assertEquals(listOf("Family"), loading.current.tagNames)
+        assertFalse(loading.isChanged)
+        loading.type("Loaded, then edited")
+        assertTrue(loading.isChanged)
+        loading.type("Loaded")
+        assertFalse(loading.isChanged)
+    }
+
+    @Test
+    fun anAnsweredCreateStoresTheDayTheTrimmedTitleAndTheDetailsAsTyped() {
+        val model = editor(cardId = CARD)
+        model.type("  Answered create \n", "  as typed  ")
+        model.setAnswered(true)
+        model.setAnsweredOn(TODAY.minusDays(1))
+        model.selectTags(setOf(2, 1))
+
+        model.saveAndSettle()
+
+        val prayer = store.prayers.values.single()
+        assertEquals("Answered create", prayer.draft.title)
+        assertEquals("  as typed  ", prayer.draft.details)
+        assertEquals(listOf(1L, 2L), prayer.draft.tagIds)
+        assertEquals(TODAY.minusDays(1).atStartOfDay(), prayer.answeredOn)
+        assertEquals(listOf("create", "markAnswered"), store.calls)
+        assertEquals(listOf(R.string.prayer_saved), announced)
+        assertTrue(model.current.isFinished)
+        assertFalse(model.canSave)
+    }
+
+    @Test
+    fun blankDetailsAreStoredAsNone() {
+        val model = editor(cardId = CARD)
+        model.type("Blank details", " \n\u00A0")
+
+        model.saveAndSettle()
+
+        assertNull(store.drafts.single().details)
+    }
+
+    @Test
+    fun turningAnsweredOffMakesThePrayerActive() {
+        val id = stored("Back to active", answeredOn = TODAY.minusDays(3))
+        val model = editor(prayerId = id)
+        model.setAnswered(false)
+
+        model.saveAndSettle()
+
+        assertNull(store.prayers.getValue(id).answeredOn)
+        assertEquals(listOf("update", "markActive"), store.calls)
+    }
+
+    @Test
+    fun saveAndAddAnotherKeepsTheCardAndEmptiesTheRest() {
+        val model = editor(cardId = CARD)
+        model.selectCard(3, "Church")
+        model.type("First", "Notes")
+        model.setAnswered(true)
+        model.setAnsweredOn(TODAY.minusDays(2))
+        model.selectTags(setOf(1))
+
+        model.saveAndAddAnother()
+        settle()
+
+        assertEquals("", model.title.text.toString())
+        assertEquals("", model.details.text.toString())
+        assertFalse(model.current.isAnswered)
+        assertEquals(TODAY, model.current.answeredOn)
+        assertEquals(emptySet<Long>(), model.current.tagIds)
+        assertEquals(3L, model.current.cardId)
+        assertEquals("Church", model.current.cardName)
+        assertEquals(1, model.current.clearings)
+        assertFalse(model.isChanged)
+        assertFalse(model.current.isFinished)
+        assertEquals(listOf(R.string.prayer_saved), announced)
+
+        model.type("Second")
+        model.saveAndSettle()
+
+        assertEquals(listOf("First", "Second"), store.prayers.values.map { it.draft.title })
+    }
+
+    @Test
+    fun aDeleteRemovesThePrayerAndAnnouncesIt() {
+        val id = stored("Deleted")
+        val model = editor(prayerId = id)
+
+        model.delete()
+        settle()
+
+        assertTrue(store.prayers.isEmpty())
+        assertEquals(listOf(R.string.prayer_deleted), announced)
+        assertTrue(model.current.isFinished)
+    }
+
+    @Test
+    fun aMissingPrayerIsNotFoundAndNothingIsWritten() {
+        val model = editor(prayerId = 404)
+
+        assertEquals(PrayerEditorPhase.NotFound, model.current.phase)
+        model.type("Nothing")
+        assertFalse(model.canSave)
+        assertFalse(model.isChanged)
+        model.saveAndSettle()
+        model.delete()
+        settle()
+        assertEquals(emptyList<String>(), store.calls)
+        assertNull(model.current.failure)
+    }
+
+    @Test
+    fun theDraftCarriesNoReminderAndNoImportFlag() {
+        val model = editor(cardId = CARD)
+        model.type("No reminder")
+
+        model.saveAndSettle()
+
+        assertNull(store.drafts.single().reminder)
+        assertNull(store.drafts.single().isImported)
+    }
+
+    @Test
+    fun aFailedMarkThenARetryLeavesOnePrayer() {
+        val model = editor(cardId = CARD)
+        model.type("First try")
+        model.setAnswered(true)
+        store.markFailure = IOException("The disk is full")
+
+        model.saveAndSettle()
+
+        assertEquals(PrayerEditorFailure("The disk is full"), model.current.failure)
+        assertFalse(model.current.isFinished)
+        assertEquals(emptyList<Int>(), announced)
+        assertEquals("First try", model.title.text.toString())
+
+        store.markFailure = null
+        model.dismissFailure()
+        model.type("Second try", "More")
+        model.setAnswered(false)
+        model.saveAndSettle()
+
+        val prayer = store.prayers.values.single()
+        assertEquals("Second try", prayer.draft.title)
+        assertEquals("More", prayer.draft.details)
+        assertNull(prayer.answeredOn)
+        assertEquals(listOf("create", "markAnswered", "update"), store.calls)
+    }
+
+    @Test
+    fun aRetryOfSaveAndAddAnotherUpdatesThePrayerAlreadyCreated() {
+        val model = editor(cardId = CARD)
+        model.type("Retried")
+        model.setAnswered(true)
+        store.markFailure = IOException()
+        model.saveAndAddAnother()
+        settle()
+        assertEquals(PrayerEditorFailure(null), model.current.failure)
+        assertEquals("Retried", model.title.text.toString())
+
+        store.markFailure = null
+        model.saveAndAddAnother()
+        settle()
+
+        assertEquals(1, store.prayers.size)
+        assertEquals(listOf("create", "markAnswered", "update", "markAnswered"), store.calls)
+    }
+
+    @Test
+    fun aRetryAfterProcessDeathUpdatesThePrayerAlreadyCreated() {
+        val savedState = SavedStateHandle()
+        val model = editor(cardId = CARD, savedState = savedState)
+        model.type("Before")
+        model.setAnswered(true)
+        store.markFailure = IOException()
+        model.saveAndSettle()
+
+        store.markFailure = null
+        val restored = editor(cardId = CARD, savedState = savedState)
+        // The text fields are saved with the activity's state, which a JVM test has no part of.
+        restored.type("After")
+        assertTrue(restored.current.isAnswered)
+        restored.saveAndSettle()
+
+        assertEquals("After", store.prayers.values.single().draft.title)
+    }
+
+    @Test
+    fun aRestoredEditorKeepsItsEditsOverTheStoredPrayer() {
+        val id = stored("Stored")
+        val savedState = SavedStateHandle()
+        val model = editor(prayerId = id, savedState = savedState)
+        model.selectCard(3, "Church")
+        model.setAnswered(true)
+        model.selectTags(setOf(1))
+        settle()
+
+        val restored = editor(prayerId = id, savedState = savedState)
+
+        assertEquals(PrayerEditorPhase.Ready, restored.current.phase)
+        assertEquals(3L, restored.current.cardId)
+        assertEquals("Church", restored.current.cardName)
+        assertTrue(restored.current.isAnswered)
+        assertEquals(listOf("Health"), restored.current.tagNames)
+        assertEquals("Stored", restored.current.opened.title)
+    }
+
+    @Test
+    fun aTitleEmptiedAfterAFailureTurnsSaveOffAndLeavesThePrayer() {
+        val model = editor(cardId = CARD)
+        model.type("Created")
+        model.setAnswered(true)
+        store.markFailure = IOException()
+        model.saveAndSettle()
+        store.markFailure = null
+
+        model.type("  ")
+
+        assertFalse(model.canSave)
+        model.saveAndSettle()
+        model.saveAndAddAnother()
+        settle()
+        assertEquals("Created", store.prayers.values.single().draft.title)
+        assertEquals(listOf("create", "markAnswered"), store.calls)
+    }
+
+    @Test
+    fun aSecondSaveWhileOneRunsWritesNothing() {
+        val model = editor(cardId = CARD)
+        model.type("Once")
+
+        model.save()
+        assertTrue(model.current.isBusy)
+        assertFalse(model.canSave)
+        model.save()
+        model.saveAndAddAnother()
+        settle()
+        model.saveAndSettle()
+
+        assertEquals(listOf("create"), store.calls)
+    }
+
+    @Test
+    fun aSaveFinishesWhenTheEditorIsClosedWhileItRuns() {
+        val model = unloaded(cardId = CARD)
+        val owner = ViewModelStore()
+        ViewModelProvider.create(owner, viewModelFactory { initializer { model } })[PrayerEditorModel::class]
+        model.load()
+        settle()
+        model.type("Closed")
+        model.setAnswered(true)
+        store.duringCreate = { owner.clear() }
+
+        model.saveAndSettle()
+
+        assertEquals(listOf("create", "markAnswered"), store.calls)
+        assertEquals(listOf(R.string.prayer_saved), announced)
+    }
+
+    @Test
+    fun aFailedDeleteShowsItsErrorAndKeepsTheEditorOpen() {
+        val id = stored("Kept")
+        val model = editor(prayerId = id)
+        store.writeFailure = IOException("Locked")
+
+        model.delete()
+        settle()
+
+        assertEquals(PrayerEditorFailure("Locked"), model.current.failure)
+        assertFalse(model.current.isFinished)
+        assertFalse(model.current.isBusy)
+        assertEquals(emptyList<Int>(), announced)
+        assertEquals("Kept", model.title.text.toString())
+    }
+
+    @Test
+    fun aFailedFirstReadOfAPrayerIsNotFoundWithItsError() {
+        val id = stored("Unread")
+        store.readFailure = IOException("Unreadable")
+
+        val model = editor(prayerId = id)
+
+        assertEquals(PrayerEditorPhase.NotFound, model.current.phase)
+        assertEquals(PrayerEditorFailure("Unreadable"), model.current.failure)
+        assertFalse(model.canSave)
+    }
+
+    @Test
+    fun aFailedReadForANewPrayerShowsItsErrorAndKeepsTheFields() {
+        store.readFailure = IOException("Unreadable")
+
+        val model = editor(cardId = CARD)
+
+        assertEquals(PrayerEditorPhase.Ready, model.current.phase)
+        assertEquals(PrayerEditorFailure("Unreadable"), model.current.failure)
+        model.type("Still usable")
+        model.selectCard(3, "Church")
+        assertTrue(model.canSave)
+    }
+
+    @Test
+    fun aTagCreatedInThePickerIsNamed() {
+        val model = editor(cardId = CARD)
+        store.tagRecords = store.tagRecords + tag(3, "Grief")
+
+        model.selectTags(setOf(3))
+        settle()
+
+        assertEquals(listOf("Grief"), model.current.tagNames)
+        assertTrue(model.isChanged)
+    }
+}

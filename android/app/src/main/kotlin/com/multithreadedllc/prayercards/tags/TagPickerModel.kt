@@ -47,7 +47,7 @@ data class TagPickerState(
 }
 
 // `isWhitespace` leaves out the no-break spaces, which `isSpaceChar` holds.
-private fun String.trimSpace() = trim { it.isWhitespace() || Character.isSpaceChar(it) }
+internal fun String.trimSpace() = trim { it.isWhitespace() || Character.isSpaceChar(it) }
 
 private fun composed(text: String) = Normalizer.normalize(text, Normalizer.Form.NFC)
 

@@ -65,6 +65,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.multithreadedllc.prayercards.cards.collectionCardsEntry
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
+import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.helpEntry
@@ -118,6 +119,7 @@ fun AppShell(
 /** Where each screen registers its keys, an editor's through [editorEntry]. */
 private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navigator: Navigator) {
     prayersEntry(services, navigator)
+    prayerEditorEntry(navigator) { checkNotNull(services.database) }
     helpEntry(navigator)
     collectionEditorEntry(services, navigator)
     prayerDetailEntries({ checkNotNull(services.database) }, navigator)

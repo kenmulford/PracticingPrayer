@@ -58,6 +58,7 @@ import java.time.LocalTime
  * It opens no window. The host puts it in a dialog with `usePlatformDefaultWidth = false` and
  * `decorFitsSystemWindows = false`, and that dialog's own dismiss request takes system back while
  * [isChanged] is false. [onClose] serves Close on an unchanged editor, and "Discard Changes".
+ * [snackbarHost] shows messages over the fields and above the keyboard.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +70,7 @@ fun EditorScaffold(
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHost: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -83,6 +85,7 @@ fun EditorScaffold(
         modifier = modifier,
         containerColor = page,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
