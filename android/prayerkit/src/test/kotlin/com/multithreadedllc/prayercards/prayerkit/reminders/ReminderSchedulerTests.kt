@@ -38,6 +38,13 @@ private const val MIGRATED = "NativeRemindersMigrated"
 
 private val noon = instant(date(2025, 3, 1, 12))
 
+/** An unknown frequency, a missing title and an invalid date, each with the class of its decoding error. */
+private val damages = listOf(
+    "PrayerFrequency = 9" to "UnknownEnumValue",
+    "Title = NULL" to "InvalidValue",
+    "CreatedAt = 'Heal'" to "InvalidDate",
+)
+
 private fun request(prayerId: Long, fireAt: LocalDateTime) = ReminderRequest(prayerId, instant(fireAt))
 
 private class Rig(val file: File, val database: PrayerDatabase) {
@@ -352,23 +359,78 @@ class ReminderSchedulerTests {
     }
 
     @Test
-    fun aFailedDatabaseReadThrowsBeforeAnyNativeRequestChanges() {
-        val damage = listOf(
-            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
-            "ALTER TABLE PrayerCard RENAME COLUMN BoxId TO Renamed",
-        )
-        for (sql in damage) {
+    fun aDamagedPrayerIsSkippedAndEveryOtherPrayerIsScheduledAndTagged() {
+        for ((damage, error) in damages) {
+            withCopy(FRESH) {
+                val first = insertPrayer(hour = 8)
+                val damaged = insertPrayer(hour = 9)
+                val last = insertPrayer(hour = 10)
+                execute("UPDATE PrayerRequest SET Details = 'Heal my sister', $damage WHERE Id = $damaged")
+                val row = prayerRow(damaged)
+                tagLink(tagId = 1, prayerId = damaged)
+
+                reconcile()
+
+                assertEquals(
+                    damage,
+                    listOf(request(first, date(2025, 3, 2, 8)), request(last, date(2025, 3, 2, 10))),
+                    center.pending,
+                )
+                assertEquals(damage, listOf(first, last), tagged(1))
+                assertEquals(damage, row, prayerRow(damaged))
+                assertEquals(damage, listOf("Reading prayer $damaged failed: $error"), messages)
+
+                messages.clear()
+                assertEquals(damage, center.pending, pendingRequests())
+                assertEquals(damage, listOf("Reading prayer $damaged failed: $error"), messages)
+            }
+        }
+    }
+
+    @Test
+    fun withOnlyDamagedPrayersEachIsSkippedAndNoAlarmIsLeftPending() = withCopy(FRESH) {
+        val ids = damages.map { (damage, _) ->
+            insertPrayer().also { execute("UPDATE PrayerRequest SET $damage WHERE Id = $it") }
+        }
+        center.pending += ReminderRequest(99, noon)
+        tagLink(tagId = 1, prayerId = ids.first())
+
+        reconcile()
+
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(emptyList<Long>(), tagged(1))
+        assertEquals(ids.zip(damages) { id, (_, error) -> "Reading prayer $id failed: $error" }, messages)
+        assertEquals(emptyList<ReminderRequest>(), pendingRequests())
+    }
+
+    @Test
+    fun aFailedDatabaseReadThrowsBeforeAnyNativeRequestChanges() = withCopy(LONG_UPGRADED) {
+        store.values[MIGRATED] = true
+        store.values["ArchivedFolderId"] = 2
+        center.pending += ReminderRequest(99, noon)
+        execute("ALTER TABLE PrayerCard RENAME COLUMN BoxId TO Renamed")
+        assertThrows(RuntimeException::class.java) { reconcile() }
+        assertThrows(RuntimeException::class.java) { pendingRequests() }
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(listOf(ReminderRequest(99, noon)), center.pending)
+    }
+
+    // A missing column reads as a decoding error on every row, so skipping those rows would remove every alarm.
+    @Test
+    fun aMissingPrayerColumnThrowsBeforeAnyNativeRequestChanges() {
+        var columns = emptyList<String>()
+        withCopy(LONG_UPGRADED) {
+            columns = rows("SELECT name FROM pragma_table_info('PrayerRequest')").map { it.single()!! }
+        }
+        // NotifyDate may be absent, which `aDatabaseWithoutNotifyDateStillPlansItsReminders` covers.
+        for (column in columns - "NotifyDate") {
             withCopy(LONG_UPGRADED) {
-                store.values[MIGRATED] = true
-                store.values["ArchivedFolderId"] = 2
                 center.pending += ReminderRequest(99, noon)
-                execute(sql)
-                val expected =
-                    if ("PrayerFrequency" in sql) RecordDecodingError::class.java else RuntimeException::class.java
-                assertThrows(sql, expected) { reconcile() }
-                assertThrows(sql, expected) { pendingRequests() }
-                assertEquals(sql, emptyList<String>(), center.calls)
-                assertEquals(sql, listOf(ReminderRequest(99, noon)), center.pending)
+                execute("ALTER TABLE PrayerRequest RENAME COLUMN $column TO Renamed")
+                assertThrows(column, Exception::class.java) { reconcile() }
+                assertThrows(column, Exception::class.java) { pendingRequests() }
+                assertEquals(column, emptyList<String>(), center.calls)
+                assertEquals(column, listOf(ReminderRequest(99, noon)), center.pending)
             }
         }
     }
@@ -400,7 +462,7 @@ class ReminderSchedulerTests {
             withCopy(LONG_UPGRADED) {
                 store.values["AllowNotifications"] = allowNotifications
                 center.legacy += "legacy"
-                execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
+                execute("ALTER TABLE PrayerRequest RENAME COLUMN Title TO Renamed")
                 assertThrows(RecordDecodingError::class.java) { reconcile() }
                 assertEquals(emptyList<String>(), center.calls)
                 assertEquals(setOf("legacy"), center.legacy)
@@ -612,8 +674,7 @@ class ReminderSchedulerTests {
 
     @Test
     fun aFailedReadThrowsInsteadOfGivingATitle() {
-        val damage = listOf(
-            "UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7",
+        val damage = damages.map { (damage, _) -> "UPDATE PrayerRequest SET $damage WHERE Id = 7" } + listOf(
             "UPDATE PrayerCard SET ProtectionMode = 9 WHERE Id = 3",
             "ALTER TABLE CardBox RENAME TO Renamed",
         )
