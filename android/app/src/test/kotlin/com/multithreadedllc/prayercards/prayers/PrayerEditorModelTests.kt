@@ -11,11 +11,15 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import java.io.IOException
+import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -109,6 +113,17 @@ private class FakePrayerEditorStore : PrayerEditorStore {
     }
 }
 
+/** Settings with nothing stored, so every value reads as its default. */
+private class DefaultSettings : KeyValueStore {
+    override fun get(key: String): Any? = null
+
+    override fun putBoolean(key: String, value: Boolean) = Unit
+
+    override fun putInt(key: String, value: Int) = Unit
+
+    override fun putString(key: String, value: String) = Unit
+}
+
 private fun tag(id: Long, name: String) =
     PrayerTagRecord(id, name, "#505050", isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)
 
@@ -153,8 +168,9 @@ class PrayerEditorModelTests {
         store = store,
         savedState = savedState,
         announce = { announced += it },
+        preferences = AppPreferences(DefaultSettings()),
+        clock = Clock.fixed(TODAY.atTime(10, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC),
         ioDispatcher = dispatcher,
-        today = TODAY,
     )
 
     private fun editor(
@@ -362,13 +378,12 @@ class PrayerEditorModelTests {
     }
 
     @Test
-    fun theDraftCarriesNoReminderAndNoImportFlag() {
+    fun theDraftCarriesNoImportFlag() {
         val model = editor(cardId = CARD)
-        model.type("No reminder")
+        model.type("No import")
 
         model.saveAndSettle()
 
-        assertNull(store.drafts.single().reminder)
         assertNull(store.drafts.single().isImported)
     }
 

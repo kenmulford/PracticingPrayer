@@ -12,16 +12,25 @@ import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.TicksDateError
 import com.multithreadedllc.prayercards.prayerkit.data.localDateTimeFromTicks
+import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderTrigger
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.tags.trimSpace
+import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +104,21 @@ enum class PrayerEditorPhase {
     NotFound,
 }
 
+/** The reminder fields. The time is a minute of the day and the date an epoch day, so that both can be saved. */
+@Serializable
+data class ReminderValues(
+    val isOn: Boolean = false,
+    val frequency: PrayerFrequency = PrayerFrequency.OneTime,
+    val minuteOfDay: Int = 0,
+    val epochDay: Long = 0,
+    /** From 0, Sunday, to 6, as stored. */
+    val weekday: Int = 0,
+    val dayOfMonth: Int = 1,
+) {
+    val time: LocalTime get() = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
+    val date: LocalDate get() = LocalDate.ofEpochDay(epochDay)
+}
+
 /** The values a person can change. */
 @Serializable
 data class PrayerEditorValues(
@@ -105,6 +129,7 @@ data class PrayerEditorValues(
     /** The Answered On day as an epoch day. */
     val answeredDay: Long = 0,
     val tagIds: Set<Long> = emptySet(),
+    val reminder: ReminderValues = ReminderValues(),
 )
 
 /** A read or write that failed. [message] is the exception's own, when it has one. */
@@ -119,6 +144,10 @@ data class PrayerEditorState(
     val isAnswered: Boolean = false,
     val tagIds: Set<Long> = emptySet(),
     val tags: List<PrayerTagRecord> = emptyList(),
+    val reminder: ReminderValues = ReminderValues(),
+    val today: LocalDate = answeredOn,
+    /** A save was stopped because its Never reminder is not in the future. */
+    val isRefused: Boolean = false,
     /** What the editor opened with, which the fields are compared with. */
     val opened: PrayerEditorValues = PrayerEditorValues(answeredDay = answeredOn.toEpochDay()),
     /** A save or a delete is running. */
@@ -131,6 +160,12 @@ data class PrayerEditorState(
 ) {
     val tagNames: List<String> get() = tags.filter { it.id in tagIds }.map { it.name }
 
+    /** Today, or the stored date of a Never reminder that opened with an earlier one. */
+    val firstReminderDay: LocalDate
+        get() = opened.reminder.let {
+            if (it.isOn && it.frequency == PrayerFrequency.OneTime) minOf(it.date, today) else today
+        }
+
     fun values(title: CharSequence, details: CharSequence) = PrayerEditorValues(
         cardId = cardId,
         title = title.toString(),
@@ -138,6 +173,7 @@ data class PrayerEditorState(
         isAnswered = isAnswered,
         answeredDay = answeredOn.toEpochDay(),
         tagIds = tagIds,
+        reminder = reminder,
     )
 
     fun isChanged(title: CharSequence, details: CharSequence): Boolean =
@@ -162,6 +198,9 @@ private data class Kept(
     val isCardResolved: Boolean,
     val createdId: Long?,
     val originalAnswered: Boolean,
+    val reminder: ReminderValues,
+    val isRefused: Boolean,
+    val sentReminder: Boolean,
 )
 
 private const val KEPT_KEY = "editor"
@@ -172,9 +211,17 @@ private data class TagsAndPrayer(
     val passedCardName: String?,
 )
 
+/** Null for ticks that hold no date, whose field then keeps today's value. */
+private fun <T> readable(read: () -> T): T? = try {
+    read()
+} catch (_: TicksDateError) {
+    null
+}
+
 /**
  * The editor of a new prayer, or of the prayer [prayerId]. [cardId] is the card a new prayer starts
  * on. The calls of [store] block, so they run on [ioDispatcher]. [announce] shows a result message.
+ * A new reminder starts at the default time of [preferences].
  */
 @OptIn(SavedStateHandleSaveableApi::class)
 class PrayerEditorModel(
@@ -183,9 +230,12 @@ class PrayerEditorModel(
     private val store: PrayerEditorStore,
     private val savedState: SavedStateHandle,
     private val announce: (message: Int) -> Unit,
+    private val preferences: AppPreferences,
+    private val clock: Clock = Clock.systemDefaultZone(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val today: LocalDate = LocalDate.now(),
 ) : ViewModel() {
+    private val today = LocalDate.now(clock)
+
     val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
     val details: TextFieldState = savedState.saveable("details", saver = TextFieldState.Saver) { TextFieldState() }
 
@@ -199,6 +249,12 @@ class PrayerEditorModel(
 
     /** Whether the stored prayer is answered, so that a save with Answered off has to make it active. */
     private var originalAnswered = restored?.originalAnswered ?: false
+
+    /**
+     * Whether a save has sent a reminder. The stored columns may then hold its values, so every later
+     * save sends what the editor shows.
+     */
+    private var sentReminder = restored?.sentReminder ?: false
 
     private val mutableState = MutableStateFlow(initialState())
     val state: StateFlow<PrayerEditorState> = mutableState.asStateFlow()
@@ -263,25 +319,30 @@ class PrayerEditorModel(
 
     fun dismissFailure() = mutableState.update { it.copy(failure = null) }
 
+    fun setReminder(reminder: ReminderValues) = change { it.copy(reminder = reminder) }
+
+    fun dismissRefusal() = change { it.copy(isRefused = false) }
+
     fun save() {
-        if (!state.value.canSave(title.text)) return
+        if (!state.value.canSave(title.text) || refusesReminder()) return
         val entry = entry()
         perform {
             write(entry)
-            announce(R.string.prayer_saved)
+            announce(entry.message)
             mutableState.update { it.copy(isFinished = true) }
         }
     }
 
     /** Saves a new prayer and empties the fields for the next one, on the same card. */
     fun saveAndAddAnother() {
-        if (prayerId != null || !state.value.canSave(title.text)) return
+        if (prayerId != null || !state.value.canSave(title.text) || refusesReminder()) return
         val entry = entry()
         perform {
             write(entry)
-            announce(R.string.prayer_saved)
+            announce(entry.message)
             createdId = null
             originalAnswered = false
+            sentReminder = false
             title.empty()
             details.empty()
             change {
@@ -289,6 +350,7 @@ class PrayerEditorModel(
                     isAnswered = false,
                     answeredOn = today,
                     tagIds = emptySet(),
+                    reminder = newReminder(),
                     clearings = it.clearings + 1,
                 )
                 cleared.copy(opened = cleared.values(title = "", details = ""))
@@ -307,25 +369,114 @@ class PrayerEditorModel(
         }
     }
 
-    private class Entry(val draft: PrayerDraft, val answeredOn: LocalDateTime?)
+    /** A Never reminder that is not in the future stops a save, unless it is as the editor opened with it. */
+    private fun refusesReminder(): Boolean {
+        val shown = state.value.reminder
+        val opened = state.value.opened.reminder
+        if (!shown.isOn || shown.frequency != PrayerFrequency.OneTime) return false
+        // Not the weekday or the day of month, which a Never reminder does not use.
+        val isAsOpened = opened.isOn && opened.frequency == shown.frequency &&
+            opened.minuteOfDay == shown.minuteOfDay && opened.epochDay == shown.epochDay
+        if (isAsOpened) return false
+        val fire = ReminderTrigger.oneTimeFire(
+            notifyDate = shown.date.atStartOfDay(),
+            createdAt = LocalDateTime.now(clock),
+            hour = shown.time.hour,
+            minute = shown.time.minute,
+            zone = clock.zone,
+        )
+        if (fire > clock.instant()) return false
+        change { it.copy(isRefused = true) }
+        return true
+    }
+
+    private class Entry(val draft: PrayerDraft, val answeredOn: LocalDateTime?, val message: Int)
 
     /** The values at the moment of the tap, which every call of one save writes. */
     private fun entry(): Entry {
         val current = state.value
         val typedDetails = details.text.toString()
+        val isReminderChanged = current.reminder != current.opened.reminder
+        // An unchanged reminder of a stored prayer is left out, so that its columns stay as stored.
+        sentReminder = prayerId == null || sentReminder || isReminderChanged
+        keep()
         return Entry(
             draft = PrayerDraft(
                 prayerCardId = checkNotNull(current.cardId),
                 title = title.text.toString().trimSpace(),
                 details = typedDetails.takeIf { it.trimSpace().isNotEmpty() },
                 tagIds = current.tagIds.sorted(),
+                reminder = if (sentReminder) draft(current.reminder) else null,
             ),
             answeredOn = if (current.isAnswered) current.answeredOn.atStartOfDay() else null,
+            message = when {
+                !isReminderChanged -> R.string.prayer_saved
+                current.reminder.isOn -> R.string.prayer_saved_reminder_on
+                else -> R.string.prayer_saved_reminder_off
+            },
+        )
+    }
+
+    /** A value the repeat does not use is null, which the store leaves alone or writes as none. */
+    private fun draft(reminder: ReminderValues): PrayerReminder {
+        val frequency = reminder.frequency
+        val usesDate = frequency == PrayerFrequency.OneTime || frequency == PrayerFrequency.Yearly
+        return PrayerReminder(
+            canNotify = reminder.isOn,
+            frequency = frequency,
+            hour = reminder.time.hour.toLong(),
+            minute = reminder.time.minute.toLong(),
+            dayOfWeek = reminder.weekday.toLong().takeIf { frequency == PrayerFrequency.Weekly },
+            dayOfMonth = reminder.dayOfMonth.toLong().takeIf { frequency == PrayerFrequency.Monthly },
+            dateTicks = if (usesDate) reminder.date.atStartOfDay().ticks else null,
+        )
+    }
+
+    private fun newReminder() = ReminderValues(
+        minuteOfDay = preferences.defaultNotifyHour.coerceIn(0, 23) * 60 +
+            preferences.defaultNotifyMinute.coerceIn(0, 59),
+        epochDay = today.toEpochDay(),
+        weekday = today.dayOfWeek.value % 7,
+        dayOfMonth = today.dayOfMonth,
+    )
+
+    /** Only a reminder that is on fills the fields. A day it does not store is the one it fires on. */
+    private fun storedReminder(record: PrayerRequestRecord): ReminderValues {
+        val fresh = newReminder()
+        if (!record.canNotify) return fresh
+        val frequency = record.prayerFrequency
+        val hour = record.notifyHour?.coerceIn(0, 23)?.toInt() ?: fresh.time.hour
+        val minute = record.notifyMinute?.coerceIn(0, 59)?.toInt() ?: fresh.time.minute
+        val nextDay by lazy {
+            readable {
+                ReminderTrigger.nextFire(record, hour, minute, clock.instant(), clock.zone)
+                    ?.atZone(clock.zone)
+                    ?.toLocalDate()
+            }
+        }
+        val createdDay by lazy { readable { localDateTimeFromTicks(record.createdAtTicks).dayOfMonth } }
+        val storedTicks = record.notifyDateTicks
+        val date = when {
+            storedTicks != null -> readable { localDateTimeFromTicks(storedTicks).toLocalDate() }
+            frequency == PrayerFrequency.Yearly -> nextDay
+            else -> null
+        }
+        val weekday = record.notifyDayOfWeek?.takeIf { it in 0L..6L }?.toInt()
+            ?: if (frequency == PrayerFrequency.Weekly) nextDay?.let { it.dayOfWeek.value % 7 } else null
+        val dayOfMonth = record.notifyDayOfMonth?.takeIf { it > 0 }?.coerceAtMost(31)?.toInt()
+            ?: if (frequency == PrayerFrequency.Monthly) createdDay else null
+        return ReminderValues(
+            isOn = true,
+            frequency = frequency,
+            minuteOfDay = hour * 60 + minute,
+            epochDay = date?.toEpochDay() ?: fresh.epochDay,
+            weekday = weekday ?: fresh.weekday,
+            dayOfMonth = dayOfMonth ?: fresh.dayOfMonth,
         )
     }
 
     private suspend fun write(entry: Entry) {
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(clock)
         val storedId = prayerId ?: createdId
         val id = if (storedId != null) {
             withContext(ioDispatcher) { store.update(storedId, entry.draft, now) }
@@ -387,6 +538,7 @@ class PrayerEditorModel(
                 answeredOn = record.answeredAtTicks?.let { ticks -> localDateTimeFromTicks(ticks).toLocalDate() }
                     ?: today,
                 tagIds = item.tagIds.toSet(),
+                reminder = storedReminder(record),
             )
             shown.copy(opened = shown.values(title.text, details.text))
         }
@@ -406,7 +558,16 @@ class PrayerEditorModel(
 
     private fun initialState(): PrayerEditorState {
         val phase = if (prayerId != null && !isLoaded) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
-        val kept = restored ?: return PrayerEditorState(answeredOn = today, phase = phase)
+        val kept = restored
+        if (kept == null) {
+            val reminder = newReminder()
+            return PrayerEditorState(
+                answeredOn = today,
+                phase = phase,
+                reminder = reminder,
+                opened = PrayerEditorValues(answeredDay = today.toEpochDay(), reminder = reminder),
+            )
+        }
         return PrayerEditorState(
             answeredOn = LocalDate.ofEpochDay(kept.answeredDay),
             phase = phase,
@@ -414,6 +575,9 @@ class PrayerEditorModel(
             cardName = kept.cardName,
             isAnswered = kept.isAnswered,
             tagIds = kept.tagIds,
+            reminder = kept.reminder,
+            today = today,
+            isRefused = kept.isRefused,
             opened = kept.opened,
             clearings = kept.clearings,
         )
@@ -439,6 +603,9 @@ class PrayerEditorModel(
                 isCardResolved = isCardResolved,
                 createdId = createdId,
                 originalAnswered = originalAnswered,
+                reminder = current.reminder,
+                isRefused = current.isRefused,
+                sentReminder = sentReminder,
             ),
         )
     }

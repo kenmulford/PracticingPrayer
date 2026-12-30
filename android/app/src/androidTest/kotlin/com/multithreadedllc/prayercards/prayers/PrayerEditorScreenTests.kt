@@ -455,9 +455,11 @@ class PrayerEditorScreenTests {
                     onPickTags = {},
                     onAnsweredChange = {},
                     onAnsweredOnChange = {},
+                    onReminderChange = {},
                     onSave = {},
                     onSaveAndAddAnother = {},
                     onDelete = {},
+                    onDismissRefusal = {},
                     onDismissFailure = {},
                     onClose = {},
                 )

@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -74,7 +75,10 @@ import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.settings.SharedPreferencesKeyValueStore
 import com.multithreadedllc.prayercards.tags.TagPicker
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -84,11 +88,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 
 /** The side padding of [EditorScaffold]'s fields, which a list row reaches over. */
-private val EditorSidePadding = 16.dp
+internal val EditorSidePadding = 16.dp
 
-/** Registers the prayer editor apart from the other screens, so that a UI test can show it alone. */
+/**
+ * Registers the prayer editor apart from the other screens, so that a UI test can show it alone.
+ * [preferences] is null for the app's own settings file.
+ */
 internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
     navigator: Navigator,
+    preferences: AppPreferences? = null,
     database: () -> PrayerDatabase,
 ) {
     editorEntry<EditorRoute.PrayerEditor> { key ->
@@ -98,6 +106,7 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
             cardId = key.cardId,
             // Only while the editor is on top, so that a second close never takes the screen under it.
             onClose = { if (navigator.stack(navigator.tab).lastOrNull() == key) navigator.goBack() },
+            preferences = preferences,
         )
     }
 }
@@ -110,8 +119,10 @@ fun PrayerEditorScreen(
     cardId: Long?,
     onClose: () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    preferences: AppPreferences? = null,
 ) {
     val announce = rememberAnnouncer()
+    val context = LocalContext.current.applicationContext
     val model = viewModel {
         PrayerEditorModel(
             prayerId = prayerId,
@@ -119,6 +130,7 @@ fun PrayerEditorScreen(
             store = DatabasePrayerEditorStore(database),
             savedState = createSavedStateHandle(),
             announce = announce,
+            preferences = preferences ?: AppPreferences(SharedPreferencesKeyValueStore.defaultFile(context)),
             ioDispatcher = ioDispatcher,
         )
     }
@@ -138,9 +150,11 @@ fun PrayerEditorScreen(
         onPickTags = { isPickingTags = true },
         onAnsweredChange = model::setAnswered,
         onAnsweredOnChange = model::setAnsweredOn,
+        onReminderChange = model::setReminder,
         onSave = model::save,
         onSaveAndAddAnother = model::saveAndAddAnother,
         onDelete = model::delete,
+        onDismissRefusal = model::dismissRefusal,
         onDismissFailure = model::dismissFailure,
         onClose = onClose,
     )
@@ -173,9 +187,11 @@ internal fun PrayerEditorContent(
     onPickTags: () -> Unit,
     onAnsweredChange: (Boolean) -> Unit,
     onAnsweredOnChange: (LocalDate) -> Unit,
+    onReminderChange: (ReminderValues) -> Unit,
     onSave: () -> Unit,
     onSaveAndAddAnother: () -> Unit,
     onDelete: () -> Unit,
+    onDismissRefusal: () -> Unit,
     onDismissFailure: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -218,6 +234,12 @@ internal fun PrayerEditorContent(
                 )
                 TitleField(title, takesCursor = isNew, clearings = state.clearings)
                 DetailsField(details)
+                ReminderSection(
+                    reminder = state.reminder,
+                    firstDay = state.firstReminderDay,
+                    enabled = !state.isBusy,
+                    onChange = onReminderChange,
+                )
                 AnsweredRow(state.isAnswered, onAnsweredChange)
                 if (state.isAnswered) {
                     DateField(
@@ -251,7 +273,14 @@ internal fun PrayerEditorContent(
             onDismiss = { isAskingDelete = false },
         )
     }
-    state.failure?.let { FailureDialog(it.message, onDismissFailure) }
+    if (state.isRefused) {
+        NoticeDialog(
+            title = stringResource(R.string.reminder),
+            message = stringResource(R.string.pick_future_reminder_time),
+            onDismiss = onDismissRefusal,
+        )
+    }
+    state.failure?.let { NoticeDialog(stringResource(R.string.couldnt_save), it.message, onDismissFailure) }
 }
 
 /** The title, which takes the cursor of a new prayer when it opens and after each of [clearings]. */
@@ -354,8 +383,9 @@ private fun ColumnScope.DeleteButton(enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Says something that stopped a save, with OK alone. */
 @Composable
-private fun FailureDialog(message: String?, onDismiss: () -> Unit) {
+private fun NoticeDialog(title: String, message: String?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -363,7 +393,7 @@ private fun FailureDialog(message: String?, onDismiss: () -> Unit) {
                 Text(stringResource(R.string.ok))
             }
         },
-        title = { Text(stringResource(R.string.couldnt_save)) },
+        title = { Text(title) },
         text = message?.let {
             { Text(it, Modifier.verticalScroll(rememberScrollState())) }
         },
@@ -371,7 +401,7 @@ private fun FailureDialog(message: String?, onDismiss: () -> Unit) {
 }
 
 /** Stretches a row over its parent's side [padding], so that the row's own padding lines it up with the fields. */
-private fun Modifier.overSidePadding(padding: Dp) = layout { measurable, constraints ->
+internal fun Modifier.overSidePadding(padding: Dp) = layout { measurable, constraints ->
     val side = padding.roundToPx()
     val placeable = measurable.measure(constraints.offset(horizontal = side * 2))
     layout(constraints.maxWidth, placeable.height) { placeable.place(-side, 0) }
@@ -405,9 +435,11 @@ private fun PrayerEditorPreview(
                 onPickTags = {},
                 onAnsweredChange = {},
                 onAnsweredOnChange = {},
+                onReminderChange = {},
                 onSave = {},
                 onSaveAndAddAnother = {},
                 onDelete = {},
+                onDismissRefusal = {},
                 onDismissFailure = {},
                 onClose = {},
             )
@@ -424,6 +456,28 @@ private fun NewPrayerEditorPreview() = PrayerEditorPreview(
         cardName = "Sarah Mitchell",
         tags = previewTags,
         tagIds = setOf(1L),
+    ),
+    isNew = true,
+    title = "Strength for physical therapy",
+)
+
+@FormFactorPreviews
+@Composable
+private fun RemindingPrayerEditorPreview() = PrayerEditorPreview(
+    state = PrayerEditorState(
+        answeredOn = previewDay,
+        cardId = 1,
+        cardName = "Sarah Mitchell",
+        tags = previewTags,
+        tagIds = setOf(1L),
+        reminder = ReminderValues(
+            isOn = true,
+            frequency = PrayerFrequency.Weekly,
+            minuteOfDay = 9 * 60,
+            epochDay = previewDay.toEpochDay(),
+            weekday = 1,
+            dayOfMonth = previewDay.dayOfMonth,
+        ),
     ),
     isNew = true,
     title = "Strength for physical therapy",
