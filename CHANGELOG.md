@@ -2,6 +2,27 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Foldables and tablets
+
+- #710 Add the tablet and foldable virtual devices and a fold helper for UI tests
+- #711 Show the navigation rail from 600 dp and read the window's width and fold in one place
+- #712 Keep Home and the other one-pane screens in a 600 dp column off a half-fold
+- #713 Show Prayers beside the open prayer on wide windows and at a fold
+- #714 Show Collections beside a collection, and a collection beside its card
+- #715 Choose what each Cards pane shows when nothing was tapped, a filter empties the list, or the device folds
+- #716 Show Tags beside the open tag's prayers on wide windows and at a fold
+- #717 Show editors as centered dialogs on wide windows and keep dialogs and sheets off the fold
+- #718 Show Settings as a list and a page around the fold and one 600 dp column elsewhere
+- #719 Fill wide and unfolded windows with the Prayer Time card and keep the prayer on screen through a resize
+- #720 Lay out Prayer Time half-folded like a book
+- #721 Lay out Prayer Time half-folded on a table with large buttons below the fold
+- #722 Let tablets and unfolded foldables rotate and resize with no letterboxing
+- #723 Keep every page, list position, search, filter and selection through a resize and a background stop
+- #724 Keep typed text and a Prayer Time session through a resize and a background stop without saving protected text
+- #725 Support a hardware keyboard and a mouse on every screen
+- #785 Run Android lint in the unit test script and fail on lint errors
+- #786 Keep the Android passphrase dialog's window always secure
+
 ## 2.0.0 Android Share and import
 
 - #617 Share a prayer or a card as a link or a .prayercard file
