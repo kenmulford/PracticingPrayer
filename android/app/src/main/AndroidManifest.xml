@@ -29,6 +29,17 @@
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
 
+        <provider
+            android:name=".settings.DiagnosticFileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <!-- getUriForFile is static, so it reads the paths here and not from the class. -->
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diagnostic_paths" />
+        </provider>
+
         <receiver
             android:name=".reminders.ReminderAlarmReceiver"
             android:exported="false" />
