@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -65,6 +66,7 @@ class TagPrayersViewModel(
     private val tagId: Long,
     private val savedState: SavedStateHandle,
     private val session: ConfidentialSession,
+    private val hidesPrayer: (id: Long) -> Boolean,
     private val readTags: (isSessionUnlocked: Boolean) -> List<TagSummary>,
     private val readPrayers: (
         segment: PrayerSegment,
@@ -109,6 +111,10 @@ class TagPrayersViewModel(
     init {
         // Apart from [reading], which a tag delete cancels.
         viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
+        onEachLock(session) {
+            val id = state.value.deletingId ?: return@onEachLock
+            if (withContext(dispatcher) { hidesPrayer(id) }) dismissDelete()
+        }
     }
 
     // A lock drops the rows here and not in the read, so that nothing read unlocked stays up while the

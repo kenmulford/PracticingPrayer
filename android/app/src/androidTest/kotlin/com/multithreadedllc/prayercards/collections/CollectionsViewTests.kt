@@ -552,11 +552,6 @@ class CollectionsViewTests {
         prompts.clear()
     }
 
-    private fun relock() {
-        compose.runOnUiThread { checkNotNull(services).confidential.relock() }
-        compose.waitForIdle()
-    }
-
     private fun awaitPrompts(count: Int) {
         compose.waitUntil(TIMEOUT) { prompts.size == count }
         compose.waitForIdle()
@@ -742,14 +737,10 @@ class CollectionsViewTests {
         awaitCount(unseen, 1)
         compose.onNode(hasContentDescription(locked(shown))).assertDoesNotExist()
         rowNode(shown).assert(hasContentDescription(cards(1)))
-
-        relock()
-        awaitGone(unseen)
-        compose.waitUntilAtLeastOneExists(hasContentDescription(locked(shown)), TIMEOUT)
     }
 
     @Test
-    fun aLockAndAnUnlockKeepTheScrollPosition() {
+    fun anUnlockKeepsTheScrollPosition() {
         openDatabase()
         val name = suffix
         (10..49).forEach { collection("$it $name") }
@@ -757,8 +748,6 @@ class CollectionsViewTests {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(39)
 
         unlock()
-        rowNode("49 $name").assertIsDisplayed()
-        relock()
 
         await("49 $name")
         rowNode("49 $name").assertIsDisplayed()

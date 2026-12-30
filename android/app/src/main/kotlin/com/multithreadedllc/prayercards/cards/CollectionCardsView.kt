@@ -65,6 +65,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.CollectionDeleteFlow
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -135,6 +136,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             announce = announce,
             reload = model::reload,
             session = services.confidential,
+            hidesCard = { ProtectedContent(services).hidesCard(it) },
         )
     }
     val selection by selectionModel.state.collectAsStateWithLifecycle()

@@ -87,6 +87,7 @@ import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
 import com.multithreadedllc.prayercards.confidential.PinSheetHost
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.home.homeListEntries
 import com.multithreadedllc.prayercards.notifications.NotifiedPrayersDialog
@@ -134,6 +135,13 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
     val restore = rememberRestoreFlow(services)
+    // Outside the launch states, so that what it saves is kept while the database opens again.
+    val keptPrayerTime = rememberKeptPrayerTime(services)
+    // A restored screen can be behind the locks that came while it was away, so none is drawn until the
+    // stacks are cut for the count that the shell was first composed with.
+    val openedAt = remember(navigator) { services.confidential.relockCount.value }
+    val isCutPending = navigator.lockCount < openedAt
+    CloseProtectedContent(services, phase, navigator, keptPrayerTime)
     AppShell(
         phase = phase,
         databaseGeneration = databaseGeneration,
@@ -143,10 +151,18 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         onGetStarted = { services.onboarding.getStarted() },
         onSkipTour = { services.onboarding.skip() },
         navigator = navigator,
+        isCutPending = isCutPending,
         entries = { current -> screenEntries(services, backup, restore, current) },
     )
-    // Outside the launch states, so that what it saves is kept while the database opens again.
-    PrayerTime(services, phase, onboarding.showsWelcome, restoreResult != null, navigator.showsEditor)
+    PrayerTime(
+        services = services,
+        phase = phase,
+        kept = keptPrayerTime,
+        isCutPending = isCutPending,
+        showsWelcome = onboarding.showsWelcome,
+        showsRestoreResult = restoreResult != null,
+        showsEditor = navigator.showsEditor,
+    )
     BackupPresentation(backup)
     RestorePresentation(restore)
     // Outside the launch states too, so that a failed restore's message is over "Can't Open Your Prayers".
@@ -187,30 +203,83 @@ private fun rememberRestoreFlow(services: AppServices): RestoreFlow {
     }
 }
 
-/** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
+/** Takes what a lock may not leave on screen off the stacks and out of Prayer Time. */
 @Composable
-private fun PrayerTime(
+private fun CloseProtectedContent(
     services: AppServices,
     phase: AppServices.Phase,
-    showsWelcome: Boolean,
-    showsRestoreResult: Boolean,
-    showsEditor: Boolean,
+    navigator: Navigator,
+    keptPrayerTime: MutableState<PrayerSessionSnapshot?>,
 ) {
-    val session by services.prayerSession.collectAsStateWithLifecycle()
+    // Apart from the count, because the Collections page closes only for a session that was unlocked.
+    LaunchedEffect(navigator) { services.confidential.isUnlocked.collect(navigator::onSessionUnlocked) }
+    // Not until the database is open, because everything counts as protected until then.
+    LaunchedEffect(navigator, phase) {
+        if (phase != AppServices.Phase.Open) return@LaunchedEffect
+        // No lifecycle gate, so that a lock of a stopped app cuts at once.
+        services.confidential.relockCount.collect { count ->
+            if (count > navigator.lockCount) closeProtectedContent(services, navigator, keptPrayerTime, count)
+        }
+    }
+}
+
+private suspend fun closeProtectedContent(
+    services: AppServices,
+    navigator: Navigator,
+    keptPrayerTime: MutableState<PrayerSessionSnapshot?>,
+    count: Int,
+) {
+    val content = ProtectedContent(services)
+    val prayerIds = services.prayerSession.value?.items?.map { it.record.id } ?: keptPrayerTime.value?.prayerIds
+    if (prayerIds != null && withContext(Dispatchers.IO) { content.hidesAnyPrayer(prayerIds) }) {
+        keptPrayerTime.value = null
+        services.closePrayerTime()
+    }
+    val asked = mutableSetOf<NavKey>()
+    val hidden = mutableSetOf<NavKey>()
+    var unasked = navigator.lockableKeys()
+    // Again for a page that opened while the others were read.
+    while (unasked.isNotEmpty()) {
+        hidden += withContext(Dispatchers.IO) { unasked.filter(content::hides) }
+        asked += unasked
+        unasked = navigator.lockableKeys() - asked
+    }
+    navigator.cut(hidden, count)
+}
+
+/** The Prayer Time session to open again after the system ended the process. */
+@Composable
+private fun rememberKeptPrayerTime(services: AppServices): MutableState<PrayerSessionSnapshot?> =
     // The session is read as the state is saved, so that the saved copy is never behind it.
-    val kept = rememberSaveable(
+    rememberSaveable(
         saver = Saver<MutableState<PrayerSessionSnapshot?>, PrayerSessionSnapshot>(
             save = { services.prayerSession.value?.snapshot() ?: it.value },
             restore = { mutableStateOf(it) },
         ),
     ) { mutableStateOf<PrayerSessionSnapshot?>(null) }
+
+/** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
+@Composable
+private fun PrayerTime(
+    services: AppServices,
+    phase: AppServices.Phase,
+    kept: MutableState<PrayerSessionSnapshot?>,
+    isCutPending: Boolean,
+    showsWelcome: Boolean,
+    showsRestoreResult: Boolean,
+    showsEditor: Boolean,
+) {
+    val session by services.prayerSession.collectAsStateWithLifecycle()
     // Empty for an error with no message.
     var startFailure by rememberSaveable { mutableStateOf<String?>(null) }
 
     // A saved session with none open is one whose process the system ended.
-    LaunchedEffect(phase) {
+    LaunchedEffect(phase, isCutPending) {
+        // A cut that is pending can drop the saved session, so it goes first.
         val snapshot = kept.value
-        if (snapshot == null || phase != AppServices.Phase.Open || services.prayerSession.value != null) {
+        if (isCutPending || snapshot == null || phase != AppServices.Phase.Open ||
+            services.prayerSession.value != null
+        ) {
             return@LaunchedEffect
         }
         try {
@@ -223,7 +292,7 @@ private fun PrayerTime(
         }
     }
 
-    session?.let { open ->
+    session?.takeUnless { isCutPending }?.let { open ->
         val close = {
             kept.value = null
             services.closePrayerTime()
@@ -341,6 +410,7 @@ fun AppShell(
     onGetStarted: () -> Unit = {},
     onSkipTour: () -> Unit = {},
     navigator: Navigator = rememberNavigator(),
+    isCutPending: Boolean = false,
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
     LaunchedEffect(navigator, databaseGeneration) { navigator.onDatabaseGeneration(databaseGeneration) }
@@ -362,9 +432,12 @@ fun AppShell(
                         },
                         skip = onSkipTour,
                     )
-                } else if (phase == AppServices.Phase.Open && navigator.isClearedFor(databaseGeneration)) {
+                } else if (
+                    phase == AppServices.Phase.Open && navigator.isClearedFor(databaseGeneration) && !isCutPending
+                ) {
                     // Not while Restoring, so that no screen reads the closed database, as one does on
-                    // resume. Not before the stacks are cleared, so that no screen of replaced data shows.
+                    // resume. Not before the stacks are cleared, so that no screen of replaced data shows,
+                    // nor before they are cut for a lock, so that no protected screen does.
                     Destinations(navigator, shellEntries)
                 }
                 if (phase == AppServices.Phase.Restoring) RestoringOverlay()

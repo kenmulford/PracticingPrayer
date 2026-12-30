@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.composed
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -219,6 +220,7 @@ internal class CardDetailModel(
     private val calls: CardDetailCalls,
     private val reconcileReminders: () -> Unit,
     private val session: ConfidentialSession,
+    private val hidesCard: (id: Long) -> Boolean,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -256,6 +258,13 @@ internal class CardDetailModel(
                     mutableState.update { if (it.moveChoices == null) it else it.copy(moveChoices = emptyList()) }
                 }
                 readMoveChoices()
+            }
+        }
+        onEachLock(session) {
+            if (withContext(dispatcher) { hidesCard(cardId) }) {
+                dismissMoveTo()
+                dismissDelete()
+                dismissDeletePrayer()
             }
         }
     }

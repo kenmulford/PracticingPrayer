@@ -197,6 +197,8 @@ class PrayerEditorModelTests {
         cardId = cardId,
         store = store,
         session = session,
+        hidesCard = { it in store.protectedCards },
+        hidesPrayer = { id -> store.prayers[id]?.let { it.draft.prayerCardId in store.protectedCards } ?: true },
         savedState = savedState,
         announce = { announced += it },
         preferences = AppPreferences(DefaultSettings()),
@@ -826,5 +828,72 @@ class PrayerEditorModelTests {
         assertEquals("Typed", model.title.text.toString())
         assertEquals("Typed notes", model.details.text.toString())
         assertFalse(model.picker.isOpen.value)
+    }
+
+    private fun lock() {
+        session.relock()
+        settle()
+    }
+
+    @Test
+    fun aLockClosesTheEditorOfAProtectedPrayerAndNothingIsWritten() {
+        val model = editor(prayerId = stored("Healing"))
+        model.type("Typed before the lock")
+        store.protectedCards += CARD
+
+        lock()
+        model.saveAndSettle()
+        model.delete()
+        settle()
+
+        assertTrue(model.current.isFinished)
+        assertEquals(emptyList<String>(), store.calls)
+        assertEquals(emptyList<Int>(), announced)
+    }
+
+    @Test
+    fun aLockClosesTheEditorOfAMissingPrayer() {
+        val model = editor(prayerId = stored("Healing"))
+        store.prayers.clear()
+
+        lock()
+
+        assertTrue(model.current.isFinished)
+    }
+
+    @Test
+    fun aLockClosesANewPrayerWithAProtectedCardPicked() {
+        val model = editor()
+        model.selectCard(3, "Church")
+        model.type("Typed before the lock")
+        store.protectedCards += 3L
+
+        lock()
+        model.saveAndSettle()
+
+        assertTrue(model.current.isFinished)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun aLockLeavesAnUnprotectedEditorWithItsTypedText() {
+        val model = editor(cardId = CARD)
+        model.type("Typed before the lock")
+
+        lock()
+
+        assertFalse(model.current.isFinished)
+        assertEquals("Typed before the lock", model.title.text.toString())
+        assertTrue(model.canSave)
+    }
+
+    @Test
+    fun aLockLeavesANewEditorWithNoCardOpen() {
+        val model = editor()
+        store.protectedCards += CARD
+
+        lock()
+
+        assertFalse(model.current.isFinished)
     }
 }

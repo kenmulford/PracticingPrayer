@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -85,6 +86,7 @@ data class PrayersUiState(
 class PrayersViewModel(
     private val savedState: SavedStateHandle,
     private val session: ConfidentialSession,
+    private val hidesPrayer: (id: Long) -> Boolean,
     private val readPrayers: (
         segment: PrayerSegment,
         search: String,
@@ -135,6 +137,10 @@ class PrayersViewModel(
     init {
         viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
         viewModelScope.launch { query.collectLatest(::read) }
+        onEachLock(session) {
+            val id = state.value.deletingId ?: return@onEachLock
+            if (withContext(dispatcher) { hidesPrayer(id) }) dismissDelete()
+        }
         // The tags are read with the first list and again with each reload, lock and unlock.
         viewModelScope.launch {
             query.map { it.reload to it.isSessionUnlocked }

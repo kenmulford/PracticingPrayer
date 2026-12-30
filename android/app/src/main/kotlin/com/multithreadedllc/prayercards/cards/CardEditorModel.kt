@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -117,7 +118,7 @@ enum class CardEditorEnd(val closesCardPage: Boolean) {
     Unarchived(closesCardPage = false),
     Deleted(closesCardPage = true),
 
-    /** A restored editor of a card that the lock covers. Its page closes itself. */
+    /** A lock hides the card. Its page is taken off by the lock, or closes itself. */
     Locked(closesCardPage = false),
 }
 
@@ -195,6 +196,7 @@ class CardEditorModel(
     private val announce: (message: Int) -> Unit,
     private val reconcileReminders: () -> Unit,
     private val session: ConfidentialSession,
+    private val hidesCard: (id: Long) -> Boolean,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
@@ -219,6 +221,13 @@ class CardEditorModel(
         viewModelScope.launch {
             session.isUnlocked.collect { unlocked ->
                 mutableState.update { it.copy(collections = CollectionProtection.listed(ownBoxes, unlocked)) }
+            }
+        }
+        onEachLock(session) {
+            val id = cardId ?: return@onEachLock
+            if (withContext(ioDispatcher) { hidesCard(id) }) {
+                // Not over an end of the person's own, which can have a card page to close.
+                mutableState.update { it.copy(end = it.end ?: CardEditorEnd.Locked) }
             }
         }
     }
@@ -367,7 +376,8 @@ class CardEditorModel(
     private suspend fun ownerCheck(lowering: Boolean): Boolean? {
         var verified: Boolean? = null
         session.changeCard(lowering) { verified = it }?.join()
-        return verified
+        // A lock can close the editor during the check, after which nothing is written.
+        return verified.takeIf { state.value.end == null }
     }
 
     private fun finish(end: CardEditorEnd) = mutableState.update { it.copy(end = end) }

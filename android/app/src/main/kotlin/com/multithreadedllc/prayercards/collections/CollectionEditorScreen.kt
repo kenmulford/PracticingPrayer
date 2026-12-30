@@ -41,6 +41,7 @@ import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SegmentButtons
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.EditorSidePadding
@@ -65,6 +66,7 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
             savedState = createSavedStateHandle(),
             calls = StoreCollectionCalls { checkNotNull(services.database) },
             session = services.confidential,
+            hidesCollection = { ProtectedContent(services).hidesCollection(it) },
             ioDispatcher = Dispatchers.IO,
             reconcileReminders = { services.reconcileReminders() },
             announce = announce,

@@ -184,6 +184,8 @@ class CardEditorModelTests {
     private val store = FakeCardEditorStore()
     private val announced = mutableListOf<Int>()
     private var rebuilds = 0
+    /** The cards that a locked session hides. */
+    private val hiddenCards = mutableSetOf<Long>()
 
     private var outcome = DeviceOwnerAuthOutcome.Success
     private val prompts = mutableListOf<Int>()
@@ -226,6 +228,7 @@ class CardEditorModelTests {
         announce = { announced += it },
         reconcileReminders = { rebuilds++ },
         session = session,
+        hidesCard = { it in hiddenCards },
         ioDispatcher = dispatcher,
     )
 
@@ -1001,5 +1004,81 @@ class CardEditorModelTests {
         assertEquals("", restored.typed)
         assertNull(restored.current.storedTitle)
         assertEquals(ChangeFailure("Unreadable"), restored.current.failure)
+    }
+
+    private fun lock() {
+        session.relock()
+        settle()
+    }
+
+    @Test
+    fun aLockClosesTheEditorOfAHiddenCardAndNothingIsWritten() {
+        val model = editor(cardId = stored())
+        model.type("Typed before the lock")
+        hiddenCards += CARD
+
+        lock()
+        model.saveAndSettle()
+        model.archive()
+        model.delete()
+        settle()
+
+        assertEquals(CardEditorEnd.Locked, model.current.end)
+        assertEquals(emptyList<String>(), store.calls)
+        assertEquals(emptyList<Int>(), announced)
+    }
+
+    @Test
+    fun aLockOfALockedSessionClosesItToo() {
+        val model = editor(cardId = stored())
+        lock()
+        assertNull(model.current.end)
+        hiddenCards += CARD
+
+        lock()
+
+        assertEquals(CardEditorEnd.Locked, model.current.end)
+    }
+
+    @Test
+    fun aLockLeavesAnUnprotectedCardsEditorWithItsTypedText() {
+        val model = editor(cardId = stored())
+        model.type("Typed before the lock")
+
+        lock()
+
+        assertNull(model.current.end)
+        assertEquals("Typed before the lock", model.typed)
+        assertTrue(model.canSave)
+    }
+
+    @Test
+    fun aLockDuringTheOwnerCheckWritesNothing() {
+        val prompt = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        openPrompt = prompt
+        val model = editor(cardId = stored(boxId = LOCKED))
+        model.chooseCollection(0)
+        model.save()
+        settle()
+        hiddenCards += CARD
+
+        lock()
+        prompt.complete(DeviceOwnerAuthOutcome.Success)
+        settle()
+
+        assertEquals(CardEditorEnd.Locked, model.current.end)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun aLockLeavesANewCardsEditorOpen() {
+        val model = editor(collectionId = CHURCH)
+        model.type("Not saved yet")
+        hiddenCards += CARD
+
+        lock()
+
+        assertNull(model.current.end)
+        assertEquals("Not saved yet", model.typed)
     }
 }

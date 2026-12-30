@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -112,6 +113,7 @@ internal class CardSelectionModel(
     private val announce: (CardBulkAnnouncement) -> Unit,
     private val reload: () -> Unit,
     private val session: ConfidentialSession,
+    private val hidesCard: (id: Long) -> Boolean,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
@@ -144,6 +146,7 @@ internal class CardSelectionModel(
                 readMoveChoices()
             }
         }
+        onEachLock(session, ::dropHidden)
     }
 
     /** Starts with [cardId] selected, or with no card. A card that cannot be selected starts nothing. */
@@ -188,13 +191,13 @@ internal class CardSelectionModel(
     fun readFailed() {
         droppedByLock()
         dismissMoveTo()
-    }
-
-    /** As [readFailed], but the Move To sheet stays, which reads its own list again. */
-    fun droppedByLock() {
-        mutableState.update { it.copy(cards = emptyList()) }
         dismissDelete()
         dismissMerge()
+    }
+
+    /** As [readFailed], but nothing closes here, because a lock closes only what names a hidden card. */
+    fun droppedByLock() {
+        mutableState.update { it.copy(cards = emptyList()) }
     }
 
     fun openMoveTo() {
@@ -286,6 +289,20 @@ internal class CardSelectionModel(
 
     fun mergeFailureShown() {
         mutableState.update { it.copy(mergeFailure = null) }
+    }
+
+    // Asks the store, because the page under another destination reads nothing into this model. The merge
+    // page goes by the cards it holds, which need not be selected any more.
+    private suspend fun dropHidden() {
+        val merging = current.mergePage?.ids.orEmpty()
+        val asked = current.selectedIds + merging
+        val hidden = withContext(ioDispatcher) { asked.filterTo(mutableSetOf(), hidesCard) }
+        if (merging.any { it in hidden }) dismissMerge()
+        select(current.selectedIds - hidden)
+        if (current.selectedIds.isEmpty()) {
+            dismissMoveTo()
+            dismissDelete()
+        }
     }
 
     // Once for each time the page opens, and again after process death.

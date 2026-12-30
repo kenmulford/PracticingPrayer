@@ -60,6 +60,7 @@ import com.multithreadedllc.prayercards.cards.CardPickerView
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
@@ -133,6 +134,8 @@ fun PrayerEditorScreen(
             cardId = cardId,
             store = DatabasePrayerEditorStore(database),
             session = session,
+            hidesCard = { ProtectedContent(database).hidesCard(it) },
+            hidesPrayer = { ProtectedContent(database).hidesPrayer(it) },
             savedState = createSavedStateHandle(),
             announce = announce,
             preferences = preferences ?: AppPreferences(SharedPreferencesKeyValueStore.defaultFile(context)),

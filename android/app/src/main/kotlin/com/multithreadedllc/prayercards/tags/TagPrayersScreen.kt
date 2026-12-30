@@ -50,6 +50,7 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -175,6 +176,7 @@ private fun tagPrayersViewModel(
         tagId = tagId,
         savedState = savedState,
         session = services.confidential,
+        hidesPrayer = { ProtectedContent(services).hidesPrayer(it) },
         readTags = { isSessionUnlocked -> tags().tags(isSessionUnlocked) },
         readPrayers = { segment, search, tagIds, isSessionUnlocked, includesArchived ->
             prayers().prayers(segment, search, tagIds, isSessionUnlocked, includesArchived)

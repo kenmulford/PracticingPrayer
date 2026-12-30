@@ -46,6 +46,8 @@ internal class CardSelectionModelTests {
     private val failures = mutableMapOf<Long, Exception>()
     private val announced = mutableListOf<CardBulkAnnouncement>()
     private var reloads = 0
+    /** The cards that a locked session hides. */
+    private val hiddenCards = mutableSetOf<Long>()
 
     /** Runs as each card is written. */
     private var duringWrite: () -> Unit = {}
@@ -134,6 +136,7 @@ internal class CardSelectionModelTests {
         announce = { announced += it },
         reload = { reloads++ },
         session = session,
+        hidesCard = { it in hiddenCards },
         ioDispatcher = ioDispatcher,
     )
 
@@ -985,5 +988,94 @@ internal class CardSelectionModelTests {
         duringWrite = { session.relock() }
         locking.settle { move(8) }
         assertEquals(CardBulkAnnouncement.Moved(1, ""), announced.last())
+    }
+
+    @Test
+    fun aLockLeavesTheQuestionCountingOnlyTheCardsStillShown() {
+        val model = selecting(SARAH, DAVID)
+        model.requestDelete()
+        hiddenCards += DAVID.card.id
+
+        relock()
+
+        assertEquals(setOf(1L), model.selectedIds)
+        assertTrue(model.state.value.isAskingToDelete)
+        assertEquals(listOf(1L), model.state.value.changeable.map { it.card.id })
+        assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test
+    fun aLockClosesTheQuestionAndTheSheetWithNoSelectedCardLeft() {
+        val model = selecting(SARAH)
+        model.settle { openMoveTo() }
+        model.requestDelete()
+        hiddenCards += SARAH.card.id
+
+        relock()
+        model.confirmDelete()
+        model.move(7)
+        main.idle()
+
+        assertNull(model.state.value.moveChoices)
+        assertFalse(model.state.value.isAskingToDelete)
+        assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test
+    fun aLockLeavesTheQuestionAndTheSheetForUnprotectedCards() {
+        val model = selecting(SARAH)
+        model.settle { openMoveTo() }
+        model.requestDelete()
+
+        relock()
+
+        assertTrue(model.state.value.isAskingToDelete)
+        assertEquals(listOf(7L, 8L).toSet(), model.state.value.moveChoices?.map { it.id }?.toSet())
+        assertEquals(setOf(1L), model.selectedIds)
+    }
+
+    @Test
+    fun aLockClosesAMergePageThatNamesAHiddenCardWhileOthersStaySelected() {
+        val model = selecting(SARAH, DAVID, ROSA)
+        model.settle { openMerge() }
+        hiddenCards += DAVID.card.id
+
+        relock()
+        model.confirmMerge()
+        main.idle()
+
+        assertNull(model.state.value.mergePage)
+        assertEquals(setOf(1L, 3L), model.selectedIds)
+        assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test
+    fun aLockLeavesAMergePageThatNamesNoHiddenCardWithItsTypedName() {
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+        model.typeName("Family")
+
+        relock()
+
+        assertEquals(listOf(1L, 2L), model.state.value.mergePage?.ids)
+        assertEquals("Family", model.typedName)
+    }
+
+    @Test
+    fun droppedCardsCloseNothingAndCountAgainOnceRead() {
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+        model.requestDelete()
+
+        model.droppedByLock()
+
+        assertTrue(model.state.value.isAskingToDelete)
+        assertEquals(listOf(1L, 2L), model.state.value.mergePage?.ids)
+        assertFalse(model.state.value.canChange)
+
+        model.cardsRead(EVERY_CARD)
+        main.idle()
+
+        assertEquals(listOf(1L, 2L), model.state.value.changeable.map { it.card.id })
     }
 }

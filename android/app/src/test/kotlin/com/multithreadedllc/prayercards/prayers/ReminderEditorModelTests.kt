@@ -159,6 +159,8 @@ class ReminderEditorModelTests {
         cardId = CARD,
         store = store,
         session = ConfidentialSession({ DeviceOwnerAuthOutcome.Success }, CoroutineScope(dispatcher), announce = {}),
+        hidesCard = { false },
+        hidesPrayer = { false },
         savedState = savedState,
         announce = { announced += it },
         preferences = preferences,

@@ -206,12 +206,23 @@ class CollectionEditorModelTests {
     private var rebuilds = 0
     private val owner by lazy { TestSession(main) }
 
+    /** The collections that a locked session hides. */
+    private val hiddenCollections = mutableSetOf<Long>()
+
     private fun editor(
         id: Long?,
         calls: CollectionCalls,
         savedState: SavedStateHandle = SavedStateHandle(),
         io: CoroutineDispatcher = main.dispatcher,
-    ) = CollectionEditorModel(id, savedState, calls, owner.session, io, { rebuilds++ }) { announced += it }
+    ) = CollectionEditorModel(
+        id,
+        savedState,
+        calls,
+        owner.session,
+        { it in hiddenCollections },
+        io,
+        { rebuilds++ },
+    ) { announced += it }
 
     private fun opened(id: Long, calls: CollectionCalls, savedState: SavedStateHandle = SavedStateHandle()) =
         editor(id, calls, savedState).also {
@@ -865,5 +876,71 @@ class CollectionEditorModelTests {
 
         assertEquals(CollectionEditorError.Failure("The disk is full"), lowering.state.value.error)
         assertEquals(0, rebuilds)
+    }
+
+    private fun lock() {
+        owner.session.relock()
+        main.idle()
+    }
+
+    @Test
+    fun aLockClosesTheEditorOfAHiddenCollectionAndNothingIsWritten() {
+        val calls = FakeCollectionCalls(collection(7, "Church"))
+        val model = opened(7, calls)
+        model.changeName("Chapel")
+        hiddenCollections += 7L
+
+        lock()
+        model.save()
+        main.idle()
+
+        assertTrue(model.state.value.isClosed)
+        assertEquals(emptyList<String>(), calls.writes)
+        assertEquals(emptyList<Int>(), announced)
+    }
+
+    @Test
+    fun aLockLeavesTheEditorOfACollectionThatIsNotHidden() {
+        val model = opened(7, FakeCollectionCalls(collection(7, "Church")))
+        model.changeName("Chapel")
+
+        lock()
+
+        assertFalse(model.state.value.isClosed)
+        assertEquals("Chapel", model.state.value.name)
+    }
+
+    @Test
+    fun aLockLeavesANewCollectionsEditorOpen() {
+        val model = editor(null, FakeCollectionCalls())
+        model.changeName("Ministry")
+        hiddenCollections += 7L
+
+        lock()
+
+        assertFalse(model.state.value.isClosed)
+        assertEquals("Ministry", model.state.value.name)
+    }
+
+    @Test
+    fun anEditorThatALockClosedDuringTheOwnerCheckWritesNothing() {
+        val calls = FakeCollectionCalls(
+            collection(7, "Family", protectAllCards = true, mode = CardProtectionMode.Hidden),
+        )
+        owner.unlock()
+        val model = opened(7, calls)
+        model.changeProtectAllCards(false)
+        val prompt = CompletableDeferred<Unit>()
+        owner.held = prompt
+        model.save()
+        main.idle()
+        hiddenCollections += 7L
+
+        lock()
+        prompt.complete(Unit)
+        main.idle()
+
+        assertTrue(model.state.value.isClosed)
+        assertEquals(emptyList<String>(), calls.writes)
     }
 }

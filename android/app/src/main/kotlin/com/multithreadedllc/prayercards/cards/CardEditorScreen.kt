@@ -58,6 +58,7 @@ import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.TitleField
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -105,6 +106,7 @@ private fun CardEditorScreen(
             announce = announce,
             reconcileReminders = { services.reconcileReminders() },
             session = services.confidential,
+            hidesCard = { ProtectedContent(services).hidesCard(it) },
         )
     }
     val state by model.state.collectAsStateWithLifecycle()

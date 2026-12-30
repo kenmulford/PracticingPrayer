@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -200,6 +201,9 @@ internal class CardDetailModelTests {
     /** While set, a prompt stays open until the test answers it. */
     private var prompt: CompletableDeferred<DeviceOwnerAuthOutcome>? = null
 
+    /** The cards that a locked session hides. */
+    private val hiddenCards = mutableSetOf<Long>()
+
     private val session by lazy {
         ConfidentialSession(
             { reason ->
@@ -221,7 +225,15 @@ internal class CardDetailModelTests {
         calls: CardDetailCalls,
         savedState: SavedStateHandle = SavedStateHandle(),
         dispatcher: CoroutineDispatcher = main.dispatcher,
-    ) = CardDetailModel(CARD, savedState, calls, { rebuilds++ }, session, dispatcher = dispatcher)
+    ) = CardDetailModel(
+        CARD,
+        savedState,
+        calls,
+        { rebuilds++ },
+        session,
+        { it in hiddenCards },
+        dispatcher = dispatcher,
+    )
 
     private fun loaded(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
         model(calls, savedState).also {
@@ -980,6 +992,7 @@ internal class CardDetailModelTests {
                 StoreCardDetailCalls({ database }, preferences),
                 { rebuilds++ },
                 session,
+                { it in hiddenCards },
                 dispatcher = main.dispatcher,
             )
             model.settle { reload() }
@@ -1110,5 +1123,39 @@ internal class CardDetailModelTests {
         calls.prayers = emptyList()
         model.settle { reload() }
         assertFalse(model.detail.canPray)
+    }
+
+    @Test
+    fun aLockClosesTheQuestionsAndTheSheetOfAProtectedCardWithNothingDone() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        model.settle { openMoveTo() }
+        model.requestDelete()
+        model.requestDeletePrayer(1)
+        hiddenCards += CARD
+
+        session.relock()
+        main.idle()
+        model.confirmDelete()
+        model.confirmDeletePrayer()
+        main.idle()
+
+        assertNull(model.state.value.moveChoices)
+        assertFalse(model.state.value.isDeletingCard)
+        assertNull(model.state.value.deletingPrayerId)
+        assertEquals(emptyList<String>(), calls.writes)
+    }
+
+    @Test
+    fun aLockLeavesTheQuestionAndTheSheetOfAnUnprotectedCard() {
+        val model = loaded(FakeCardDetailCalls(card()))
+        model.settle { openMoveTo() }
+        model.requestDelete()
+
+        session.relock()
+        main.idle()
+
+        assertNotNull(model.state.value.moveChoices)
+        assertTrue(model.state.value.isDeletingCard)
     }
 }

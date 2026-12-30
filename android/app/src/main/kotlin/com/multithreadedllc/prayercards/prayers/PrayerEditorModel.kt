@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.FormCardPicker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -156,7 +157,7 @@ data class PrayerEditorState(
     val opened: PrayerEditorValues = PrayerEditorValues(answeredDay = answeredOn.toEpochDay()),
     /** A save or a delete is running. */
     val isBusy: Boolean = false,
-    /** A save or a delete ended well, so the editor closes. */
+    /** A save or a delete ended well, or a lock hides what is edited, so the editor closes. */
     val isFinished: Boolean = false,
     val failure: ChangeFailure? = null,
     /** How often "Save and Add Another" emptied the fields. */
@@ -235,6 +236,8 @@ class PrayerEditorModel(
     private val cardId: Long?,
     private val store: PrayerEditorStore,
     private val session: ConfidentialSession,
+    private val hidesCard: (id: Long) -> Boolean,
+    private val hidesPrayer: (id: Long) -> Boolean,
     private val savedState: SavedStateHandle,
     private val announce: (message: Int) -> Unit,
     private val preferences: AppPreferences,
@@ -281,6 +284,17 @@ class PrayerEditorModel(
         onPick = ::selectCard,
         ioDispatcher = ioDispatcher,
     )
+
+    init {
+        onEachLock(session) {
+            val picked = state.value.cardId
+            val isHidden = withContext(ioDispatcher) {
+                prayerId?.let(hidesPrayer) == true || picked?.let(hidesCard) == true
+            }
+            // Closes as a finished editor does, with nothing written and nothing asked.
+            if (isHidden) mutableState.update { it.copy(isFinished = true) }
+        }
+    }
 
     /**
      * Reads the tags, and the prayer or the passed card, once, so that a later lock or unlock writes over

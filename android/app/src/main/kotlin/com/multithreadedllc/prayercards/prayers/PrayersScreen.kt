@@ -49,6 +49,7 @@ import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.cards.ConfidentialButton
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -140,6 +141,7 @@ private fun prayersViewModel(savedState: SavedStateHandle, services: AppServices
     return PrayersViewModel(
         savedState = savedState,
         session = services.confidential,
+        hidesPrayer = { ProtectedContent(services).hidesPrayer(it) },
         readPrayers = { segment, search, tagIds, isSessionUnlocked, includesArchived ->
             store().prayers(
                 segment = segment,

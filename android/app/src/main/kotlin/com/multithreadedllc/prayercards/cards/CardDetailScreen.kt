@@ -93,6 +93,7 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
@@ -176,7 +177,14 @@ private fun CardDetailScreen(
         // Asked for on each call, so that a database that replaced the open one is the one used.
         val calls = StoreCardDetailCalls({ checkNotNull(services.database) }, services.preferences)
         val handle = createSavedStateHandle()
-        CardDetailModel(cardId, handle, calls, { services.reconcileReminders() }, services.confidential)
+        CardDetailModel(
+            cardId = cardId,
+            savedState = handle,
+            calls = calls,
+            reconcileReminders = { services.reconcileReminders() },
+            session = services.confidential,
+            hidesCard = { ProtectedContent(services).hidesCard(it) },
+        )
     }
     val state by model.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)

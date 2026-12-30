@@ -7,6 +7,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.CollectionRootState
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionDeleteOption
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionError
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -137,7 +138,7 @@ internal data class CollectionEditorState(
             to = if (protectAllCards) protectionMode else CardProtectionMode.Unprotected,
         )
 
-    val canSave: Boolean get() = isRead && !isSaving && isAllowedName(name)
+    val canSave: Boolean get() = isRead && !isSaving && !isClosed && isAllowedName(name)
 }
 
 private fun choiceFor(storedMode: CardProtectionMode): CardProtectionMode =
@@ -152,6 +153,7 @@ internal class CollectionEditorModel(
     private val savedState: SavedStateHandle,
     private val calls: CollectionCalls,
     private val session: ConfidentialSession,
+    private val hidesCollection: (id: Long) -> Boolean,
     private val ioDispatcher: CoroutineDispatcher,
     private val reconcileReminders: () -> Unit,
     private val announce: (messageId: Int) -> Unit,
@@ -174,6 +176,15 @@ internal class CollectionEditorModel(
     val state: StateFlow<CollectionEditorState> = mutableState.asStateFlow()
 
     private var isReadStarted = false
+
+    init {
+        onEachLock(session) {
+            val id = collectionId ?: return@onEachLock
+            if (withContext(ioDispatcher) { hidesCollection(id) }) {
+                mutableState.update { it.copy(isClosed = true) }
+            }
+        }
+    }
 
     /** Reads the stored collection, once. */
     fun load() {
@@ -244,6 +255,8 @@ internal class CollectionEditorModel(
                 mutableState.update { it.copy(isSaving = false) }
                 return@launch
             }
+            // A lock can close the editor during the check, after which nothing is written.
+            if (mutableState.value.isClosed) return@launch
             // A save that has started finishes when the editor closes while it runs.
             withContext(NonCancellable) {
                 try {

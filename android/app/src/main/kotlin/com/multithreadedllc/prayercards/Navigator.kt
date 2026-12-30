@@ -29,11 +29,16 @@ private val PROCESS = UUID.randomUUID().toString()
 @Serializable
 internal data class Reset(val process: String = "", val generation: Int = 0, val epoch: Int = 0)
 
+/** The count of locks that the stacks are cut for, and whether the session was last seen unlocked. */
+@Serializable
+internal data class SeenLock(val process: String = "", val count: Int = 0, val isUnlocked: Boolean = false)
+
 /** One back stack for each destination and the destination that shows, all of which survive process death. */
 class Navigator internal constructor(
     private val selected: MutableState<NavKey>,
     private val stacks: Map<AppTab, NavBackStack<NavKey>>,
     private val reset: MutableState<Reset>,
+    private val seenLock: MutableState<SeenLock> = mutableStateOf(SeenLock()),
 ) {
     /** The destination that shows. */
     val tab: AppTab get() = selected.value as AppTab
@@ -45,6 +50,13 @@ class Navigator internal constructor(
     internal val epoch: Int get() = reset.value.epoch
 
     private var pendingTop by mutableStateOf<AppTab?>(null)
+
+    // What another process saved says nothing now, because the session's count restarts at zero with it.
+    private val seen: SeenLock
+        get() = seenLock.value.takeIf { it.process == PROCESS } ?: SeenLock(PROCESS)
+
+    /** The count of locks that the stacks are cut for. */
+    internal val lockCount: Int get() = seen.count
 
     internal fun stack(destination: AppTab): List<NavKey> = stacks.getValue(destination)
 
@@ -71,6 +83,29 @@ class Navigator internal constructor(
     /** Takes [key]'s page off its destination, wherever it sits, because a screen can be on top of it by then. */
     fun close(key: NavKey) {
         stacks.values.forEach { stack -> stack.removeAll { it == key } }
+    }
+
+    /** The keys that a lock can take away, which are those of every destination but Settings. */
+    internal fun lockableKeys(): Set<NavKey> =
+        stacks.filterKeys { it != AppTab.Settings }.values.flatMapTo(mutableSetOf()) { it }
+
+    /** Takes the first of [hidden] off each destination, with every screen over it, for the lock [count]. */
+    internal fun cut(hidden: Set<NavKey>, count: Int) {
+        stacks.filterKeys { it != AppTab.Settings }.values.forEach { stack ->
+            val first = stack.indexOfFirst { it in hidden }
+            // Never the first screen, which shows no card or prayer of its own.
+            if (first > 0) while (stack.size > first) stack.removeAt(stack.lastIndex)
+        }
+        seenLock.value = seen.copy(count = count)
+    }
+
+    /**
+     * A lock of an unlocked session closes the Collections page, also from under an editor that it
+     * opened, which stays or closes by its own rule.
+     */
+    internal fun onSessionUnlocked(isUnlocked: Boolean) {
+        if (seen.isUnlocked && !isUnlocked) close(SettingsRoute.Collections)
+        seenLock.value = seen.copy(isUnlocked = isUnlocked)
     }
 
     /** Goes up one screen, or from another destination's first screen to Home. */
@@ -118,7 +153,8 @@ internal fun rememberNavigator(): Navigator {
     }
     val stacks = AppTab.entries.associateWith { rememberNavBackStack(it) }
     val reset = rememberSerializable(stateSerializer = Reset.serializer()) { mutableStateOf(Reset()) }
-    return remember(selected, reset) { Navigator(selected, stacks, reset) }
+    val seenLock = rememberSerializable(stateSerializer = SeenLock.serializer()) { mutableStateOf(SeenLock()) }
+    return remember(selected, reset, seenLock) { Navigator(selected, stacks, reset, seenLock) }
 }
 
 /**

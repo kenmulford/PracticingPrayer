@@ -154,6 +154,9 @@ class HomeListViewModelTests {
     // A second dispatcher on the same clock, so that a move to it is a real dispatch.
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakeStores()
+
+    /** The prayers that a locked session hides. */
+    private val hiddenPrayers = mutableSetOf<Long>()
     private val session = ConfidentialSession(
         authenticator = { DeviceOwnerAuthOutcome.Success },
         scope = CoroutineScope(main),
@@ -170,6 +173,7 @@ class HomeListViewModelTests {
         scope = scope,
         savedState = savedState,
         session = session,
+        hidesPrayer = { it in hiddenPrayers },
         readPrayers = store::read,
         readOverdue = store::readOverdue,
         readAnsweredOnThisDay = store::readAnswered,
@@ -563,5 +567,31 @@ class HomeListViewModelTests {
         advanceUntilIdle()
 
         assertEquals(HomeListRows.Failed, model.state.value.rows)
+    }
+
+    @Test
+    fun aLockClosesTheDeleteQuestionOfAProtectedPrayer() = runTest(main) {
+        val model = loaded(HomeListScope.Unanswered)
+        model.requestDelete(1)
+        hiddenPrayers += 1L
+
+        session.relock()
+        advanceUntilIdle()
+        model.confirmDelete()
+        advanceUntilIdle()
+
+        assertNull(model.state.value.deletingId)
+        assertEquals(emptyList<String>(), store.writes)
+    }
+
+    @Test
+    fun aLockKeepsTheDeleteQuestionOfAnUnprotectedPrayer() = runTest(main) {
+        val model = loaded(HomeListScope.Unanswered)
+        model.requestDelete(1)
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(1L, model.state.value.deletingId)
     }
 }

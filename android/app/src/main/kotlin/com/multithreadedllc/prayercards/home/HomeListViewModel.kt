@@ -8,6 +8,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.OverduePrayer
@@ -108,6 +109,7 @@ class HomeListViewModel(
     private val scope: HomeListScope,
     private val savedState: SavedStateHandle,
     private val session: ConfidentialSession,
+    private val hidesPrayer: (id: Long) -> Boolean,
     private val readPrayers: (
         segment: PrayerSegment,
         isSessionUnlocked: Boolean,
@@ -135,6 +137,10 @@ class HomeListViewModel(
     init {
         viewModelScope.launch { session.isUnlocked.collect(::sessionChanged) }
         viewModelScope.launch { query.collectLatest { read(it.isSessionUnlocked) } }
+        onEachLock(session) {
+            val id = state.value.deletingId ?: return@onEachLock
+            if (withContext(dispatcher) { hidesPrayer(id) }) dismissDelete()
+        }
     }
 
     // A lock drops the rows here and not in the read, so that nothing read unlocked stays up while the

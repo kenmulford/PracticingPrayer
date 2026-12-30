@@ -105,6 +105,9 @@ class PrayersViewModelTests {
     private val io = StandardTestDispatcher(main.scheduler)
     private val store = FakePrayers()
 
+    /** The prayers that a locked session hides. */
+    private val hiddenPrayers = mutableSetOf<Long>()
+
     /** What the next unlock prompt answers. */
     private var owner = DeviceOwnerAuthOutcome.Success
     private val session = ConfidentialSession(
@@ -122,6 +125,7 @@ class PrayersViewModelTests {
     private fun model(savedState: SavedStateHandle = SavedStateHandle()) = PrayersViewModel(
         savedState = savedState,
         session = session,
+        hidesPrayer = { it in hiddenPrayers },
         readPrayers = store::read,
         readTags = store::readTags,
         markAnswered = { id, now -> store.write("answered $id $now") },
@@ -575,5 +579,31 @@ class PrayersViewModelTests {
         advanceUntilIdle()
 
         assertEquals(PrayerRows.Failed, model.state.value.rows)
+    }
+
+    @Test
+    fun aLockClosesTheDeleteQuestionOfAProtectedPrayer() = runTest(main) {
+        val model = loaded()
+        model.requestDelete(1)
+        hiddenPrayers += 1L
+
+        session.relock()
+        advanceUntilIdle()
+        model.confirmDelete()
+        advanceUntilIdle()
+
+        assertNull(model.state.value.deletingId)
+        assertEquals(emptyList<String>(), store.writes)
+    }
+
+    @Test
+    fun aLockKeepsTheDeleteQuestionOfAnUnprotectedPrayer() = runTest(main) {
+        val model = loaded()
+        model.requestDelete(1)
+
+        session.relock()
+        advanceUntilIdle()
+
+        assertEquals(1L, model.state.value.deletingId)
     }
 }
