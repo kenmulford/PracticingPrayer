@@ -169,8 +169,8 @@ private fun BackUpButton(isBusy: Boolean, isRunning: Boolean, onClick: () -> Uni
 }
 
 /**
- * The sheet, the failure dialog and the save picker of [flow]. It stands apart from the page, so that the
- * picker's launcher is registered again in a new activity, whichever page shows then.
+ * The sheet, the passphrase dialog, the failure dialog and the save picker of [flow]. It stands apart from
+ * the page, so that the picker's launcher is registered again in a new activity, whichever page shows then.
  */
 @Composable
 internal fun BackupPresentation(flow: BackupExportFlow) {
@@ -200,6 +200,9 @@ internal fun BackupPresentation(flow: BackupExportFlow) {
             onContinueUnencrypted = flow::continueUnencrypted,
             onCancel = flow::cancel,
         )
+    }
+    if (phase == BackupPhase.PromptingPassphrase) {
+        PassphraseSheet(Use.ProtectBackup, flow.passphrase, onConfirm = flow::confirmPassphrase, onClose = flow::cancel)
     }
     if (showsFailure) BackupFailedDialog(flow::dismissFailure)
 }

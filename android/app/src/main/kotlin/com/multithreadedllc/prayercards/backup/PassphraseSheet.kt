@@ -1,0 +1,212 @@
+package com.multithreadedllc.prayercards.backup
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.window.Dialog
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.EditorWindow
+import com.multithreadedllc.prayercards.EditorWindowProperties
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+
+/** What the passphrase dialog asks for, with its words and the entry that it takes. */
+internal enum class Use(
+    @StringRes val title: Int,
+    @StringRes val confirmLabel: Int,
+    @StringRes val supportingText: Int,
+) {
+    ProtectBackup(R.string.protect_backup, R.string.save, R.string.passphrase_requirement),
+    EnterPassphrase(R.string.enter_passphrase, R.string.restore, R.string.backup_needs_passphrase);
+
+    fun canConfirm(passphrase: String): Boolean = when (this) {
+        ProtectBackup -> PassphrasePolicy.meetsMinimumLength(passphrase)
+        EnterPassphrase -> passphrase.isNotEmpty()
+    }
+
+    /** Null for Enter Passphrase, whose only refused entry is an empty one, and while an entry is checked. */
+    @StringRes
+    fun refusalMessage(passphrase: String, isChecking: Boolean = false): Int? =
+        R.string.passphrase_length_hint.takeIf { this == ProtectBackup && !isChecking && !canConfirm(passphrase) }
+}
+
+/**
+ * The full-screen passphrase dialog. The caller owns [passphrase], and does not make it with
+ * `rememberTextFieldState`, which writes the text with the screen's saved state.
+ */
+@Composable
+internal fun PassphraseSheet(
+    use: Use,
+    passphrase: TextFieldState,
+    onConfirm: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isShown by rememberSaveable { mutableStateOf(false) }
+    var isRefused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(passphrase) {
+        snapshotFlow { passphrase.text.toString() }.drop(1).collect { isRefused = false }
+    }
+    Dialog(onDismissRequest = onClose, properties = EditorWindowProperties) {
+        EditorWindow {
+            PassphraseForm(
+                use = use,
+                passphrase = passphrase,
+                isShown = isShown,
+                isRefused = isRefused,
+                onToggleShown = { isShown = !isShown },
+                onConfirm = {
+                    val entered = passphrase.text.toString()
+                    if (use.canConfirm(entered)) {
+                        onConfirm(entered)
+                    } else {
+                        isRefused = use.refusalMessage(entered) != null
+                    }
+                },
+                onClose = onClose,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+/** The inside of the dialog, apart so that a preview can draw each of its states. */
+@Composable
+internal fun PassphraseForm(
+    use: Use,
+    passphrase: TextFieldState,
+    isShown: Boolean,
+    isRefused: Boolean,
+    onToggleShown: () -> Unit,
+    onConfirm: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    val entered = passphrase.text.toString()
+    val refusal = if (isRefused) use.refusalMessage(entered)?.let { stringResource(it) } else null
+    EditorScaffold(
+        title = stringResource(use.title),
+        isChanged = false,
+        saveEnabled = use.canConfirm(entered),
+        isSaving = false,
+        onSave = onConfirm,
+        onClose = onClose,
+        modifier = modifier,
+        saveLabel = stringResource(use.confirmLabel),
+    ) {
+        // Here, where the field is composed, which the scaffold does later than this function.
+        val window = LocalWindowInfo.current
+        LaunchedEffect(Unit) {
+            // A dialog that just opened has no focus, and a keyboard asked for before it has one never shows.
+            snapshotFlow { window.isWindowFocused }.first { it }
+            focus.requestFocus()
+        }
+        OutlinedSecureTextField(
+            state = passphrase,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                // The error text takes the place of the supporting text, so the field carries it too.
+                .semantics { refusal?.let { error(it) } },
+            label = { Text(stringResource(R.string.passphrase)) },
+            trailingIcon = { ShowButton(isShown, onToggleShown) },
+            supportingText = {
+                Text(
+                    refusal ?: stringResource(use.supportingText),
+                    Modifier.semantics { if (refusal != null) liveRegion = LiveRegionMode.Polite },
+                )
+            },
+            isError = refusal != null,
+            textObfuscationMode = if (isShown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done,
+            ),
+            // Never the default action, which closes the keyboard on a refused entry.
+            onKeyboardAction = { onConfirm() },
+            colors = editorFieldColors(),
+        )
+    }
+}
+
+@Composable
+private fun ShowButton(isShown: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            painterResource(if (isShown) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+            contentDescription = stringResource(if (isShown) R.string.hide_passphrase else R.string.show_passphrase),
+        )
+    }
+}
+
+@Composable
+private fun PassphraseFormPreview(use: Use, typed: String = "", isShown: Boolean = false, isRefused: Boolean = false) {
+    // A preview has no window that hands out back events.
+    CompositionLocalProvider(
+        LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
+    ) {
+        PracticingPrayerTheme {
+            PassphraseForm(use, rememberTextFieldState(typed), isShown, isRefused, {}, {}, {})
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun ProtectBackupEmptyPreview() = PassphraseFormPreview(Use.ProtectBackup)
+
+@FormFactorPreviews
+@Composable
+private fun ProtectBackupHiddenPreview() = PassphraseFormPreview(Use.ProtectBackup, "Morning by the lake")
+
+@FormFactorPreviews
+@Composable
+private fun ProtectBackupShownPreview() =
+    PassphraseFormPreview(Use.ProtectBackup, "Morning by the lake", isShown = true)
+
+@FormFactorPreviews
+@Composable
+private fun ProtectBackupRefusedPreview() = PassphraseFormPreview(Use.ProtectBackup, "Morning", isRefused = true)
+
+@FormFactorPreviews
+@Composable
+private fun EnterPassphraseEmptyPreview() = PassphraseFormPreview(Use.EnterPassphrase)

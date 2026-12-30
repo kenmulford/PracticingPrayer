@@ -80,7 +80,7 @@ private const val TIMEOUT_MILLIS = 10_000L
 private const val PAGE_TAG = "backup-page"
 
 /** Takes each save file picker in the system's place, so that none opens. */
-private class SavePicker : ActivityResultRegistryOwner {
+internal class SavePicker : ActivityResultRegistryOwner {
     val names = mutableListOf<String>()
     var isMissing = false
     private var requestCode = 0

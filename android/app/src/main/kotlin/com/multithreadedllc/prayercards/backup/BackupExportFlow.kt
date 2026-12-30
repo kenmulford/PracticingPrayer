@@ -3,9 +3,11 @@ package com.multithreadedllc.prayercards.backup
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupExporter
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupExporterError
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -42,6 +44,7 @@ internal sealed interface BackupPhase {
 /**
  * Back Up Now, from the check for protected cards to the file in the place that the person picks. Only the
  * awaited file and whether its picker was opened are saved, so that a new process can still write it.
+ * The passphrase is held in memory only, never in the saved values, which the system writes to the device.
  * Call every function on the main thread.
  */
 internal class BackupExportFlow(
@@ -61,6 +64,9 @@ internal class BackupExportFlow(
 
     private val mutableShowsFailure = MutableStateFlow(false)
     val showsFailure: StateFlow<Boolean> = mutableShowsFailure.asStateFlow()
+
+    /** The text of Protect Backup's field, which is here so that a new activity finds what was typed. */
+    val passphrase = TextFieldState()
 
     // A process that ended with a copy on disk left every prayer in it, and only an awaited copy is wanted.
     private val cleanUp = if (savedState.contains(AWAITED_FILE)) {
@@ -95,14 +101,16 @@ internal class BackupExportFlow(
         viewModelScope.launch { export(acknowledgingPlaintext = true) }
     }
 
-    fun confirmPassphrase(passphrase: String) {
+    fun confirmPassphrase(entered: String) {
         if (phase.value != BackupPhase.PromptingPassphrase) return
         mutablePhase.value = BackupPhase.Exporting
-        viewModelScope.launch { export(passphrase) }
+        passphrase.empty()
+        viewModelScope.launch { export(entered) }
     }
 
     fun cancel() {
         if (phase.value == BackupPhase.Choosing || phase.value == BackupPhase.PromptingPassphrase) {
+            passphrase.empty()
             mutablePhase.value = BackupPhase.Idle
         }
     }

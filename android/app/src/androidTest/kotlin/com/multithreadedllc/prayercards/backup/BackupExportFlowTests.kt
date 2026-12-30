@@ -1,12 +1,15 @@
 package com.multithreadedllc.prayercards.backup
 
 import android.net.Uri
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupExporter
+import com.multithreadedllc.prayercards.prayerkit.backup.ConfidentialBackupCrypto
+import com.multithreadedllc.prayercards.prayerkit.backup.ConfidentialBackupError
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import java.io.File
@@ -24,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -350,6 +354,97 @@ class BackupExportFlowTests {
         assertEquals(BackupPhase.Choosing, flow.phase.value)
         assertFalse(flow.showsFailure.value)
         assertEquals(emptyList<String>(), exported())
+    }
+
+    @Test
+    fun aPassphraseIsUsableFromTwelveCharactersToProtectAndFromOneToRestore() {
+        assertFalse(Use.ProtectBackup.canConfirm(""))
+        assertFalse(Use.ProtectBackup.canConfirm("abcdefghijk"))
+        assertTrue(Use.ProtectBackup.canConfirm(PASSPHRASE))
+        assertFalse(Use.EnterPassphrase.canConfirm(""))
+        assertTrue(Use.EnterPassphrase.canConfirm("a"))
+    }
+
+    private fun BackupExportFlow.promptForPassphrase() {
+        settle { backUpNow() }
+        settle { chooseProtect() }
+    }
+
+    @Test
+    fun aSecondConfirmStartsNoSecondExport() {
+        val flow = flow(database(protectCard = true))
+        flow.promptForPassphrase()
+
+        flow.settle {
+            confirmPassphrase(PASSPHRASE)
+            // Too short, so an export that took it would fail.
+            confirmPassphrase("short")
+        }
+        val file = flow.savedFile()
+        flow.settle { confirmPassphrase("short") }
+
+        assertFalse(flow.showsFailure.value)
+        assertEquals(file, flow.savedFile())
+    }
+
+    @Test
+    fun theKeyComesFromThePassphraseExactlyAsTyped() {
+        val flow = flow(database(protectCard = true))
+        flow.promptForPassphrase()
+
+        flow.settle { confirmPassphrase("  Typed exactly  ") }
+
+        val blob = checkNotNull(BackupArchive.inspect(flow.savedFile()).confidentialPayload)
+        ConfidentialBackupCrypto.decrypt(blob, "  Typed exactly  ")
+        assertThrows(ConfidentialBackupError.AuthenticationFailed::class.java) {
+            ConfidentialBackupCrypto.decrypt(blob, "Typed exactly")
+        }
+    }
+
+    @Test
+    fun theFieldIsEmptiedWhenThePassphraseStepEnds() {
+        val flow = flow(database(protectCard = true))
+        flow.promptForPassphrase()
+
+        flow.settle {
+            passphrase.setTextAndPlaceCursorAtEnd(PASSPHRASE)
+            cancel()
+        }
+        assertEquals("", flow.passphrase.text.toString())
+
+        flow.promptForPassphrase()
+        flow.settle {
+            passphrase.setTextAndPlaceCursorAtEnd(PASSPHRASE)
+            confirmPassphrase(PASSPHRASE)
+        }
+        assertEquals("", flow.passphrase.text.toString())
+    }
+
+    @Test
+    fun thePassphraseIsNotAmongTheSavedValues() {
+        val savedState = SavedStateHandle()
+        val flow = flow(database(protectCard = true), savedState = savedState)
+        flow.promptForPassphrase()
+
+        flow.settle {
+            passphrase.setTextAndPlaceCursorAtEnd(PASSPHRASE)
+            confirmPassphrase(PASSPHRASE)
+        }
+
+        assertTrue(savedState.keys().isNotEmpty())
+        assertFalse(savedState.keys().any { PASSPHRASE in savedState.get<Any>(it).toString() })
+    }
+
+    @Test
+    fun aFailedProtectedExportShowsTheFailureAndLeavesNoCopy() {
+        val blocker = directory.resolve("blocker").apply { writeText("x") }
+        val flow = flow(database(protectCard = true), folder = blocker)
+        flow.promptForPassphrase()
+
+        flow.settle { confirmPassphrase(PASSPHRASE) }
+
+        assertFailed(flow)
+        assertEquals(emptyList<String>(), directory.list().orEmpty().filter { "scrub" in it || it.endsWith(".pcrd") })
     }
 
     private fun failingStream() = object : OutputStream() {
