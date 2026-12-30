@@ -68,6 +68,7 @@ import com.multithreadedllc.prayercards.cards.cardsEntry
 import com.multithreadedllc.prayercards.cards.collectionCardsEntry
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
+import com.multithreadedllc.prayercards.home.homeEntry
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
@@ -125,6 +126,7 @@ fun AppShell(
 
 /** Where each screen registers its keys, an editor's through [editorEntry]. */
 private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navigator: Navigator) {
+    homeEntry(services, navigator)
     cardsEntry(services, navigator)
     prayersEntry(services, navigator)
     tagsEntry(services, navigator)
