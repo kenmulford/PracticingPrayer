@@ -66,11 +66,80 @@ class Navigator internal constructor(
     internal val openTagId: Long?
         get() = (stacks.getValue(AppTab.Tags).getOrNull(1) as? TagsRoute.TagPrayers)?.id
 
-    /** What the two panes of [key]'s destination tell each other, where it has two. */
+    /** What the two panes of Cards tell each other. */
+    internal val cardsPanes = PaneLink()
+
+    /** What the panes of [key]'s destination tell each other, or null for a destination with one pane. */
     internal fun panesOf(key: NavKey): PaneLink? = when (key) {
+        is CardsRoute -> cardsPanes
         is PrayersRoute -> prayersPanes
         is TagsRoute -> tagsPanes
         else -> null
+    }
+
+    /** The collection whose page is open, which is the page directly on Collections. */
+    internal val openCollectionId: Long? get() = (cardsPages().firstOrNull() as? CardsRoute.Collection)?.id
+
+    /** The card whose pages are over Collections or the open collection, the first of them that there is. */
+    internal val openCardId: Long?
+        get() = cardsPages().firstNotNullOfOrNull { (it as? CardsRoute.Card)?.id }
+
+    /** Whether [key]'s page is the open card's own, and not one that was opened from it. */
+    internal fun isOpenCardPage(key: NavKey): Boolean {
+        val pages = cardsPages()
+        val card = pages.indexOfFirst { it is CardsRoute.Card }
+        return card >= 0 && pages.lastIndexOf(key) == card
+    }
+
+    /** Shows the collection [id] in place of every page of Cards, or keeps them when it is open already. */
+    internal fun openCollection(id: Long) {
+        if (openCollectionId == id) return
+        closeAllCardsPages()
+        stacks.getValue(AppTab.Cards).add(CardsRoute.Collection(id))
+    }
+
+    /**
+     * Shows the card [id] over the open collection in place of the open card's pages, or keeps them when they
+     * are that card's.
+     */
+    internal fun openCollectionCard(id: Long) {
+        if (openCardId == id) return
+        closeCardPages()
+        stacks.getValue(AppTab.Cards).add(CardsRoute.Card(id))
+    }
+
+    /**
+     * Shows the card [id] of a search result with no collection open, because the collection that is open
+     * can be another card's.
+     */
+    internal fun openFoundCard(id: Long) {
+        if (openCollectionId == null && openCardId == id) return
+        closeAllCardsPages()
+        stacks.getValue(AppTab.Cards).add(CardsRoute.Card(id))
+    }
+
+    /** Takes the open card's page off Cards, with every page that was opened from it. */
+    internal fun closeCardPages() {
+        val pages = cardsPages()
+        val card = pages.indexOfFirst { it is CardsRoute.Card }
+        if (card < 0) return
+        val closed = pages.drop(card).toSet()
+        stacks.getValue(AppTab.Cards).removeAll { it in closed }
+    }
+
+    /** Opens [mergedId] in place of the open card when a merge took that one, or nothing for a null [mergedId]. */
+    internal fun replaceMergedCard(replaced: Set<Long>, mergedId: Long?) {
+        val open = openCardId ?: return
+        if (open !in replaced) return
+        closeCardPages()
+        if (mergedId != null) stacks.getValue(AppTab.Cards).add(CardsRoute.Card(mergedId))
+    }
+
+    private fun cardsPages(): List<CardsRoute> = stacks.getValue(AppTab.Cards).filterIsInstance<CardsRoute>()
+
+    // An editor over the pages stays.
+    private fun closeAllCardsPages() {
+        stacks.getValue(AppTab.Cards).removeAll { it is CardsRoute }
     }
 
     // What another process saved says nothing now, because the session's count restarts at zero with it.

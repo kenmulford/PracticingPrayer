@@ -101,6 +101,7 @@ import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.formattedDay
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
@@ -217,6 +218,8 @@ private fun CardDetailScreen(
     AfterPrayerTime(services, model::reload)
     val panes = navigator.panesOf(route)
     ReloadOnWrite(panes?.revision ?: 0, model::reload)
+    // The open card beside its collection or under it: the way up is on the collection's side.
+    val showsNavigateUp = !(isInTwoPanes() && navigator.isOpenCardPage(route))
     ShareSheetEffect(state.share.pending, model::shareOpened)
     CardDetailContent(
         state = state,
@@ -266,6 +269,7 @@ private fun CardDetailScreen(
             onShareFailureShown = model::shareFailureShown,
         ),
         showsNewPrayerTip = onboarding.activeTip == OnboardingStage.AddPrayer,
+        showsNavigateUp = showsNavigateUp,
     )
     PrayerTimeStartDialog(prayerTime)
 }
@@ -280,6 +284,7 @@ internal fun CardDetailContent(
     actions: CardDetailActions,
     modifier: Modifier = Modifier,
     showsNewPrayerTip: Boolean = false,
+    showsNavigateUp: Boolean = true,
 ) {
     val content = state.content
     val detail = (content as? CardContent.Loaded)?.detail
@@ -317,6 +322,7 @@ internal fun CardDetailContent(
                 isTitleShown = isTitleShown,
                 isChanging = state.isChanging,
                 showsNewPrayerTip = showsNewPrayerTip,
+                showsNavigateUp = showsNavigateUp,
                 actions = actions.copy(
                     onOpenSearch = {
                         takesFocus = true
@@ -445,6 +451,7 @@ private fun CardTopBar(
     isTitleShown: Boolean,
     isChanging: Boolean,
     showsNewPrayerTip: Boolean,
+    showsNavigateUp: Boolean,
     actions: CardDetailActions,
 ) {
     val density = LocalDensity.current
@@ -461,7 +468,9 @@ private fun CardTopBar(
                 )
             }
         },
-        navigationIcon = { BarButton(R.drawable.ic_arrow_back, R.string.navigate_up, actions.onNavigateUp) },
+        navigationIcon = {
+            if (showsNavigateUp) BarButton(R.drawable.ic_arrow_back, R.string.navigate_up, actions.onNavigateUp)
+        },
         actions = {
             if (detail != null) {
                 TourTooltip(

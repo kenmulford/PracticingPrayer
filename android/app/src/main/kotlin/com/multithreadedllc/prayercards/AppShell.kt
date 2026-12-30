@@ -95,9 +95,13 @@ import com.multithreadedllc.prayercards.backup.RestoreFlow
 import com.multithreadedllc.prayercards.backup.RestorePresentation
 import com.multithreadedllc.prayercards.backup.RestoreResultDialog
 import com.multithreadedllc.prayercards.backup.backupEntry
+import com.multithreadedllc.prayercards.cards.CardsPanes
+import com.multithreadedllc.prayercards.cards.CardsPlaceholder
+import com.multithreadedllc.prayercards.cards.UpperCardsPlaceholder
 import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
 import com.multithreadedllc.prayercards.cards.cardsEntry
+import com.multithreadedllc.prayercards.cards.cardsPanes
 import com.multithreadedllc.prayercards.cards.collectionCardsEntry
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
@@ -760,6 +764,7 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
                     modifier = Modifier.fillMaxSize(),
                     sceneStrategies = listOf(
                         remember { DialogSceneStrategy() },
+                        rememberCardsSplitScene(maxHeight) { UpperCardsPlaceholder(it, navigator::closeCardPages) },
                         rememberListDetailScene(maxHeight),
                     ),
                     onBack = navigator::goBack,
@@ -854,12 +859,17 @@ private fun rememberShellEntries(
     val provider = remember(navigator, entries) {
         entryProvider<NavKey>(fallback = ::fallbackEntry) { entries(navigator) }
     }
+    val arrangement = LocalFoldLayout.current.arrangement
     val byDestination = AppTab.entries.associateWith { destination ->
         key(destination) {
             val keys = navigator.stack(destination).toList()
             val prefix = "${navigator.epoch}/$destination/"
-            val entries = remember(keys, prefix, provider) {
-                keys.map { navKey -> provider(navKey).withPrefix(navKey, prefix) }
+            val entries = remember(keys, prefix, provider, arrangement) {
+                val panes = if (destination == AppTab.Cards) cardsPanes(keys, arrangement) else null
+                keys.map { navKey ->
+                    val entry = provider(navKey).withPrefix(navKey, prefix)
+                    if (panes == null) entry else entry.inCardsPanes(navKey, panes, arrangement)
+                }
             }
             rememberDecoratedNavEntries(
                 entries = entries,
@@ -885,6 +895,27 @@ private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<N
             else -> Content()
         }
     }
+
+// The pane of a page of Cards changes with what is open, so its entry gets its pane here and not where it is
+// registered.
+private fun NavEntry<NavKey>.inCardsPanes(
+    key: NavKey,
+    panes: CardsPanes,
+    arrangement: FoldLayout.Arrangement,
+): NavEntry<NavKey> {
+    if (key is EditorRoute) return this
+    val isFirst = key == panes.first
+    val paneMetadata: Map<String, Any> = when {
+        arrangement == FoldLayout.Arrangement.SplitAboveAndBelow -> cardsSplitMetadata(key)
+        isFirst -> listPaneMetadata(AppTab.Cards) { CardsPlaceholder() }
+        key != AppTab.Cards -> detailPaneMetadata(AppTab.Cards)
+        // Collections while the open collection holds the first pane.
+        else -> emptyMap()
+    }
+    return NavEntry(key = key, contentKey = contentKey, metadata = metadata + paneMetadata) {
+        if (isFirst) ListPaneContent { Content() } else DetailPaneContent { Content() }
+    }
+}
 
 private fun fallbackEntry(key: NavKey): NavEntry<NavKey> = when (key) {
     is AppTab -> NavEntry(key) { UntilRegistered(key.title) }

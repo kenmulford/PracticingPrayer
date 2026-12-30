@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -27,6 +29,9 @@ import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
 /** A count and the plurals resource that names its unit, such as `R.plurals.card_count`. */
 data class RowCount(val value: Int, @param:PluralsRes val unit: Int)
+
+/** The mark of a row on the collections screen, which is rounder than the mark of a row elsewhere. */
+internal val CollectionsMarkedRowShape = RoundedCornerShape(28.dp)
 
 /**
  * A list row with a count at its end. At large text the count goes under the other lines with its
@@ -44,6 +49,7 @@ fun CountRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     isMarked: Boolean = false,
+    markedShape: Shape = MarkedRowShape,
 ) = CountRow(
     nameContent = { Text(name) },
     onClick = onClick,
@@ -54,6 +60,7 @@ fun CountRow(
     leading = leading,
     trailing = trailing,
     isMarked = isMarked,
+    markedShape = markedShape,
 )
 
 /** A [CountRow] whose name is more than a string. [nameContent] takes the name's color and style. */
@@ -68,21 +75,20 @@ fun CountRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     isMarked: Boolean = false,
+    markedShape: Shape = MarkedRowShape,
 ) {
     val large = isLargeText()
     val countWithUnit = count?.let { pluralStringResource(it.unit, it.value, it.value) }
     val twoLines = secondLine != null || (large && count != null)
-    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val nameColor = if (isMarked) colors.onSecondaryContainer else colors.onSurface
+    val secondaryColor = if (isMarked) colors.onSecondaryContainer else colors.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
-    val nameColor = if (isMarked) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
     val marked = if (isMarked) {
         Modifier.markedRow(
-            fill = MaterialTheme.colorScheme.secondaryContainer,
-            outline = MaterialTheme.colorScheme.outline.takeIf { isContrastRaised() },
+            fill = colors.secondaryContainer,
+            outline = colors.outline.takeIf { isContrastRaised() },
+            shape = markedShape,
         )
     } else {
         Modifier
@@ -99,6 +105,7 @@ fun CountRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            // Before the interaction, so that the press effect stops at the mark's corners.
             .then(marked)
             .then(interaction)
             .heightIn(min = if (twoLines) 64.dp else 56.dp)

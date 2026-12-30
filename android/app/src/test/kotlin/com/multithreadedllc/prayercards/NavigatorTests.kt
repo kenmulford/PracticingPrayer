@@ -4,7 +4,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigatorTests {
@@ -104,5 +106,98 @@ class NavigatorTests {
         navigator.onSessionUnlocked(false)
 
         assertEquals(listOf<NavKey>(AppTab.Settings, editor), navigator.stack(AppTab.Settings))
+    }
+
+    private fun cards(vararg pages: NavKey): List<NavKey> = listOf(AppTab.Cards, *pages)
+
+    @Test
+    fun anotherCardsRowReplacesTheOpenCardAndItsPagesAndTheOpenCardsRowKeepsThem() {
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+        navigator.open(CardsRoute.Prayer(5))
+
+        navigator.openCollectionCard(3)
+        val kept = navigator.stack(AppTab.Cards).toList()
+        navigator.openCollectionCard(4)
+
+        assertEquals(cards(CardsRoute.Collection(7), CardsRoute.Card(3), CardsRoute.Prayer(5)), kept)
+        assertEquals(cards(CardsRoute.Collection(7), CardsRoute.Card(4)), navigator.stack(AppTab.Cards))
+    }
+
+    @Test
+    fun anotherCollectionsRowReplacesTheOpenCollectionAndWhatIsOverIt() {
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+
+        navigator.openCollection(8)
+
+        assertEquals(cards(CardsRoute.Collection(8)), navigator.stack(AppTab.Cards))
+    }
+
+    @Test
+    fun aSearchResultOpensItsCardWithNoCollection() {
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+
+        navigator.openFoundCard(3)
+        val opened = navigator.stack(AppTab.Cards).toList()
+        navigator.open(CardsRoute.Prayer(5))
+        navigator.openFoundCard(3)
+
+        assertEquals(cards(CardsRoute.Card(3)), opened)
+        assertEquals(cards(CardsRoute.Card(3), CardsRoute.Prayer(5)), navigator.stack(AppTab.Cards))
+    }
+
+    @Test
+    fun closingTheCardTakesEveryPageOpenedFromItAndLeavesTheCollectionAndAnEditor() {
+        val editor = EditorRoute.PrayerEditor(prayerId = null, cardId = 3)
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+        navigator.open(CardsRoute.Prayer(5))
+        navigator.open(editor)
+
+        navigator.closeCardPages()
+
+        assertEquals(cards(CardsRoute.Collection(7), editor), navigator.stack(AppTab.Cards))
+    }
+
+    @Test
+    fun onlyThePageOfTheOpenCardItselfIsTheOpenCardsPage() {
+        navigator.select(AppTab.Cards)
+        navigator.openCollectionCard(3)
+
+        assertTrue(navigator.isOpenCardPage(CardsRoute.Card(3)))
+        navigator.open(CardsRoute.Prayer(5))
+        assertFalse(navigator.isOpenCardPage(CardsRoute.Prayer(5)))
+        // The card opened again from its prayer is a page over the open card's.
+        navigator.open(CardsRoute.Card(3))
+        assertFalse(navigator.isOpenCardPage(CardsRoute.Card(3)))
+        assertFalse(navigator.isOpenCardPage(HomeRoute.Card(3)))
+    }
+
+    @Test
+    fun aMergeThatTookTheOpenCardOpensTheNewOneInItsPlace() {
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+
+        navigator.replaceMergedCard(replaced = setOf(4, 5), mergedId = 40)
+        val untouched = navigator.stack(AppTab.Cards).toList()
+        navigator.replaceMergedCard(replaced = setOf(3, 4), mergedId = 40)
+
+        assertEquals(cards(CardsRoute.Collection(7), CardsRoute.Card(3)), untouched)
+        assertEquals(cards(CardsRoute.Collection(7), CardsRoute.Card(40)), navigator.stack(AppTab.Cards))
+    }
+
+    @Test
+    fun aMergeThatMayNotOpenItsCardClosesTheOneItTook() {
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+
+        navigator.replaceMergedCard(replaced = setOf(3, 4), mergedId = null)
+
+        assertEquals(cards(CardsRoute.Collection(7)), navigator.stack(AppTab.Cards))
     }
 }

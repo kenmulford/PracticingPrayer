@@ -63,6 +63,8 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.collections.CollectionDeleteFlow
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
@@ -145,6 +147,9 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
     val route = CardsRoute.Collection(collectionId)
     val close = { navigator.close(route) }
+    val panes = navigator.cardsPanes
+    val isInPanes = isInTwoPanes()
+    val openCardId = navigator.openCardId.takeIf { isInPanes }
 
     // The entry resumes again when an editor over it closes, so a change made there is read.
     LifecycleResumeEffect(model) {
@@ -152,6 +157,15 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, model::reload)
+    ReloadOnWrite(panes.revision, model::reload)
+    // Before the other pane is told to read again, because the page of a merged card closes as it reads.
+    LaunchedEffect(selection.merged) {
+        selection.merged?.let {
+            navigator.replaceMergedCard(it.replaced, it.cardId)
+            selectionModel.mergedShown()
+        }
+    }
+    ReloadOnWrite(selection.writes, panes::wrote)
     LaunchedEffect(state.isGone) { if (state.isGone) close() }
     LaunchedEffect(state.cards, state.hasFailed, state.isDroppedByLock) {
         // A lock leaves nothing to act on either, until the locked read returns.
@@ -165,12 +179,13 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         snapshotFlow { selectionModel.mergeName.text.toString() }.collect { selectionModel.mergeNameChanged() }
     }
 
-    OpenWhenUnlocked(model.protectedOpen) { navigator.open(CardsRoute.Card(it)) }
+    OpenWhenUnlocked(model.protectedOpen, navigator::openCollectionCard)
 
     CollectionCardsContent(
         state = state,
-        onNavigateUp = { navigator.goBack(route) },
-        onCardClick = { cardId -> navigator.open(CardsRoute.Card(cardId)) },
+        // Beside its card or above it, the way up closes the card and leaves the collection.
+        onNavigateUp = { if (isInPanes) navigator.closeCardPages() else navigator.goBack(route) },
+        onCardClick = navigator::openCollectionCard,
         onNewCard = {
             services.onboarding.advance(OnboardingStage.AddCard)
             navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = collectionId))
@@ -200,6 +215,8 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         mergeName = selectionModel.mergeName,
         onPray = { state.prayScope?.let(prayerTime::start) },
         onMaskedCardClick = { model.protectedOpen.ask(it, R.string.open_protected_card) },
+        showsNavigateUp = !isInPanes || openCardId != null,
+        openCardId = openCardId,
     )
     PrayerTimeStartDialog(prayerTime)
 
@@ -209,6 +226,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         onDismiss = { deletingId = null },
         onDeleted = {
             deletingId = null
+            panes.wrote()
             close()
         },
     )
@@ -258,6 +276,9 @@ internal fun CollectionCardsContent(
     mergeName: TextFieldState = rememberTextFieldState(),
     onPray: () -> Unit = {},
     onMaskedCardClick: (cardId: Long) -> Unit = {},
+    showsNavigateUp: Boolean = true,
+    /** The card that the other pane shows, which is marked. */
+    openCardId: Long? = null,
 ) {
     val content = when {
         state.hasFailed -> ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), onRetry)
@@ -286,7 +307,7 @@ internal fun CollectionCardsContent(
             } else {
                 CollectionTopBar(
                     title = if (state.isLooseCards) stringResource(R.string.loose_cards) else state.name,
-                    onNavigateUp = onNavigateUp,
+                    onNavigateUp = onNavigateUp.takeIf { showsNavigateUp },
                 ) {
                     PrayIconButton(R.string.pray, onClick = onPray, enabled = state.prayScope != null)
                     CollectionMenu(
@@ -323,6 +344,7 @@ internal fun CollectionCardsContent(
             onMaskedCardClick = onMaskedCardClick,
             selection = selection,
             selectionActions = selectionActions,
+            openCardId = openCardId,
         )
     }
 
@@ -402,6 +424,7 @@ private fun CardRows(
     onMaskedCardClick: (cardId: Long) -> Unit,
     selection: CardSelectionState,
     selectionActions: CardSelectionActions,
+    openCardId: Long?,
 ) {
     val resources = LocalResources.current
     val words = remember(resources) {
@@ -440,6 +463,7 @@ private fun CardRows(
                 },
                 onLongClickLabel = if (isSelecting || item.isMasked) null else selectLabel,
                 isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
+                isMarked = id == openCardId,
             )
         }
     }
@@ -447,14 +471,16 @@ private fun CardRows(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CollectionTopBar(title: String, onNavigateUp: () -> Unit, menu: @Composable () -> Unit) {
+private fun CollectionTopBar(title: String, onNavigateUp: (() -> Unit)?, menu: @Composable () -> Unit) {
     val large = isLargeText()
     val height = topBarHeight(large)
     TopAppBar(
         title = { Text(title, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-            IconButton(onClick = onNavigateUp) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+            if (onNavigateUp != null) {
+                IconButton(onClick = onNavigateUp) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+                }
             }
         },
         actions = { menu() },
@@ -557,6 +583,7 @@ private val sampleCards = listOf(
 private fun CollectionCardsPreview(
     state: CollectionCardsState,
     selection: CardSelectionState = CardSelectionState(),
+    openCardId: Long? = null,
 ) {
     PracticingPrayerTheme {
         CompositionLocalProvider(
@@ -571,6 +598,7 @@ private fun CollectionCardsPreview(
                 onDeleteCollection = {},
                 onRetry = {},
                 selection = selection,
+                openCardId = openCardId,
             )
         }
     }
@@ -602,6 +630,13 @@ private fun FilledCollectionPreview() = CollectionCardsPreview(
         cards = sampleCards,
         prayScope = PrayerTimeScope.Collection(1),
     ),
+)
+
+@FormFactorPreviews
+@Composable
+private fun MarkedCardPreview() = CollectionCardsPreview(
+    CollectionCardsState(name = "Church", isUserCollection = true, cards = sampleCards),
+    openCardId = 1,
 )
 
 @FormFactorPreviews

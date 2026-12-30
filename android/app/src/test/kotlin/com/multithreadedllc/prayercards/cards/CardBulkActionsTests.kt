@@ -35,7 +35,10 @@ class CardBulkActionsTests {
         moveCard = { id, boxId, _ -> write(id, "move $id to $boxId") },
         archiveCard = { id, _ -> write(id, "archive $id") },
         deleteCard = { write(it, "delete $it") },
-        mergeCards = { ids, title -> write(ids.first(), "merge $ids $title") },
+        mergeCards = { ids, title ->
+            write(ids.first(), "merge $ids $title")
+            40L
+        },
         planMerge = { error("No test here asks for a plan") },
         reconcileReminders = { rebuilds += writes.toList() },
         moveLowers = { _, _ -> false },
@@ -54,6 +57,7 @@ class CardBulkActionsTests {
         assertEquals(listOf("merge [4, 2] Family"), writes)
         assertEquals(listOf(writes), rebuilds)
         assertEquals(setOf(2L, 4L), result.succeeded)
+        assertEquals(40L, result.mergedId)
         assertNull(result.error)
     }
 
@@ -193,7 +197,7 @@ class CardBulkActionsTests {
             moveCard = { _, _, _ -> },
             archiveCard = { _, _ -> },
             deleteCard = {},
-            mergeCards = { _, _ -> },
+            mergeCards = { _, _ -> 0L },
             planMerge = { error("No test here asks for a plan") },
             reconcileReminders = {},
             moveLowers = { id, _ -> if (id == 2L) true else error("No collection has the id 999") },

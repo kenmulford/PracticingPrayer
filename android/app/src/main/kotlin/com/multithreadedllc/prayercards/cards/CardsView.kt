@@ -2,9 +2,12 @@ package com.multithreadedllc.prayercards.cards
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -15,8 +18,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
@@ -41,19 +47,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
-import com.multithreadedllc.prayercards.CardsRoute
+import com.multithreadedllc.prayercards.CollectionsMarkedRowShape
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.onboarding.showsCollectionsTip
@@ -131,7 +141,9 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         topBar.heightOffset = 0f
         topBar.contentOffset = 0f
     }
-    OpenWhenUnlocked(viewModel.protectedOpen) { navigator.open(CardsRoute.Collection(it)) }
+    ReloadOnWrite(navigator.cardsPanes.revision, viewModel::reload)
+    val isInPanes = isInTwoPanes()
+    OpenWhenUnlocked(viewModel.protectedOpen, navigator::openCollection)
     CardsContent(
         state = state,
         searchText = viewModel.searchText,
@@ -139,8 +151,8 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
             onSearchTextChange = viewModel::search,
             onSelectTags = viewModel::selectTags,
             onRetry = viewModel::reload,
-            onOpenCollection = { navigator.open(CardsRoute.Collection(it)) },
-            onOpenCard = { navigator.open(CardsRoute.Card(it)) },
+            onOpenCollection = navigator::openCollection,
+            onOpenCard = navigator::openFoundCard,
             onNewCard = {
                 services.onboarding.advance(OnboardingStage.AddCard)
                 navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = null))
@@ -156,7 +168,44 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         results = results,
         topBarState = topBar,
         onboarding = onboarding,
+        openCollectionId = navigator.openCollectionId.takeIf { isInPanes },
+        openCardId = navigator.openCardId.takeIf { isInPanes },
     )
+}
+
+/** The pane of the open collection while none is open. */
+@Composable
+internal fun CardsPlaceholder() {
+    PanePlaceholder(stringResource(R.string.select_a_collection), R.drawable.ic_folder, isShown = true)
+}
+
+/**
+ * [CardsPlaceholder] above a level fold, where it takes the collection page's place: the way up from the card
+ * under it, and the messages of both halves.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun UpperCardsPlaceholder(isCardOpen: Boolean, onNavigateUp: () -> Unit) {
+    Scaffold(
+        topBar = {
+            if (isCardOpen) {
+                TopAppBar(
+                    title = {},
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateUp) {
+                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+                        }
+                    },
+                )
+            }
+        },
+        snackbarHost = { AppSnackbarHost() },
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { innerPadding ->
+        Box(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding), propagateMinConstraints = true) {
+            CardsPlaceholder()
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -170,6 +219,10 @@ internal fun CardsContent(
     results: LazyListState = rememberLazyListState(),
     topBarState: TopAppBarState = rememberTopAppBarState(),
     onboarding: OnboardingState = OnboardingState(OnboardingStage.Complete, isDeepLinkSession = false),
+    /** The collection that the other pane shows, whose row is marked. */
+    openCollectionId: Long? = null,
+    /** The card that the other pane shows, whose search result is marked. */
+    openCardId: Long? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     // Restored tag choices wait for the tag read, so that the line naming them is there with the first
@@ -253,9 +306,10 @@ internal fun CardsContent(
                     listState = results,
                     contentPadding = contentPadding,
                     onOpen = actions.onOpenCard,
+                    openCardId = openCardId,
                 )
             } else {
-                CollectionRows(loaded, collections, contentPadding, actions)
+                CollectionRows(loaded, collections, contentPadding, actions, openCollectionId)
             }
         }
     }
@@ -267,6 +321,7 @@ private fun CollectionRows(
     listState: LazyListState,
     contentPadding: PaddingValues,
     actions: CardsActions,
+    openCollectionId: Long?,
 ) {
     // The session the rows were read for, and not the one the lock button already shows.
     val isSessionUnlocked = loaded.isSessionUnlocked
@@ -285,7 +340,7 @@ private fun CollectionRows(
                 }
             }
             item(key = section.boxId, contentType = "row") {
-                CollectionRow(section, isSessionUnlocked, actions)
+                CollectionRow(section, isSessionUnlocked, actions, isMarked = section.boxId == openCollectionId)
             }
         }
     }
@@ -294,7 +349,12 @@ private fun CollectionRows(
 private val CardSection.isArchived: Boolean get() = box?.systemKey == "archived"
 
 @Composable
-private fun CollectionRow(section: CardSection, isSessionUnlocked: Boolean, actions: CardsActions) {
+private fun CollectionRow(
+    section: CardSection,
+    isSessionUnlocked: Boolean,
+    actions: CardsActions,
+    isMarked: Boolean,
+) {
     val name = if (section.isArchived) {
         stringResource(R.string.archived_cards)
     } else {
@@ -315,6 +375,8 @@ private fun CollectionRow(section: CardSection, isSessionUnlocked: Boolean, acti
             onClick = { actions.onOpenCollection(section.boxId) },
             count = RowCount(section.cards.size, R.plurals.card_count),
             leading = { Icon(painterResource(icon), contentDescription = null) },
+            isMarked = isMarked,
+            markedShape = CollectionsMarkedRowShape,
         )
     }
 }
@@ -326,6 +388,7 @@ private fun ResultRows(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onOpen: (cardId: Long) -> Unit,
+    openCardId: Long?,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         if (filteredBy.isNotEmpty()) {
@@ -353,6 +416,7 @@ private fun ResultRows(
                     item,
                     onClick = { onOpen(item.card.id) },
                     isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
+                    isMarked = item.card.id == openCardId,
                 )
             }
         }
@@ -469,6 +533,23 @@ private fun CardsPreview(state: CardsUiState, searchText: String = "") {
 @FormFactorPreviews
 @Composable
 private fun CollectionsPreview() = CardsPreview(CardsState.Loaded(sampleCollections))
+
+@FormFactorPreviews
+@Composable
+private fun MarkedCollectionPreview() = PracticingPrayerTheme {
+    CardsContent(
+        state = CardsUiState(CardsState.Loaded(sampleCollections)),
+        searchText = "",
+        actions = CardsActions(),
+        openCollectionId = 1,
+    )
+}
+
+@FormFactorPreviews
+@Composable
+private fun UpperCardsPlaceholderPreview() = PracticingPrayerTheme {
+    UpperCardsPlaceholder(isCardOpen = true, onNavigateUp = {})
+}
 
 @FormFactorPreviews
 @Composable

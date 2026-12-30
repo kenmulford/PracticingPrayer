@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -41,17 +44,20 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -61,8 +67,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
+import com.multithreadedllc.prayercards.cards.cardsPanes
 
 /** The list's width beside the other pane, where no upright fold sets it. */
 internal val ListPaneWidth = 400.dp
@@ -77,7 +86,7 @@ private val RestOfWidth = 1.dp
 /** The space each side of a marked row, which the row takes off its own side padding. */
 internal val MarkedRowMargin = 8.dp
 
-private val MarkedRowShape = RoundedCornerShape(20.dp)
+internal val MarkedRowShape = RoundedCornerShape(20.dp)
 
 /** What the two panes take from the window: the library's directive, and what keeps it on a level fold. */
 internal data class PaneLayout(val directive: PaneScaffoldDirective, val bottomPadding: Dp = 0.dp)
@@ -173,10 +182,90 @@ internal fun listPaneMetadata(sceneKey: Any, placeholder: @Composable () -> Unit
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 internal fun detailPaneMetadata(sceneKey: Any): Map<String, Any> = ListDetailSceneStrategy.detailPane(sceneKey)
 
+// The entry's own key, from which the scene above and below a level fold finds the page of each half.
+private const val CARDS_KEY = "cards-key"
+
+private val LocalIsInCardsSplit = staticCompositionLocalOf { false }
+
+/** The metadata of an entry of Cards where the two panes are above and below a level fold. */
+internal fun cardsSplitMetadata(key: NavKey): Map<String, Any> = mapOf(CARDS_KEY to key)
+
+/**
+ * The scene of Cards above and below a level fold, for a `NavDisplay` whose area is [areaHeight] high and whose
+ * Cards entries take [cardsSplitMetadata]. The list-detail scene would put what its list opens under the list,
+ * and here the open collection is over Collections and over the card opened from it. [placeholder] stands for
+ * the upper half while no collection is open, and is told whether a card is open under it.
+ */
+@Composable
+internal fun <T : Any> rememberCardsSplitScene(
+    areaHeight: Dp,
+    placeholder: @Composable (isCardOpen: Boolean) -> Unit,
+): SceneStrategy<T> {
+    val layout = LocalFoldLayout.current
+    val panes = paneLayout(layout, areaHeight, LocalDensity.current)
+    val isSplit = layout.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
+    val latestPlaceholder by rememberUpdatedState(placeholder)
+    return remember(isSplit, panes) {
+        SceneStrategy<T> { entries ->
+            if (!isSplit || entries.last().metadata[CARDS_KEY] == null) return@SceneStrategy null
+            val keys = entries.mapNotNull { it.metadata[CARDS_KEY] as? NavKey }
+            val pages = checkNotNull(cardsPanes(keys, FoldLayout.Arrangement.SplitAboveAndBelow))
+            fun entryOf(key: NavKey) = entries.last { it.metadata[CARDS_KEY] == key }
+            CardsSplitScene(
+                upper = pages.first?.let(::entryOf),
+                lower = entryOf(checkNotNull(pages.second)),
+                isCardOpen = keys.any { it is CardsRoute.Card },
+                previousEntries = entries.dropLast(1),
+                bottom = panes.bottomPadding,
+                lowerHeight = panes.directive.defaultPanePreferredHeight,
+                placeholder = { latestPlaceholder(it) },
+            )
+        }
+    }
+}
+
+private class CardsSplitScene<T : Any>(
+    private val upper: NavEntry<T>?,
+    private val lower: NavEntry<T>,
+    private val isCardOpen: Boolean,
+    override val previousEntries: List<NavEntry<T>>,
+    private val bottom: Dp,
+    private val lowerHeight: Dp,
+    private val placeholder: @Composable (isCardOpen: Boolean) -> Unit,
+) : Scene<T> {
+    override val key: Any = AppTab.Cards
+
+    override val entries: List<NavEntry<T>> = listOfNotNull(upper, lower)
+
+    override val content: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalIsInCardsSplit provides true) {
+            Column(Modifier.fillMaxSize().padding(bottom = bottom)) {
+                Box(Modifier.weight(1f).fillMaxWidth(), propagateMinConstraints = true) {
+                    if (upper == null) {
+                        ListPaneContent { placeholder(isCardOpen) }
+                    } else {
+                        key(upper.contentKey) { upper.Content() }
+                    }
+                }
+                Spacer(Modifier.height(FoldSpacer))
+                Box(Modifier.height(lowerHeight).fillMaxWidth(), propagateMinConstraints = true) {
+                    key(lower.contentKey) { lower.Content() }
+                }
+            }
+        }
+    }
+
+    override fun equals(other: Any?): Boolean = other is CardsSplitScene<*> &&
+        other.upper == upper && other.lower == lower && other.isCardOpen == isCardOpen &&
+        other.previousEntries == previousEntries && other.bottom == bottom && other.lowerHeight == lowerHeight
+
+    override fun hashCode(): Int = listOf(upper, lower, isCardOpen, previousEntries, bottom, lowerHeight).hashCode()
+}
+
 /** Whether this screen is one of two panes. */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-internal fun isInTwoPanes(): Boolean = LocalListDetailSceneScope.current != null
+internal fun isInTwoPanes(): Boolean = LocalListDetailSceneScope.current != null || LocalIsInCardsSplit.current
 
 /** [content] as the list's pane, with the divider that it has at its end where no upright fold parts the panes. */
 @Composable
@@ -265,11 +354,11 @@ internal fun ReloadOnWrite(revision: Int, reload: () -> Unit) {
  * The row whose page the other pane shows: filled with [fill], outlined in [outline] when there is one, and
  * read as selected. The row takes [MarkedRowMargin] off its own side padding.
  */
-internal fun Modifier.markedRow(fill: Color, outline: Color?): Modifier =
+internal fun Modifier.markedRow(fill: Color, outline: Color?, shape: Shape = MarkedRowShape): Modifier =
     padding(horizontal = MarkedRowMargin)
-        .clip(MarkedRowShape)
+        .clip(shape)
         .background(fill)
-        .then(if (outline == null) Modifier else Modifier.border(1.dp, outline, MarkedRowShape))
+        .then(if (outline == null) Modifier else Modifier.border(1.dp, outline, shape))
         .semantics { selected = true }
 
 /** Whether the system's contrast setting is raised, which Android 14 added. */

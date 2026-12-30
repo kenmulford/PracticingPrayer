@@ -36,6 +36,8 @@ private val QUICK_ADD = listItem("Quick Add", id = 9, active = 5).let { it.copy(
 
 private val EVERY_CARD = listOf(SARAH, DAVID, ROSA, SECRET, QUICK_ADD)
 
+private const val MERGED_ID = 40L
+
 internal class CardSelectionModelTests {
     @get:Rule
     val main = MainDispatcherRule()
@@ -96,7 +98,10 @@ internal class CardSelectionModelTests {
             verified += ownerVerified
         },
         deleteCard = { write(it, "delete $it") },
-        mergeCards = { ids, title -> write(ids.first(), "merge $ids $title") },
+        mergeCards = { ids, title ->
+            write(ids.first(), "merge $ids $title")
+            MERGED_ID
+        },
         planMerge = {
             planFailure?.let { throw it }
             plan
@@ -600,6 +605,32 @@ internal class CardSelectionModelTests {
         assertFalse(model.state.value.isSelecting)
         assertNull(model.state.value.mergePage)
         assertEquals(1, reloads)
+    }
+
+    @Test
+    fun aMergeSaysWhichCardsItTookAndTheCardItMadeUntilThePageHasActedOnIt() {
+        val model = selecting(DAVID, SARAH)
+        model.settle { openMerge() }
+        model.typeName("Family")
+
+        model.settle { confirmMerge() }
+
+        assertEquals(MergedCards(setOf(1L, 2L), MERGED_ID), model.state.value.merged)
+        assertEquals(1, model.state.value.writes)
+        model.mergedShown()
+        assertNull(model.state.value.merged)
+    }
+
+    @Test
+    fun aLockedSessionOpensNoProtectedCardThatAMergeMade() {
+        hiddenCards += MERGED_ID
+        val model = selecting(DAVID, SARAH)
+        model.settle { openMerge() }
+        model.typeName("Family")
+
+        model.settle { confirmMerge() }
+
+        assertEquals(MergedCards(setOf(1L, 2L), cardId = null), model.state.value.merged)
     }
 
     @Test
