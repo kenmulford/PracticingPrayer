@@ -1,0 +1,322 @@
+package com.multithreadedllc.prayercards.tags
+
+import androidx.annotation.StringRes
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.UserColorRecord
+import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
+import com.multithreadedllc.prayercards.prayerkit.tags.TagError
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
+import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
+import java.time.LocalDateTime
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val TYPED_NAME = "typedName"
+private const val OPENED_NAME = "openedName"
+private const val CHOSEN_HEX = "chosenHex"
+private const val OPENED_HEX = "openedHex"
+
+/** The calls of [TagStore] and [UserColorStore] that the editor makes. Each one blocks. */
+internal interface TagCalls {
+    fun tags(): List<TagSummary>
+
+    fun colors(): List<UserColorRecord>
+
+    fun create(name: String, color: String, now: LocalDateTime)
+
+    fun rename(id: Long, name: String, now: LocalDateTime)
+
+    fun recolor(id: Long, color: String, now: LocalDateTime)
+
+    fun delete(id: Long)
+}
+
+/** [database] is asked for on each call, so that it is first read off the main thread. */
+internal class StoreTagCalls(private val database: () -> PrayerDatabase) : TagCalls {
+    private val tagStore get() = TagStore(database())
+
+    override fun tags() = tagStore.tags(isSessionUnlocked = false)
+
+    override fun colors() = UserColorStore(database()).colors()
+
+    override fun create(name: String, color: String, now: LocalDateTime) {
+        tagStore.createTag(name, color, now)
+    }
+
+    override fun rename(id: Long, name: String, now: LocalDateTime) = tagStore.renameTag(id, name, now)
+
+    override fun recolor(id: Long, color: String, now: LocalDateTime) = tagStore.recolorTag(id, color, now)
+
+    override fun delete(id: Long) = tagStore.deleteTag(id)
+}
+
+/** A color's spoken name: [base], put into [shade], such as "Dark %1$s", when there is one. */
+internal data class ColorName(@StringRes val base: Int, @StringRes val shade: Int? = null)
+
+/** A swatch's spoken name, with its [place] among the [count] swatches that share the name. */
+internal data class SwatchLabel(val name: ColorName, val place: Int = 1, val count: Int = 1)
+
+internal sealed interface TagEditorError {
+    data class DuplicateName(val name: String) : TagEditorError
+
+    /** A failed read or save. [message] is the error's own, when it has one. */
+    data class SaveFailed(val message: String?) : TagEditorError
+
+    data class DeleteFailed(val message: String?) : TagEditorError
+}
+
+private fun trimmedName(name: String) = name.trim { it.isUnicodeWhitespace() }
+
+internal data class TagEditorState(
+    val isNew: Boolean,
+    val name: String = "",
+    /** The stored name when the editor opened, and null until it is read. */
+    val openedName: String? = null,
+    /** The chosen color, which may be one that no swatch has, or null for none. */
+    val selectedHex: String? = null,
+    val openedHex: String? = null,
+    val swatches: List<TagEditorModel.Swatch> = emptyList(),
+    val isSystem: Boolean = false,
+    val isRead: Boolean = false,
+    val hasReadFailed: Boolean = false,
+    val isSaving: Boolean = false,
+    val isDeleting: Boolean = false,
+    val isClosed: Boolean = false,
+    val error: TagEditorError? = null,
+) {
+    val isLoading: Boolean get() = !isRead && !hasReadFailed
+
+    /** A new tag needs nothing stored, so its fields stay usable when the read fails. */
+    val hasFields: Boolean get() = isRead || (isNew && hasReadFailed)
+
+    val isBusy: Boolean get() = isSaving || isDeleting
+
+    val isChanged: Boolean get() = openedName != null && (name != openedName || selectedHex != openedHex)
+
+    val canDelete: Boolean get() = !isNew && !isSystem && isRead
+
+    val canSave: Boolean
+        get() = when {
+            !hasFields || isBusy -> false
+            isSystem -> true
+            else -> trimmedName(name).isNotEmpty() && (!isNew || selectedHex != null)
+        }
+}
+
+/** The editor of one tag, or of a new one when [tagId] is null. */
+internal class TagEditorModel(
+    private val tagId: Long?,
+    private val savedState: SavedStateHandle,
+    private val calls: TagCalls,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val announce: (messageId: Int) -> Unit,
+) : ViewModel() {
+    data class Swatch(val id: Long, val hex: String, val isDefault: Boolean)
+
+    private val mutableState = MutableStateFlow(savedEntry())
+    val state: StateFlow<TagEditorState> = mutableState.asStateFlow()
+
+    private var isReadStarted = false
+
+    /** Reads the swatches and the stored tag, once. */
+    fun load() {
+        if (isReadStarted) return
+        isReadStarted = true
+        viewModelScope.launch {
+            try {
+                val (colors, tag) = withContext(ioDispatcher) {
+                    calls.colors() to tagId?.let { id -> calls.tags().firstOrNull { it.tag.id == id }?.tag }
+                }
+                if (tagId != null && tag == null) {
+                    mutableState.update { it.copy(isClosed = true) }
+                } else {
+                    open(tag, colors.map { Swatch(it.id, it.hexValue, it.isDefault) })
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val failure = TagEditorError.SaveFailed(error.localizedMessage)
+                mutableState.update { it.copy(hasReadFailed = true, error = failure) }
+            }
+        }
+    }
+
+    // What the saved state holds wins, so that a restored editor does not load over its edits.
+    private fun open(tag: PrayerTagRecord?, swatches: List<Swatch>) {
+        if (tag != null && !savedState.contains(OPENED_NAME)) {
+            val chosen = swatches.firstOrNull { it.hex.equals(tag.color, ignoreCase = true) }?.hex ?: tag.color
+            savedState[TYPED_NAME] = tag.name
+            savedState[CHOSEN_HEX] = chosen
+            savedState[OPENED_HEX] = chosen
+            savedState[OPENED_NAME] = tag.name
+        }
+        mutableState.value = savedEntry().copy(swatches = swatches, isSystem = tag?.isSystem == true, isRead = true)
+    }
+
+    private fun savedEntry(): TagEditorState {
+        val isNew = tagId == null
+        val firstColor = UserColorStore.defaultPaletteHexValues[0]
+        return TagEditorState(
+            isNew = isNew,
+            name = savedState[TYPED_NAME] ?: "",
+            openedName = if (isNew) "" else savedState[OPENED_NAME],
+            // A saved null is a choice of no color, which the default must not replace.
+            selectedHex = if (savedState.contains(CHOSEN_HEX)) savedState[CHOSEN_HEX] else firstColor.takeIf { isNew },
+            openedHex = if (isNew) firstColor else savedState[OPENED_HEX],
+        )
+    }
+
+    fun changeName(name: String) {
+        savedState[TYPED_NAME] = name
+        mutableState.update { it.copy(name = name) }
+    }
+
+    fun select(hex: String) {
+        savedState[CHOSEN_HEX] = hex
+        mutableState.update { it.copy(selectedHex = hex) }
+    }
+
+    fun save() {
+        val current = mutableState.value
+        if (!current.canSave) return
+        mutableState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            // A save that has started finishes when the editor closes while it runs.
+            withContext(NonCancellable) {
+                try {
+                    withContext(ioDispatcher) { write(current) }
+                    announce(R.string.tag_saved)
+                    // `isSaving` stays on, so that nothing is written again before the editor goes.
+                    mutableState.update { it.copy(isClosed = true) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: TagError.DuplicateName) {
+                    fail(TagEditorError.DuplicateName(trimmedName(current.name)))
+                } catch (error: Exception) {
+                    fail(TagEditorError.SaveFailed(error.localizedMessage))
+                }
+            }
+        }
+    }
+
+    fun delete() {
+        val id = tagId ?: return
+        val current = mutableState.value
+        if (!current.canDelete || current.isBusy) return
+        mutableState.update { it.copy(isDeleting = true) }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                try {
+                    withContext(ioDispatcher) { calls.delete(id) }
+                    announce(R.string.tag_deleted)
+                    mutableState.update { it.copy(isClosed = true) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    fail(TagEditorError.DeleteFailed(error.localizedMessage))
+                }
+            }
+        }
+    }
+
+    fun dismissError() {
+        mutableState.update { it.copy(error = null) }
+    }
+
+    private fun write(edited: TagEditorState) {
+        val now = LocalDateTime.now()
+        val name = trimmedName(edited.name)
+        val color = edited.selectedHex
+        if (tagId == null) {
+            calls.create(name, checkNotNull(color), now)
+            return
+        }
+        if (!edited.isSystem && name != edited.openedName) calls.rename(tagId, name, now)
+        if (color != null && color != edited.openedHex) calls.recolor(tagId, color, now)
+    }
+
+    private fun fail(error: TagEditorError) {
+        mutableState.update { it.copy(isSaving = false, isDeleting = false, error = error) }
+    }
+
+    companion object {
+        // In the order of `UserColorStore.defaultPaletteHexValues`.
+        private val defaultNames = listOf(
+            R.string.red, R.string.orange, R.string.brown, R.string.teal,
+            R.string.blue, R.string.purple, R.string.pink, R.string.gray,
+        )
+
+        private val sixHexDigits = Regex("#?([0-9a-fA-F]{6})")
+
+        fun colorName(hex: String): ColorName {
+            val index = UserColorStore.defaultPaletteHexValues.indexOfFirst { it.equals(hex, ignoreCase = true) }
+            return if (index >= 0) ColorName(defaultNames[index]) else approximateName(hex)
+        }
+
+        fun label(swatch: Swatch, swatches: List<Swatch>): SwatchLabel {
+            val name = colorName(swatch.hex)
+            val shared = swatches.filter { colorName(it.hex) == name }
+            val index = shared.indexOf(swatch)
+            return if (shared.size > 1 && index >= 0) SwatchLabel(name, index + 1, shared.size) else SwatchLabel(name)
+        }
+
+        // The thresholds of the iOS app, so that both speak a custom color by the same name.
+        private fun approximateName(hex: String): ColorName {
+            val digits = sixHexDigits.matchEntire(hex)?.groupValues?.get(1) ?: return ColorName(R.string.custom)
+            val rgb = digits.toInt(16)
+            val red = (rgb shr 16 and 0xFF) / 255.0
+            val green = (rgb shr 8 and 0xFF) / 255.0
+            val blue = (rgb and 0xFF) / 255.0
+            val value = maxOf(red, green, blue)
+            val delta = value - minOf(red, green, blue)
+            val saturation = if (value == 0.0) 0.0 else delta / value
+            if (value < 0.15) return ColorName(R.string.black)
+            if (saturation < 0.10) {
+                return ColorName(
+                    when {
+                        value > 0.85 -> R.string.white
+                        value > 0.5 -> R.string.light_gray
+                        else -> R.string.dark_gray
+                    },
+                )
+            }
+            val sector = when (value) {
+                red -> 60 * (((green - blue) / delta) % 6)
+                green -> 60 * ((blue - red) / delta + 2)
+                else -> 60 * ((red - green) / delta + 4)
+            }
+            val hue = if (sector < 0) sector + 360 else sector
+            val base = when {
+                hue < 15 -> R.string.red
+                hue < 40 -> R.string.orange
+                hue < 70 -> R.string.yellow
+                hue < 160 -> R.string.green
+                hue < 195 -> R.string.teal
+                hue < 250 -> R.string.blue
+                hue < 290 -> R.string.purple
+                hue < 330 -> R.string.pink
+                else -> R.string.red
+            }
+            val shade = when {
+                value < 0.4 -> R.string.color_dark
+                saturation < 0.25 && value > 0.8 -> R.string.color_pastel
+                saturation < 0.5 -> R.string.color_light
+                else -> null
+            }
+            return ColorName(base, shade)
+        }
+    }
+}

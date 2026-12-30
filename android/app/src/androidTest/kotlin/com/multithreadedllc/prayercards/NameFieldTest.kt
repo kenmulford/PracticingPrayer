@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -170,6 +171,21 @@ class NameFieldTest {
         select(11, 11)
         field(FIRST).performTextInput("s")
         compose.runOnIdle { assertEquals("Stored\nnames", first.text.toString()) }
+    }
+
+    @Test
+    fun aDisabledFieldShowsItsNameAndCannotBeTypedIn() {
+        first.edit { append("Stored name") }
+        compose.setContent {
+            PracticingPrayerTheme {
+                Surface { NameField(first, FIRST_LABEL, Modifier.testTag(FIRST), enabled = false) }
+            }
+        }
+
+        field(FIRST).assertIsNotEnabled()
+        field(FIRST).performClick()
+        field(FIRST).assertIsNotFocused()
+        compose.onNodeWithText("Stored name").assertIsDisplayed()
     }
 
     private fun show(name: String = "") {

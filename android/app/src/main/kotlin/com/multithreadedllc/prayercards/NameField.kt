@@ -53,6 +53,7 @@ fun NameField(
     state: TextFieldState,
     label: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     imeAction: ImeAction = ImeAction.Next,
 ) {
     val focus = LocalFocusManager.current
@@ -100,6 +101,7 @@ fun NameField(
                     else -> false
                 }
             },
+        enabled = enabled,
         label = { Text(label) },
         inputTransformation = InputTransformation {
             val edit = lineBreakEdit(originalText, asCharSequence()) ?: return@InputTransformation
