@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import com.multithreadedllc.prayercards.tags.pruned
 import kotlin.coroutines.cancellation.CancellationException
@@ -54,6 +55,7 @@ internal data class CardsUiState(
     /** The tags to choose from. Empty before the first read and after one that failed. */
     val tags: List<PrayerTagRecord> = emptyList(),
     val selectedTagIds: Set<Long> = emptySet(),
+    val isCollectionsTipDismissed: Boolean = true,
 )
 
 /** The Cards destination's first screen. The calls into the database block, so each runs on [ioDispatcher]. */
@@ -61,6 +63,7 @@ internal class CardsViewModel(
     private val savedState: SavedStateHandle,
     private val readCards: (filter: CardListFilter, isSessionUnlocked: Boolean) -> CardList,
     private val readTags: (isSessionUnlocked: Boolean) -> List<PrayerTagRecord>,
+    private val preferences: AppPreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     /** Apart from [state], because a text field drops typing when its text comes back through a flow. */
@@ -68,7 +71,10 @@ internal class CardsViewModel(
         private set
 
     private val mutableState = MutableStateFlow(
-        CardsUiState(selectedTagIds = savedState.get<LongArray>(TAG_IDS)?.toSet().orEmpty()),
+        CardsUiState(
+            selectedTagIds = savedState.get<LongArray>(TAG_IDS)?.toSet().orEmpty(),
+            isCollectionsTipDismissed = preferences.collectionsBannerDismissed,
+        ),
     )
     val state: StateFlow<CardsUiState> = mutableState.asStateFlow()
 
@@ -92,6 +98,11 @@ internal class CardsViewModel(
         savedState[TAG_IDS] = ids.toLongArray()
         mutableState.update { it.copy(selectedTagIds = ids) }
         query.update { it.copy(tagIds = ids) }
+    }
+
+    fun dismissCollectionsTip() {
+        preferences.collectionsBannerDismissed = true
+        mutableState.update { it.copy(isCollectionsTipDismissed = true) }
     }
 
     /** Reads the list and the tags again, keeping the shown rows until the new ones arrive. */

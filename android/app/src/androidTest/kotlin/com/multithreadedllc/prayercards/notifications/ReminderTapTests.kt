@@ -37,6 +37,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
@@ -282,7 +283,9 @@ class ReminderTapTests {
     @Test
     fun aTapDuringPrayerTimeAsksAfterItCloses() {
         launch()
-        services.startPrayerTime(PrayerTimeScope.Cards(setOf(cardId)))
+        services.showPrayerTime(
+            PrayerTimeLauncher(checkNotNull(services.database)).items(PrayerTimeScope.Cards(setOf(cardId))),
+        )
         compose.waitUntilAtLeastOneExists(closePrayerTime, TIMEOUT_MILLIS)
         val session = services.prayerSession.value
 

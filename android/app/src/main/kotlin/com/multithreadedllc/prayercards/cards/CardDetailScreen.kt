@@ -94,9 +94,11 @@ import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.formattedDay
+import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
@@ -122,6 +124,7 @@ private val PageTopPadding = 4.dp
 internal data class CardDetailActions(
     val onNavigateUp: () -> Unit = {},
     val onNewPrayer: () -> Unit = {},
+    val onCloseNewPrayerTip: () -> Unit = {},
     val onEditCard: () -> Unit = {},
     val onToggleFavorite: () -> Unit = {},
     val onOpenMoveTo: () -> Unit = {},
@@ -175,6 +178,7 @@ private fun CardDetailScreen(
     }
     val state by model.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
+    val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
 
     // Also after an editor closes, which leaves this page on the back stack below full resume.
     LifecycleResumeEffect(model) {
@@ -187,7 +191,11 @@ private fun CardDetailScreen(
         searchText = model.searchText,
         actions = CardDetailActions(
             onNavigateUp = { navigator.goBack(route) },
-            onNewPrayer = { navigator.open(EditorRoute.PrayerEditor(prayerId = null, cardId = cardId)) },
+            onNewPrayer = {
+                services.onboarding.advance(OnboardingStage.AddPrayer)
+                navigator.open(EditorRoute.PrayerEditor(prayerId = null, cardId = cardId))
+            },
+            onCloseNewPrayerTip = { services.onboarding.advance(OnboardingStage.AddPrayer) },
             onEditCard = {
                 model.editingCard()
                 navigator.open(EditorRoute.CardEditor(cardId = cardId, collectionId = null))
@@ -219,6 +227,7 @@ private fun CardDetailScreen(
             onPrayPrayer = { if (!state.isClosed) prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
             onClose = { navigator.close(route) },
         ),
+        showsNewPrayerTip = onboarding.activeTip == OnboardingStage.AddPrayer,
     )
     PrayerTimeStartDialog(prayerTime)
 }
@@ -232,6 +241,7 @@ internal fun CardDetailContent(
     searchText: String,
     actions: CardDetailActions,
     modifier: Modifier = Modifier,
+    showsNewPrayerTip: Boolean = false,
 ) {
     val content = state.content
     val detail = (content as? CardContent.Loaded)?.detail
@@ -268,6 +278,7 @@ internal fun CardDetailContent(
                 detail = detail,
                 isTitleShown = isTitleShown,
                 isChanging = state.isChanging,
+                showsNewPrayerTip = showsNewPrayerTip,
                 actions = actions.copy(
                     onOpenSearch = {
                         takesFocus = true
@@ -389,7 +400,13 @@ private fun resultMessage(result: CardResult): String = when (result) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CardTopBar(detail: CardDetail?, isTitleShown: Boolean, isChanging: Boolean, actions: CardDetailActions) {
+private fun CardTopBar(
+    detail: CardDetail?,
+    isTitleShown: Boolean,
+    isChanging: Boolean,
+    showsNewPrayerTip: Boolean,
+    actions: CardDetailActions,
+) {
     val density = LocalDensity.current
     val large = density.fontScale >= 2f
     val height = topBarHeight(large, padding = 8.dp)
@@ -407,7 +424,14 @@ private fun CardTopBar(detail: CardDetail?, isTitleShown: Boolean, isChanging: B
         navigationIcon = { BarButton(R.drawable.ic_arrow_back, R.string.navigate_up, actions.onNavigateUp) },
         actions = {
             if (detail != null) {
-                BarButton(R.drawable.ic_add, R.string.new_prayer, actions.onNewPrayer)
+                TourTooltip(
+                    isShown = showsNewPrayerTip,
+                    title = stringResource(R.string.add_a_prayer),
+                    message = stringResource(R.string.add_first_prayer),
+                    onClose = actions.onCloseNewPrayerTip,
+                ) {
+                    BarButton(R.drawable.ic_add, R.string.new_prayer, actions.onNewPrayer)
+                }
                 if (CardRowAction.Edit in detail.actions) {
                     BarButton(R.drawable.ic_edit, R.string.edit_card, actions.onEditCard, enabled = !isChanging)
                 }

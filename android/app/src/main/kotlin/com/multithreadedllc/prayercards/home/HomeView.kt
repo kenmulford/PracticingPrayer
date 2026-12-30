@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -55,6 +56,8 @@ import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.onboarding.TourTooltip
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
@@ -64,6 +67,7 @@ import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherContent
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherModel
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScreens
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeSheet
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -115,6 +119,11 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
     val rows by launcher.rows.collectAsStateWithLifecycle()
     val selectedTagIds by launcher.selectedTagIds.collectAsStateWithLifecycle()
     val selectedCollectionId by launcher.selectedCollectionId.collectAsStateWithLifecycle()
+    val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
+    // On the sheet and not on the tap, because a tap that cannot start Prayer Time leaves the tour here.
+    LaunchedEffect(sheet) {
+        if (sheet == PrayerTimeSheet.Choice) services.onboarding.advance(OnboardingStage.PrayerTime)
+    }
     val list = rememberLazyListState()
     val topBar = rememberTopAppBarState()
 
@@ -139,7 +148,16 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         modifier = modifier,
         list = list,
         topBarState = topBar,
-        prayerTime = { PrayerTimeButton(onClick = launcher::openChoices) },
+        prayerTime = {
+            TourTooltip(
+                isShown = onboarding.activeTip == OnboardingStage.PrayerTime,
+                title = stringResource(R.string.prayer_time),
+                message = stringResource(R.string.pray_one_by_one),
+                onClose = { services.onboarding.advance(OnboardingStage.PrayerTime) },
+            ) {
+                PrayerTimeButton(onClick = launcher::openChoices)
+            }
+        },
     )
     // Outside the list, so that scrolling or folding never drops an open sheet or screen.
     PrayerTimeLauncherContent(

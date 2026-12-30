@@ -71,6 +71,7 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayIconButton
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
@@ -158,7 +159,10 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
         state = state,
         onNavigateUp = { navigator.goBack(route) },
         onCardClick = { cardId -> navigator.open(CardsRoute.Card(cardId)) },
-        onNewCard = { navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = collectionId)) },
+        onNewCard = {
+            services.onboarding.advance(OnboardingStage.AddCard)
+            navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = collectionId))
+        },
         onEditCollection = { navigator.open(EditorRoute.CollectionEditor(collectionId)) },
         onDeleteCollection = { deletingId = collectionId },
         onRetry = model::reload,
