@@ -8,11 +8,19 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.collections.collection
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.R
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,16 +60,48 @@ internal class CardSelectionModelTests {
     )
     private var planFailure: Exception? = null
 
+    /** The cards that a move or an archive would take protection from. */
+    private var lowered = emptySet<Long>()
+
+    /** For each move or archive written, whether it was told that the owner passed. */
+    private val verified = mutableListOf<Boolean>()
+    private var rebuilds = 0
+
+    private var outcome = DeviceOwnerAuthOutcome.Success
+    private val prompts = mutableListOf<Int>()
+
+    /** While set, a prompt stays open until the test answers it. */
+    private var prompt: CompletableDeferred<DeviceOwnerAuthOutcome>? = null
+
+    private val session by lazy {
+        ConfidentialSession(
+            { reason ->
+                prompts += reason
+                prompt?.await() ?: outcome
+            },
+            CoroutineScope(main.dispatcher),
+            announce = {},
+        )
+    }
+
     private val actions = CardBulkActions(
-        moveCard = { id, boxId -> write(id, "move $id to $boxId") },
-        archiveCard = { write(it, "archive $it") },
+        moveCard = { id, boxId, ownerVerified ->
+            write(id, "move $id to $boxId")
+            verified += ownerVerified
+        },
+        archiveCard = { id, ownerVerified ->
+            write(id, "archive $id")
+            verified += ownerVerified
+        },
         deleteCard = { write(it, "delete $it") },
         mergeCards = { ids, title -> write(ids.first(), "merge $ids $title") },
         planMerge = {
             planFailure?.let { throw it }
             plan
         },
-        reconcileReminders = {},
+        reconcileReminders = { rebuilds++ },
+        moveLowers = { id, _ -> id in lowered },
+        archiveLowers = { it in lowered },
     )
 
     private fun write(id: Long, line: String) {
@@ -70,7 +110,21 @@ internal class CardSelectionModelTests {
         writes += line
     }
 
-    private fun model(savedState: SavedStateHandle = SavedStateHandle()) = CardSelectionModel(
+    private fun unlock() {
+        session.toggle()
+        main.idle()
+        prompts.clear()
+    }
+
+    private fun relock() {
+        session.relock()
+        main.idle()
+    }
+
+    private fun model(
+        savedState: SavedStateHandle = SavedStateHandle(),
+        ioDispatcher: CoroutineDispatcher = main.dispatcher,
+    ) = CardSelectionModel(
         savedState = savedState,
         actions = actions,
         readCollections = {
@@ -79,7 +133,8 @@ internal class CardSelectionModelTests {
         },
         announce = { announced += it },
         reload = { reloads++ },
-        ioDispatcher = main.dispatcher,
+        session = session,
+        ioDispatcher = ioDispatcher,
     )
 
     /** A model that has read [cards] and selects [selected], which is in selection even with none. */
@@ -229,7 +284,7 @@ internal class CardSelectionModelTests {
     }
 
     @Test
-    fun moveToNeverOffersAHiddenName() {
+    fun moveToNeverOffersAHiddenNameWhileLocked() {
         collections = listOf(
             collection(7, "Family"),
             collection(8, "Kept apart", protectAllCards = true, mode = CardProtectionMode.Hidden),
@@ -291,12 +346,14 @@ internal class CardSelectionModelTests {
     }
 
     @Test
-    fun anArchiveAsksNothingAndLeavesTheQuickAddCard() {
+    fun anArchiveThatLowersNothingAsksNothingAndLeavesTheQuickAddCard() {
         val model = selecting(SARAH, DAVID, QUICK_ADD)
 
         model.settle { archive() }
 
         assertEquals(listOf("archive 1", "archive 2"), writes)
+        assertEquals(listOf(false, false), verified)
+        assertEquals(emptyList<Int>(), prompts)
         assertEquals(listOf(CardBulkAnnouncement.Archived(2)), announced)
         assertFalse(model.state.value.isSelecting)
         assertEquals(1, reloads)
@@ -680,5 +737,253 @@ internal class CardSelectionModelTests {
 
         assertFalse(restored.state.value.isSelecting)
         assertEquals(emptySet<Long>(), restored.selectedIds)
+    }
+
+    @Test
+    fun oneLoweredCardAsksOnceAndAPassedCheckMovesEveryCard() {
+        lowered = setOf(2)
+        val model = selecting(SARAH, DAVID, QUICK_ADD)
+        unlock()
+        model.settle { openMoveTo() }
+
+        model.settle { move(7) }
+
+        assertEquals(listOf(R.string.change_card_protection), prompts)
+        assertEquals(listOf("move 1 to 7", "move 2 to 7", "move 9 to 7"), writes)
+        assertEquals(listOf(true, true, true), verified)
+        assertEquals(1, rebuilds)
+        assertEquals(listOf(CardBulkAnnouncement.Moved(3, "Family")), announced)
+        assertFalse(model.state.value.isSelecting)
+        assertTrue(session.isUnlocked.value)
+    }
+
+    @Test
+    fun aCancelledCheckWritesNothingAndKeepsTheSelection() {
+        lowered = setOf(1)
+        outcome = DeviceOwnerAuthOutcome.Failed
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMoveTo() }
+
+        model.settle { move(LOOSE_CARDS_ID) }
+        model.settle { archive() }
+
+        assertEquals(2, prompts.size)
+        assertEquals(emptyList<String>(), writes)
+        assertEquals(0, rebuilds)
+        assertEquals(0, reloads)
+        assertEquals(emptyList<CardBulkAnnouncement>(), announced)
+        assertNull(model.state.value.failure)
+        assertNull(model.state.value.moveChoices)
+        assertFalse(model.state.value.isWorking)
+        assertTrue(model.state.value.isSelecting)
+        assertEquals(setOf(1L, 2L), model.selectedIds)
+        assertFalse(session.isUnlocked.value)
+    }
+
+    @Test
+    fun aDeleteAsksNoOwnerCheck() {
+        lowered = setOf(1)
+        val model = selecting(SARAH)
+
+        model.requestDelete()
+        model.settle { confirmDelete() }
+
+        assertEquals(emptyList<Int>(), prompts)
+        assertEquals(listOf("delete 1"), writes)
+    }
+
+    @Test
+    fun theCardsChangedAreThoseSelectedWhenTheCheckWasAsked() {
+        lowered = setOf(1)
+        val model = selecting(SARAH, DAVID, QUICK_ADD)
+        unlock()
+        val answer = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        prompt = answer
+        model.settle { archive() }
+
+        // A lock while the prompt is open: the page drops its cards and reads them again, masked.
+        relock()
+        model.settle { droppedByLock() }
+        model.settle { cardsRead(listOf(SARAH.copy(isMasked = true), DAVID, ROSA, QUICK_ADD)) }
+        answer.complete(DeviceOwnerAuthOutcome.Success)
+        main.idle()
+
+        assertEquals(listOf("archive 1", "archive 2"), writes)
+        assertEquals(listOf(CardBulkAnnouncement.Archived(2)), announced)
+        assertFalse(session.isUnlocked.value)
+    }
+
+    @Test
+    fun aSecondTapWhileThePromptIsOpenStartsNoSecondPromptOrWrite() {
+        lowered = setOf(1)
+        val answer = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        prompt = answer
+        val model = selecting(SARAH, DAVID)
+
+        model.settle { archive() }
+        assertTrue(model.state.value.isWorking)
+        assertFalse(model.state.value.canMove)
+        assertFalse(model.state.value.canChange)
+        model.settle {
+            archive()
+            openMoveTo()
+            requestDelete()
+            toggle(ROSA.card.id)
+            end()
+        }
+
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), writes)
+        assertNull(model.state.value.moveChoices)
+        assertFalse(model.state.value.isAskingToDelete)
+        assertEquals(setOf(1L, 2L), model.selectedIds)
+
+        answer.complete(DeviceOwnerAuthOutcome.Success)
+        main.idle()
+
+        assertEquals(listOf("archive 1", "archive 2"), writes)
+        assertFalse(model.state.value.isWorking)
+    }
+
+    @Test
+    fun anAskedChangeRunsAlsoWhenThePageIsLeftUnderThePrompt() {
+        lowered = setOf(1)
+        val answer = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        prompt = answer
+        val store = ViewModelStore()
+        val built = selecting(SARAH)
+        val model = ViewModelProvider.create(store, viewModelFactory { initializer { built } })[
+            CardSelectionModel::class,
+        ]
+        model.settle { archive() }
+
+        store.clear()
+        answer.complete(DeviceOwnerAuthOutcome.Success)
+        main.idle()
+
+        assertEquals(listOf("archive 1"), writes)
+    }
+
+    @Test
+    fun aWriteThatFailsAfterAPassedCheckKeepsTheRestSelected() {
+        lowered = setOf(1)
+        failures[2] = IllegalStateException("The disk is full")
+        val model = selecting(SARAH, DAVID)
+
+        model.settle { archive() }
+
+        assertEquals(listOf("archive 1"), writes)
+        assertEquals(setOf(2L), model.selectedIds)
+        assertEquals(ChangeFailure("The disk is full"), model.state.value.failure)
+    }
+
+    @Test
+    fun theSheetListsEveryCollectionWithNoMarkWhileUnlocked() {
+        collections = listOf(
+            collection(1, "System", isSystem = true),
+            collection(2, "work"),
+            collection(3, "Private", protectAllCards = true, mode = CardProtectionMode.LockedVisible),
+            collection(4, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden),
+        )
+        val model = selecting(SARAH)
+        unlock()
+
+        model.settle { openMoveTo() }
+
+        assertEquals(listOf("Private", "Secret", "work"), model.state.value.moveChoices?.map { it.name })
+        assertEquals(listOf(false, false, false), model.state.value.moveChoices?.map { it.isLocked })
+    }
+
+    @Test
+    fun anOpenSheetDropsWhatWasReadUnlockedBeforeTheLockedReadReturns() {
+        collections = listOf(
+            collection(7, "Family"),
+            collection(8, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden),
+        )
+        val io = StandardTestDispatcher(TestCoroutineScheduler())
+        val model = model(ioDispatcher = io)
+        fun settle() {
+            main.idle()
+            io.scheduler.advanceUntilIdle()
+            main.idle()
+        }
+        model.cardsRead(EVERY_CARD)
+        model.start(SARAH.card.id)
+        unlock()
+        model.openMoveTo()
+        settle()
+        assertEquals(listOf("Family", "Secret"), model.state.value.moveChoices?.map { it.name })
+
+        relock()
+
+        assertEquals(emptyList<ListedCollection>(), model.state.value.moveChoices)
+        settle()
+        assertEquals(listOf("Family"), model.state.value.moveChoices?.map { it.name })
+    }
+
+    @Test
+    fun anUnlockedReadThatReturnsAfterALockIsDroppedFromTheSheet() {
+        collections = listOf(collection(8, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden))
+        val io = StandardTestDispatcher(TestCoroutineScheduler())
+        val model = model(ioDispatcher = io)
+        model.cardsRead(EVERY_CARD)
+        model.start(SARAH.card.id)
+        main.idle()
+        unlock()
+        model.openMoveTo()
+        main.idle()
+        // The unlocked read ends, and the lock comes before its result lands.
+        io.scheduler.advanceUntilIdle()
+        session.relock()
+        main.idle()
+
+        assertTrue(model.state.value.moveChoices.orEmpty().isEmpty())
+        io.scheduler.advanceUntilIdle()
+        main.idle()
+        assertEquals(emptyList<ListedCollection>(), model.state.value.moveChoices)
+    }
+
+    @Test
+    fun aLockThatDropsThePagesCardsLeavesTheSheetOpen() {
+        val model = selecting(SARAH)
+        unlock()
+        model.settle { openMoveTo() }
+
+        relock()
+        model.settle { droppedByLock() }
+
+        assertEquals(listOf("Church", "Family"), model.state.value.moveChoices?.map { it.name })
+        assertEquals(setOf(1L), model.selectedIds)
+        assertFalse(model.state.value.canMove)
+    }
+
+    @Test
+    fun aFailedReadForAnOpenSheetClosesIt() {
+        val model = selecting(SARAH)
+        unlock()
+        model.settle { openMoveTo() }
+        collectionsFailure = IllegalStateException("Disk")
+
+        relock()
+
+        assertNull(model.state.value.moveChoices)
+        assertEquals(ChangeFailure("Disk"), model.state.value.failure)
+    }
+
+    @Test
+    fun theMoveNamesAHiddenCollectionOnlyWhileUnlockedAndMarksTheResult() {
+        collections = listOf(collection(8, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden))
+        val unlocked = selecting(SARAH)
+        unlock()
+        unlocked.settle { openMoveTo() }
+        unlocked.settle { move(8) }
+        assertEquals(CardBulkAnnouncement.Moved(1, "Secret", namesHidden = true), announced.last())
+
+        val locking = selecting(SARAH)
+        locking.settle { openMoveTo() }
+        // The app locks while the write runs.
+        duringWrite = { session.relock() }
+        locking.settle { move(8) }
+        assertEquals(CardBulkAnnouncement.Moved(1, ""), announced.last())
     }
 }

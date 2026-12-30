@@ -68,4 +68,8 @@ object CollectionProtection {
      */
     fun moveTargetName(targets: List<ListedCollection>, boxId: Long): String? =
         if (boxId == LOOSE_CARDS_ID) null else targets.firstOrNull { it.id == boxId }?.name.orEmpty()
+
+    /** Whether saying [name] for [box] says a name that the lock withholds. */
+    fun namesHidden(box: CardBoxRecord?, name: String?): Boolean =
+        !name.isNullOrEmpty() && rootState(box, isSessionUnlocked = false) == CollectionRootState.Hidden
 }

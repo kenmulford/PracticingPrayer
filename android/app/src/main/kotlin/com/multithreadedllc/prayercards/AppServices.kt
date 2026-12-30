@@ -80,6 +80,8 @@ class AppServices(
     bootCount: () -> Int = { 0 },
     authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticating { DeviceOwnerAuthOutcome.Failed },
     announce: (message: Int) -> Unit = {},
+    /** The queue of result messages, which a lock takes those that name a Hidden collection out of. */
+    snackbar: AppSnackbar = defaultAppSnackbar,
 ) {
     /** Its reads and writes block, so callers run them on a background dispatcher. */
     val pinRecord = PinRecord(pinStore)
@@ -105,6 +107,12 @@ class AppServices(
         CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
         announce,
     ).apply { pinFallback = pinFlow::run }
+
+    init {
+        scope.launch(Dispatchers.Main.immediate) {
+            confidential.isUnlocked.collect { snackbar.sessionLocked(!it) }
+        }
+    }
 
     /** Lazy, so that the app's start reads no settings. */
     val onboarding: OnboardingCoordinator by lazy {

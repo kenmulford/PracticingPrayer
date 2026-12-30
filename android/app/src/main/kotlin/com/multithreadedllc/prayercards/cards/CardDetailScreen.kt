@@ -259,7 +259,7 @@ internal fun CardDetailContent(
     val message = state.result?.let { resultMessage(it) }
     LaunchedEffect(state.result) {
         if (message != null) {
-            snackbar.show(message)
+            snackbar.show(message, namesHidden = (state.result as? CardResult.Moved)?.namesHidden == true)
             actions.onResultShown()
         }
     }

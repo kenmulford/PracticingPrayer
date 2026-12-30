@@ -12,7 +12,10 @@ import androidx.compose.ui.res.pluralStringResource
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The one queue of result messages, such as "Archived 2 cards". */
@@ -23,9 +26,31 @@ class AppSnackbar(
 ) {
     val hostState = SnackbarHostState()
 
-    /** Shows [message] after the ones already waiting, and returns at once. */
-    fun show(message: String) {
-        scope.launch { hostState.showSnackbar(message) }
+    private val isLocked = MutableStateFlow(false)
+
+    /**
+     * Shows [message] after the ones already waiting, and returns at once. A message with [namesHidden]
+     * says a name that the lock withholds, so a lock takes it down, or keeps it from ever showing.
+     */
+    fun show(message: String, namesHidden: Boolean = false) {
+        scope.launch {
+            if (!namesHidden) {
+                hostState.showSnackbar(message)
+            } else if (!isLocked.value) {
+                // Undispatched, so that it takes its place in the queue ahead of a message sent after it.
+                val showing = launch(start = CoroutineStart.UNDISPATCHED) { hostState.showSnackbar(message) }
+                val lock = launch {
+                    isLocked.first { it }
+                    showing.cancel()
+                }
+                showing.join()
+                lock.cancel()
+            }
+        }
+    }
+
+    fun sessionLocked(locked: Boolean) {
+        isLocked.value = locked
     }
 }
 

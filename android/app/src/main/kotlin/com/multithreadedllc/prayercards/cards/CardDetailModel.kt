@@ -29,7 +29,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,11 +65,17 @@ internal interface CardDetailCalls {
 
     fun setFavorite(id: Long, isFavorite: Boolean, now: LocalDateTime)
 
-    fun move(id: Long, boxId: Long, now: LocalDateTime)
+    fun moveLowersProtection(id: Long, boxId: Long): Boolean
 
-    fun archive(id: Long, now: LocalDateTime)
+    fun archiveLowersProtection(id: Long): Boolean
 
-    fun unarchive(id: Long, now: LocalDateTime)
+    fun unarchiveLowersProtection(id: Long): Boolean
+
+    fun move(id: Long, boxId: Long, now: LocalDateTime, ownerVerified: Boolean)
+
+    fun archive(id: Long, now: LocalDateTime, ownerVerified: Boolean)
+
+    fun unarchive(id: Long, now: LocalDateTime, ownerVerified: Boolean)
 
     fun delete(id: Long)
 
@@ -99,13 +108,20 @@ internal class StoreCardDetailCalls(
     override fun setFavorite(id: Long, isFavorite: Boolean, now: LocalDateTime) =
         mutations().setFavorite(id, isFavorite, now)
 
-    // No owner check is asked for here, so a change that would lower the card's protection is refused.
-    override fun move(id: Long, boxId: Long, now: LocalDateTime) =
-        mutations().move(id, boxId, now, ownerVerified = false)
+    override fun moveLowersProtection(id: Long, boxId: Long) = mutations().moveLowersProtection(id, boxId)
 
-    override fun archive(id: Long, now: LocalDateTime) = mutations().archive(id, now, ownerVerified = false)
+    override fun archiveLowersProtection(id: Long) = mutations().archiveLowersProtection(id)
 
-    override fun unarchive(id: Long, now: LocalDateTime) = mutations().unarchive(id, now, ownerVerified = false)
+    override fun unarchiveLowersProtection(id: Long) = mutations().unarchiveLowersProtection(id)
+
+    override fun move(id: Long, boxId: Long, now: LocalDateTime, ownerVerified: Boolean) =
+        mutations().move(id, boxId, now, ownerVerified)
+
+    override fun archive(id: Long, now: LocalDateTime, ownerVerified: Boolean) =
+        mutations().archive(id, now, ownerVerified)
+
+    override fun unarchive(id: Long, now: LocalDateTime, ownerVerified: Boolean) =
+        mutations().unarchive(id, now, ownerVerified)
 
     override fun delete(id: Long) = mutations().delete(id)
 
@@ -129,6 +145,8 @@ internal data class CardDetail(
     val isHidden: Boolean = false,
     /** Locked or Hidden, by its own setting or by its collection's. A protected card is not shared. */
     val isProtected: Boolean = false,
+    /** Whether [collectionName] is one that the lock withholds. */
+    val namesHiddenCollection: Boolean = false,
 ) {
     /** A page only ever holds a card that it may show. */
     val actions: List<CardRowAction>
@@ -153,8 +171,8 @@ internal sealed interface CardResult {
 
     data object Unfavorited : CardResult
 
-    /** [collectionName] is null for Loose Cards. */
-    data class Moved(val collectionName: String?) : CardResult
+    /** [collectionName] is null for Loose Cards. [namesHidden] takes the message down with the lock. */
+    data class Moved(val collectionName: String?, val namesHidden: Boolean = false) : CardResult
 
     data object Archived : CardResult
 
@@ -225,9 +243,21 @@ internal class CardDetailModel(
 
     private val isBusy: Boolean get() = state.value.isChanging || state.value.isClosed
 
+    private var choicesRead: Job? = null
+
     init {
         // A page under another one reads again too, because it does not resume when the app locks.
         viewModelScope.launch { session.isUnlocked.drop(1).collect { read() } }
+        // Apart from the page's read, so that a slow one leaves no choice read unlocked on the sheet.
+        viewModelScope.launch {
+            session.isUnlocked.drop(1).collect { isUnlocked ->
+                if (savedState.get<Boolean>(MOVING) != true) return@collect
+                if (!isUnlocked) {
+                    mutableState.update { if (it.moveChoices == null) it else it.copy(moveChoices = emptyList()) }
+                }
+                readMoveChoices()
+            }
+        }
     }
 
     /** Reads the page, as it does each time the page comes to the front. */
@@ -269,13 +299,13 @@ internal class CardDetailModel(
         val favorite = !(shownDetail ?: return).card.isFavorite
         val time = now()
         val result = if (favorite) CardResult.Favorited else CardResult.Unfavorited
-        change({ result }) { calls.setFavorite(cardId, favorite, time) }
+        change(result = { result }, write = { calls.setFavorite(cardId, favorite, time) })
     }
 
     fun openMoveTo() {
         if (isBusy) return
         savedState[MOVING] = true
-        viewModelScope.launch { readMoveChoices() }
+        readMoveChoices()
     }
 
     fun dismissMoveTo() {
@@ -288,17 +318,29 @@ internal class CardDetailModel(
         if (isBusy) return
         dismissMoveTo()
         val time = now()
-        change({ CardResult.Moved(it.collectionName) }, rebuilding { calls.move(cardId, boxId, time) })
+        change(
+            result = { CardResult.Moved(it.collectionName, it.namesHiddenCollection) },
+            write = rebuilding { verified -> calls.move(cardId, boxId, time, verified) },
+            lowers = { calls.moveLowersProtection(cardId, boxId) },
+        )
     }
 
     fun archive() {
         val time = now()
-        closingChange(CardResult.Archived, rebuilding { calls.archive(cardId, time) })
+        closingChange(
+            result = CardResult.Archived,
+            write = rebuilding { verified -> calls.archive(cardId, time, verified) },
+            lowers = { calls.archiveLowersProtection(cardId) },
+        )
     }
 
     fun unarchive() {
         val time = now()
-        change({ CardResult.Unarchived }, rebuilding { calls.unarchive(cardId, time) })
+        change(
+            result = { CardResult.Unarchived },
+            write = rebuilding { verified -> calls.unarchive(cardId, time, verified) },
+            lowers = { calls.unarchiveLowersProtection(cardId) },
+        )
     }
 
     fun requestDelete() {
@@ -388,7 +430,8 @@ internal class CardDetailModel(
             val deleting = state.value.deletingPrayerId
             if (deleting != null && read.prayers.none { it.record.id == deleting }) dismissDeletePrayer()
             // The sheet that was open when the process died.
-            if (savedState.get<Boolean>(MOVING) == true && state.value.moveChoices == null) readMoveChoices()
+            val isSheetWaiting = savedState.get<Boolean>(MOVING) == true && state.value.moveChoices == null
+            if (isSheetWaiting && choicesRead?.isActive != true) readMoveChoices()
             true
         } catch (error: CancellationException) {
             throw error
@@ -415,11 +458,13 @@ internal class CardDetailModel(
         val (section, item) = found
         val folder = calls.archivedFolderId()
         val mode = ProtectionPolicy.effectiveMode(item.card, section.box)
+        val collectionName = section.box?.let { box ->
+            CollectionProtection.listed(listOf(box), isSessionUnlocked).firstOrNull()?.name.orEmpty()
+        }
         return CardDetail(
             card = item.card,
-            collectionName = section.box?.let { box ->
-                CollectionProtection.listed(listOf(box), isSessionUnlocked).firstOrNull()?.name.orEmpty()
-            },
+            collectionName = collectionName,
+            namesHiddenCollection = CollectionProtection.namesHidden(section.box, collectionName),
             isArchived = folder != 0L && item.card.boxId == folder,
             lastPrayed = calls.lastPrayed(cardId),
             prayers = calls.prayers(cardId),
@@ -432,48 +477,75 @@ internal class CardDetailModel(
         section.cards.firstOrNull { it.card.id == id }?.let { section to it }
     }
 
-    private suspend fun readMoveChoices() {
-        try {
-            val choices = withContext(dispatcher) {
-                CollectionProtection.moveTargets(calls.collections(), isSessionUnlocked = false)
+    private fun readMoveChoices() {
+        choicesRead?.cancel()
+        choicesRead = viewModelScope.launch {
+            val isSessionUnlocked = session.isUnlocked.value
+            try {
+                val choices = withContext(dispatcher) {
+                    CollectionProtection.moveTargets(calls.collections(), isSessionUnlocked)
+                }
+                // Read unlocked and back after a lock, whose own read follows this one.
+                if (isSessionUnlocked && !session.isUnlocked.value) return@launch
+                // Not when the sheet was dismissed while the read ran.
+                if (savedState.get<Boolean>(MOVING) == true) mutableState.update { it.copy(moveChoices = choices) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // A read that a newer one replaced says nothing.
+                currentCoroutineContext().ensureActive()
+                savedState[MOVING] = false
+                mutableState.update { it.copy(moveChoices = null, failure = ChangeFailure(error.localizedMessage)) }
             }
-            // Not when the sheet was dismissed while the read ran.
-            if (savedState.get<Boolean>(MOVING) == true) mutableState.update { it.copy(moveChoices = choices) }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            savedState[MOVING] = false
-            mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
         }
     }
 
     /** [write], then the request for the rebuild, which a failed write never reaches. */
-    private fun rebuilding(write: () -> Unit): () -> Unit = {
-        write()
+    private fun rebuilding(write: (ownerVerified: Boolean) -> Unit): (Boolean) -> Unit = { ownerVerified ->
+        write(ownerVerified)
         reconcileReminders()
     }
 
     /** A change that keeps the page, which [result] names from what the page reads afterwards. */
-    private fun change(result: (CardDetail) -> CardResult, write: () -> Unit) {
-        perform(write) {
+    private fun change(
+        result: (CardDetail) -> CardResult,
+        write: (ownerVerified: Boolean) -> Unit,
+        lowers: (() -> Boolean)? = null,
+    ) {
+        perform(write, lowers) {
             val read = if (read()) shownDetail else null
             mutableState.update { it.copy(result = read?.let(result), isChanging = false) }
         }
     }
 
     /** A change that takes the card off the page, which stays busy until it has left. */
-    private fun closingChange(result: CardResult, write: () -> Unit) {
-        perform(write) { close(result) }
+    private fun closingChange(
+        result: CardResult,
+        write: (ownerVerified: Boolean) -> Unit,
+        lowers: (() -> Boolean)? = null,
+    ) {
+        perform(write, lowers) { close(result) }
     }
 
-    /** One change at a time. A write that has begun runs to its end even when the page goes away under it. */
-    private fun perform(write: () -> Unit, written: suspend () -> Unit) {
+    /**
+     * One change at a time. [lowers] says whether it needs the owner check first, and is null for a change
+     * that never does. A change that was asked for runs to its end even when the page goes away under it.
+     */
+    private fun perform(
+        write: (ownerVerified: Boolean) -> Unit,
+        lowers: (() -> Boolean)?,
+        written: suspend () -> Unit,
+    ) {
         if (isBusy) return
         mutableState.update { it.copy(isChanging = true) }
         viewModelScope.launch {
             try {
-                withContext(NonCancellable + dispatcher) { write() }
-                written()
+                val isWritten = withContext(NonCancellable) {
+                    val verified = if (lowers == null) false else session.ownerCheck(dispatcher, lowers)
+                    if (verified != null) withContext(dispatcher) { write(verified) }
+                    verified != null
+                }
+                if (isWritten) written() else mutableState.update { it.copy(isChanging = false) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

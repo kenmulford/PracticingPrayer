@@ -128,13 +128,30 @@ private fun sampleChoice(id: Long, name: String, isLocked: Boolean = false) = Li
 
 @FormFactorPreviews
 @Composable
-private fun MoveToCollectionPreview() = PreviewPage {
+private fun MoveToCollectionLockedPreview() = PreviewPage {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         MoveToCollectionContent(
             choices = listOf(
                 sampleChoice(1, "Church"),
                 sampleChoice(2, "Counseling", isLocked = true),
                 sampleChoice(3, "Everyone we have promised to pray for since the retreat"),
+            ),
+            currentCollectionId = 1,
+            onSelect = {},
+        )
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun MoveToCollectionUnlockedPreview() = PreviewPage {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        // "Hidden surprise" is a Hidden collection, which only an unlocked session lists.
+        MoveToCollectionContent(
+            choices = listOf(
+                sampleChoice(1, "Church"),
+                sampleChoice(2, "Counseling"),
+                sampleChoice(4, "Hidden surprise"),
             ),
             currentCollectionId = 1,
             onSelect = {},

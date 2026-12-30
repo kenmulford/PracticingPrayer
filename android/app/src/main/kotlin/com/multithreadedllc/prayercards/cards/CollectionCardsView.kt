@@ -134,6 +134,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             readCollections = { CollectionStore(checkNotNull(services.database)).collections() },
             announce = announce,
             reload = model::reload,
+            session = services.confidential,
         )
     }
     val selection by selectionModel.state.collectAsStateWithLifecycle()
@@ -152,10 +153,10 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     LaunchedEffect(state.isGone) { if (state.isGone) close() }
     LaunchedEffect(state.cards, state.hasFailed, state.isDroppedByLock) {
         // A lock leaves nothing to act on either, until the locked read returns.
-        if (state.hasFailed || state.isDroppedByLock) {
-            selectionModel.readFailed()
-        } else {
-            state.cards?.let(selectionModel::cardsRead)
+        when {
+            state.hasFailed -> selectionModel.readFailed()
+            state.isDroppedByLock -> selectionModel.droppedByLock()
+            else -> state.cards?.let(selectionModel::cardsRead)
         }
     }
     LaunchedEffect(selectionModel) {
@@ -216,7 +217,12 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
 private fun rememberCardBulkAnnouncer(): (CardBulkAnnouncement) -> Unit {
     val context = LocalContext.current.applicationContext
     val snackbar = LocalAppSnackbar.current
-    return remember(context, snackbar) { { done -> snackbar.show(announcementText(context.resources, done)) } }
+    return remember(context, snackbar) {
+        { done ->
+            val namesHidden = (done as? CardBulkAnnouncement.Moved)?.namesHidden == true
+            snackbar.show(announcementText(context.resources, done), namesHidden)
+        }
+    }
 }
 
 private fun announcementText(resources: Resources, done: CardBulkAnnouncement): String = when (done) {

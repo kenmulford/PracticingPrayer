@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -15,10 +16,14 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,8 +39,9 @@ private const val MERGE_NAME = "mergeName"
 internal sealed interface CardBulkAnnouncement {
     val count: Int
 
-    /** [collectionName] is null for Loose Cards. */
-    data class Moved(override val count: Int, val collectionName: String?) : CardBulkAnnouncement
+    /** [collectionName] is null for Loose Cards. [namesHidden] takes the message down with the lock. */
+    data class Moved(override val count: Int, val collectionName: String?, val namesHidden: Boolean = false) :
+        CardBulkAnnouncement
 
     data class Archived(override val count: Int) : CardBulkAnnouncement
 
@@ -105,6 +111,7 @@ internal class CardSelectionModel(
     private val readCollections: () -> List<CardBoxRecord>,
     private val announce: (CardBulkAnnouncement) -> Unit,
     private val reload: () -> Unit,
+    private val session: ConfidentialSession,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
@@ -122,9 +129,21 @@ internal class CardSelectionModel(
     /** The new card's name on the merge page. */
     val mergeName = TextFieldState()
 
+    private var choicesRead: Job? = null
+
     init {
         // The sheet that was open when the process died.
         if (savedState.get<Boolean>(MOVING) == true) readMoveChoices()
+        viewModelScope.launch {
+            session.isUnlocked.drop(1).collect { isUnlocked ->
+                if (savedState.get<Boolean>(MOVING) != true) return@collect
+                // What was read unlocked leaves the sheet before the locked read starts.
+                if (!isUnlocked) {
+                    mutableState.update { if (it.moveChoices == null) it else it.copy(moveChoices = emptyList()) }
+                }
+                readMoveChoices()
+            }
+        }
     }
 
     /** Starts with [cardId] selected, or with no card. A card that cannot be selected starts nothing. */
@@ -167,8 +186,13 @@ internal class CardSelectionModel(
 
     /** Keeps the selection, with nothing to act on until a read succeeds. */
     fun readFailed() {
-        mutableState.update { it.copy(cards = emptyList()) }
+        droppedByLock()
         dismissMoveTo()
+    }
+
+    /** As [readFailed], but the Move To sheet stays, which reads its own list again. */
+    fun droppedByLock() {
+        mutableState.update { it.copy(cards = emptyList()) }
         dismissDelete()
         dismissMerge()
     }
@@ -189,15 +213,20 @@ internal class CardSelectionModel(
         val choices = current.moveChoices ?: return
         if (!current.canMove) return
         val ids = current.movableIds
-        val name = CollectionProtection.moveTargetName(choices, boxId)
         dismissMoveTo()
-        perform({ CardBulkAnnouncement.Moved(it, name) }) { actions.move(ids, boxId) }
+        perform(
+            announcement = { moved(it, boxId, choices) },
+            lowers = { actions.moveRequiresOwnerVerification(ids, boxId) },
+        ) { verified -> actions.move(ids, boxId, verified) }
     }
 
     fun archive() {
         if (!current.canChange) return
         val ids = changeableIds()
-        perform(CardBulkAnnouncement::Archived) { actions.archive(ids) }
+        perform(
+            announcement = { CardBulkAnnouncement.Archived(it) },
+            lowers = { actions.archiveRequiresOwnerVerification(ids) },
+        ) { verified -> actions.archive(ids, verified) }
     }
 
     fun requestDelete() {
@@ -210,7 +239,7 @@ internal class CardSelectionModel(
         if (!current.isAskingToDelete || !current.canChange) return
         val ids = changeableIds()
         dismissDelete()
-        perform(CardBulkAnnouncement::Deleted) { actions.delete(ids) }
+        perform({ CardBulkAnnouncement.Deleted(it) }) { actions.delete(ids) }
     }
 
     fun openMerge() {
@@ -308,32 +337,65 @@ internal class CardSelectionModel(
     }
 
     private fun readMoveChoices() {
-        viewModelScope.launch {
+        choicesRead?.cancel()
+        choicesRead = viewModelScope.launch {
+            val isSessionUnlocked = session.isUnlocked.value
             try {
                 val choices = withContext(ioDispatcher) {
-                    CollectionProtection.moveTargets(readCollections(), isSessionUnlocked = false)
+                    CollectionProtection.moveTargets(readCollections(), isSessionUnlocked)
                 }
+                // Read unlocked and back after a lock, whose own read follows this one.
+                if (isSessionUnlocked && !session.isUnlocked.value) return@launch
                 // Not when the sheet was dismissed while the read ran.
                 if (savedState.get<Boolean>(MOVING) == true) mutableState.update { it.copy(moveChoices = choices) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                // A read that a newer one replaced says nothing.
+                currentCoroutineContext().ensureActive()
                 savedState[MOVING] = false
-                mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
+                mutableState.update { it.copy(moveChoices = null, failure = ChangeFailure(error.localizedMessage)) }
             }
         }
     }
 
-    /** One action at a time, which runs to its end even when the page goes away under it. */
+    /**
+     * Names the destination by the lock state now, which the sheet's list may predate. [offered] stands
+     * in when the collections cannot be read.
+     */
+    private suspend fun moved(count: Int, boxId: Long, offered: List<ListedCollection>): CardBulkAnnouncement {
+        val boxes = try {
+            withContext(ioDispatcher) { readCollections() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            offered.map { it.box }
+        }
+        val targets = CollectionProtection.moveTargets(boxes, session.isUnlocked.value)
+        val name = CollectionProtection.moveTargetName(targets, boxId)
+        val box = boxes.firstOrNull { it.id == boxId }
+        return CardBulkAnnouncement.Moved(count, name, CollectionProtection.namesHidden(box, name))
+    }
+
+    /**
+     * One action at a time. [lowers] says whether it needs the owner check first, and is null for an action
+     * that never does. An action that was asked for runs to its end even when the page goes away under it.
+     */
     private fun perform(
-        announcement: (count: Int) -> CardBulkAnnouncement,
+        announcement: suspend (count: Int) -> CardBulkAnnouncement,
         failed: CardSelectionState.(ChangeFailure) -> CardSelectionState = { copy(failure = it) },
-        work: () -> CardBulkResult,
+        lowers: (() -> Boolean)? = null,
+        work: (ownerVerified: Boolean) -> CardBulkResult,
     ) {
         mutableState.update { it.copy(isWorking = true) }
         viewModelScope.launch {
             withContext(NonCancellable) {
-                val result = withContext(ioDispatcher) { work() }
+                val verified = if (lowers == null) false else session.ownerCheck(ioDispatcher, lowers)
+                if (verified == null) {
+                    mutableState.update { it.copy(isWorking = false) }
+                    return@withContext
+                }
+                val result = withContext(ioDispatcher) { work(verified) }
                 mutableState.update { it.copy(isWorking = false) }
                 val error = result.error
                 if (error == null) {
