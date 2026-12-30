@@ -1,0 +1,340 @@
+package com.multithreadedllc.prayercards.tags
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.ConfirmDialog
+import com.multithreadedllc.prayercards.CountRow
+import com.multithreadedllc.prayercards.DialogAction
+import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.RowCount
+import com.multithreadedllc.prayercards.ScrollToTopEffect
+import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
+import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
+import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** What a person does on [TagsContent]. */
+internal data class TagsActions(
+    val onRetry: () -> Unit = {},
+    val onNewTag: () -> Unit = {},
+    val onOpen: (id: Long) -> Unit = {},
+    val onEdit: (id: Long) -> Unit = {},
+    val onRequestDelete: (id: Long) -> Unit = {},
+    val onConfirmDelete: () -> Unit = {},
+    val onDismissDelete: () -> Unit = {},
+    val onResultShown: () -> Unit = {},
+    val onFailureShown: () -> Unit = {},
+)
+
+internal fun EntryProviderScope<NavKey>.tagsEntry(services: AppServices, navigator: Navigator) {
+    entry(AppTab.Tags) { TagsScreen(services, navigator) }
+}
+
+/** The first screen of the Tags destination. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TagsScreen(services: AppServices, navigator: Navigator, modifier: Modifier = Modifier) {
+    val viewModel = viewModel {
+        // Made for each call, so that a database that replaced the open one is the one used.
+        fun store() = TagStore(checkNotNull(services.database))
+        TagsViewModel(
+            savedState = createSavedStateHandle(),
+            readTags = { isSessionUnlocked -> store().tags(isSessionUnlocked) },
+            delete = { id -> store().deleteTag(id) },
+        )
+    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    // Above the loading branch, so that a restored position waits there for the first read.
+    val list = rememberLazyListState()
+    val topBar = rememberTopAppBarState()
+
+    // The entry resumes again when an editor over it closes, so a change made there is read.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.reload()
+        onPauseOrDispose {}
+    }
+    ScrollToTopEffect(navigator, AppTab.Tags) {
+        list.scrollToItem(0)
+        topBar.heightOffset = 0f
+        topBar.contentOffset = 0f
+    }
+    TagsContent(
+        state = state,
+        actions = TagsActions(
+            onRetry = viewModel::reload,
+            onNewTag = { navigator.open(EditorRoute.TagEditor(tagId = null)) },
+            onOpen = { navigator.open(TagsRoute.TagPrayers(it)) },
+            onEdit = { navigator.open(EditorRoute.TagEditor(tagId = it)) },
+            onRequestDelete = viewModel::requestDelete,
+            onConfirmDelete = viewModel::confirmDelete,
+            onDismissDelete = viewModel::dismissDelete,
+            onResultShown = viewModel::resultShown,
+            onFailureShown = viewModel::failureShown,
+        ),
+        modifier = modifier,
+        list = list,
+        topBarState = topBar,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TagsContent(
+    state: TagsUiState,
+    actions: TagsActions,
+    modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
+    topBarState: TopAppBarState = rememberTopAppBarState(),
+) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
+    val snackbar = LocalAppSnackbar.current
+    val result = state.result?.let { stringResource(it) }
+    LaunchedEffect(result) {
+        if (result != null) {
+            snackbar.show(result)
+            actions.onResultShown()
+        }
+    }
+
+    val content = when (val rows = state.rows) {
+        TagRows.Loading -> ListContentState.Loading
+        TagRows.Failed -> ListContentState.Error(stringResource(R.string.cant_load_tags), actions.onRetry)
+        is TagRows.Loaded -> if (rows.tags.isNotEmpty()) {
+            ListContentState.Content
+        } else {
+            ListContentState.Empty(
+                title = stringResource(R.string.no_tags),
+                action = StateAction(stringResource(R.string.new_tag), actions.onNewTag),
+            )
+        }
+    }
+    ListScaffold(
+        state = content,
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            val typography = MaterialTheme.typography
+            // Material draws this bar's open title in headline small, and the design has headline medium.
+            MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
+                MediumTopAppBar(
+                    title = { Text(stringResource(R.string.tags)) },
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = actions.onNewTag,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.new_tag))
+            }
+        },
+    ) { contentPadding ->
+        val tags = (state.rows as? TagRows.Loaded)?.tags.orEmpty()
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
+            items(tags, key = { it.tag.id }) { summary ->
+                val id = summary.tag.id
+                TagRow(
+                    summary = summary,
+                    onOpen = { actions.onOpen(id) },
+                    onEdit = { actions.onEdit(id) },
+                    onDelete = { actions.onRequestDelete(id) },
+                )
+            }
+        }
+    }
+
+    state.deleting?.let {
+        ConfirmDialog(
+            title = stringResource(R.string.delete_named, it.tag.name),
+            confirm = DialogAction(stringResource(R.string.delete_tag), actions.onConfirmDelete, destructive = true),
+            onDismiss = actions.onDismissDelete,
+            message = stringResource(R.string.removed_from_all_prayers),
+        )
+    }
+    state.failure?.let {
+        CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_delete_tag),
+            message = it.message,
+            onDismiss = actions.onFailureShown,
+        )
+    }
+}
+
+/** A tag, with a menu to edit or delete it unless it is the system tag. */
+@Composable
+private fun TagRow(summary: TagSummary, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val tag = summary.tag
+    val isSystem = tag.isSystem == true
+    val editLabel = stringResource(R.string.edit_tag)
+    val deleteLabel = stringResource(R.string.delete_tag)
+    var isMenuOpen by rememberSaveable { mutableStateOf(false) }
+    val rowModifier = if (isSystem) {
+        Modifier.ignoreLongPress()
+    } else {
+        Modifier.semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(editLabel) {
+                    onEdit()
+                    true
+                },
+                CustomAccessibilityAction(deleteLabel) {
+                    onDelete()
+                    true
+                },
+            )
+        }
+    }
+    Box {
+        CountRow(
+            name = tag.name,
+            onClick = onOpen,
+            modifier = rowModifier,
+            secondLine = if (isSystem) stringResource(R.string.system) else null,
+            count = RowCount(summary.prayerCount, R.plurals.prayer_count),
+            onLongClick = if (isSystem) null else ({ isMenuOpen = true }),
+            leading = { TagDot(tag.color) },
+        )
+        DropdownMenu(
+            expanded = isMenuOpen,
+            onDismissRequest = { isMenuOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            DropdownMenuItem(
+                text = { Text(editLabel) },
+                onClick = {
+                    isMenuOpen = false
+                    onEdit()
+                },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+            )
+            DropdownMenuItem(
+                text = { Text(deleteLabel) },
+                onClick = {
+                    isMenuOpen = false
+                    onDelete()
+                },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+            )
+        }
+    }
+}
+
+// A clickable with no long-press action takes the release of a held press as a tap. Consuming that
+// release stops it, without offering TalkBack a long press that does nothing.
+private fun Modifier.ignoreLongPress() = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+        if (up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) up.consume()
+    }
+}
+
+private fun sampleTag(id: Long, name: String, color: String, count: Int, isSystem: Boolean = false) = TagSummary(
+    PrayerTagRecord(
+        id = id,
+        name = name,
+        color = color,
+        isSystem = isSystem,
+        createdAtTicks = 0,
+        updatedAtTicks = 0,
+    ),
+    count,
+)
+
+private val sampleTags = UserColorStore.defaultPaletteHexValues.let { palette ->
+    listOf(
+        sampleTag(1, TagStore.recentlyNotifiedName, TagStore.recentlyNotifiedColor, 0, isSystem = true),
+        sampleTag(2, "Family", palette[0], 4),
+        sampleTag(3, "Gratitude", palette[1], 3),
+        sampleTag(4, "Guidance", palette[3], 3),
+        sampleTag(5, "Health", palette[4], 3),
+        sampleTag(6, "Missions", palette[5], 3),
+        sampleTag(7, "Unreached people groups", palette[6], 0),
+        sampleTag(8, "Work", palette[2], 2),
+    )
+}
+
+@Composable
+private fun TagsPreview(state: TagsUiState) {
+    PracticingPrayerTheme { TagsContent(state = state, actions = TagsActions()) }
+}
+
+@FormFactorPreviews
+@Composable
+private fun TagsListPreview() = TagsPreview(TagsUiState(TagRows.Loaded(sampleTags)))
+
+@FormFactorPreviews
+@Composable
+private fun LoadingTagsPreview() = TagsPreview(TagsUiState())
+
+@FormFactorPreviews
+@Composable
+private fun EmptyTagsPreview() = TagsPreview(TagsUiState(TagRows.Loaded(emptyList())))
+
+@FormFactorPreviews
+@Composable
+private fun FailedTagsPreview() = TagsPreview(TagsUiState(TagRows.Failed))
+
+@FormFactorPreviews
+@Composable
+private fun DeleteTagPreview() = TagsPreview(TagsUiState(TagRows.Loaded(sampleTags), deletingId = 2))
+
+@FormFactorPreviews
+@Composable
+private fun FailedDeleteTagPreview() = TagsPreview(
+    TagsUiState(TagRows.Loaded(sampleTags), failure = ChangeFailure("The disk is full")),
+)

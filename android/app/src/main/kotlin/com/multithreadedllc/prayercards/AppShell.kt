@@ -73,6 +73,7 @@ import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.helpEntry
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
+import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -124,6 +125,7 @@ fun AppShell(
 private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navigator: Navigator) {
     cardsEntry(services, navigator)
     prayersEntry(services, navigator)
+    tagsEntry(services, navigator)
     prayerEditorEntry(navigator) { checkNotNull(services.database) }
     cardDetailEntries(services, navigator)
     helpEntry(navigator)
