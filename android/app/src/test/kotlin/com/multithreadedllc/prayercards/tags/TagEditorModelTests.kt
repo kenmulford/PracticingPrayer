@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,7 @@ import org.junit.Test
 
 private val RED = UserColorStore.defaultPaletteHexValues[0]
 private val BLUE = UserColorStore.defaultPaletteHexValues[4]
+private const val CUSTOM = "#112233"
 
 private fun stored(id: Long, name: String, color: String?, isSystem: Boolean = false) =
     PrayerTagRecord(id, name, color, isSystem, createdAtTicks = 0, updatedAtTicks = 0)
@@ -32,20 +34,24 @@ private val defaultColors = UserColorStore.defaultPaletteHexValues.mapIndexed { 
     UserColorRecord(index + 1L, hex, isDefault = true, createdAtTicks = 0)
 }
 
-/** Records the writes and leaves the tags as they are. */
+private val customColor = UserColorRecord(9, CUSTOM, isDefault = false, createdAtTicks = 0)
+
+/** Records the writes. Only the color writes change what is read back. */
 private class FakeTagCalls(vararg var tags: PrayerTagRecord) : TagCalls {
     val writes = mutableListOf<String>()
     var readFailure: Exception? = null
     var writeFailure: Exception? = null
+    var tagReadFailure: Exception? = null
+    var colors = defaultColors
 
     override fun tags(): List<TagSummary> {
-        readFailure?.let { throw it }
+        (tagReadFailure ?: readFailure)?.let { throw it }
         return tags.map { TagSummary(it, 0) }
     }
 
     override fun colors(): List<UserColorRecord> {
         readFailure?.let { throw it }
-        return defaultColors
+        return colors
     }
 
     override fun create(name: String, color: String, now: LocalDateTime) = write("create '$name' $color")
@@ -55,6 +61,23 @@ private class FakeTagCalls(vararg var tags: PrayerTagRecord) : TagCalls {
     override fun recolor(id: Long, color: String, now: LocalDateTime) = write("recolor $id $color")
 
     override fun delete(id: Long) = write("delete $id")
+
+    override fun saveColor(hex: String, now: LocalDateTime): UserColorRecord {
+        colors.firstOrNull { it.hexValue.equals(hex, ignoreCase = true) }?.let { return it }
+        write("save color $hex")
+        val saved = UserColorRecord(colors.maxOf { it.id } + 1, hex.uppercase(), isDefault = false, createdAtTicks = 0)
+        colors = colors + saved
+        return saved
+    }
+
+    override fun deleteColor(id: Long, replacementHex: String, now: LocalDateTime) {
+        write("delete color $id $replacementHex")
+        val deleted = colors.first { it.id == id }
+        colors = colors - deleted
+        tags = tags
+            .map { if (it.color.equals(deleted.hexValue, ignoreCase = true)) it.copy(color = replacementHex) else it }
+            .toTypedArray()
+    }
 
     private fun write(call: String) {
         writeFailure?.let { throw it }
@@ -502,5 +525,298 @@ class TagEditorModelTests {
         assertEquals("Ministry", restored.state.value.name)
         assertEquals(BLUE, restored.state.value.selectedHex)
         assertTrue(restored.state.value.isChanged)
+    }
+
+    private fun withCustomColor(vararg tags: PrayerTagRecord) =
+        FakeTagCalls(*tags).apply { colors = defaultColors + customColor }
+
+    private val TagEditorModel.custom: TagEditorModel.Swatch
+        get() = state.value.swatches.single { !it.isDefault }
+
+    private fun TagEditorModel.askAndIdle() {
+        askToDeleteColor(custom)
+        main.idle()
+    }
+
+    private fun TagEditorModel.deleteColorAndIdle(replacementHex: String) {
+        deleteColor(replacementHex)
+        main.idle()
+    }
+
+    private fun TagEditorModel.addColorAndIdle(hex: String) {
+        openColorDialog()
+        addCustomColor(hex)
+        main.idle()
+    }
+
+    /** A loaded editor whose reads and writes run only when [io] is advanced. */
+    private fun heldEditor(id: Long?, calls: TagCalls, io: TestDispatcher) = editor(id, calls, io = io).also {
+        it.load()
+        main.runCurrent()
+        io.scheduler.advanceUntilIdle()
+        main.idle()
+    }
+
+    @Test
+    fun onlyAColorThatCanBeReadAndHasNoSwatchIsOffTheChoices() {
+        val expected = mapOf("#0000FF" to "#0000FF", BLUE.lowercase() to null, "blue" to null, "" to null, null to null)
+
+        expected.forEach { (stored, offChoice) ->
+            val model = opened(7, FakeTagCalls(stored(7, "Family", stored)))
+
+            assertEquals("$stored", offChoice, model.state.value.offChoiceHex)
+        }
+    }
+
+    @Test
+    fun aNewColorIsSavedOnceAsTheLastSwatchAndChosen() {
+        val calls = FakeTagCalls()
+        val model = opened(null, calls)
+        model.openColorDialog()
+        assertTrue(model.state.value.isColorDialogOpen)
+
+        model.addCustomColor(CUSTOM)
+        assertTrue(model.state.value.isSavingColor)
+        assertFalse(model.state.value.canSave)
+        model.addCustomColor("#445566")
+        model.dismissColorDialog()
+        assertTrue(model.state.value.isColorDialogOpen)
+        main.idle()
+
+        val state = model.state.value
+        assertEquals(listOf("save color $CUSTOM"), calls.writes)
+        assertEquals(CUSTOM, state.swatches.last().hex)
+        assertEquals(CUSTOM, state.selectedHex)
+        assertFalse(state.isColorDialogOpen)
+        assertFalse(state.isSavingColor)
+        assertTrue(state.isChanged)
+    }
+
+    @Test
+    fun anExistingColorIsChosenAndNoneIsAdded() {
+        val calls = FakeTagCalls()
+        val model = opened(null, calls)
+
+        model.addColorAndIdle(BLUE.lowercase())
+
+        val state = model.state.value
+        assertEquals(emptyList<String>(), calls.writes)
+        assertEquals(8, state.swatches.size)
+        assertEquals(BLUE, state.selectedHex)
+        assertFalse(state.isColorDialogOpen)
+    }
+
+    @Test
+    fun aDismissedColorDialogWritesNothing() {
+        val calls = FakeTagCalls(stored(7, "Family", BLUE))
+        val model = opened(7, calls)
+
+        model.openColorDialog()
+        model.dismissColorDialog()
+        model.addCustomColor(CUSTOM)
+        main.idle()
+
+        assertFalse(model.state.value.isColorDialogOpen)
+        assertEquals(BLUE, model.state.value.selectedHex)
+        assertEquals(emptyList<String>(), calls.writes)
+    }
+
+    @Test
+    fun aFailedColorSaveKeepsTheDialogAndTheChoice() {
+        val calls = FakeTagCalls(stored(7, "Family", BLUE))
+        val model = opened(7, calls)
+        calls.writeFailure = IllegalStateException("The disk is full")
+
+        model.addColorAndIdle(CUSTOM)
+
+        val state = model.state.value
+        assertEquals(TagEditorError.SaveFailed("The disk is full"), state.error)
+        assertEquals(8, state.swatches.size)
+        assertEquals(BLUE, state.selectedHex)
+        assertTrue(state.isColorDialogOpen)
+        assertFalse(state.isBusy)
+
+        model.dismissError()
+        assertTrue(model.state.value.isColorDialogOpen)
+    }
+
+    @Test
+    fun aColorSaveThatStartedFinishesWhenTheEditorClosesWhileItRuns() {
+        val calls = FakeTagCalls()
+        val io = StandardTestDispatcher(TestCoroutineScheduler())
+        val model = heldEditor(null, calls, io)
+        model.openColorDialog()
+        model.addCustomColor(CUSTOM)
+        main.runCurrent()
+
+        model.viewModelScope.cancel()
+        io.scheduler.advanceUntilIdle()
+        main.idle()
+
+        assertEquals(listOf("save color $CUSTOM"), calls.writes)
+    }
+
+    @Test
+    fun anUnusedColorAsksAndThenIsDeletedWithTheFirstDefault() {
+        val calls = withCustomColor(stored(7, "Family", BLUE))
+        val model = opened(7, calls)
+
+        model.askAndIdle()
+        assertEquals(ColorDelete(model.custom, isUsed = false), model.state.value.colorDelete)
+        assertEquals(emptyList<String>(), calls.writes)
+        model.deleteColorAndIdle(RED)
+
+        val state = model.state.value
+        assertEquals(listOf("delete color 9 $RED"), calls.writes)
+        assertNull(state.colorDelete)
+        assertEquals(8, state.swatches.size)
+        assertEquals(BLUE, state.selectedHex)
+        assertFalse(state.isChanged)
+    }
+
+    @Test
+    fun aUsedColorAsksForAReplacementWhichItsTagsGet() {
+        val calls = withCustomColor(stored(7, "Family", CUSTOM.lowercase()), stored(8, "Church", CUSTOM))
+        val model = opened(7, calls)
+
+        model.askAndIdle()
+        assertEquals(true, model.state.value.colorDelete?.isUsed)
+        model.deleteColorAndIdle(BLUE)
+
+        assertEquals(listOf(BLUE, BLUE), calls.tags.map { it.color })
+        assertEquals(BLUE, model.state.value.selectedHex)
+        assertTrue(model.state.value.isChanged)
+    }
+
+    @Test
+    fun deletingTheChosenColorThatNoStoredTagUsesChoosesTheFirstDefault() {
+        val calls = withCustomColor(stored(7, "Family", BLUE))
+        val model = opened(7, calls)
+        model.select(CUSTOM)
+
+        model.askAndIdle()
+        model.deleteColorAndIdle(RED)
+
+        assertEquals(RED, model.state.value.selectedHex)
+    }
+
+    @Test
+    fun theOpenedColorAddedAgainAfterADeleteMovedTheTagIsWritten() {
+        val calls = withCustomColor(stored(7, "Family", CUSTOM))
+        val model = opened(7, calls)
+        model.askAndIdle()
+        model.deleteColorAndIdle(BLUE)
+
+        model.addColorAndIdle(CUSTOM)
+        assertFalse(model.state.value.isChanged)
+        model.saveAndIdle()
+
+        assertEquals(listOf("delete color 9 $BLUE", "save color $CUSTOM", "recolor 7 $CUSTOM"), calls.writes)
+    }
+
+    @Test
+    fun aDismissedQuestionDeletesNothing() {
+        val calls = withCustomColor(stored(7, "Family", CUSTOM))
+        val model = opened(7, calls)
+        model.askAndIdle()
+
+        model.dismissColorDelete()
+        model.deleteColorAndIdle(BLUE)
+
+        assertNull(model.state.value.colorDelete)
+        assertEquals(emptyList<String>(), calls.writes)
+    }
+
+    @Test
+    fun aDefaultColorIsNeverAskedAbout() {
+        val model = opened(null, FakeTagCalls())
+
+        model.askToDeleteColor(model.state.value.swatches.first())
+        main.idle()
+
+        assertNull(model.state.value.colorDelete)
+    }
+
+    @Test
+    fun aFailedColorDeleteKeepsTheColorTheChoiceAndTheTags() {
+        val calls = withCustomColor(stored(7, "Family", CUSTOM))
+        val model = opened(7, calls)
+        model.askAndIdle()
+        calls.writeFailure = IllegalStateException("The disk is full")
+
+        model.deleteColorAndIdle(BLUE)
+
+        val state = model.state.value
+        assertEquals(TagEditorError.SaveFailed("The disk is full"), state.error)
+        assertEquals(9, state.swatches.size)
+        assertEquals(CUSTOM, state.selectedHex)
+        assertEquals(listOf(CUSTOM), calls.tags.map { it.color })
+        assertFalse(state.isBusy)
+        assertFalse(state.isChanged)
+    }
+
+    @Test
+    fun aFailedTagReadNeverCountsTheColorAsUnused() {
+        val calls = withCustomColor(stored(7, "Family", CUSTOM))
+        val model = opened(7, calls)
+        calls.tagReadFailure = IllegalStateException("No such table")
+
+        model.askAndIdle()
+        model.deleteColorAndIdle(RED)
+
+        val state = model.state.value
+        assertEquals(TagEditorError.SaveFailed("No such table"), state.error)
+        assertNull(state.colorDelete)
+        assertEquals(9, state.swatches.size)
+        assertEquals(emptyList<String>(), calls.writes)
+    }
+
+    @Test
+    fun saveAndDeleteAreOffWhileAColorDeleteRunsAndASecondOneCannotStart() {
+        val calls = withCustomColor(stored(7, "Family", BLUE))
+        val io = StandardTestDispatcher(TestCoroutineScheduler())
+        val model = heldEditor(7, calls, io)
+        val custom = model.custom
+        model.askToDeleteColor(custom)
+        main.runCurrent()
+        io.scheduler.advanceUntilIdle()
+        main.idle()
+
+        model.deleteColor(RED)
+        main.runCurrent()
+        assertTrue(model.state.value.isBusy)
+        assertFalse(model.state.value.canSave)
+        model.delete()
+        model.save()
+        model.askToDeleteColor(custom)
+        model.deleteColor(RED)
+        model.viewModelScope.cancel()
+        io.scheduler.advanceUntilIdle()
+        main.idle()
+
+        assertEquals(listOf("delete color 9 $RED"), calls.writes)
+        assertNull(model.state.value.colorDelete)
+    }
+
+    @Test
+    fun aRestoredEditorKeepsAnOpenColorDialog() {
+        val savedState = SavedStateHandle()
+        opened(7, FakeTagCalls(stored(7, "Family", BLUE)), savedState).openColorDialog()
+
+        val restored = opened(7, FakeTagCalls(stored(7, "Family", BLUE)), savedState)
+
+        assertTrue(restored.state.value.isColorDialogOpen)
+    }
+
+    @Test
+    fun aRestoredEditorAsksTheOpenQuestionAgain() {
+        for (color in listOf(BLUE, CUSTOM)) {
+            val savedState = SavedStateHandle()
+            opened(7, withCustomColor(stored(7, "Family", color)), savedState).askAndIdle()
+
+            val restored = opened(7, withCustomColor(stored(7, "Family", color)), savedState)
+
+            assertEquals(color, color == CUSTOM, restored.state.value.colorDelete?.isUsed)
+        }
     }
 }

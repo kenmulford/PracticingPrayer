@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,16 +22,25 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -76,6 +86,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -416,6 +427,333 @@ class TagEditorScreenTests {
         compose.assertOnScreen(compose.onNodeWithText(DELETE))
     }
 
+    @Test
+    fun theCustomControlOpensTheDialogOnTheFirstColorAndOkIsOffForAnInvalidHex() {
+        show()
+        open(null)
+
+        custom()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertIsNotSelected()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+        openCustom()
+
+        assertEquals("B84040", hexText())
+        compose.onNodeWithText(OK).assertIsEnabled()
+        compose.onNodeWithContentDescription("Hue").assertIsDisplayed()
+        compose.onNodeWithText(SHADE).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Saturation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Brightness").assertIsDisplayed()
+
+        typeHex("#12ab")
+        assertEquals("12ab", hexText())
+        compose.onNodeWithText(OK).assertIsNotEnabled()
+        hexField().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+
+        typeHex("#12ab3f")
+        assertEquals("12ab3f", hexText())
+        compose.onNodeWithText(OK).assertIsEnabled()
+        hexField().assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+    }
+
+    @Test
+    fun aSavedColorIsTheLastSwatchAndChosen() {
+        show()
+        open(null)
+
+        openCustom()
+        typeHex("5a1f8c")
+        compose.onNodeWithText(OK).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(SHADE), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasTestTag("#5A1F8C"), TIMEOUT)
+        compose.onNodeWithTag("#5A1F8C").assertIsSelected()
+        swatch("Red").assertIsNotSelected()
+        custom().assertIsNotSelected()
+        assertEquals("#5A1F8C", colors().last())
+    }
+
+    @Test
+    fun cancelBackAndATapOutsideTheDialogSaveNoColor() {
+        show()
+        open(null)
+        val before = colors()
+
+        listOf<() -> Unit>(
+            { compose.onNodeWithText("Cancel").performClick() },
+            { back() },
+            { compose.tapOutside() },
+        ).forEach { leave ->
+            openCustom()
+            typeHex("3C6E71")
+            leave()
+            compose.waitUntilDoesNotExist(hasText(SHADE), TIMEOUT)
+        }
+
+        assertEquals(before, colors())
+        swatch("Red").assertIsSelected()
+    }
+
+    @Test
+    fun arrowKeysAndTheAdjustActionChangeEachSlider() {
+        show()
+        open(null)
+        openCustom()
+
+        compose.onNodeWithContentDescription("Hue").requestFocus().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        assertEquals("B84740", hexText())
+
+        listOf("Saturation", "Brightness").forEach { name ->
+            val before = hexText()
+            compose.onNodeWithContentDescription(name).requestFocus().performKeyInput { pressKey(Key.DirectionRight) }
+            compose.waitForIdle()
+            assertTrue("$name by key", hexText() != before)
+        }
+
+        listOf("Hue" to 180f, "Saturation" to 0.25f, "Brightness" to 0.5f).forEach { (name, value) ->
+            val before = hexText()
+            compose.onNodeWithContentDescription(name)
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+            compose.waitForIdle()
+            assertTrue("$name by the adjust action", hexText() != before)
+        }
+    }
+
+    @Test
+    fun aColorOutsideTheSwatchesShowsOnTheChosenCustomControl() {
+        val id = tag("Custom color in the editor test", "#0A7E8C")
+        show()
+        open(id)
+
+        custom().assertIsSelected()
+        openCustom()
+        assertEquals("0A7E8C", hexText())
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntilDoesNotExist(hasText(SHADE), TIMEOUT)
+
+        swatch("Teal").performClick()
+        custom().assertIsNotSelected()
+    }
+
+    @Test
+    fun aColorThatCannotBeReadLeavesTheCustomControlUnchosen() {
+        val id = tag("Unread color in the editor test", "not a color")
+        show()
+        open(id)
+
+        custom().assertIsNotSelected()
+        openCustom()
+
+        assertEquals("B84040", hexText())
+    }
+
+    @Test
+    fun aLongPressOpensTheMenuOfACustomSwatchAlone() {
+        saveColor("#7B2D43")
+        show()
+        open(null)
+        val swatch = compose.onNodeWithTag("#7B2D43")
+        swatch.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        assertEquals(
+            listOf(DELETE_COLOR),
+            swatch.fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label },
+        )
+
+        listOf<() -> Unit>({ back() }, { compose.tapOutside() }).forEach { leave ->
+            swatch.performScrollTo().performTouchInput { longClick() }
+            compose.waitUntilAtLeastOneExists(hasText(DELETE_COLOR), TIMEOUT)
+            swatch.assertIsNotSelected()
+            leave()
+            compose.waitUntilDoesNotExist(hasText(DELETE_COLOR), TIMEOUT)
+        }
+
+        listOf(compose.onNodeWithTag(RED), custom()).forEach { builtIn ->
+            builtIn.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+            builtIn.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+        }
+        compose.onNodeWithTag(RED).performScrollTo().performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText(DELETE_COLOR).assertDoesNotExist()
+    }
+
+    @Test
+    fun anUnusedCustomColorIsDeletedAfterTheQuestion() {
+        saveColor("#2F4858")
+        show()
+        open(null)
+
+        listOf<() -> Unit>(
+            { compose.onNodeWithText("Cancel").performClick() },
+            { back() },
+            { compose.tapOutside() },
+        ).forEach { leave ->
+            chooseDeleteColor("#2F4858")
+            compose.waitUntilAtLeastOneExists(hasText("Delete “Dark Blue”?"), TIMEOUT)
+            leave()
+            compose.waitUntilDoesNotExist(hasText("Delete “Dark Blue”?"), TIMEOUT)
+            assertTrue("#2F4858" in colors())
+        }
+
+        chooseDeleteColor("#2F4858")
+        compose.waitUntilAtLeastOneExists(hasText("Delete “Dark Blue”?"), TIMEOUT)
+        compose.onNodeWithText(DELETE_COLOR).performClick()
+
+        compose.waitUntilDoesNotExist(hasTestTag("#2F4858"), TIMEOUT)
+        assertFalse("#2F4858" in colors())
+        swatch("Red").assertIsSelected()
+    }
+
+    @Test
+    fun aUsedCustomColorIsReplacedFromTheSheetAndItsTagsKeepTheMoveAfterDiscard() {
+        saveColor("#6A5D2E")
+        val id = tag("Moved by the color editor test", "#6A5D2E")
+        val other = tag("Also moved by the color editor test", "#6A5D2E")
+        val title = hasText("Delete “Yellow”?")
+        show()
+        open(id)
+
+        listOf<() -> Unit>(
+            { compose.onNodeWithText("Cancel").performClick() },
+            { back() },
+            { compose.tapOutside(heightFraction = 0.15f) },
+            { compose.onNode(title).performTouchInput { swipeDown(endY = 2_000f) } },
+        ).forEach { leave ->
+            chooseDeleteColor("#6A5D2E")
+            compose.waitUntilAtLeastOneExists(title, TIMEOUT)
+            leave()
+            compose.waitUntilDoesNotExist(title, TIMEOUT)
+            assertTrue("#6A5D2E" in colors())
+            assertEquals("#6A5D2E", storedById(id)?.color)
+        }
+
+        chooseDeleteColor("#6A5D2E")
+        compose.waitUntilAtLeastOneExists(title, TIMEOUT)
+        row("Blue").performScrollTo().performClick()
+
+        compose.waitUntilDoesNotExist(hasTestTag("#6A5D2E"), TIMEOUT)
+        swatch("Blue").assertIsSelected()
+        assertEquals(BLUE, storedById(id)?.color)
+        assertEquals(BLUE, storedById(other)?.color)
+        close()
+        compose.onNodeWithText(DISCARD).performClick()
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        assertEquals(BLUE, storedById(id)?.color)
+        assertFalse("#6A5D2E" in colors())
+    }
+
+    @Test
+    fun aFailedColorSaveLeavesTheDialogWithItsValues() {
+        database.write { connection ->
+            connection.prepare(
+                "CREATE TRIGGER NoNewColor BEFORE INSERT ON UserColor BEGIN SELECT RAISE(ABORT, 'Full'); END",
+            ).use { it.step() }
+        }
+        show()
+        open(null)
+        val before = colors()
+
+        openCustom()
+        typeHex("13315C")
+        compose.onNodeWithText(OK).performClick()
+        compose.waitUntilAtLeastOneExists(hasText(COULDNT_SAVE), TIMEOUT)
+        compose.onNode(hasText(OK) and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText(COULDNT_SAVE))))
+            .performClick()
+
+        compose.waitUntilDoesNotExist(hasText(COULDNT_SAVE), TIMEOUT)
+        assertEquals("13315C", hexText())
+        assertEquals(before, colors())
+        swatch("Red").assertIsSelected()
+    }
+
+    @Test
+    fun theColorDialogAndItsValuesSurviveRecreation() {
+        show()
+        open(null)
+        openCustom()
+        typeHex("4A6D3C")
+
+        compose.activityRule.scenario.recreate()
+        show()
+
+        compose.waitUntilAtLeastOneExists(hasText(SHADE), TIMEOUT)
+        assertEquals("4A6D3C", hexText())
+    }
+
+    @Test
+    fun theReplacementSheetSurvivesRecreation() {
+        saveColor("#54426B")
+        val id = tag("Recreated by the color editor test", "#54426B")
+        show()
+        open(id)
+        chooseDeleteColor("#54426B")
+        compose.waitUntilAtLeastOneExists(hasText("Cancel"), TIMEOUT)
+
+        compose.activityRule.scenario.recreate()
+        show()
+
+        compose.waitUntilAtLeastOneExists(hasText("Cancel"), TIMEOUT)
+        row("Blue").assertExists()
+        assertEquals("#54426B", storedById(id)?.color)
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestTextAndDisplaySizeTheDialogAndTheSheetCanBeReached() {
+        saveColor("#8C4A2F")
+        val id = tag("Large text in the color editor test", "#8C4A2F")
+        show()
+        open(id)
+
+        openCustom()
+        listOf("Hue", "Saturation", "Brightness").forEach {
+            compose.assertOnScreen(compose.onNodeWithContentDescription(it).performScrollTo())
+        }
+        compose.assertOnScreen(hexField().performScrollTo())
+        compose.assertOnScreen(compose.onNodeWithText(OK))
+        compose.assertOnScreen(compose.onNodeWithText("Cancel"))
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntilDoesNotExist(hasText(SHADE), TIMEOUT)
+
+        chooseDeleteColor("#8C4A2F")
+        compose.waitUntilAtLeastOneExists(hasText("Cancel"), TIMEOUT)
+        NAMES.forEach { compose.assertOnScreen(row(it).performScrollTo()) }
+        compose.assertOnScreen(compose.onNodeWithText("Cancel").performScrollTo())
+    }
+
+    private fun custom() = swatch("Custom")
+
+    private fun openCustom() {
+        custom().performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText(SHADE), TIMEOUT)
+    }
+
+    // Told apart from the tag's name field by its label.
+    private fun hexField() = compose.onNode(hasSetTextAction() and hasText("Hex"))
+
+    private fun hexText(): String = hexField().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun typeHex(text: String) {
+        hexField().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
+        compose.waitForIdle()
+    }
+
+    private fun chooseDeleteColor(hex: String) {
+        compose.onNodeWithTag(hex).performScrollTo().performTouchInput { longClick() }
+        compose.waitUntilAtLeastOneExists(hasText(DELETE_COLOR), TIMEOUT)
+        compose.onNodeWithText(DELETE_COLOR).performClick()
+    }
+
+    /** A name in the replacement sheet, which a swatch speaks but does not show. */
+    private fun row(name: String) = compose.onNode(hasText(name) and hasClickAction())
+
+    private fun saveColor(hex: String) {
+        UserColorStore(database).saveColor(hex, now)
+    }
+
+    private fun colors(): List<String> = UserColorStore(database).colors().map { it.hexValue }
+
     private fun show() {
         compose.activityRule.scenario.onActivity { it.setContent(content = app) }
         compose.waitForIdle()
@@ -504,8 +842,12 @@ class TagEditorScreenTests {
         const val REMOVED = "It will be removed from all prayers."
         const val DISCARD = "Discard Changes"
         const val SYSTEM = TagStore.recentlyNotifiedName
+        const val SHADE = "Shade"
+        const val DELETE_COLOR = "Delete Color"
+        const val COULDNT_SAVE = "Couldn't Save"
         const val TIMEOUT = 10_000L
         val NAMES = listOf("Red", "Orange", "Brown", "Teal", "Blue", "Purple", "Pink", "Gray")
+        val RED = UserColorStore.defaultPaletteHexValues[0]
         val BLUE = UserColorStore.defaultPaletteHexValues[4]
     }
 }

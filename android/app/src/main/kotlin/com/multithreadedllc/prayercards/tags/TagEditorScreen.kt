@@ -1,17 +1,27 @@
 package com.multithreadedllc.prayercards.tags
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -45,11 +57,13 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.Dispatchers
 
@@ -59,6 +73,17 @@ internal fun EntryProviderScope<NavKey>.tagEditorEntry(services: AppServices, na
         TagEditorScreen(services, key.tagId, onClose = navigator::goBack)
     }
 }
+
+/** What the person does with the custom colors. */
+internal class TagColorActions(
+    val onOpenDialog: () -> Unit = {},
+    val onDismissDialog: () -> Unit = {},
+    val onSave: (String) -> Unit = {},
+    val onAskDelete: (TagEditorModel.Swatch) -> Unit = {},
+    /** Gets the replacement color of the delete that awaits an answer. */
+    val onDelete: (String) -> Unit = {},
+    val onDismissDelete: () -> Unit = {},
+)
 
 @Composable
 internal fun TagEditorScreen(services: AppServices, tagId: Long?, onClose: () -> Unit) {
@@ -100,6 +125,16 @@ internal fun TagEditorScreen(services: AppServices, tagId: Long?, onClose: () ->
         onDismissDelete = { isAskingToDelete = false },
         onDismissError = model::dismissError,
         isAskingToDelete = isAskingToDelete,
+        colorActions = remember(model) {
+            TagColorActions(
+                onOpenDialog = model::openColorDialog,
+                onDismissDialog = model::dismissColorDialog,
+                onSave = model::addCustomColor,
+                onAskDelete = model::askToDeleteColor,
+                onDelete = model::deleteColor,
+                onDismissDelete = model::dismissColorDelete,
+            )
+        },
     )
 }
 
@@ -116,6 +151,7 @@ internal fun TagEditorContent(
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
     isAskingToDelete: Boolean = false,
+    colorActions: TagColorActions = TagColorActions(),
 ) {
     EditorScaffold(
         title = stringResource(if (state.isNew) R.string.new_tag else R.string.edit_tag),
@@ -128,7 +164,7 @@ internal fun TagEditorContent(
     ) {
         when {
             state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            state.hasFields -> TagFields(state, onNameChange, onSelectColor, onDelete)
+            state.hasFields -> TagFields(state, onNameChange, onSelectColor, onDelete, colorActions)
         }
     }
     // A restored question waits here until the tag is read again.
@@ -140,6 +176,17 @@ internal fun TagEditorContent(
             message = stringResource(R.string.removed_from_all_prayers),
         )
     }
+    // A restored dialog waits here, with its values, until the swatches are read again.
+    if (state.isColorDialogOpen && state.isRead) {
+        CustomColorDialog(
+            startHex = state.selectedHex,
+            isSaving = state.isSavingColor,
+            onConfirm = colorActions.onSave,
+            onDismiss = colorActions.onDismissDialog,
+        )
+    }
+    state.colorDelete?.let { ColorDeleteQuestion(it, state.swatches, colorActions) }
+    // Last, so that it is on top of a dialog that is still open.
     state.error?.let { TagEditorErrorDialog(it, onDismissError) }
 }
 
@@ -149,6 +196,7 @@ private fun ColumnScope.TagFields(
     onNameChange: (String) -> Unit,
     onSelectColor: (String) -> Unit,
     onDelete: () -> Unit,
+    colorActions: TagColorActions,
 ) {
     val name = rememberTextFieldState(state.name)
     val report by rememberUpdatedState(onNameChange)
@@ -162,7 +210,7 @@ private fun ColumnScope.TagFields(
             color = PracticingPrayerTheme.colors.accentText,
             style = MaterialTheme.typography.titleSmall,
         )
-        Swatches(state.swatches, state.selectedHex, onSelectColor)
+        Swatches(state, onSelectColor, colorActions)
     }
 
     if (state.canDelete) {
@@ -178,7 +226,7 @@ private fun ColumnScope.TagFields(
 }
 
 @Composable
-private fun Swatches(swatches: List<TagEditorModel.Swatch>, selectedHex: String?, onSelect: (String) -> Unit) {
+private fun Swatches(state: TagEditorState, onSelect: (String) -> Unit, colorActions: TagColorActions) {
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -186,21 +234,100 @@ private fun Swatches(swatches: List<TagEditorModel.Swatch>, selectedHex: String?
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        swatches.forEach { swatch ->
+        state.swatches.forEach { swatch ->
             key(swatch.id) {
                 ColorSwatch(
                     colorHex = swatch.hex,
-                    name = spokenName(TagEditorModel.label(swatch, swatches)),
-                    selected = swatch.hex.equals(selectedHex, ignoreCase = true),
+                    name = spokenName(TagEditorModel.label(swatch, state.swatches)),
+                    selected = swatch.hex.equals(state.selectedHex, ignoreCase = true),
                     onClick = { onSelect(swatch.hex) },
+                    onDelete = if (swatch.isDefault) null else ({ colorActions.onAskDelete(swatch) }),
                 )
             }
+        }
+        if (state.isRead) CustomColorSwatch(state.offChoiceHex, onClick = colorActions.onOpenDialog)
+    }
+}
+
+/** Asks before a color no tag has is deleted, and otherwise which color its tags get. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ColorDeleteQuestion(
+    question: ColorDelete,
+    swatches: List<TagEditorModel.Swatch>,
+    actions: TagColorActions,
+) {
+    val title = stringResource(
+        R.string.delete_named,
+        spokenName(TagEditorModel.label(question.swatch, swatches)),
+    )
+    if (question.isUsed) {
+        ModalBottomSheet(
+            onDismissRequest = actions.onDismissDelete,
+            // All of it at once, so that large text does not leave names below the edge of the screen.
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            ReplacementColors(title, question.swatch, swatches, actions.onDelete, actions.onDismissDelete)
+        }
+    } else {
+        ConfirmDialog(
+            title = title,
+            confirm = DialogAction(
+                stringResource(R.string.delete_color),
+                { actions.onDelete(UserColorStore.defaultPaletteHexValues.first()) },
+                destructive = true,
+            ),
+            onDismiss = actions.onDismissDelete,
+        )
+    }
+}
+
+/** The inside of the sheet, apart so that a preview can draw it, which has no window for a sheet. */
+@Composable
+private fun ReplacementColors(
+    title: String,
+    deleted: TagEditorModel.Swatch,
+    swatches: List<TagEditorModel.Swatch>,
+    onSelect: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                .semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+        )
+        swatches.filter { it.id != deleted.id }.forEach { swatch ->
+            key(swatch.id) {
+                ListItem(
+                    headlineContent = { Text(spokenName(TagEditorModel.label(swatch, swatches))) },
+                    modifier = Modifier.clickable(role = Role.Button) { onSelect(swatch.hex) },
+                    // The sheet's own color shows through.
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+        }
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier
+                .align(Alignment.End)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            colors = accentTextButtonColors(),
+        ) {
+            Text(stringResource(R.string.cancel))
         }
     }
 }
 
 @Composable
-private fun spokenName(label: SwatchLabel): String {
+internal fun spokenName(label: SwatchLabel): String {
     val base = stringResource(label.name.base)
     val name = label.name.shade?.let { stringResource(it, base) } ?: base
     return if (label.count > 1) {
@@ -287,4 +414,18 @@ private fun EditTagPreview() {
             isRead = true,
         ),
     )
+}
+
+@FormFactorPreviews
+@Composable
+private fun ReplacementColorsPreview() = PreviewPage {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        ReplacementColors(
+            title = "Delete “Dark Blue”?",
+            deleted = previewSwatches[8],
+            swatches = previewSwatches,
+            onSelect = {},
+            onCancel = {},
+        )
+    }
 }

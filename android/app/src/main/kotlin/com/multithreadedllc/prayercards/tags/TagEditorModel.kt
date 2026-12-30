@@ -28,6 +28,9 @@ private const val TYPED_NAME = "typedName"
 private const val OPENED_NAME = "openedName"
 private const val CHOSEN_HEX = "chosenHex"
 private const val OPENED_HEX = "openedHex"
+private const val IS_COLOR_DIALOG_OPEN = "isColorDialogOpen"
+private const val DELETING_COLOR_ID = "deletingColorId"
+private const val IS_TAG_MOVED = "isTagMoved"
 
 /** The calls of [TagStore] and [UserColorStore] that the editor makes. Each one blocks. */
 internal interface TagCalls {
@@ -42,6 +45,10 @@ internal interface TagCalls {
     fun recolor(id: Long, color: String, now: LocalDateTime)
 
     fun delete(id: Long)
+
+    fun saveColor(hex: String, now: LocalDateTime): UserColorRecord
+
+    fun deleteColor(id: Long, replacementHex: String, now: LocalDateTime)
 }
 
 /** [database] is asked for on each call, so that it is first read off the main thread. */
@@ -50,7 +57,9 @@ internal class StoreTagCalls(private val database: () -> PrayerDatabase) : TagCa
 
     override fun tags() = tagStore.tags(isSessionUnlocked = false)
 
-    override fun colors() = UserColorStore(database()).colors()
+    private val colorStore get() = UserColorStore(database())
+
+    override fun colors() = colorStore.colors()
 
     override fun create(name: String, color: String, now: LocalDateTime) {
         tagStore.createTag(name, color, now)
@@ -61,6 +70,11 @@ internal class StoreTagCalls(private val database: () -> PrayerDatabase) : TagCa
     override fun recolor(id: Long, color: String, now: LocalDateTime) = tagStore.recolorTag(id, color, now)
 
     override fun delete(id: Long) = tagStore.deleteTag(id)
+
+    override fun saveColor(hex: String, now: LocalDateTime) = colorStore.saveColor(hex, now)
+
+    override fun deleteColor(id: Long, replacementHex: String, now: LocalDateTime) =
+        colorStore.deleteColor(id, replacementHex, now)
 }
 
 /** A color's spoken name: [base], put into [shade], such as "Dark %1$s", when there is one. */
@@ -94,15 +108,26 @@ internal data class TagEditorState(
     val hasReadFailed: Boolean = false,
     val isSaving: Boolean = false,
     val isDeleting: Boolean = false,
+    val isColorDialogOpen: Boolean = false,
+    /** The color delete that awaits an answer. */
+    val colorDelete: ColorDelete? = null,
+    val isSavingColor: Boolean = false,
+    val isDeletingColor: Boolean = false,
     val isClosed: Boolean = false,
     val error: TagEditorError? = null,
 ) {
+    /** The chosen color while no swatch has it, which only the Custom control can show. */
+    val offChoiceHex: String?
+        get() = selectedHex?.takeIf { hex ->
+            hsvOf(hex) != null && swatches.none { it.hex.equals(hex, ignoreCase = true) }
+        }
+
     val isLoading: Boolean get() = !isRead && !hasReadFailed
 
     /** A new tag needs nothing stored, so its fields stay usable when the read fails. */
     val hasFields: Boolean get() = isRead || (isNew && hasReadFailed)
 
-    val isBusy: Boolean get() = isSaving || isDeleting
+    val isBusy: Boolean get() = isSaving || isDeleting || isSavingColor || isDeletingColor
 
     val isChanged: Boolean get() = openedName != null && (name != openedName || selectedHex != openedHex)
 
@@ -115,6 +140,9 @@ internal data class TagEditorState(
             else -> trimmedName(name).isNotEmpty() && (!isNew || selectedHex != null)
         }
 }
+
+/** A custom color that "Delete Color" was chosen on. [isUsed] when a stored tag has its color. */
+internal data class ColorDelete(val swatch: TagEditorModel.Swatch, val isUsed: Boolean)
 
 /** The editor of one tag, or of a new one when [tagId] is null. */
 internal class TagEditorModel(
@@ -143,7 +171,7 @@ internal class TagEditorModel(
                 if (tagId != null && tag == null) {
                     mutableState.update { it.copy(isClosed = true) }
                 } else {
-                    open(tag, colors.map { Swatch(it.id, it.hexValue, it.isDefault) })
+                    open(tag, colors.map(::swatch))
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -164,6 +192,11 @@ internal class TagEditorModel(
             savedState[OPENED_NAME] = tag.name
         }
         mutableState.value = savedEntry().copy(swatches = swatches, isSystem = tag?.isSystem == true, isRead = true)
+        // A question that was open when the process ended is asked again.
+        savedState.get<Long>(DELETING_COLOR_ID)?.let { id ->
+            val swatch = swatches.firstOrNull { it.id == id }
+            if (swatch == null) dismissColorDelete() else readColorUse(swatch)
+        }
     }
 
     private fun savedEntry(): TagEditorState {
@@ -176,6 +209,7 @@ internal class TagEditorModel(
             // A saved null is a choice of no color, which the default must not replace.
             selectedHex = if (savedState.contains(CHOSEN_HEX)) savedState[CHOSEN_HEX] else firstColor.takeIf { isNew },
             openedHex = if (isNew) firstColor else savedState[OPENED_HEX],
+            isColorDialogOpen = savedState[IS_COLOR_DIALOG_OPEN] ?: false,
         )
     }
 
@@ -232,6 +266,67 @@ internal class TagEditorModel(
         }
     }
 
+    fun openColorDialog() {
+        val current = mutableState.value
+        if (current.isRead && !current.isBusy) showColorDialog(true)
+    }
+
+    fun dismissColorDialog() {
+        if (!mutableState.value.isSavingColor) showColorDialog(false)
+    }
+
+    /** Saves [hex] as a swatch, unless one has that color, and chooses the swatch. */
+    fun addCustomColor(hex: String) {
+        val current = mutableState.value
+        if (!current.isColorDialogOpen || current.isBusy) return
+        mutableState.update { it.copy(isSavingColor = true) }
+        writeColor {
+            val (saved, swatches) = withContext(ioDispatcher) {
+                val saved = swatch(calls.saveColor(hex, LocalDateTime.now()))
+                saved to swatchesAfterWrite(current.swatches.filterNot { it.id == saved.id } + saved)
+            }
+            select(saved.hex)
+            showColorDialog(false)
+            mutableState.update { it.copy(swatches = swatches, isSavingColor = false) }
+        }
+    }
+
+    /** "Delete Color" on [swatch]. The stored tags are read first, which tells which question to ask. */
+    fun askToDeleteColor(swatch: Swatch) {
+        if (swatch.isDefault || mutableState.value.isBusy || savedState.contains(DELETING_COLOR_ID)) return
+        savedState[DELETING_COLOR_ID] = swatch.id
+        readColorUse(swatch)
+    }
+
+    fun dismissColorDelete() {
+        savedState.remove<Long>(DELETING_COLOR_ID)
+        mutableState.update { it.copy(colorDelete = null) }
+    }
+
+    /** Deletes the color of the open question and gives each tag that had it [replacementHex]. */
+    fun deleteColor(replacementHex: String) {
+        val current = mutableState.value
+        val deleted = current.colorDelete?.swatch ?: return
+        if (current.isBusy) return
+        dismissColorDelete()
+        mutableState.update { it.copy(isDeletingColor = true) }
+        writeColor {
+            val swatches = withContext(ioDispatcher) {
+                calls.deleteColor(deleted.id, replacementHex, LocalDateTime.now())
+                swatchesAfterWrite(current.swatches - deleted)
+            }
+            // The stored tag moved too, so a later save writes its color even when it is the opened one.
+            if (deleted.hex.equals(mutableState.value.openedHex, ignoreCase = true)) {
+                savedState[IS_TAG_MOVED] = true
+            }
+            if (deleted.hex.equals(mutableState.value.selectedHex, ignoreCase = true)) {
+                val replacement = swatches.firstOrNull { it.hex.equals(replacementHex, ignoreCase = true) }
+                select(replacement?.hex ?: replacementHex)
+            }
+            mutableState.update { it.copy(swatches = swatches, isDeletingColor = false) }
+        }
+    }
+
     fun dismissError() {
         mutableState.update { it.copy(error = null) }
     }
@@ -245,11 +340,64 @@ internal class TagEditorModel(
             return
         }
         if (!edited.isSystem && name != edited.openedName) calls.rename(tagId, name, now)
-        if (color != null && color != edited.openedHex) calls.recolor(tagId, color, now)
+        val isTagMoved = savedState.get<Boolean>(IS_TAG_MOVED) == true
+        if (color != null && (color != edited.openedHex || isTagMoved)) calls.recolor(tagId, color, now)
     }
 
+    private fun showColorDialog(isOpen: Boolean) {
+        savedState[IS_COLOR_DIALOG_OPEN] = isOpen
+        mutableState.update { it.copy(isColorDialogOpen = isOpen) }
+    }
+
+    private fun readColorUse(swatch: Swatch) {
+        viewModelScope.launch {
+            try {
+                val isUsed = withContext(ioDispatcher) { tagsUsing(swatch) > 0 }
+                mutableState.update { it.copy(colorDelete = ColorDelete(swatch, isUsed)) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // An unread color is never taken for an unused one.
+                dismissColorDelete()
+                mutableState.update { it.copy(error = TagEditorError.SaveFailed(error.localizedMessage)) }
+            }
+        }
+    }
+
+    private fun tagsUsing(swatch: Swatch): Int =
+        calls.tags().count { it.tag.color.equals(swatch.hex, ignoreCase = true) }
+
+    // A color write that has started finishes when the editor closes while it runs.
+    private fun writeColor(write: suspend () -> Unit) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                try {
+                    write()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    fail(TagEditorError.SaveFailed(error.localizedMessage))
+                }
+            }
+        }
+    }
+
+    // A failed read after a write that worked must not report the write as failed.
+    private fun swatchesAfterWrite(expected: List<Swatch>): List<Swatch> =
+        runCatching { calls.colors().map(::swatch) }.getOrDefault(expected)
+
+    private fun swatch(color: UserColorRecord) = Swatch(color.id, color.hexValue, color.isDefault)
+
     private fun fail(error: TagEditorError) {
-        mutableState.update { it.copy(isSaving = false, isDeleting = false, error = error) }
+        mutableState.update {
+            it.copy(
+                isSaving = false,
+                isDeleting = false,
+                isSavingColor = false,
+                isDeletingColor = false,
+                error = error,
+            )
+        }
     }
 
     companion object {
@@ -258,8 +406,6 @@ internal class TagEditorModel(
             R.string.red, R.string.orange, R.string.brown, R.string.teal,
             R.string.blue, R.string.purple, R.string.pink, R.string.gray,
         )
-
-        private val sixHexDigits = Regex("#?([0-9a-fA-F]{6})")
 
         fun colorName(hex: String): ColorName {
             val index = UserColorStore.defaultPaletteHexValues.indexOfFirst { it.equals(hex, ignoreCase = true) }
@@ -275,14 +421,7 @@ internal class TagEditorModel(
 
         // The thresholds of the iOS app, so that both speak a custom color by the same name.
         private fun approximateName(hex: String): ColorName {
-            val digits = sixHexDigits.matchEntire(hex)?.groupValues?.get(1) ?: return ColorName(R.string.custom)
-            val rgb = digits.toInt(16)
-            val red = (rgb shr 16 and 0xFF) / 255.0
-            val green = (rgb shr 8 and 0xFF) / 255.0
-            val blue = (rgb and 0xFF) / 255.0
-            val value = maxOf(red, green, blue)
-            val delta = value - minOf(red, green, blue)
-            val saturation = if (value == 0.0) 0.0 else delta / value
+            val (hue, saturation, value) = hsvOf(hex) ?: return ColorName(R.string.custom)
             if (value < 0.15) return ColorName(R.string.black)
             if (saturation < 0.10) {
                 return ColorName(
@@ -293,12 +432,6 @@ internal class TagEditorModel(
                     },
                 )
             }
-            val sector = when (value) {
-                red -> 60 * (((green - blue) / delta) % 6)
-                green -> 60 * ((blue - red) / delta + 2)
-                else -> 60 * ((red - green) / delta + 4)
-            }
-            val hue = if (sector < 0) sector + 360 else sector
             val base = when {
                 hue < 15 -> R.string.red
                 hue < 40 -> R.string.orange

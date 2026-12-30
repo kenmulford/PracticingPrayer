@@ -45,8 +45,11 @@ internal fun ComposeContentTestRule.pressSystemBack() {
     waitForIdle()
 }
 
-/** Taps low on the screen, clear of a dialog in the middle and of a menu at the top. */
-internal fun ComposeContentTestRule.tapOutside() {
+/**
+ * Taps low on the screen, clear of a dialog in the middle and of a menu at the top. A bottom sheet
+ * takes a smaller [heightFraction], to be hit above it.
+ */
+internal fun ComposeContentTestRule.tapOutside(heightFraction: Float = 0.9f) {
     waitForIdle()
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val screen = instrumentation.targetContext.resources.displayMetrics
@@ -57,7 +60,7 @@ internal fun ComposeContentTestRule.tapOutside() {
             SystemClock.uptimeMillis(),
             action,
             screen.widthPixels * 0.5f,
-            screen.heightPixels * 0.9f,
+            screen.heightPixels * heightFraction,
             0,
         )
         event.source = InputDevice.SOURCE_TOUCHSCREEN
