@@ -1,5 +1,7 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,9 @@ import kotlinx.coroutines.launch
 internal enum class PrayerTimeSheet {
     /** The list of what to pray. */
     Choice,
+
+    /** The screen where a person checks the cards to pray. */
+    ChooseCards,
 }
 
 /** Home's Prayer Time button. */
@@ -56,19 +61,28 @@ internal fun PrayerTimeButton(onClick: () -> Unit, modifier: Modifier = Modifier
 }
 
 /**
- * The sheet and the dialog of the Prayer Time button, which take no place on the page. The caller holds
- * whether each shows.
+ * The sheet, the choice screen and the dialog of the Prayer Time button, which take no place on the page.
+ * The caller holds which of them shows. [onDismissSheet] closes the sheet and a choice screen alike, and
+ * [eligibleCards] blocks.
  */
 @Composable
 internal fun PrayerTimeLauncherContent(
     sheet: PrayerTimeSheet?,
     failure: PrayerTimeFailure?,
     onStart: (PrayerTimeScope) -> Unit,
+    onChooseCards: () -> Unit,
+    eligibleCards: (search: String) -> List<PrayerTimeSection>,
     onDismissSheet: () -> Unit,
     onDismissFailure: () -> Unit,
 ) {
-    if (sheet == PrayerTimeSheet.Choice) {
-        PrayerTimeChoiceSheet(onStart, onDismissSheet)
+    when (sheet) {
+        PrayerTimeSheet.Choice -> PrayerTimeChoiceSheet(onStart, onChooseCards, onDismissSheet)
+        PrayerTimeSheet.ChooseCards -> ChooseCardsSheet(
+            eligibleCards = eligibleCards,
+            onStart = { onStart(PrayerTimeScope.Cards(it)) },
+            onDismiss = onDismissSheet,
+        )
+        null -> Unit
     }
     failure?.let {
         CollectionErrorDialog(
@@ -84,29 +98,36 @@ internal fun PrayerTimeLauncherContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PrayerTimeChoiceSheet(onChoose: (PrayerTimeScope) -> Unit, onDismiss: () -> Unit) {
+private fun PrayerTimeChoiceSheet(
+    onStart: (PrayerTimeScope) -> Unit,
+    onChooseCards: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     // With a half-open step, one back or one swipe would stop there and not close the sheet.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
+
+    // Gone before the choice is made, so that no dialog of the choice opens under the sheet.
+    fun hideThen(choose: () -> Unit) {
+        coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
+            if (!sheetState.isVisible) choose()
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         PrayerTimeChoices(
-            onChoose = { chosen ->
-                // Gone before the choice is made, so that Prayer Time's dialog never opens under the sheet.
-                coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
-                    if (!sheetState.isVisible) onChoose(chosen)
-                }
-            },
+            onStart = { chosen -> hideThen { onStart(chosen) } },
+            onChooseCards = { hideThen(onChooseCards) },
         )
     }
 }
 
 /** The inside of the sheet, apart so that a preview can draw it, which has no window for a sheet. */
 @Composable
-private fun PrayerTimeChoices(onChoose: (PrayerTimeScope) -> Unit) {
+private fun PrayerTimeChoices(onStart: (PrayerTimeScope) -> Unit, onChooseCards: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Text(
             stringResource(R.string.prayer_time),
@@ -115,21 +136,27 @@ private fun PrayerTimeChoices(onChoose: (PrayerTimeScope) -> Unit) {
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                 .semantics { heading() },
         )
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.all_prayers)) },
-            modifier = Modifier.clickable(role = Role.Button) { onChoose(PrayerTimeScope.All) },
-            leadingContent = { Icon(painterResource(R.drawable.ic_folded_hands), contentDescription = null) },
-            // The sheet's own color shows through.
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
+        ChoiceRow(R.string.all_prayers, R.drawable.ic_folded_hands) { onStart(PrayerTimeScope.All) }
+        ChoiceRow(R.string.choose_cards_ellipsis, R.drawable.ic_cards_stack, onChooseCards)
     }
+}
+
+@Composable
+private fun ChoiceRow(@StringRes label: Int, @DrawableRes icon: Int, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(label)) },
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+        leadingContent = { Icon(painterResource(icon), contentDescription = null) },
+        // The sheet's own color shows through.
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
 }
 
 @FormFactorPreviews
 @Composable
 private fun PrayerTimeChoicesPreview() = PreviewPage {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        PrayerTimeChoices(onChoose = {})
+        PrayerTimeChoices(onStart = {}, onChooseCards = {})
     }
 }
 
@@ -142,6 +169,8 @@ private fun NothingToPrayPreview() = PracticingPrayerTheme {
             sheet = null,
             failure = PrayerTimeFailure.NothingToPray,
             onStart = {},
+            onChooseCards = {},
+            eligibleCards = { emptyList() },
             onDismissSheet = {},
             onDismissFailure = {},
         )

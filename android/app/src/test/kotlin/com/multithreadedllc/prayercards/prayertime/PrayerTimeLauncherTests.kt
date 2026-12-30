@@ -183,6 +183,74 @@ internal class PrayerTimeLauncherTests {
         assertTrue(inSystemBox.none { it.record.prayerCardId == SYSTEM_CARD })
     }
 
+    private fun eligibleIds(search: String = "") =
+        launcher.eligibleCards(search).flatMap { it.cards }.map { it.card.id }
+
+    @Test
+    fun eligibleCardsExcludeArchivedAndEmpty() {
+        val kept = card("Kept eligible")
+        val archived = card("Archived eligible")
+        val empty = card("Empty eligible")
+        val answeredOnly = card("Answered eligible")
+        prayer(kept, "k")
+        prayer(archived, "x")
+        store.markAnswered(prayer(answeredOnly, "done"), now = NOW)
+        cards.archive(archived, NOW, ownerVerified = false)
+
+        val found = eligibleIds()
+
+        assertTrue(kept in found)
+        assertTrue(archived !in found)
+        assertTrue(empty !in found)
+        assertTrue(answeredOnly !in found)
+        assertTrue(launcher.eligibleCards().none { it.box?.systemKey == "archived" })
+    }
+
+    @Test
+    fun eligibleCardsLeaveOutSystemLockedAndHiddenCardsAlsoFromASearch() {
+        val collections = CollectionStore(database)
+        val hiddenBox = collections.create("Zeta hidden collection", NOW).id
+        val inHidden = card("Zeta in hidden", hiddenBox)
+        val locked = card("Zeta locked", protection = CardProtectionMode.LockedVisible)
+        val hidden = card("Zeta hidden", protection = CardProtectionMode.Hidden)
+        val open = card("Zeta open")
+        listOf(inHidden, locked, hidden, open, SYSTEM_CARD).forEach { prayer(it, "eligible") }
+        collections.setProtection(
+            hiddenBox,
+            protectAllCards = true,
+            mode = CardProtectionMode.Hidden,
+            now = NOW,
+            ownerVerified = true,
+        )
+
+        for (search in listOf("", "zeta")) {
+            val found = eligibleIds(search)
+            assertTrue(open in found)
+            assertTrue(listOf(inHidden, locked, hidden, SYSTEM_CARD).none { it in found })
+            assertTrue(launcher.eligibleCards(search).none { it.boxId == hiddenBox })
+        }
+    }
+
+    @Test
+    fun eligibleCardsGoByCollectionWithFavoritesFirstAndMatchTheTrimmedName() {
+        val collections = CollectionStore(database)
+        val second = collections.create("yankee eligible", NOW).id
+        val first = collections.create("Xray eligible", NOW).id
+        collections.create("Whiskey eligible with no card", NOW)
+        val inSecond = card("eligible sort second", second)
+        val inFirst = card("eligible sort first", first)
+        val beta = card("Eligible Sort beta")
+        val amen = card("eligible sort amen")
+        val favorite = card("eligible sort zulu")
+        cards.setFavorite(favorite, true, NOW)
+        listOf(inSecond, inFirst, beta, amen, favorite).forEach { prayer(it, "p") }
+
+        val sections = launcher.eligibleCards("  ELIGIBLE sort ")
+
+        assertEquals(listOf(0L, first, second), sections.map { it.boxId })
+        assertEquals(listOf(favorite, amen, beta), sections.first().cards.map { it.card.id })
+    }
+
     @Test
     fun theActivePrayersOfAListAreNoScopeWhenAllAreAnswered() {
         val card = card("Answered only")

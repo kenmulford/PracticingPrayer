@@ -1,13 +1,19 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.items
 
-/** Reads the prayers of a session. It blocks, so call it off the main thread. */
+/** The cards of one collection that a session can take. A [boxId] of 0 is Loose Cards, which has no [box]. */
+internal data class PrayerTimeSection(val boxId: Long, val box: CardBoxRecord?, val cards: List<CardListItem>)
+
+/** Reads what a session is chosen from and its prayers. It blocks, so call it off the main thread. */
 internal class PrayerTimeLauncher(private val database: PrayerDatabase) {
     /** The active prayers of [scope] by card name and then prayer title, or in the order of the chosen prayers. */
     fun items(scope: PrayerTimeScope, isSessionUnlocked: Boolean = false): List<PrayerListItem> {
@@ -29,11 +35,26 @@ internal class PrayerTimeLauncher(private val database: PrayerDatabase) {
         }
     }
 
-    /** The collection's cards that a session over it takes, which leaves out system cards and Archived. */
+    /**
+     * The cards a session can take whose names match [search], by collection in the order of Collections.
+     * It leaves out system cards, Archived, protected cards and cards with no active prayer, and a
+     * collection that keeps no card.
+     */
+    fun eligibleCards(search: String = "", isSessionUnlocked: Boolean = false): List<PrayerTimeSection> =
+        database.cardList(CardListFilter(searchText = search), isSessionUnlocked).sections.mapNotNull { section ->
+            val cards = section.cards.filter {
+                !it.isMasked && it.card.isSystem != true && (it.activePrayerCount ?: 0) > 0
+            }
+            if (section.box?.systemKey == "archived" || cards.isEmpty()) {
+                null
+            } else {
+                PrayerTimeSection(section.boxId, section.box, cards)
+            }
+        }
+
     private fun eligibleCardIds(boxId: Long, isSessionUnlocked: Boolean): Set<Long> =
-        database.cardList(isSessionUnlocked = isSessionUnlocked).sections
-            .filter { it.boxId == boxId && it.box?.systemKey != "archived" }
+        eligibleCards(isSessionUnlocked = isSessionUnlocked)
+            .filter { it.boxId == boxId }
             .flatMap { it.cards }
-            .filter { !it.isMasked && it.card.isSystem != true }
             .mapTo(mutableSetOf()) { it.card.id }
 }

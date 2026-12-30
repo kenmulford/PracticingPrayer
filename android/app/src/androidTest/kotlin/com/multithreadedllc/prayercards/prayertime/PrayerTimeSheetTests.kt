@@ -89,7 +89,7 @@ private val PHONE = DpSize(400.dp, 800.dp)
 private val READ_AT = LocalDateTime.of(2026, 12, 26, 9, 0)
 
 /** In memory, so that no test writes the app's settings. */
-private class SheetMemoryStore : KeyValueStore {
+internal class SheetMemoryStore : KeyValueStore {
     private val values = mutableMapOf<String, Any>()
 
     override fun get(key: String): Any? = values[key]
@@ -108,7 +108,7 @@ private class SheetMemoryStore : KeyValueStore {
 }
 
 /** So that no test sets an alarm. */
-private object SheetNoReminders : ReminderCenter {
+internal object SheetNoReminders : ReminderCenter {
     override fun removeLegacyRequests() = Unit
 
     override fun removeAllPendingRequests() = Unit
@@ -140,6 +140,7 @@ class PrayerTimeSheetTests {
     private var values by mutableStateOf<HomeValues>(HomeValues.Loading)
     private var size by mutableStateOf(PHONE)
     private val started = mutableListOf<PrayerTimeScope>()
+    private var cardChoices = 0
     private var sheetDismissals = 0
     private var failureDismissals = 0
     private var taps = 0
@@ -174,6 +175,11 @@ class PrayerTimeSheetTests {
                     started += it
                     sheet = null
                 },
+                onChooseCards = {
+                    cardChoices++
+                    sheet = null
+                },
+                eligibleCards = { emptyList() },
                 onDismissSheet = {
                     sheetDismissals++
                     sheet = null
@@ -278,6 +284,25 @@ class PrayerTimeSheetTests {
         allPrayers().assertIsDisplayed().assertHeightIsAtLeast(56.dp)
             .assert(asButton)
             .assert(namedByItsText)
+    }
+
+    @Test
+    fun chooseCardsIsAButtonDirectlyUnderAllPrayersThatClosesTheSheet() {
+        sheet = PrayerTimeSheet.Choice
+        showLauncher()
+        awaitSheet()
+        val row = compose.onNode(hasText(string(R.string.choose_cards_ellipsis)) and hasClickAction())
+        row.assertIsDisplayed().assertHeightIsAtLeast(56.dp).assert(asButton).assert(namedByItsText)
+        assertEquals(bounds(allPrayers()).bottom, bounds(row).top, 1f)
+
+        row.performClick()
+
+        awaitNoSheet()
+        compose.runOnIdle {
+            assertEquals(1, cardChoices)
+            assertEquals(0, sheetDismissals)
+            assertEquals(emptyList<PrayerTimeScope>(), started)
+        }
     }
 
     @Test

@@ -66,7 +66,10 @@ sealed interface ListContentState {
     /** A search that matches nothing. */
     data class NoResults(val searchText: String) : ListContentState
 
-    data class Error(val message: String, val onRetry: () -> Unit) : ListContentState
+    /** [description] is what went wrong, under [message]. */
+    data class Error(val message: String, val description: String?, val onRetry: () -> Unit) : ListContentState {
+        constructor(message: String, onRetry: () -> Unit) : this(message, null, onRetry)
+    }
 
     data object Content : ListContentState
 }
@@ -176,6 +179,7 @@ fun ListScaffold(
                     )
                     is ListContentState.Error -> StateWords(
                         title = state.message,
+                        description = state.description,
                         contentPadding = bottomPadding,
                     ) {
                         Button(onClick = state.onRetry) { ButtonLabel(stringResource(R.string.retry)) }

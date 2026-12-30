@@ -52,6 +52,11 @@ internal class PrayerTimeLauncherModel(
         }
     }
 
+    /** Puts the screen of cards to choose from in place of the list of what to pray. */
+    fun chooseCards() {
+        savedState[SHEET] = PrayerTimeSheet.ChooseCards
+    }
+
     /** Closes the sheet and opens Prayer Time on the prayers of [scope], when it has any. */
     fun start(scope: PrayerTimeScope) = runOneAtATime {
         savedState[SHEET] = null

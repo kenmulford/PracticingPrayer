@@ -140,6 +140,10 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         sheet = sheet,
         failure = failure,
         onStart = launcher::start,
+        onChooseCards = launcher::chooseCards,
+        eligibleCards = {
+            PrayerTimeLauncher(checkNotNull(services.database)).eligibleCards(it, isSessionUnlocked = false)
+        },
         onDismissSheet = launcher::dismissSheet,
         onDismissFailure = launcher::dismissFailure,
     )

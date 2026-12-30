@@ -196,6 +196,22 @@ class PrayerTimeLauncherModelTests {
     }
 
     @Test
+    fun chooseCardsComesBackFromTheSavedStateAndStartClosesIt() = runTest(main) {
+        val savedState = SavedStateHandle()
+        model(savedState).chooseCards()
+        val restored = model(savedState)
+
+        assertEquals(PrayerTimeSheet.ChooseCards, restored.sheet.value)
+
+        restored.start(PrayerTimeScope.Cards(setOf(1L)))
+        advanceUntilIdle()
+
+        assertNull(restored.sheet.value)
+        assertEquals(listOf<PrayerTimeScope>(PrayerTimeScope.Cards(setOf(1L))), calls.scopes)
+        assertEquals(listOf(PRAYERS), calls.sessions)
+    }
+
+    @Test
     fun theOpenSheetAndTheMessageComeBackFromTheSavedState() = runTest(main) {
         val sheetState = SavedStateHandle()
         model(sheetState).openChoices()
