@@ -360,6 +360,17 @@ internal class PrayerSessionTests {
     }
 
     @Test
+    fun aRestoredSessionKeepsWhetherItHoldsLandscape() {
+        val first = session()!!
+        assertNull(first.holdsLandscape)
+
+        for (holds in listOf(true, false, null)) {
+            first.holdsLandscape = holds
+            assertEquals(holds, session(first.items, restoring = first.snapshot())!!.holdsLandscape)
+        }
+    }
+
+    @Test
     fun aRestoredEndKeepsItsLineAndWritesNothing() {
         val first = session()!!
         repeat(3) { first.settle { next() } }

@@ -104,6 +104,7 @@ internal data class PrayerSessionSnapshot(
     val showsEnd: Boolean,
     val shownCardIds: List<Long>,
     val recordedIds: List<Long>,
+    val holdsLandscape: Boolean? = null,
 ) : Serializable
 
 /** One Prayer Time. Its moves are asked for on the main thread, and its writes run on [ioDispatcher]. */
@@ -147,6 +148,12 @@ internal class PrayerSession private constructor(
 
     private val mutableState = MutableStateFlow(initial)
     val state: StateFlow<PrayerSessionState> = mutableState.asStateFlow()
+
+    /**
+     * Whether Prayer Time keeps a phone in landscape until it is turned there, and null until the session
+     * is first shown. Read and written on the main thread.
+     */
+    var holdsLandscape: Boolean? = null
 
     fun next() = leaveFace(card = null)
 
@@ -203,6 +210,7 @@ internal class PrayerSession private constructor(
             showsEnd = state.isComplete,
             shownCardIds = state.shownCardIds.toList(),
             recordedIds = state.recordedIds.toList(),
+            holdsLandscape = holdsLandscape,
         )
     }
 
@@ -308,6 +316,7 @@ internal class PrayerSession private constructor(
             }
             val initial = if (restoring == null) PrayerSessionState(cards) else restored(cards, restoring)
             return PrayerSession(ordered, initial, recordPrayed, scope, ioDispatcher)
+                .also { it.holdsLandscape = restoring?.holdsLandscape }
         }
 
         // Not the list's own order within a section, which puts favorites first.

@@ -7,9 +7,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -26,8 +30,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
@@ -50,6 +57,7 @@ import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -59,6 +67,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -68,6 +77,7 @@ private const val TIMEOUT_MILLIS = 10_000L
 private const val FIRST_CARD = "Sarah Mitchell"
 
 private val PHONE = DpSize(400.dp, 800.dp)
+private val LANDSCAPE_PHONE = DpSize(891.dp, 411.dp)
 
 /** In memory, so that no test writes the app's settings. */
 private class MemoryStore : KeyValueStore {
@@ -195,6 +205,43 @@ class PrayerSessionViewTests {
         closeButton().performClick()
 
         assertEquals(listOf("next", "close"), calls)
+    }
+
+    @Test
+    fun inALandscapePhoneWindowAtLargeTextEveryControlStaysInsideTheInsets() {
+        // The density that ForcedSize draws this width at on a narrower screen.
+        val density = compose.density.density
+        val forced = minOf(density, compose.activity.resources.displayMetrics.widthPixels / LANDSCAPE_PHONE.width.value)
+        val top = (24 * forced).roundToInt()
+        val side = (48 * forced).roundToInt()
+        state = sampleSessionState(faceIndex = 1)
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(LANDSCAPE_PHONE) then
+                    DeviceConfigurationOverride.FontScale(2f) then
+                    DeviceConfigurationOverride.WindowInsets(
+                        WindowInsetsCompat.Builder()
+                            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
+                            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, side, top))
+                            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(side, 0, 0, 0))
+                            .build(),
+                    ),
+            ) {
+                Themed { PrayerSessionContent(state, actions, Modifier.testTag("session")) }
+            }
+        }
+
+        val window = compose.onNodeWithTag("session").fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithTag("prayer-time-card").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val controls = listOf(closeButton(), button(R.string.previous), button(R.string.next))
+            .map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        (controls + card).forEach {
+            assertTrue("$it in $window", it.left >= window.left + side && it.right <= window.right - side)
+            assertTrue("$it in $window", it.top >= window.top + top && it.bottom <= window.bottom - top)
+        }
+        val (close, previous, next) = controls
+        assertTrue("$card under $close", card.top >= close.bottom)
+        assertTrue("$card over $previous and $next", card.bottom <= minOf(previous.top, next.top))
     }
 
     @Test

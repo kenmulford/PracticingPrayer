@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -448,6 +449,12 @@ private fun SessionPreview(state: PrayerSessionState) {
 @FormFactorPreviews
 @Composable
 private fun FirstCardPreview() = SessionPreview(sampleSessionState())
+
+/** A phone turned to landscape, which only Prayer Time is. */
+@Preview(name = "Phone landscape light", device = "spec:width=891dp,height=411dp,dpi=420")
+@Preview(name = "Phone landscape largest text", device = "spec:width=891dp,height=411dp,dpi=420", fontScale = 2f)
+@Composable
+private fun LandscapeCardPreview() = SessionPreview(sampleSessionState())
 
 @FormFactorPreviews
 @Composable
