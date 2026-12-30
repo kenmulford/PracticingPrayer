@@ -75,7 +75,9 @@ import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.quickAddEntry
 import com.multithreadedllc.prayercards.settings.AboutView
+import com.multithreadedllc.prayercards.settings.appSettingsEntry
 import com.multithreadedllc.prayercards.settings.helpEntry
+import com.multithreadedllc.prayercards.settings.settingsEntry
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
 import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
@@ -133,6 +135,8 @@ private fun EntryProviderScope<NavKey>.screenEntries(services: AppServices, navi
     prayersEntry(services, navigator)
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
+    settingsEntry(navigator)
+    appSettingsEntry(services.preferences, navigator)
     prayerEditorEntry(navigator) { checkNotNull(services.database) }
     cardDetailEntries(services, navigator)
     helpEntry(navigator)

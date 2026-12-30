@@ -244,6 +244,8 @@
         <item quantity="one">It’s Been a While After %1$d Day</item>
         <item quantity="other">It’s Been a While After %1$d Days</item>
     </plurals>
+    <string name="fewer_days">Fewer days</string>
+    <string name="more_days">More days</string>
     <string name="keep_editing">Keep Editing</string>
     <string name="landscape_mode">Landscape Mode</string>
     <string name="last_prayed_date">Last prayed %1$s</string>
