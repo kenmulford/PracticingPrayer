@@ -2,6 +2,14 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Share and import
+
+- #617 Share a prayer or a card as a link or a .prayercard file
+- #618 Build Confirm Import with Already on This Card and Add back
+- #619 Open share links and .prayercard files in Confirm Import
+- #620 Import selected text and add the Save to Prayer share target
+- #621 Offer to import a share link from the clipboard on first launch
+
 ## 2.0.0 Android Protected cards and backup
 
 - #692 Add the confidential session: unlock with the system prompt and lock when the app leaves the foreground

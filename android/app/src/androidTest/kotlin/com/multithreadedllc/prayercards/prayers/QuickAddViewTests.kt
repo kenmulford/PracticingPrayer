@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,16 +17,20 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -75,6 +80,32 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
+
+private const val CARD_TITLE = "Card Title"
+
+// The Quick Add form is also Confirm Import's, so its tests use these too.
+
+internal fun ComposeTestRule.scrollTo(key: Any) = onNode(hasScrollToKeyAction()).performScrollToKey(key)
+
+/** The field [label] of the target, or of the prayer with the entry ID [at], which the list scrolls to. */
+internal fun ComposeTestRule.field(label: String, at: Int = 0): SemanticsNodeInteraction {
+    val field = hasSetTextAction() and hasText(label)
+    if (label == CARD_TITLE) {
+        scrollTo("target")
+        return onNode(field)
+    }
+    scrollTo(at)
+    return onNode(field and hasAnyAncestor(hasTestTag(prayerTestTag(at))))
+}
+
+/** Sets the text with no focus, so that no keyboard takes the next Back. */
+internal fun ComposeTestRule.type(label: String, text: String, at: Int = 0) {
+    field(label, at).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
+    waitForIdle()
+}
+
+internal fun ComposeTestRule.text(label: String, at: Int = 0): String =
+    field(label, at).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
 /**
  * Quick Add over a Home that stands in for the real one. Each test has a database of its own, seeds cards
@@ -157,7 +188,7 @@ class QuickAddViewTests {
         compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").assertIsDisplayed()
         compose.onNodeWithText(SAVE).assertIsNotEnabled()
 
-        type(TITLE, named("Healing"))
+        compose.type(TITLE, named("Healing"))
         compose.onNodeWithText(SAVE).performClick()
 
         compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
@@ -172,16 +203,16 @@ class QuickAddViewTests {
         open()
         choose(NEW_CARD)
 
-        type(TITLE, named("First"))
+        compose.type(TITLE, named("First"))
         compose.onNodeWithText(SAVE).assertIsNotEnabled()
-        type(CARD_TITLE, named("Family"))
+        compose.type(CARD_TITLE, named("Family"))
         compose.onNodeWithTag(COLLECTION_FIELD).performScrollTo().performClick()
         val church = hasText(named("Church")) and hasClickAction() and hasAnyAncestor(isPopup())
         compose.waitUntilAtLeastOneExists(church, TIMEOUT)
         compose.onNode(church).performClick()
         addPrayer()
-        type(TITLE, named("Second"), at = 1)
-        type(DETAILS, "Soon", at = 1)
+        compose.type(TITLE, named("Second"), at = 1)
+        compose.type(DETAILS, "Soon", at = 1)
         addPrayer()
         compose.onNodeWithText(SAVE).performClick()
 
@@ -206,7 +237,7 @@ class QuickAddViewTests {
 
         compose.waitUntilDoesNotExist(hasText("Select Card"), TIMEOUT)
         compose.onNodeWithContentDescription("$CARD, ${named("Sarah")}").assertIsDisplayed()
-        type(TITLE, named("Healing"))
+        compose.type(TITLE, named("Healing"))
         compose.onNodeWithText(SAVE).performClick()
 
         compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
@@ -220,7 +251,7 @@ class QuickAddViewTests {
         CardMutations(database, preferences).create(draft, now)
         show()
         open()
-        type(TITLE, named("Healing"))
+        compose.type(TITLE, named("Healing"))
 
         compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").performClick()
         val row = hasContentDescription(LOCKED_ROW) and isSelectable()
@@ -230,13 +261,13 @@ class QuickAddViewTests {
 
         compose.waitUntilDoesNotExist(hasText("Select Card"), TIMEOUT)
         compose.waitUntilAtLeastOneExists(hasContentDescription("$CARD, ${named("Private")}"), TIMEOUT)
-        assertEquals(named("Healing"), text(TITLE))
+        assertEquals(named("Healing"), compose.text(TITLE))
 
         compose.runOnUiThread { services.confidential.relock() }
 
         compose.waitUntilAtLeastOneExists(hasContentDescription("$CARD, $QUICK_ADD"), TIMEOUT)
         compose.onNode(hasContentDescription(named("Private"), substring = true)).assertDoesNotExist()
-        assertEquals(named("Healing"), text(TITLE))
+        assertEquals(named("Healing"), compose.text(TITLE))
     }
 
     @Test
@@ -246,16 +277,17 @@ class QuickAddViewTests {
 
         compose.onNodeWithText("Prayer 1").assertIsDisplayed()
         compose.onNodeWithContentDescription("Delete Prayer 1").assertDoesNotExist()
-        type(TITLE, named("First"))
+        compose.type(TITLE, named("First"))
         addPrayer()
-        type(TITLE, named("Second"), at = 1)
+        compose.type(TITLE, named("Second"), at = 1)
         compose.onNodeWithContentDescription("Delete Prayer 2").assertExists()
 
+        compose.scrollTo(0)
         compose.onNodeWithContentDescription("Delete Prayer 1").performScrollTo().performClick()
 
         compose.onNodeWithText("Prayer 2").assertDoesNotExist()
         compose.onNodeWithContentDescription("Delete Prayer 1").assertDoesNotExist()
-        assertEquals(named("Second"), text(TITLE))
+        assertEquals(named("Second"), compose.text(TITLE, at = 1))
     }
 
     @Test
@@ -268,11 +300,11 @@ class QuickAddViewTests {
         compose.onNodeWithText(DISCARD).assertDoesNotExist()
 
         open()
-        type(TITLE, named("Healing"))
+        compose.type(TITLE, named("Healing"))
         close()
         compose.onNodeWithText(DISCARD).assertIsDisplayed()
         compose.onNodeWithText(KEEP).performClick()
-        assertEquals(named("Healing"), text(TITLE))
+        assertEquals(named("Healing"), compose.text(TITLE))
 
         back()
         compose.onNodeWithText(DISCARD).performClick()
@@ -285,18 +317,18 @@ class QuickAddViewTests {
         show()
         open()
         choose(NEW_CARD)
-        type(CARD_TITLE, named("Family"))
-        type(TITLE, named("First"))
+        compose.type(CARD_TITLE, named("Family"))
+        compose.type(TITLE, named("First"))
         addPrayer()
-        type(TITLE, named("Second"), at = 1)
+        compose.type(TITLE, named("Second"), at = 1)
 
         compose.activityRule.scenario.recreate()
         show()
 
         compose.waitUntilAtLeastOneExists(hasText(named("Second")), TIMEOUT)
-        assertEquals(named("Family"), text(CARD_TITLE))
-        assertEquals(named("First"), text(TITLE))
-        assertEquals(named("Second"), text(TITLE, at = 1))
+        assertEquals(named("Family"), compose.text(CARD_TITLE))
+        assertEquals(named("First"), compose.text(TITLE))
+        assertEquals(named("Second"), compose.text(TITLE, at = 1))
         compose.onNodeWithText(SAVE).assertIsEnabled()
         close()
         compose.onNodeWithText(DISCARD).assertIsDisplayed()
@@ -331,6 +363,7 @@ class QuickAddViewTests {
         compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").assertIsNotEnabled()
         // A disabled field offers no text action, so it is found by its text.
         compose.onNodeWithText("Typed").assertIsNotEnabled()
+        compose.scrollTo("add-prayer")
         compose.onNodeWithText(ADD_PRAYER).assertIsNotEnabled()
     }
 
@@ -348,11 +381,13 @@ class QuickAddViewTests {
         // The two choices are one button with a menu at this size.
         compose.onNode(hasText(EXISTING_CARD) and hasClickAction()).performScrollTo().performClick()
         compose.onNode(hasText(NEW_CARD) and hasAnyAncestor(isPopup())).performClick()
-        compose.onNode(field(CARD_TITLE)).performScrollTo().assertIsDisplayed()
+        compose.field(CARD_TITLE).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(COLLECTION_FIELD).performScrollTo().assertIsDisplayed()
         addPrayer()
+        compose.scrollTo(1)
         compose.onNodeWithContentDescription("Delete Prayer 2").performScrollTo().assertIsDisplayed()
-        compose.onAllNodes(field(DETAILS))[1].performScrollTo().assertIsDisplayed()
+        compose.field(DETAILS, at = 1).performScrollTo().assertIsDisplayed()
+        compose.scrollTo("add-prayer")
         compose.onNodeWithText(ADD_PRAYER).performScrollTo().assertIsDisplayed()
     }
 
@@ -396,7 +431,7 @@ class QuickAddViewTests {
 
     private fun open() {
         compose.runOnIdle { navigator.open(EditorRoute.QuickAdd) }
-        compose.waitUntilAtLeastOneExists(hasSetTextAction(), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(hasText(ADD_TO), TIMEOUT)
         compose.waitForIdle()
     }
 
@@ -406,20 +441,10 @@ class QuickAddViewTests {
     }
 
     private fun addPrayer() {
+        compose.scrollTo("add-prayer")
         compose.onNodeWithText(ADD_PRAYER).performScrollTo().performClick()
         compose.waitForIdle()
     }
-
-    private fun field(label: String) = hasSetTextAction() and hasText(label)
-
-    /** Sets the text with no focus, so that no keyboard takes the next Back. */
-    private fun type(label: String, text: String, at: Int = 0) {
-        compose.onAllNodes(field(label))[at].performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
-        compose.waitForIdle()
-    }
-
-    private fun text(label: String, at: Int = 0): String =
-        compose.onAllNodes(field(label))[at].fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     private fun close() = compose.onNodeWithContentDescription("Close").performClick()
 
@@ -444,7 +469,6 @@ class QuickAddViewTests {
         const val NEW_CARD = "New Card"
         const val EXISTING_CARD = "Existing Card"
         const val CARD = "Card"
-        const val CARD_TITLE = "Card Title"
         const val TITLE = "Title"
         const val DETAILS = "Details"
         const val ADD_PRAYER = "Add Prayer"

@@ -60,7 +60,8 @@ import java.time.LocalTime
 
 /**
  * The frame of every editor: a top bar with Close, [title] and [saveLabel] over the caller's fields, which
- * scroll. While [showsProgress], a progress indicator stands in the place of the save button.
+ * scroll. While [showsProgress], a progress indicator stands in the place of the save button. A caller whose
+ * content scrolls itself passes [scrolls] false, and then also sets the padding and the spacing.
  *
  * It opens no window. The host puts it in a dialog with `usePlatformDefaultWidth = false` and
  * `decorFitsSystemWindows = false`, and that dialog's own dismiss request takes system back while
@@ -80,6 +81,7 @@ fun EditorScaffold(
     saveLabel: String = stringResource(R.string.save),
     showsProgress: Boolean = false,
     snackbarHost: @Composable () -> Unit = {},
+    scrolls: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -124,13 +126,13 @@ fun EditorScaffold(
             )
         },
     ) { innerPadding ->
+        val fields = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = if (scrolls) {
+                fields.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)
+            } else {
+                fields
+            },
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content,
         )

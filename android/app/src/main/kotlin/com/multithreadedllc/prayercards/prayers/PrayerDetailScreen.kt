@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -76,6 +77,11 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.interactionCount
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.sharing.ShareButton
+import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
+import com.multithreadedllc.prayercards.sharing.ShareIconButton
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.tags.TagChip
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -140,6 +146,7 @@ fun PrayerDetailScreen(
     modifier: Modifier = Modifier,
     afterPrayerTime: @Composable (reload: () -> Unit) -> Unit = {},
 ) {
+    val cacheDirectory = LocalContext.current.cacheDir
     val model = viewModel {
         val prayers = PrayerStore(database)
         val tags = TagStore(database)
@@ -159,6 +166,7 @@ fun PrayerDetailScreen(
             writeActive = prayers::markActive,
             writeDelete = prayers::delete,
             reconcile = reconcile,
+            shareLauncher = ShareLauncher({ database }, cacheDirectory),
             savedState = createSavedStateHandle(),
         )
     }
@@ -185,6 +193,8 @@ fun PrayerDetailScreen(
         if (isClosed) closePage()
     }
 
+    ShareSheetEffect(state.share.pending, model::shareOpened)
+
     PrayerDetailContent(
         state = state,
         isAskingDelete = isAskingDelete,
@@ -202,6 +212,8 @@ fun PrayerDetailScreen(
         onErrorShown = model::onErrorShown,
         modifier = modifier,
         onRetry = model::retry,
+        onShare = model::share,
+        onShareFailureShown = model::shareFailureShown,
     )
 }
 
@@ -223,6 +235,8 @@ internal fun PrayerDetailContent(
     // Above the loading state, so that a restored position waits there for the first read.
     scrollState: ScrollState = rememberScrollState(),
     onRetry: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onShareFailureShown: () -> Unit = {},
 ) {
     val loaded = state.page as? PrayerPage.Loaded
     ListScaffold(
@@ -247,6 +261,7 @@ internal fun PrayerDetailContent(
                 },
                 actions = {
                     if (loaded != null) {
+                        if (loaded.shareButton.isShown) ShareIconButton(onShare, loaded.shareButton.isEnabled)
                         IconButton(onClick = onEdit, enabled = !state.isChanging) {
                             Icon(
                                 painterResource(R.drawable.ic_edit),
@@ -284,6 +299,7 @@ internal fun PrayerDetailContent(
         )
     }
     state.error?.let { CollectionErrorDialog(stringResource(R.string.couldnt_update_prayer), it, onErrorShown) }
+    ShareFailureDialog(state.share.failure, onShareFailureShown)
 }
 
 @Composable
@@ -503,6 +519,7 @@ private val previewPage = PrayerPage.Loaded(
         PrayerTagRecord(index + 1L, name, color, isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)
     },
     prayedCount = 4,
+    shareButton = ShareButton(isShown = true, isEnabled = true),
 )
 
 private val previewLongPage = PrayerPage.Loaded(

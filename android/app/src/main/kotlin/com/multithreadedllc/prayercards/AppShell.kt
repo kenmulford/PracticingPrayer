@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,6 +96,7 @@ import com.multithreadedllc.prayercards.notifications.NotifiedPrayersDialog
 import com.multithreadedllc.prayercards.notifications.answerLaunchAsk
 import com.multithreadedllc.prayercards.notifications.isClearForLaunchAsk
 import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
+import com.multithreadedllc.prayercards.`import`.confirmImportEntry
 import com.multithreadedllc.prayercards.onboarding.WelcomeSheet
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPromptPolicy
 import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
@@ -107,11 +110,15 @@ import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.appSettingsEntry
 import com.multithreadedllc.prayercards.settings.helpEntry
 import com.multithreadedllc.prayercards.settings.settingsEntry
+import com.multithreadedllc.prayercards.sharing.ClipboardHandoffDialogs
+import com.multithreadedllc.prayercards.sharing.ClipboardHandoffEffect
+import com.multithreadedllc.prayercards.sharing.InboundShareHandler
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
 import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -131,6 +138,8 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val databaseGeneration by services.databaseGeneration.collectAsStateWithLifecycle()
     val onboarding by services.onboarding.state.collectAsStateWithLifecycle()
     val restoreResult by services.restoreResult.collectAsStateWithLifecycle()
+    val isHandoffFinished by services.clipboardHandoff.isFinished.collectAsStateWithLifecycle()
+    val handoffPrompt by services.clipboardHandoff.prompt.collectAsStateWithLifecycle()
     // Made here, because a tapped reminder's question waits for the editor that it holds.
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
@@ -147,7 +156,8 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         databaseGeneration = databaseGeneration,
         onTryAgain = { services.open() },
         modifier = modifier,
-        showsWelcome = onboarding.showsWelcome,
+        // Not before the clipboard check, whose link holds Welcome back.
+        showsWelcome = onboarding.showsWelcome && isHandoffFinished,
         onGetStarted = { services.onboarding.getStarted() },
         onSkipTour = { services.onboarding.skip() },
         navigator = navigator,
@@ -161,7 +171,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         isCutPending = isCutPending,
         showsWelcome = onboarding.showsWelcome,
         showsRestoreResult = restoreResult != null,
-        showsEditor = navigator.showsEditor,
+        navigator = navigator,
     )
     BackupPresentation(backup)
     RestorePresentation(restore)
@@ -169,6 +179,15 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     restoreResult?.let {
         // The result is set just before the restore ends.
         if (phase != AppServices.Phase.Restoring) RestoreResultDialog(it, onDismiss = services::closeRestoreResult)
+    }
+    ClipboardHandoffEffect(services)
+    if (restoreResult == null) {
+        ClipboardHandoffDialogs(
+            prompt = handoffPrompt,
+            onImport = services::importClipboard,
+            onCancel = services.clipboardHandoff::cancel,
+            onCloseNothingFound = services.clipboardHandoff::acknowledgeNothingFound,
+        )
     }
     PinSheetHost(services.pinFlow)
 }
@@ -258,7 +277,10 @@ private fun rememberKeptPrayerTime(services: AppServices): MutableState<PrayerSe
         ),
     ) { mutableStateOf<PrayerSessionSnapshot?>(null) }
 
-/** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
+/**
+ * Prayer Time, in a full-screen dialog over the app while [services] holds a session, and what waits for a
+ * clear screen: a tapped reminder, the notification ask and the shared items.
+ */
 @Composable
 private fun PrayerTime(
     services: AppServices,
@@ -267,7 +289,7 @@ private fun PrayerTime(
     isCutPending: Boolean,
     showsWelcome: Boolean,
     showsRestoreResult: Boolean,
-    showsEditor: Boolean,
+    navigator: Navigator,
 ) {
     val session by services.prayerSession.collectAsStateWithLifecycle()
     // Empty for an error with no message.
@@ -311,8 +333,8 @@ private fun PrayerTime(
     }
     val tapState by services.tapHandler.state.collectAsStateWithLifecycle()
     val reminderTap by services.reminderTap.collectAsStateWithLifecycle()
-    val isResumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-        .isAtLeast(Lifecycle.State.RESUMED)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val isResumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     fun isClear(holdsReminderTap: Boolean) = isClearForLaunchAsk(
         isResumed = isResumed,
         phase = phase,
@@ -322,19 +344,147 @@ private fun PrayerTime(
         showsRestoreResult = showsRestoreResult,
         holdsReminderTap = holdsReminderTap,
     )
+    val queue by services.inboundShare.queue.collectAsStateWithLifecycle()
+    val pendingReads by services.inboundShare.pendingReads.collectAsStateWithLifecycle()
+    val isImportIdle = queue.isEmpty() && pendingReads == 0
+    val isHandoffFinished by services.clipboardHandoff.isFinished.collectAsStateWithLifecycle()
+    val handoffPrompt by services.clipboardHandoff.prompt.collectAsStateWithLifecycle()
+    val windowInfo = LocalWindowInfo.current
+    // A sheet, a dialog or a menu is a window of its own, which takes the focus from this one.
+    fun isUncovered() = !navigator.showsEditor && windowInfo.isWindowFocused
+    // One rule over values, for what is composed and for what `isStillClear` reads from the sources.
+    fun isClearForImport(
+        isResumed: Boolean,
+        phase: AppServices.Phase,
+        isPrayerTimeOpenOrWaiting: Boolean,
+        showsWelcome: Boolean,
+        showsRestoreResult: Boolean,
+        holdsImports: Boolean,
+        tap: AppServices.ReminderTap,
+        showsHandoffPrompt: Boolean,
+    ) = !isCutPending && isUncovered() && !showsHandoffPrompt && isClearForLaunchAsk(
+        isResumed = isResumed,
+        phase = phase,
+        isPrayerTimeOpenOrWaiting = isPrayerTimeOpenOrWaiting,
+        showsStartFailure = startFailure != null,
+        showsWelcome = showsWelcome,
+        showsRestoreResult = showsRestoreResult,
+        // A tap that only waits holds nothing back, because it is taken after the queue is empty.
+        holdsReminderTap = holdsImports || tap != AppServices.ReminderTap.None,
+    )
     ReminderTapQuestion(
         services = services,
-        // A sheet, a dialog or a menu is a window of its own, which takes the focus from this one.
-        isScreenClear = isClear(holdsReminderTap = false) && !showsEditor &&
-            LocalWindowInfo.current.isWindowFocused,
+        isScreenClear = isClear(holdsReminderTap = false) && isUncovered(),
         hasPendingTap = tapState.hasPendingTap,
         tap = reminderTap,
+        isImportIdle = isImportIdle,
     )
     LaunchNotificationAsk(
         services = services,
-        isClear = isClear(tapState.hasPendingTap || reminderTap != AppServices.ReminderTap.None),
+        isClear = isImportIdle && isHandoffFinished &&
+            isClear(tapState.hasPendingTap || reminderTap != AppServices.ReminderTap.None),
+    )
+    ImportQueue(
+        services = services,
+        navigator = navigator,
+        head = queue.firstOrNull(),
+        // The prompt by its state too, because a recreation can focus this window before the dialog's own.
+        isScreenClear = isClearForImport(
+            isResumed = isResumed,
+            phase = phase,
+            isPrayerTimeOpenOrWaiting = session != null || kept.value != null,
+            showsWelcome = showsWelcome,
+            showsRestoreResult = showsRestoreResult,
+            holdsImports = tapState.holdsImports,
+            tap = reminderTap,
+            showsHandoffPrompt = handoffPrompt != null,
+        ),
+        // From the sources, because the draft's write can end ahead of the recomposition that would say it.
+        isStillClear = {
+            isClearForImport(
+                isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                phase = services.phase.value,
+                isPrayerTimeOpenOrWaiting = services.prayerSession.value != null || kept.value != null,
+                showsWelcome = services.onboarding.state.value.showsWelcome,
+                showsRestoreResult = services.restoreResult.value != null,
+                holdsImports = services.tapHandler.state.value.holdsImports,
+                tap = services.reminderTap.value,
+                showsHandoffPrompt = services.clipboardHandoff.prompt.value != null,
+            )
+        },
     )
 }
+
+/**
+ * Shows the share links, files and texts that wait, one at a time: Confirm Import for what could be read
+ * and an error for the rest. The next one shows once nothing covers the screen.
+ */
+@Composable
+private fun ImportQueue(
+    services: AppServices,
+    navigator: Navigator,
+    head: InboundShareHandler.Item?,
+    isScreenClear: Boolean,
+    isStillClear: () -> Boolean,
+) {
+    val presented by services.presentedImport.collectAsStateWithLifecycle()
+    // Save, Close, "Discard Changes" and system back all take the key off its stack.
+    val shown = presented
+    val draftId = shown?.draftId
+    val isClosed = draftId != null && !navigator.holds { it == EditorRoute.ConfirmImport(draftId) }
+    LaunchedEffect(shown, isClosed) {
+        if (shown != null && isClosed) services.dismissImport(shown.itemId)
+    }
+
+    val isShown = head != null && shown?.itemId == head.id
+    val holdsConfirmImport = navigator.holds { it is EditorRoute.ConfirmImport }
+    val stillClear by rememberUpdatedState(isStillClear)
+    LaunchedEffect(head?.id, isShown, isScreenClear, holdsConfirmImport) {
+        if (head == null || isShown || !isScreenClear) return@LaunchedEffect
+        when (val content = head.content) {
+            is InboundShareHandler.Content.Failed -> services.presentImport(head.id, draftId = null)
+            // A new draft takes the place of the one before it, which an open Confirm Import still reads.
+            is InboundShareHandler.Content.Payload -> if (!holdsConfirmImport) {
+                val created = try {
+                    services.importDrafts.create(content.payload, head.cardTitle)
+                } catch (error: IOException) {
+                    // The item stays queued, and the write is tried again when the screen next clears.
+                    Log.w("AppShell", "Could not write the draft: ${error.javaClass.simpleName}")
+                    return@LaunchedEffect
+                }
+                if (!stillClear()) return@LaunchedEffect
+                navigator.open(EditorRoute.ConfirmImport(created))
+                services.presentImport(head.id, created)
+            }
+        }
+    }
+
+    val failed = head?.content as? InboundShareHandler.Content.Failed
+    // Kept up by what was presented, because the dialog's own window takes the focus.
+    if (failed != null && isShown) {
+        ImportErrorDialog(failed.failure, onDismiss = { services.dismissImport(head.id) })
+    }
+}
+
+@Composable
+private fun ImportErrorDialog(failure: InboundShareHandler.Failure, onDismiss: () -> Unit) {
+    CollectionErrorDialog(
+        title = stringResource(R.string.unable_to_import),
+        message = stringResource(failure.message),
+        onDismiss = onDismiss,
+    )
+}
+
+@get:StringRes
+private val InboundShareHandler.Failure.message: Int
+    get() = when (this) {
+        InboundShareHandler.Failure.InvalidRequestLink -> R.string.invalid_shared_prayer_link
+        InboundShareHandler.Failure.InvalidCardLink -> R.string.invalid_shared_card_link
+        InboundShareHandler.Failure.InvalidFile -> R.string.invalid_shared_card_file
+        InboundShareHandler.Failure.NewerVersion -> R.string.shared_from_newer_version
+        InboundShareHandler.Failure.EmptyText -> R.string.no_text_to_save
+        InboundShareHandler.Failure.PayloadTooLarge -> R.string.text_too_long_to_save
+    }
 
 /** Asks about the prayers of a tapped reminder, once nothing covers the screen. */
 @Composable
@@ -343,8 +493,10 @@ private fun ReminderTapQuestion(
     isScreenClear: Boolean,
     hasPendingTap: Boolean,
     tap: AppServices.ReminderTap,
+    isImportIdle: Boolean,
 ) {
-    LaunchedEffect(isScreenClear, hasPendingTap, tap) { services.advanceReminderTap(isScreenClear) }
+    // Again as the queue empties, which can change nothing else on the screen.
+    LaunchedEffect(isScreenClear, hasPendingTap, tap, isImportIdle) { services.advanceReminderTap(isScreenClear) }
     when (tap) {
         is AppServices.ReminderTap.Asking -> NotifiedPrayersDialog(
             onPrayNow = { services.prayForTappedReminder() },
@@ -389,7 +541,8 @@ private fun LaunchNotificationAsk(services: AppServices, isClear: Boolean) {
                 isPresentationClear = true,
             )
         }
-        if (asks) {
+        // Asked of the queue again, because a link can have arrived during the read.
+        if (asks && services.inboundShare.isIdle) {
             showedRationale = notifications.showsRationale(activity)
             request()
         }
@@ -493,6 +646,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     tagPrayersEntries(services, navigator)
     homeListEntries(services, navigator)
     quickAddEntry(services, navigator)
+    confirmImportEntry(services, navigator)
     entry<SettingsRoute.About> { key -> AboutView(services.diagnosticLog, onNavigateUp = { navigator.goBack(key) }) }
 }
 
@@ -708,3 +862,22 @@ private fun FailedPreview() = LaunchPreview { FailedState(onTryAgain = {}) }
 @FormFactorPreviews
 @Composable
 private fun RestoringPreview() = LaunchPreview { RestoringState() }
+
+/** The page is drawn too, because a preview of a dialog alone has no size to render. */
+@FormFactorPreviews
+@Composable
+private fun ImportErrorDialogPreview() = LaunchPreview {
+    ImportErrorDialog(InboundShareHandler.Failure.NewerVersion, onDismiss = {})
+}
+
+@FormFactorPreviews
+@Composable
+private fun NoTextErrorDialogPreview() = LaunchPreview {
+    ImportErrorDialog(InboundShareHandler.Failure.EmptyText, onDismiss = {})
+}
+
+@FormFactorPreviews
+@Composable
+private fun TextTooLongErrorDialogPreview() = LaunchPreview {
+    ImportErrorDialog(InboundShareHandler.Failure.PayloadTooLarge, onDismiss = {})
+}

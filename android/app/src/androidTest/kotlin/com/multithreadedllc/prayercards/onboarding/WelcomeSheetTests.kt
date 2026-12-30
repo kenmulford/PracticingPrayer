@@ -98,6 +98,8 @@ class WelcomeSheetTests {
 
     @Before
     fun createDirectory() {
+        // Welcome waits for the clipboard check, which waits for the window's focus.
+        compose.waitUntil(TIMEOUT_MILLIS) { compose.activity.hasWindowFocus() }
         directory.deleteRecursively()
         assertTrue(directory.mkdirs())
     }

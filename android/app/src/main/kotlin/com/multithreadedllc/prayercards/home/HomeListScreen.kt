@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,9 +58,13 @@ import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayBar
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.io.File
 import java.io.Serializable
 import java.time.LocalDateTime
 
@@ -75,6 +80,8 @@ data class HomeListActions(
     val onResultShown: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
     val onPray: () -> Unit = {},
+    val onShare: (Long) -> Unit = {},
+    val onShareFailureShown: () -> Unit = {},
 )
 
 internal fun EntryProviderScope<NavKey>.homeListEntries(services: AppServices, navigator: Navigator) {
@@ -92,7 +99,8 @@ internal fun HomeListScreen(
     scope: HomeListScope,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel = viewModel { homeListViewModel(scope, createSavedStateHandle(), services) }
+    val cacheDirectory = LocalContext.current.cacheDir
+    val viewModel = viewModel { homeListViewModel(scope, createSavedStateHandle(), services, cacheDirectory) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
     // Above the loading branch, so that a restored position waits there for the first read.
@@ -104,6 +112,7 @@ internal fun HomeListScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
+    ShareSheetEffect(state.share.pending, viewModel::shareOpened)
     HomeListContent(
         scope = scope,
         state = state,
@@ -118,6 +127,8 @@ internal fun HomeListScreen(
             onResultShown = viewModel::resultShown,
             onFailureShown = viewModel::failureShown,
             onPray = { state.prayScope?.let(prayerTime::start) },
+            onShare = viewModel::share,
+            onShareFailureShown = viewModel::shareFailureShown,
         ),
         modifier = modifier,
         list = list,
@@ -129,6 +140,7 @@ private fun homeListViewModel(
     scope: HomeListScope,
     savedState: SavedStateHandle,
     services: AppServices,
+    cacheDirectory: File,
 ): HomeListViewModel {
     // Made for each call, so that a database that replaced the open one is the one used.
     fun database() = checkNotNull(services.database)
@@ -153,6 +165,7 @@ private fun homeListViewModel(
         delete = { id -> store().delete(id) },
         reconcileReminders = { services.reconcileReminders() },
         overdueDayThreshold = { services.preferences.overdueDayThreshold },
+        shareLauncher = ShareLauncher(::database, cacheDirectory),
     )
 }
 
@@ -200,6 +213,7 @@ internal fun HomeListContent(
                         onOpen = { actions.onOpen(id) },
                         onSetAnswered = { actions.onSetAnswered(id, it) },
                         onDelete = { actions.onRequestDelete(id) },
+                        onShare = { actions.onShare(id) }.takeIf { item.record.prayerCardId in state.shareableCardIds },
                         secondLine = loaded.overdue?.let { overdue ->
                             overdue.lastPrayed[id]?.let { lastPrayedWords(lastPrayedDay(it, overdue.readAt)) }
                         },
@@ -219,6 +233,7 @@ internal fun HomeListContent(
     state.failure?.let {
         CollectionErrorDialog(stringResource(R.string.couldnt_update_prayer), it.message, actions.onFailureShown)
     }
+    ShareFailureDialog(state.share.failure, actions.onShareFailureShown)
 }
 
 // The list saves each item's state under its key, which a Bundle has to take.

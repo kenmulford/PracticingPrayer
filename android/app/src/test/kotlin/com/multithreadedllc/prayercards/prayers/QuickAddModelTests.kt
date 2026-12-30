@@ -627,7 +627,7 @@ class QuickAddModelTests {
         model.cardTitle.type("Edited")
 
         model.chooseAddTo(QuickAddTo.ExistingCard)
-        assertFalse(model.isChanged)
+        assertTrue(model.isChanged)
         model.chooseAddTo(QuickAddTo.NewCard)
 
         assertEquals("Given card", model.typedCardTitle)

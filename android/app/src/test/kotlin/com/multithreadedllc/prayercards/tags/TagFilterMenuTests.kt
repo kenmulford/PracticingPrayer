@@ -9,6 +9,8 @@ import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.PrayersViewModel
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,6 +62,8 @@ class TagFilterMenuTests {
             markActive = { _, _ -> },
             delete = {},
             reconcileReminders = {},
+            // The lists are empty, so no share is read.
+            shareLauncher = ShareLauncher({ error("No database") }, File("unwritten")),
             dispatcher = main,
         )
         val cards = CardsViewModel(

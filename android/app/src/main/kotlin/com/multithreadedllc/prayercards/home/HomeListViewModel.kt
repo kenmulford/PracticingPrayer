@@ -17,6 +17,9 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.items
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareRequests
+import com.multithreadedllc.prayercards.sharing.ShareState
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -90,6 +93,9 @@ data class HomeListUiState(
     /** The result of a change, until the screen has shown it. */
     @param:StringRes val result: Int? = null,
     val failure: ChangeFailure? = null,
+    /** The cards whose rows offer Share. */
+    val shareableCardIds: Set<Long> = emptySet(),
+    val share: ShareState = ShareState(),
 ) {
     val deleting: PrayerListItem?
         get() = (rows as? HomeListRows.Loaded)?.sections
@@ -123,11 +129,20 @@ class HomeListViewModel(
     private val delete: (id: Long) -> Unit,
     private val reconcileReminders: () -> Unit,
     private val overdueDayThreshold: () -> Int,
+    private val shareLauncher: ShareLauncher,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(HomeListUiState(deletingId = savedState[DELETING]))
     val state: StateFlow<HomeListUiState> = mutableState.asStateFlow()
+
+    private val shareRequests = ShareRequests(
+        shareLauncher,
+        viewModelScope,
+        shown = { state.value.share },
+        show = { share -> mutableState.update { it.copy(share = share) } },
+        nothingToSend = ::reload,
+    )
 
     private data class Query(val isSessionUnlocked: Boolean, val reload: Int = 0)
 
@@ -177,6 +192,12 @@ class HomeListViewModel(
         change(R.string.prayer_deleted) { delete(id) }
     }
 
+    fun share(id: Long) = shareRequests.prayer(id)
+
+    fun shareOpened() = shareRequests.opened()
+
+    fun shareFailureShown() = shareRequests.failureShown()
+
     fun resultShown() {
         mutableState.update { it.copy(result = null) }
     }
@@ -191,18 +212,22 @@ class HomeListViewModel(
     }
 
     private suspend fun read(isSessionUnlocked: Boolean) {
-        val rows = try {
-            withContext(dispatcher) { load(isSessionUnlocked) }
+        val (rows, shareableCardIds) = try {
+            withContext(dispatcher) {
+                val loaded = load(isSessionUnlocked)
+                val cardIds = loaded.sections.flatMap { section -> section.items.map { it.record.prayerCardId } }
+                loaded to shareLauncher.shareableCardIds(cardIds)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             // A read that a newer one replaced can still fail, and its failure says nothing now.
             currentCoroutineContext().ensureActive()
-            HomeListRows.Failed
+            HomeListRows.Failed to emptySet()
         }
         // A lock can come between the end of the read and the cancel that it brings.
         if (session.isOutdated(isSessionUnlocked)) return
-        mutableState.update { it.copy(rows = rows) }
+        mutableState.update { it.copy(rows = rows, shareableCardIds = shareableCardIds) }
         // The question goes with a prayer that the list no longer holds.
         val isListRead = rows is HomeListRows.Loaded
         if (isListRead && state.value.deletingId != null && state.value.deleting == null) dismissDelete()

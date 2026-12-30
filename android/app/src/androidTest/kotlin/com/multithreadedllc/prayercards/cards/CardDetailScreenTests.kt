@@ -88,6 +88,7 @@ import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
+import com.multithreadedllc.prayercards.sharing.ShareButton
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -182,6 +183,7 @@ class CardDetailScreenTests {
         onNavigateUp = { calls += "up" },
         onNewPrayer = { calls += "new" },
         onEditCard = { calls += "editCard" },
+        onShare = { calls += "share" },
         onToggleFavorite = { calls += "favorite" },
         onOpenMoveTo = { calls += "moveTo" },
         onMove = { calls += "move $it" },
@@ -374,26 +376,34 @@ class CardDetailScreenTests {
     }
 
     @Test
-    fun theBarHoldsItsFourControlsInOrderWithNoTitleOrShare() {
-        show(loaded())
-        val controls = listOf(R.string.navigate_up, R.string.new_prayer, R.string.edit_card, R.string.more_options)
+    fun theBarHoldsItsFiveControlsInOrderWithNoTitle() {
+        show(loaded(detail(PEACE).copy(shareButton = ShareButton(isShown = true, isEnabled = true))))
+        val controls = listOf(
+            R.string.navigate_up,
+            R.string.new_prayer,
+            R.string.edit_card,
+            R.string.share,
+            R.string.more_options,
+        )
 
         val lefts = controls.map { button(it).fetchSemanticsNode().boundsInRoot.left }
         assertEquals(lefts.sorted(), lefts)
         compose.onNodeWithTag("card-bar-title").assertDoesNotExist()
-        compose.onNode(hasText("Share") or hasContentDescription("Share")).assertDoesNotExist()
         button(R.string.navigate_up).performClick()
         button(R.string.new_prayer).performClick()
         button(R.string.edit_card).performClick()
+        button(R.string.share).performClick()
 
-        assertEquals(listOf("up", "new", "editCard"), calls)
+        assertEquals(listOf("up", "new", "editCard", "share"), calls)
     }
 
     @Test
-    fun aRunningChangeDisablesTheEditAndMoreButtons() {
-        show(loaded().copy(isChanging = true))
+    fun aRunningChangeDisablesTheEditShareAndMoreButtons() {
+        val detail = detail(PEACE).copy(shareButton = ShareButton(isShown = true, isEnabled = true))
+        show(loaded(detail).copy(isChanging = true))
 
         button(R.string.edit_card).assertIsNotEnabled()
+        button(R.string.share).assertIsNotEnabled()
         button(R.string.more_options).assertIsNotEnabled()
     }
 

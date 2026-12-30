@@ -63,6 +63,9 @@ class Navigator internal constructor(
     /** Whether an editor is on top of the destination that shows. */
     internal val showsEditor: Boolean get() = stacks.getValue(tab).lastOrNull() is EditorRoute
 
+    /** Whether any destination holds a key that [matches]. */
+    internal fun holds(matches: (NavKey) -> Boolean): Boolean = stacks.values.any { it.any(matches) }
+
     /** Opens a page or an editor over the screens of the destination that shows. */
     fun open(key: NavKey) {
         // A second tap can arrive before the screen that the first one opened covers its row.

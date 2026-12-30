@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,9 +67,13 @@ import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.io.File
 
 /** What a person does on [TagPrayersContent]. */
 data class TagPrayersActions(
@@ -89,6 +94,8 @@ data class TagPrayersActions(
     val onResultShown: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
     val onPray: (Long) -> Unit = {},
+    val onShare: (Long) -> Unit = {},
+    val onShareFailureShown: () -> Unit = {},
 )
 
 /** Registers the tag's page under each destination's own key, so that its links stay in that destination. */
@@ -120,7 +127,8 @@ internal fun TagPrayersScreen(
     prayerKey: (Long) -> NavKey,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel = viewModel { tagPrayersViewModel(tagId, createSavedStateHandle(), services) }
+    val cacheDirectory = LocalContext.current.cacheDir
+    val viewModel = viewModel { tagPrayersViewModel(tagId, createSavedStateHandle(), services, cacheDirectory) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
     // Above the loading branch, so that a restored position waits there for the first read.
@@ -132,6 +140,7 @@ internal fun TagPrayersScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
+    ShareSheetEffect(state.share.pending, viewModel::shareOpened)
     TagPrayersContent(
         state = state,
         searchText = viewModel.searchText,
@@ -153,6 +162,8 @@ internal fun TagPrayersScreen(
             onResultShown = viewModel::resultShown,
             onFailureShown = viewModel::failureShown,
             onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
+            onShare = viewModel::share,
+            onShareFailureShown = viewModel::shareFailureShown,
         ),
         modifier = modifier,
         list = list,
@@ -168,6 +179,7 @@ private fun tagPrayersViewModel(
     tagId: Long,
     savedState: SavedStateHandle,
     services: AppServices,
+    cacheDirectory: File,
 ): TagPrayersViewModel {
     // Made for each call, so that a database that replaced the open one is the one used.
     fun prayers() = PrayerStore(checkNotNull(services.database))
@@ -186,6 +198,7 @@ private fun tagPrayersViewModel(
         delete = { id -> prayers().delete(id) },
         deleteTag = { id -> tags().deleteTag(id) },
         reconcileReminders = { services.reconcileReminders() },
+        shareLauncher = ShareLauncher({ checkNotNull(services.database) }, cacheDirectory),
     )
 }
 
@@ -236,6 +249,7 @@ internal fun TagPrayersContent(
                     onDelete = { actions.onRequestDelete(id) },
                     onEdit = { actions.onEdit(id) },
                     onPray = { actions.onPray(id) },
+                    onShare = { actions.onShare(id) }.takeIf { item.record.prayerCardId in state.shareableCardIds },
                 )
             }
         }
@@ -255,6 +269,7 @@ internal fun TagPrayersContent(
     state.failure?.let {
         CollectionErrorDialog(stringResource(it.title), it.change.message, actions.onFailureShown)
     }
+    ShareFailureDialog(state.share.failure, actions.onShareFailureShown)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

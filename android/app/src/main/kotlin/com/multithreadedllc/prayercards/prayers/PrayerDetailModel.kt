@@ -16,6 +16,10 @@ import com.multithreadedllc.prayercards.prayerkit.data.TicksDate
 import com.multithreadedllc.prayercards.prayerkit.data.localDateTimeFromTicks
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
+import com.multithreadedllc.prayercards.sharing.ShareButton
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareRequests
+import com.multithreadedllc.prayercards.sharing.ShareState
 import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.time.LocalDateTime
@@ -55,6 +59,7 @@ sealed interface PrayerPage {
         val tags: List<PrayerTagRecord>,
         val prayedCount: Int,
         val isSessionUnlocked: Boolean = false,
+        val shareButton: ShareButton = ShareButton(),
     ) : PrayerPage
 
     data object NotFound : PrayerPage
@@ -72,6 +77,7 @@ data class PrayerDetailState(
     val isChanging: Boolean = false,
     val result: PrayerResult? = null,
     val error: String? = null,
+    val share: ShareState = ShareState(),
 )
 
 /** One prayer's page. The calls block, so they run on [dispatcher]. [reconcile] runs after each write. */
@@ -85,6 +91,7 @@ class PrayerDetailModel(
     private val writeActive: (id: Long, now: LocalDateTime) -> Unit,
     private val writeDelete: (id: Long) -> Unit,
     private val reconcile: suspend () -> Unit,
+    private val shareLauncher: ShareLauncher,
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -94,6 +101,14 @@ class PrayerDetailModel(
     private var reading: Job? = null
     private var isDeleting = false
     private var isUnderEditor = false
+
+    private val shareRequests = ShareRequests(
+        shareLauncher,
+        viewModelScope,
+        shown = { state.value.share },
+        show = { share -> mutableState.update { it.copy(share = share) } },
+        nothingToSend = ::startReading,
+    )
 
     init {
         val first = session.isUnlocked.value
@@ -159,6 +174,12 @@ class PrayerDetailModel(
             }
         }
     }
+
+    fun share() = shareRequests.prayer(prayerId)
+
+    fun shareOpened() = shareRequests.opened()
+
+    fun shareFailureShown() = shareRequests.failureShown()
 
     fun onResultShown() {
         mutableState.update { it.copy(result = null) }
@@ -234,13 +255,23 @@ class PrayerDetailModel(
             else -> PrayerPage.NotFound
         }
         mutableState.update { it.copy(page = page) }
+        (page as? PrayerPage.Loaded)?.shareButton?.failure?.let { failure ->
+            mutableState.update { it.copy(share = it.share.copy(failure = failure)) }
+        }
     }
 
     private fun find(isSessionUnlocked: Boolean): PrayerPage.Loaded? {
         // With Archived Cards, so that a prayer on one never counts as deleted or protected.
         val item = readPrayers(isSessionUnlocked, true).firstOrNull { it.record.id == prayerId } ?: return null
         val tags = readTags(isSessionUnlocked).map { it.tag }.filter { it.id in item.tagIds }
-        return PrayerPage.Loaded(item.record, item.cardTitle, tags, countPrayed(prayerId), isSessionUnlocked)
+        return PrayerPage.Loaded(
+            item.record,
+            item.cardTitle,
+            tags,
+            countPrayed(prayerId),
+            isSessionUnlocked,
+            shareLauncher.prayerButton(item.record),
+        )
     }
 
     companion object {

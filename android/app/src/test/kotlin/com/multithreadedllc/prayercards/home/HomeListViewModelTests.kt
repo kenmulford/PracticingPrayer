@@ -19,6 +19,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.sharing.textShareLauncher
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -169,6 +170,11 @@ class HomeListViewModelTests {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
+    /** The cards whose prayers may not be shared. */
+    private val protectedCards = mutableSetOf<Long>()
+
+    private val shareLauncher = textShareLauncher({ store.items }, protectedCards, io)
+
     private fun model(scope: HomeListScope, savedState: SavedStateHandle = SavedStateHandle()) = HomeListViewModel(
         scope = scope,
         savedState = savedState,
@@ -183,9 +189,39 @@ class HomeListViewModelTests {
         delete = { id -> store.write("delete $id") },
         reconcileReminders = { store.rebuilds++ },
         overdueDayThreshold = { store.days },
+        shareLauncher = shareLauncher,
         dispatcher = io,
         now = { NOW },
     )
+
+    @Test
+    fun theRowsOfferShareByTheirCardAndATapHoldsTheShare() = runTest(main) {
+        val protected = prayer(2).let { it.copy(record = it.record.copy(prayerCardId = 2)) }
+        store.items = listOf(prayer(1), protected)
+        protectedCards += 2L
+        val model = model(HomeListScope.Unanswered)
+        advanceUntilIdle()
+
+        assertEquals(setOf(1L), model.state.value.shareableCardIds)
+        model.share(1)
+        advanceUntilIdle()
+        assertEquals("Prayer 1", model.state.value.share.pending?.title)
+        model.shareOpened()
+        assertNull(model.state.value.share.pending)
+    }
+
+    @Test
+    fun aTapOnShareWithNothingToSendReadsTheListAgain() = runTest(main) {
+        val model = model(HomeListScope.Unanswered)
+        advanceUntilIdle()
+        store.items = emptyList()
+
+        model.share(1)
+        advanceUntilIdle()
+
+        assertNull(model.state.value.share.pending)
+        assertEquals(emptyList<PrayerListItem>(), (model.state.value.rows as HomeListRows.Loaded).sections.flatMap { it.items })
+    }
 
     private fun TestScope.unlock() {
         session.toggle()

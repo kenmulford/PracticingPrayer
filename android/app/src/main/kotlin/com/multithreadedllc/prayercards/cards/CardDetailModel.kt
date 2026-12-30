@@ -25,6 +25,10 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.lastPrayed
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.sharing.ShareButton
+import com.multithreadedllc.prayercards.sharing.ShareLauncher
+import com.multithreadedllc.prayercards.sharing.ShareRequests
+import com.multithreadedllc.prayercards.sharing.ShareState
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.trimmed
@@ -145,6 +149,7 @@ internal data class CardDetail(
     val isProtected: Boolean = false,
     /** Whether [collectionName] is one that the lock withholds. */
     val namesHiddenCollection: Boolean = false,
+    val shareButton: ShareButton = ShareButton(),
 ) {
     /** A page only ever holds a card that it may show. */
     val actions: List<CardRowAction>
@@ -200,6 +205,7 @@ internal data class CardDetailState(
     val failure: ChangeFailure? = null,
     /** The page has nothing more to show and leaves. */
     val isClosed: Boolean = false,
+    val share: ShareState = ShareState(),
 )
 
 /** The prayers whose title holds [searchText], in any case. Text of spaces alone keeps every prayer. */
@@ -218,6 +224,7 @@ internal class CardDetailModel(
     private val reconcileReminders: () -> Unit,
     private val session: ConfidentialSession,
     private val hidesCard: (id: Long) -> Boolean,
+    private val shareLauncher: ShareLauncher,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
@@ -252,6 +259,14 @@ internal class CardDetailModel(
         shown = { state.value.moveChoices },
         show = { choices -> mutableState.update { it.copy(moveChoices = choices) } },
         fail = { failure -> mutableState.update { it.copy(moveChoices = null, failure = failure) } },
+    )
+
+    private val shareRequests = ShareRequests(
+        shareLauncher,
+        viewModelScope,
+        shown = { state.value.share },
+        show = { share -> mutableState.update { it.copy(share = share) } },
+        nothingToSend = { viewModelScope.launch { read() } },
     )
 
     init {
@@ -378,6 +393,15 @@ internal class CardDetailModel(
         change({ CardResult.PrayerDeleted }, rebuilding { calls.deletePrayer(id) })
     }
 
+    /** Shares the card. */
+    fun share() = shareRequests.card(cardId)
+
+    fun sharePrayer(prayerId: Long) = shareRequests.prayer(prayerId)
+
+    fun shareOpened() = shareRequests.opened()
+
+    fun shareFailureShown() = shareRequests.failureShown()
+
     fun resultShown() {
         mutableState.update { it.copy(result = null) }
     }
@@ -428,6 +452,9 @@ internal class CardDetailModel(
                 return@withLock false
             }
             mutableState.update { it.copy(content = CardContent.Loaded(read)) }
+            read.shareButton.failure?.let { failure ->
+                mutableState.update { it.copy(share = it.share.copy(failure = failure)) }
+            }
             // The question goes with a prayer that the card no longer holds.
             val deleting = state.value.deletingPrayerId
             if (deleting != null && read.prayers.none { it.record.id == deleting }) dismissDeletePrayer()
@@ -462,15 +489,18 @@ internal class CardDetailModel(
         val collectionName = section.box?.let { box ->
             CollectionProtection.listed(listOf(box), isSessionUnlocked).firstOrNull()?.name.orEmpty()
         }
+        val prayers = calls.prayers(cardId)
+        val isProtected = mode != CardProtectionMode.Unprotected
         return CardDetail(
             card = item.card,
             collectionName = collectionName,
             namesHiddenCollection = CollectionProtection.namesHidden(section.box, collectionName),
             isArchived = folder != 0L && item.card.boxId == folder,
             lastPrayed = calls.lastPrayed(cardId),
-            prayers = calls.prayers(cardId),
+            prayers = prayers,
             isHidden = mode == CardProtectionMode.Hidden,
-            isProtected = mode != CardProtectionMode.Unprotected,
+            isProtected = isProtected,
+            shareButton = shareLauncher.cardButton(item.card, isProtected, prayers.map { it.record }),
         )
     }
 

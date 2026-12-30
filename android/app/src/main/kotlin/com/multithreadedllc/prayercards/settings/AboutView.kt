@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards.settings
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
@@ -45,12 +44,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.sharing.fileSendIntent
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -120,17 +119,8 @@ private fun copyForSharing(log: File, cacheDir: File): File? = try {
     null
 }
 
-private fun shareChooser(context: Context, copy: File, title: String): Intent {
-    val address = FileProvider.getUriForFile(context, "${context.packageName}.diagnostics", copy)
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("text/plain")
-        .putExtra(Intent.EXTRA_STREAM, address)
-        .putExtra(Intent.EXTRA_TITLE, title)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    // The chooser passes the read grant on only for what the clip data holds.
-    send.clipData = ClipData.newRawUri(title, address)
-    return Intent.createChooser(send, title)
-}
+private fun shareChooser(context: Context, copy: File, title: String): Intent =
+    Intent.createChooser(fileSendIntent(context, "diagnostics", copy, "text/plain", title), title)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

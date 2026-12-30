@@ -92,6 +92,10 @@ data class QuickAddText(val id: Int, val title: String, val details: String)
 data class QuickAddState(
     val addTo: QuickAddTo,
     val entries: List<QuickAddEntry>,
+    /** The prayers set aside from the form because the chosen card has them, which no save writes. */
+    val alreadyOnCard: List<QuickAddEntry> = emptyList(),
+    /** The card that the prayers were last compared with, and null before that and after its answer is dropped. */
+    val matchedCardId: Long? = null,
     /** What the form opened with, which the entries and Card Title are compared with. */
     val startingEntries: List<QuickAddText>,
     val startingCardTitle: String = "",
@@ -106,6 +110,8 @@ data class QuickAddState(
     /** Masked when the card is protected, and null until it is read or when it cannot be. */
     val systemCardTitle: String? = null,
     val isSaving: Boolean = false,
+    /** The caller's work on a new target runs, and Save waits for it. */
+    val isMatching: Boolean = false,
     /** A save ended well, so the form closes. */
     val isSaved: Boolean = false,
     val saveFailure: ChangeFailure? = null,
@@ -119,7 +125,7 @@ data class QuickAddState(
     /** The card that "Existing Card" saves to, and null when there is none yet. */
     val selectedCardId: Long? get() = if (targetsSystemCard) systemCardId else pickedCardId
 
-    fun canSave(cardTitle: CharSequence): Boolean = !isSaving && !isSaved &&
+    fun canSave(cardTitle: CharSequence): Boolean = !isSaving && !isSaved && !isMatching &&
         entries.any { it.title.text.isFilled() } &&
         when (addTo) {
             QuickAddTo.NewCard -> cardTitle.isFilled()
@@ -128,6 +134,8 @@ data class QuickAddState(
 
     fun isChanged(cardTitle: CharSequence): Boolean =
         entries.map { it.text().trimmed() } != startingEntries.map { it.trimmed() } ||
+            // A form that opened on "New Card" was changed by the choice itself.
+            (!preselectsSystemCard && addTo == QuickAddTo.ExistingCard) ||
             // "Existing Card" empties the field itself, which is no change of the person's.
             (addTo == QuickAddTo.NewCard && cardTitle.toString() != startingCardTitle) ||
             (pickedCardId != null && pickedCardId != systemCardId)
@@ -138,12 +146,14 @@ private fun CharSequence.isFilled(): Boolean = any { !it.isUnicodeWhitespace() }
 
 private fun QuickAddEntry.text() = QuickAddText(id, title.text.toString(), details.text.toString())
 
+private fun QuickAddText.entry() = QuickAddEntry(id, title, details)
+
 private fun QuickAddText.trimmed() =
     copy(title = title.trimmed(), details = details.trimmed())
 
 /** What has to survive process death. A card's name is read again instead. */
 @Serializable
-private data class KeptQuickAdd(
+data class KeptQuickAdd(
     val addTo: QuickAddTo,
     val cardTitle: String,
     val collectionId: Long,
@@ -152,33 +162,53 @@ private data class KeptQuickAdd(
     val nextId: Int,
     val startingEntries: List<QuickAddText>,
     val startingCardTitle: String,
+    val alreadyOnCard: List<QuickAddText> = emptyList(),
+    val matchedCardId: Long? = null,
 )
 
+/** Where the form keeps what has to survive process death. */
+interface QuickAddDraftStore {
+    fun read(): KeptQuickAdd?
+
+    /** Called on the main thread at each change, so it must not block. */
+    fun write(kept: KeptQuickAdd)
+}
+
 private const val KEPT_KEY = "quickAdd"
+
+private class SavedStateDraftStore(private val savedState: SavedStateHandle) : QuickAddDraftStore {
+    override fun read(): KeptQuickAdd? = savedState.get<String>(KEPT_KEY)?.let { Json.decodeFromString(it) }
+
+    override fun write(kept: KeptQuickAdd) {
+        savedState[KEPT_KEY] = Json.encodeToString(kept)
+    }
+}
 
 /**
  * The Quick Add form. It opens on "New Card" with [startingPrayers] and [startingCardTitle], or with
  * [preselectsSystemCard] on the Quick Add card. [saver] writes every save that does not go to that card.
  * The calls of [store] and [saver] block, so they run on [ioDispatcher]. [announce] shows the result.
- * Names and collections are shown as [session] allows.
+ * Names and collections are shown as [session] allows. What [draftStore] holds takes the place of the
+ * starting values.
  */
 class QuickAddModel(
     private val store: QuickAddStore,
     private val session: ConfidentialSession,
     private val savedState: SavedStateHandle,
     private val announce: (savedCount: Int) -> Unit,
-    startingPrayers: List<QuickAddPrayer> = emptyList(),
+    startingPrayers: List<QuickAddPrayer> = listOf(QuickAddPrayer("")),
     startingCardTitle: String = "",
     private val preselectsSystemCard: Boolean = false,
     private val saver: (QuickAddRequest, LocalDateTime) -> Int = store::save,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val draftStore: QuickAddDraftStore = SavedStateDraftStore(savedState),
 ) : ViewModel() {
-    private val restored: KeptQuickAdd? =
-        savedState.get<String>(KEPT_KEY)?.let { Json.decodeFromString<KeptQuickAdd>(it) }
+    private val restored: KeptQuickAdd? = draftStore.read()
 
     private val starting: List<QuickAddText> = restored?.startingEntries
-        ?: startingPrayers.ifEmpty { listOf(QuickAddPrayer("")) }
-            .mapIndexed { index, prayer -> QuickAddText(index, prayer.title, prayer.details.orEmpty()) }
+        ?: startingPrayers.mapIndexed { index, prayer ->
+            QuickAddText(index, prayer.title, prayer.details.orEmpty())
+        }
 
     private var nextId = restored?.nextId ?: starting.size
 
@@ -188,7 +218,9 @@ class QuickAddModel(
         QuickAddState(
             addTo = restored?.addTo
                 ?: if (preselectsSystemCard) QuickAddTo.ExistingCard else QuickAddTo.NewCard,
-            entries = (restored?.entries ?: starting).map { QuickAddEntry(it.id, it.title, it.details) },
+            entries = (restored?.entries ?: starting).map { it.entry() },
+            alreadyOnCard = restored?.alreadyOnCard.orEmpty().map { it.entry() },
+            matchedCardId = restored?.matchedCardId,
             startingEntries = starting,
             startingCardTitle = restored?.startingCardTitle ?: startingCardTitle,
             preselectsSystemCard = preselectsSystemCard,
@@ -199,6 +231,10 @@ class QuickAddModel(
     val state: StateFlow<QuickAddState> = mutableState.asStateFlow()
 
     private var reading: Job? = null
+
+    private var targetChange: (suspend () -> Unit)? = null
+
+    private var changing: Job? = null
 
     internal val picker = FormCardPicker(
         savedState = savedState,
@@ -213,7 +249,7 @@ class QuickAddModel(
         // Watches the typed text too, which changes no state.
         viewModelScope.launch {
             state.collectLatest { current ->
-                snapshotFlow { kept(current) }.collect { savedState[KEPT_KEY] = Json.encodeToString(it) }
+                snapshotFlow { kept(current) }.collect(draftStore::write)
             }
         }
     }
@@ -304,6 +340,46 @@ class QuickAddModel(
                 else -> next
             }
         }
+        if (pickedId != null && state.value.pickedCardId == null) targetChanged()
+    }
+
+    /**
+     * Runs [change] now, and again each time "Add To" or the card changes, which cancels the run before it.
+     * Save is off while it runs.
+     */
+    fun onTargetChange(change: suspend () -> Unit) {
+        targetChange = change
+        targetChanged()
+    }
+
+    private fun targetChanged() {
+        val change = targetChange ?: return
+        changing?.cancel()
+        mutableState.update { it.copy(isMatching = true) }
+        changing = viewModelScope.launch {
+            change()
+            mutableState.update { it.copy(isMatching = false) }
+        }
+    }
+
+    /**
+     * Weighs every prayer again, those set aside included, and sets aside the ones that [isOnCard] picks
+     * out. Both lists are then in the order the prayers came. [cardId] is the card that was asked, or null.
+     */
+    fun setAside(cardId: Long?, isOnCard: (title: String) -> Boolean) = mutableState.update { current ->
+        val (onCard, rest) = (current.entries + current.alreadyOnCard)
+            .sortedBy(QuickAddEntry::id)
+            .partition { isOnCard(it.title.text.toString()) }
+        current.copy(entries = rest, alreadyOnCard = onCard, matchedCardId = cardId)
+    }
+
+    /** Puts a prayer that was set aside back as the last one of the form. */
+    fun addBack(id: Int) {
+        if (state.value.isSaving) return
+        mutableState.update { current ->
+            val entry = current.alreadyOnCard.firstOrNull { it.id == id } ?: return@update current
+            current.copy(entries = current.entries + entry, alreadyOnCard = current.alreadyOnCard - entry)
+        }
     }
 
     fun chooseAddTo(addTo: QuickAddTo) {
@@ -316,18 +392,25 @@ class QuickAddModel(
                 QuickAddTo.ExistingCard -> it.copy(addTo = addTo, collectionId = 0)
             }
         }
+        targetChanged()
     }
 
     fun chooseCollection(id: Long) = mutableState.update { it.copy(collectionId = id) }
 
-    fun selectCard(id: Long, title: String) = mutableState.update {
-        // The Quick Add card's name is never kept, because each read masks it afresh.
-        if (it.preselectsSystemCard && id == it.systemCardId) {
-            it.copy(pickedCardId = null, pickedCardTitle = null)
-        } else {
-            it.copy(pickedCardId = id, pickedCardTitle = title)
+    fun selectCard(id: Long, title: String) {
+        mutableState.update {
+            // The Quick Add card's name is never kept, because each read masks it afresh.
+            if (it.preselectsSystemCard && id == it.systemCardId) {
+                it.copy(pickedCardId = null, pickedCardTitle = null)
+            } else {
+                it.copy(pickedCardId = id, pickedCardTitle = title)
+            }
         }
+        targetChanged()
     }
+
+    /** Shows a read that a caller of the form made and that failed, as the form's own reads do. */
+    fun failRead(failure: ChangeFailure) = mutableState.update { it.copy(readFailure = failure) }
 
     fun addPrayer() {
         if (state.value.isSaving) return
@@ -396,5 +479,7 @@ class QuickAddModel(
         nextId = nextId,
         startingEntries = current.startingEntries,
         startingCardTitle = current.startingCardTitle,
+        alreadyOnCard = current.alreadyOnCard.map { it.text() },
+        matchedCardId = current.matchedCardId,
     )
 }

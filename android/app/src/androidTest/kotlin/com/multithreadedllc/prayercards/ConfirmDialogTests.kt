@@ -23,7 +23,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -42,7 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-internal fun ComposeContentTestRule.pressSystemBack() {
+internal fun ComposeTestRule.pressSystemBack() {
     waitForIdle()
     InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
     waitForIdle()
@@ -63,7 +63,7 @@ internal fun WithoutKeyboard(content: @Composable () -> Unit) =
  * Taps low on the screen, clear of a dialog in the middle and of a menu at the top. A bottom sheet
  * takes a smaller [heightFraction], to be hit above it.
  */
-internal fun ComposeContentTestRule.tapOutside(heightFraction: Float = 0.9f, widthFraction: Float = 0.5f) {
+internal fun ComposeTestRule.tapOutside(heightFraction: Float = 0.9f, widthFraction: Float = 0.5f) {
     waitForIdle()
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val screen = instrumentation.targetContext.resources.displayMetrics

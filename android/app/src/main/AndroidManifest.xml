@@ -23,10 +23,12 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- singleTask, or an app that opens a link or a file without FLAG_ACTIVITY_NEW_TASK starts a
+             second one in its own task, over the same queue. -->
         <activity
             android:name=".MainActivity"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
 
         <provider
@@ -38,6 +40,15 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/diagnostic_paths" />
+        </provider>
+        <provider
+            android:name=".sharing.PrayerCardFileProvider"
+            android:authorities="${applicationId}.prayercards"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/prayercard_paths" />
         </provider>
 
         <receiver
@@ -85,6 +96,11 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="@string/save_to_prayer">
+                <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>

@@ -61,11 +61,13 @@ android {
     }
 }
 
-// StringResourcesTest reads this file from the source tree, and the tests of Prayer Time read the shared
-// databases. Without the inputs, Gradle reuses the last result after a change to either alone.
+// StringResourcesTest reads this file from the source tree, tests read the shared databases, and those of
+// Confirm Import read a shared link. Without the inputs, Gradle reuses the last result after a change to
+// one of them alone.
 tasks.withType<Test>().configureEach {
     inputs.file("src/main/res/values/strings.xml").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("../../contracts/db").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("../../contracts/share").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // The Android build of the SQLite driver loads a library that only a device has, and its classes would
