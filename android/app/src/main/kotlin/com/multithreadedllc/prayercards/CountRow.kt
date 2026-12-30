@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,7 @@ import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 /** A count and the plurals resource that names its unit, such as `R.plurals.card_count`. */
 data class RowCount(val value: Int, @param:PluralsRes val unit: Int)
 
-/** The mark of a row on the collections screen, which is rounder than the mark of a row elsewhere. */
+/** The mark of a row on the collections and Settings screens, which is rounder than the mark of a row elsewhere. */
 internal val CollectionsMarkedRowShape = RoundedCornerShape(28.dp)
 
 /**
@@ -76,6 +77,7 @@ fun CountRow(
     trailing: (@Composable () -> Unit)? = null,
     isMarked: Boolean = false,
     markedShape: Shape = MarkedRowShape,
+    role: Role? = null,
 ) {
     val large = isLargeText()
     val countWithUnit = count?.let { pluralStringResource(it.unit, it.value, it.value) }
@@ -99,7 +101,7 @@ fun CountRow(
     val interaction = if (onClick == null) {
         Modifier.semantics(mergeDescendants = true) {}
     } else {
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        Modifier.combinedClickable(role = role, onClick = onClick, onLongClick = onLongClick)
     }
 
     Row(

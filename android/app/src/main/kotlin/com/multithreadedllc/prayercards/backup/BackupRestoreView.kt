@@ -49,11 +49,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -65,8 +68,13 @@ internal fun EntryProviderScope<NavKey>.backupEntry(
     restore: RestoreFlow,
     navigator: Navigator,
 ) {
-    entry<SettingsRoute.Backup> { key ->
-        BackupRestoreView(flow, restore, onNavigateUp = { navigator.goBack(key) })
+    entry<SettingsRoute.Backup>(metadata = detailPaneMetadata(AppTab.Settings)) { key ->
+        BackupRestoreView(
+            flow,
+            restore,
+            onNavigateUp = { navigator.goBack(key) },
+            showsNavigateUp = !isInTwoPanes(),
+        )
     }
 }
 
@@ -76,6 +84,7 @@ internal fun BackupRestoreView(
     restore: RestoreFlow,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
 ) {
     val phase by flow.phase.collectAsStateWithLifecycle()
     BackupRestoreContent(
@@ -84,6 +93,7 @@ internal fun BackupRestoreView(
         onBackUpNow = flow::backUpNow,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
+        showsNavigateUp = showsNavigateUp,
         restoreGroup = { RestoreSection(restore) },
     )
 }
@@ -97,6 +107,7 @@ internal fun BackupRestoreContent(
     onBackUpNow: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
     restoreGroup: @Composable () -> Unit = {},
 ) {
     val isLarge = isLargeText()
@@ -113,11 +124,13 @@ internal fun BackupRestoreContent(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_up),
-                        )
+                    if (showsNavigateUp) {
+                        IconButton(onClick = onNavigateUp) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_up),
+                            )
+                        }
                     }
                 },
                 expandedHeight = topBarHeight(isLarge),

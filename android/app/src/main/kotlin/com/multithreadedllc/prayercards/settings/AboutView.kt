@@ -68,7 +68,12 @@ private val ARTWORK_SIZE = 64.dp
 
 /** What the app is and where to read more about it, and the diagnostic log for the person to send. */
 @Composable
-fun AboutView(log: DiagnosticLog, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+fun AboutView(
+    log: DiagnosticLog,
+    onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
+) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -106,6 +111,7 @@ fun AboutView(log: DiagnosticLog, onNavigateUp: () -> Unit, modifier: Modifier =
             }
         },
         modifier = modifier,
+        showsNavigateUp = showsNavigateUp,
     )
 }
 
@@ -132,6 +138,7 @@ private fun AboutContent(
     onOpenLink: (String) -> Unit,
     onSendDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
 ) {
     Scaffold(
         modifier = modifier,
@@ -140,11 +147,13 @@ private fun AboutContent(
             TopAppBar(
                 title = { Text(stringResource(R.string.about)) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_up),
-                        )
+                    if (showsNavigateUp) {
+                        IconButton(onClick = onNavigateUp) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_up),
+                            )
+                        }
                     }
                 },
             )

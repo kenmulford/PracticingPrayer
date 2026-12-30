@@ -33,24 +33,36 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** Registers the Help page apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.helpEntry(navigator: Navigator, onReplayTour: () -> Unit) {
-    entry<SettingsRoute.Help> { key ->
-        HelpView(onReplayTour = onReplayTour, onNavigateUp = { navigator.goBack(key) })
+    entry<SettingsRoute.Help>(metadata = detailPaneMetadata(AppTab.Settings)) { key ->
+        HelpView(
+            onReplayTour = onReplayTour,
+            onNavigateUp = { navigator.goBack(key) },
+            showsNavigateUp = !isInTwoPanes(),
+        )
     }
 }
 
 private val OpenIdsSaver = listSaver<Set<Int>, Int>(save = { it.toList() }, restore = { it.toSet() })
 
 @Composable
-fun HelpView(onReplayTour: () -> Unit, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+fun HelpView(
+    onReplayTour: () -> Unit,
+    onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
+) {
     // Saved with the page's navigation entry, so a page that was left starts closed again.
     var openIds by rememberSaveable(stateSaver = OpenIdsSaver) { mutableStateOf(emptySet<Int>()) }
     HelpContent(
@@ -59,6 +71,7 @@ fun HelpView(onReplayTour: () -> Unit, onNavigateUp: () -> Unit, modifier: Modif
         onReplayTour = onReplayTour,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
+        showsNavigateUp = showsNavigateUp,
     )
 }
 
@@ -70,6 +83,7 @@ internal fun HelpContent(
     onReplayTour: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
 ) {
     Scaffold(
         modifier = modifier,
@@ -78,11 +92,13 @@ internal fun HelpContent(
             TopAppBar(
                 title = { Text(stringResource(R.string.help)) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_up),
-                        )
+                    if (showsNavigateUp) {
+                        IconButton(onClick = onNavigateUp) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_up),
+                            )
+                        }
                     }
                 },
             )

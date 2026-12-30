@@ -175,7 +175,7 @@ private class PaddedScene<T : Any>(private val scene: Scene<T>, private val bott
 /** The metadata of the list's entry. [placeholder] fills the other pane while no row's page is open. */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 internal fun listPaneMetadata(sceneKey: Any, placeholder: @Composable () -> Unit = {}): Map<String, Any> =
-    ListDetailSceneStrategy.listPane(sceneKey) { DetailPaneContent(placeholder) } +
+    ListDetailSceneStrategy.listPane(sceneKey) { DetailPaneContent(content = placeholder) } +
         ListDetailSceneStrategy.preferredPaneSize(width = ListPaneWidth)
 
 /** The metadata of an entry that the other pane shows. */
@@ -267,28 +267,33 @@ private class CardsSplitScene<T : Any>(
 @Composable
 internal fun isInTwoPanes(): Boolean = LocalListDetailSceneScope.current != null || LocalIsInCardsSplit.current
 
-/** [content] as the list's pane, with the divider that it has at its end where no upright fold parts the panes. */
+/**
+ * [content] as the list's pane, with the divider that it has at its end where no upright fold parts the panes.
+ * Without [showsSnackbar] the other pane draws the queue's message.
+ */
 @Composable
-internal fun ListPaneContent(content: @Composable () -> Unit) {
+internal fun ListPaneContent(showsSnackbar: Boolean = true, content: @Composable () -> Unit) {
     val layout = LocalFoldLayout.current
     val inPane = isInTwoPanes()
     val isStacked = layout.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
     val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Bottom else WindowInsetsSides.End)
     Row(Modifier.fillMaxSize().consumeWindowInsets(shared)) {
-        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { content() }
+        Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) {
+            CompositionLocalProvider(LocalShowsSnackbar provides showsSnackbar, content = content)
+        }
         if (inPane && !isStacked && layout.fold?.runsTopToBottom != true) VerticalDivider()
     }
 }
 
 /** [content] as a page of the pane beside the list's, or as a screen of its own with one pane. */
 @Composable
-internal fun DetailPaneContent(content: @Composable () -> Unit) {
+internal fun DetailPaneContent(showsSnackbar: Boolean = !isInTwoPanes(), content: @Composable () -> Unit) {
     val inPane = isInTwoPanes()
     val isStacked = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
     val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Top else WindowInsetsSides.Start)
     Box(Modifier.fillMaxSize().consumeWindowInsets(shared), propagateMinConstraints = true) {
-        // Both panes would draw the one queue's message, so only the list's does.
-        CompositionLocalProvider(LocalShowsSnackbar provides !inPane, content = content)
+        // Both panes would draw the one queue's message, so by default only the list's does.
+        CompositionLocalProvider(LocalShowsSnackbar provides showsSnackbar, content = content)
     }
 }
 

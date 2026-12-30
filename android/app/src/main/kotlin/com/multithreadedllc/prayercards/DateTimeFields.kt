@@ -83,7 +83,10 @@ fun DateField(
     }
 }
 
-/** A time in the device's 12 or 24 hour format, chosen on a clock or typed. */
+/**
+ * A time in the device's 12 or 24 hour format, chosen on a clock or typed. A caller that shows its own
+ * [TimeDialog] passes [onOpen], which a tap calls in place of [onTimeChange]'s dialog.
+ */
 @Composable
 fun TimeField(
     label: String,
@@ -91,13 +94,14 @@ fun TimeField(
     onTimeChange: (LocalTime) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onOpen: (() -> Unit)? = null,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     PickerField(
         label = label,
         value = deviceFormatted(value) { context -> formatTime(context, value) },
         enabled = enabled,
-        onClick = { picking = true },
+        onClick = onOpen ?: { picking = true },
         modifier = modifier,
     )
     if (picking) {
@@ -251,7 +255,7 @@ private val DatePickerWidth = 360.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(LocalContext.current))
     // Read out here, because inside the dialog the window is the dialog's own.
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }

@@ -129,8 +129,14 @@ import com.multithreadedllc.prayercards.prayertime.PrayerSession
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionView
 import com.multithreadedllc.prayercards.settings.AboutView
+import com.multithreadedllc.prayercards.settings.AppSettingsHeld
+import com.multithreadedllc.prayercards.settings.AppSettingsPresentation
+import com.multithreadedllc.prayercards.settings.AppSettingsView
+import com.multithreadedllc.prayercards.settings.SettingsLayout
+import com.multithreadedllc.prayercards.settings.SettingsPane
 import com.multithreadedllc.prayercards.settings.appSettingsEntry
 import com.multithreadedllc.prayercards.settings.helpEntry
+import com.multithreadedllc.prayercards.settings.rememberAppSettingsHeld
 import com.multithreadedllc.prayercards.settings.settingsEntry
 import com.multithreadedllc.prayercards.sharing.ClipboardHandoffDialogs
 import com.multithreadedllc.prayercards.sharing.ClipboardHandoffEffect
@@ -168,6 +174,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val restore = rememberRestoreFlow(services)
     // Outside the launch states, so that what it saves is kept while the database opens again.
     val keptPrayerTime = rememberKeptPrayerTime(services)
+    val appSettings = rememberAppSettingsHeld()
     // A restored screen can be behind the locks that came while it was away, so none is drawn until the
     // stacks are cut for the count that the shell was first composed with.
     val openedAt = remember(navigator) { services.confidential.relockCount.value }
@@ -198,6 +205,13 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
             )
             BackupPresentation(backup)
             RestorePresentation(restore)
+            // Here, so that a fold that takes the default App Settings page away closes neither one.
+            AppSettingsPresentation(
+                appSettings,
+                services.preferences,
+                services.notificationAuthorization,
+                rebuildReminders = { services.reconcileReminders() },
+            )
             // Outside the launch states too, so that a failed restore's message is over "Can't Open Your
             // Prayers".
             restoreResult?.let {
@@ -217,7 +231,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
             }
             PinSheetHost(services.pinFlow)
         },
-        entries = { current -> screenEntries(services, backup, restore, current) },
+        entries = { current -> screenEntries(services, backup, restore, appSettings, current) },
     )
 }
 
@@ -682,6 +696,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     services: AppServices,
     backup: BackupExportFlow,
     restore: RestoreFlow,
+    appSettings: AppSettingsHeld,
     navigator: Navigator,
 ) {
     homeEntry(services, navigator)
@@ -689,14 +704,27 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     prayersEntry(services, navigator)
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
-    settingsEntry(navigator)
+    val rebuildReminders: () -> Unit = { services.reconcileReminders() }
+    val turnNotificationsOff: (() -> Unit) -> Unit = { clearShown -> services.turnNotificationsOff(clearShown) }
+    settingsEntry(navigator, appSettings) {
+        AppSettingsView(
+            services.preferences,
+            services.notificationAuthorization,
+            onNavigateUp = {},
+            rebuildReminders = rebuildReminders,
+            turnNotificationsOff = turnNotificationsOff,
+            held = appSettings,
+            showsNavigateUp = false,
+        )
+    }
     backupEntry(backup, restore, navigator)
     appSettingsEntry(
         services.preferences,
         navigator,
         services.notificationAuthorization,
-        rebuildReminders = { services.reconcileReminders() },
-        turnNotificationsOff = { clearShown -> services.turnNotificationsOff(clearShown) },
+        rebuildReminders = rebuildReminders,
+        turnNotificationsOff = turnNotificationsOff,
+        held = appSettings,
     )
     // The prayer editor and page wait for the rebuild, so that they can say it failed.
     val reconcile: suspend () -> Unit = { services.reminders.reconcile() }
@@ -725,7 +753,13 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     homeListEntries(services, navigator)
     quickAddEntry(services, navigator)
     confirmImportEntry(services, navigator)
-    entry<SettingsRoute.About> { key -> AboutView(services.diagnosticLog, onNavigateUp = { navigator.goBack(key) }) }
+    entry<SettingsRoute.About>(metadata = detailPaneMetadata(AppTab.Settings)) { key ->
+        AboutView(
+            services.diagnosticLog,
+            onNavigateUp = { navigator.goBack(key) },
+            showsNavigateUp = !isInTwoPanes(),
+        )
+    }
 }
 
 /** Registers an editor, which covers the navigation bar or rail in a full-screen dialog that the shell owns. */
@@ -758,17 +792,28 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
     }
     DestinationSuite(selected = navigator.tab, onSelect = navigator::select) {
         if (showsScreens) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                NavDisplay(
-                    entries = entries,
-                    modifier = Modifier.fillMaxSize(),
-                    sceneStrategies = listOf(
-                        remember { DialogSceneStrategy() },
-                        rememberCardsSplitScene(maxHeight) { UpperCardsPlaceholder(it, navigator::closeCardPages) },
-                        rememberListDetailScene(maxHeight),
-                    ),
-                    onBack = navigator::goBack,
-                )
+            val layout = LocalFoldLayout.current
+            // Settings divides at a fold and never by width, and its screens and scene read the answer here.
+            val panes = if (navigator.tab == AppTab.Settings) {
+                layout.copy(arrangement = SettingsLayout.pick(layout))
+            } else {
+                layout
+            }
+            CompositionLocalProvider(LocalFoldLayout provides panes) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    NavDisplay(
+                        entries = entries,
+                        modifier = Modifier.fillMaxSize(),
+                        sceneStrategies = listOf(
+                            remember { DialogSceneStrategy() },
+                            rememberCardsSplitScene(maxHeight) {
+                                UpperCardsPlaceholder(it, navigator::closeCardPages)
+                            },
+                            rememberListDetailScene(maxHeight),
+                        ),
+                        onBack = navigator::goBack,
+                    )
+                }
             }
         }
     }
@@ -892,6 +937,8 @@ private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<N
             key == AppTab.Home || key is HomeRoute -> OnePaneColumn { Content() }
             key == AppTab.Prayers || key == AppTab.Tags -> ListPaneContent { Content() }
             key is PrayersRoute || key is TagsRoute -> DetailPaneContent { Content() }
+            key == AppTab.Settings -> SettingsPane(isList = true) { Content() }
+            key is SettingsRoute -> SettingsPane(isList = false) { Content() }
             else -> Content()
         }
     }

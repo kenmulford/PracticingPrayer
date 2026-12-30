@@ -69,12 +69,15 @@ internal sealed interface OnePanePlacement {
  *
  * Its space has to start at the window's top and end at the window's end, as the screens beside the rail or
  * over the bar do.
+ *
+ * A screen that is [isPane], one of two panes, takes the whole of its space and has no column limit.
  */
 @Composable
-internal fun OnePaneColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun OnePaneColumn(modifier: Modifier = Modifier, isPane: Boolean = false, content: @Composable () -> Unit) {
     val pixels = LocalWindowInfo.current.containerSize
     val window = with(LocalDensity.current) { DpSize(pixels.width.toDp(), pixels.height.toDp()) }
-    val placement = OnePanePlacement.pick(window, LocalFoldLayout.current.fold)
+    val fold = LocalFoldLayout.current.fold.takeUnless { isPane }
+    val placement = OnePanePlacement.pick(window, fold)
     // The insets of the edge the half does not touch, so that nothing in it pads for a bar over there.
     val beyond = when (placement) {
         OnePanePlacement.WholeWindow -> WindowInsets(0, 0, 0, 0)
@@ -101,7 +104,8 @@ internal fun OnePaneColumn(modifier: Modifier = Modifier, content: @Composable (
             .consumeWindowInsets(beyond),
         propagateMinConstraints = true,
     ) {
-        CompositionLocalProvider(LocalColumnWidth provides OnePaneWidth, content = content)
+        val columnWidth = if (isPane) Dp.Unspecified else OnePaneWidth
+        CompositionLocalProvider(LocalColumnWidth provides columnWidth, content = content)
     }
 }
 

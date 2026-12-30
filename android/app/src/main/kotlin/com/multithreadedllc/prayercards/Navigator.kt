@@ -142,6 +142,11 @@ class Navigator internal constructor(
         stacks.getValue(AppTab.Cards).removeAll { it is CardsRoute }
     }
 
+    /** The page that Settings shows beside its list: the first one over it, or App Settings with none. */
+    internal val chosenSettingsPage: SettingsRoute
+        get() = stacks.getValue(AppTab.Settings).firstNotNullOfOrNull { it as? SettingsRoute }
+            ?: SettingsRoute.AppSettings
+
     // What another process saved says nothing now, because the session's count restarts at zero with it.
     private val seen: SeenLock
         get() = seenLock.value.takeIf { it.process == PROCESS } ?: SeenLock(PROCESS)
@@ -172,6 +177,14 @@ class Navigator internal constructor(
         if (openPrayerId == prayer.id) return
         closePrayerPages()
         stacks.getValue(AppTab.Prayers).add(prayer)
+    }
+
+    /** Shows [page] over the Settings list in place of the pages there, or keeps them when it is among them. */
+    internal fun openFromSettingsList(page: SettingsRoute) {
+        val stack = stacks.getValue(AppTab.Settings)
+        if (page in stack) return
+        cutToFirstScreen(AppTab.Settings)
+        stack.add(page)
     }
 
     /** Takes every page off the Prayers list when the prayer [id], which is gone, is the open one. */

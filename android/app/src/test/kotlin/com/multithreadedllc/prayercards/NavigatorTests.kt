@@ -54,6 +54,22 @@ class NavigatorTests {
     }
 
     @Test
+    fun aRowOfTheSettingsListReplacesThePageOverItAndTheChosenRowKeepsIt() {
+        navigator.select(AppTab.Settings)
+        assertEquals(SettingsRoute.AppSettings, navigator.chosenSettingsPage)
+
+        navigator.openFromSettingsList(SettingsRoute.Help)
+        navigator.openFromSettingsList(SettingsRoute.Help)
+
+        assertEquals(listOf<NavKey>(AppTab.Settings, SettingsRoute.Help), navigator.stack(AppTab.Settings))
+        assertEquals(SettingsRoute.Help, navigator.chosenSettingsPage)
+
+        navigator.openFromSettingsList(SettingsRoute.AppSettings)
+
+        assertEquals(listOf<NavKey>(AppTab.Settings, SettingsRoute.AppSettings), navigator.stack(AppTab.Settings))
+    }
+
+    @Test
     fun aDeletedOpenPrayerTakesItsPagesOffTheListAndLeavesAnEditor() {
         val editor = EditorRoute.PrayerEditor(prayerId = 1, cardId = null)
         navigator.select(AppTab.Prayers)
