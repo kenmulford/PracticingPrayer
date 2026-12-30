@@ -40,6 +40,12 @@ class ConfidentialSession(
     private var openPrompts = 0
     private var stoppedWhilePrompting = false
 
+    /**
+     * True for what was read unlocked once the session has locked. A lock drops it from the screen, and a
+     * read that returns late with it is discarded.
+     */
+    fun isOutdated(isReadUnlocked: Boolean): Boolean = isReadUnlocked && !isUnlocked.value
+
     suspend fun authenticate(@StringRes reason: Int): Boolean {
         if (mutableIsUnlocked.value) return true
         inFlight?.let { return it.await() }
@@ -61,13 +67,14 @@ class ConfidentialSession(
 
     /**
      * Always prompts, even when unlocked: lowering protection or deleting a protected collection needs a
-     * fresh owner check. It does not change the lock state.
+     * fresh owner check. It does not change the lock state, and a check that ends behind a stopped app
+     * does not pass.
      */
     suspend fun verifyOwner(@StringRes reason: Int): Boolean {
         verifyInFlight?.let { return it.await() }
         val request = scope.async(start = CoroutineStart.LAZY) {
             try {
-                evaluate(reason)
+                evaluate(reason) && !isAppStopped
             } finally {
                 verifyInFlight = null
             }
@@ -137,10 +144,9 @@ class ConfidentialSession(
             return authenticator.authenticate(reason).also { outcome = it }
         } finally {
             openPrompts--
-            // `androidx.biometric` holds a result until the activity is started again, so a stop that
-            // only leaving the app can cause is remembered past the return.
-            val wasLeft = stoppedWhilePrompting && authenticator.promptHoldsScreenLock &&
-                outcome != DeviceOwnerAuthOutcome.Success
+            // `androidx.biometric` holds a result until the activity is started again, so a stop with
+            // no success behind it is remembered past the return.
+            val wasLeft = stoppedWhilePrompting && outcome != DeviceOwnerAuthOutcome.Success
             if (openPrompts == 0) stoppedWhilePrompting = false
             if (isAppStopped || wasLeft) relock()
         }

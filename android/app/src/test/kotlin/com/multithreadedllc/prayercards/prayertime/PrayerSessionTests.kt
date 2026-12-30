@@ -1059,6 +1059,24 @@ internal class PrayerSessionTests {
     }
 
     @Test
+    fun theResultOfAProtectedPrayerSaysThatItIsProtected() {
+        val loose = section(null, 1, 2, 3)
+        val locked = loose.copy(
+            cards = loose.cards.map { item ->
+                if (item.card.id != 1L) return@map item
+                item.copy(card = item.card.copy(protectionMode = CardProtectionMode.LockedVisible))
+            },
+        )
+        val session = session(cards = list(locked))!!
+
+        session.toggle(11)
+        assertEquals(MarkResult("Prayer 11", isAnswered = true, isProtected = true), session.now.markResult)
+
+        session.toggle(21)
+        assertEquals(MarkResult("Prayer 21", isAnswered = true), session.now.markResult)
+    }
+
+    @Test
     fun aPrayerIsMarkedAnsweredAndThenActiveOnTheSameFace() {
         val session = session()!!
         session.checkBoxes(11)

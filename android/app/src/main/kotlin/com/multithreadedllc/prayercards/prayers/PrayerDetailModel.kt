@@ -123,7 +123,7 @@ class PrayerDetailModel(
     // locked read runs or after it fails.
     private fun sessionChanged(isSessionUnlocked: Boolean) {
         mutableState.update {
-            val isExposed = !isSessionUnlocked && (it.page as? PrayerPage.Loaded)?.isSessionUnlocked == true
+            val isExposed = (it.page as? PrayerPage.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
             if (isExposed) it.copy(page = PrayerPage.Loading) else it
         }
         startReading()
@@ -226,7 +226,7 @@ class PrayerDetailModel(
             return
         }
         // A lock can come between the end of the read and the cancel that it brings.
-        if (isSessionUnlocked && !session.isUnlocked.value) return
+        if (session.isOutdated(isSessionUnlocked)) return
         val page = when {
             // A read that runs under the editor keeps what tells a delete made there.
             found != null -> found.also { if (!isUnderEditor) savedState[OPENED_EDITOR_KEY] = false }

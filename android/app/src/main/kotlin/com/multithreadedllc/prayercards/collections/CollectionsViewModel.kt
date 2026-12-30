@@ -63,7 +63,7 @@ internal class CollectionsViewModel(
     // Here and not in the read, so that nothing read unlocked stays up while the locked read runs or after
     // it fails.
     private fun sessionChanged(isSessionUnlocked: Boolean) {
-        val isExposed = !isSessionUnlocked && (mutableState.value as? CollectionsState.Loaded)?.isSessionUnlocked == true
+        val isExposed = (mutableState.value as? CollectionsState.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
         if (isExposed) mutableState.value = CollectionsState.Loading
         requests.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
     }
@@ -79,7 +79,7 @@ internal class CollectionsViewModel(
             CollectionsState.Failed
         }
         // An unlocked read can return after the lock, before the newer read has replaced it.
-        if (isSessionUnlocked && !session.isUnlocked.value) return
+        if (session.isOutdated(isSessionUnlocked)) return
         mutableState.value = next
     }
 

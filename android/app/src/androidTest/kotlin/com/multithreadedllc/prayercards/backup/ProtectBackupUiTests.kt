@@ -134,7 +134,8 @@ class ProtectBackupUiTests {
             CardDraft(cardName, protectionMode = CardProtectionMode.LockedVisible),
             LocalDateTime.now(),
         )
-        compose.setContent { Shell() }
+        compose.activityRule.scenario.onActivity { it.setContent(content = app) }
+        compose.waitForIdle()
     }
 
     @After
@@ -143,6 +144,9 @@ class ProtectBackupUiTests {
         services.database?.close()
         directory.deleteRecursively()
     }
+
+    // One value for every setContent, because saved state is restored by where the content is set from.
+    private val app: @Composable () -> Unit = { Shell() }
 
     // With no on-screen keyboard, so that the first Back is the dialog's own.
     @Composable
@@ -281,7 +285,7 @@ class ProtectBackupUiTests {
         assertFalse(PASSPHRASE in saved)
 
         compose.activityRule.scenario.recreate()
-        compose.activityRule.scenario.onActivity { activity -> activity.setContent { Shell() } }
+        compose.activityRule.scenario.onActivity { activity -> activity.setContent(content = app) }
         compose.waitUntilAtLeastOneExists(dialogTitle(), TIMEOUT_MILLIS)
         assertKept()
     }

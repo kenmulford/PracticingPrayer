@@ -52,6 +52,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
@@ -130,6 +131,15 @@ class PassphraseSheetTests {
     private fun awaitKeyboard() {
         awaitFocus()
         compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(view()) > 0 }
+    }
+
+    private fun scrollToTheEnd() {
+        // A keyboard that still opens resizes the list, which then scrolls back to the focused field.
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+        val column = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+            hasAnyDescendant(hasSetTextAction())
+        compose.onNode(column).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+        compose.waitForIdle()
     }
 
     private fun assertKeyboardStays() {
@@ -349,10 +359,7 @@ class PassphraseSheetTests {
         showRestore(withKeyboard = true)
         awaitKeyboard()
 
-        val column = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-            hasAnyDescendant(hasSetTextAction())
-        compose.onNode(column).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
-        compose.waitForIdle()
+        scrollToTheEnd()
 
         val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
         val note = message(WITHOUT_NOTE).fetchSemanticsNode()
@@ -418,11 +425,13 @@ class PassphraseSheetTests {
         instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
 
         val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
-        // The window keeps its size, so its page color is what stands behind the keyboard.
+        // The window keeps its size, so its page color is what stands behind the keyboard. Sampled clear of
+        // the shadow that the keyboard casts upward.
         assertEquals(screen.height(), compose.onNodeWithTag(SHEET).fetchSemanticsNode().size.height)
         val keyboard = imeHeight(view())
         val shot = instrumentation.uiAutomation.takeScreenshot()
-        assertEquals(page.toArgb(), shot.getPixel(5, screen.height() - keyboard - 5))
+        val clearOfTheShadow = with(compose.density) { 16.dp.roundToPx() }
+        assertEquals(page.toArgb(), shot.getPixel(5, screen.height() - keyboard - clearOfTheShadow))
     }
 
     @Test
@@ -635,10 +644,7 @@ class PassphraseSheetTests {
         assertUncut(RULE, layouts.single())
         assertTrue(layouts.single().lineCount > 1)
 
-        val column = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-            hasAnyDescendant(hasSetTextAction())
-        compose.onNode(column).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
-        compose.waitForIdle()
+        scrollToTheEnd()
 
         val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
         val rule = message(RULE).fetchSemanticsNode()

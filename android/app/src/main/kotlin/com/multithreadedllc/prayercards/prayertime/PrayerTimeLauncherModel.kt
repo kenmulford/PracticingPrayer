@@ -118,7 +118,7 @@ internal class PrayerTimeLauncherModel(
                 if (activePrayers(isSessionUnlocked).isEmpty()) null else choices(isSessionUnlocked)
             }
             // A lock during the read would otherwise leave what was read unlocked on the sheet.
-        } while (isOutdated(isSessionUnlocked))
+        } while (session.isOutdated(isSessionUnlocked))
         if (found == null) {
             savedState[FAILURE] = PrayerTimeFailure.NothingToPray
         } else {
@@ -161,9 +161,6 @@ internal class PrayerTimeLauncherModel(
         isSessionUnlocked = isSessionUnlocked,
     )
 
-    /** A lock can come between the end of an unlocked read and the cancel that it brings. */
-    private fun isOutdated(isSessionUnlocked: Boolean) = isSessionUnlocked && !session.isUnlocked.value
-
     private suspend fun readRows(isSessionUnlocked: Boolean) {
         if (rowsReadUnlocked == isSessionUnlocked) return
         // Removed before the read, so that a slow or failed one leaves no row that was read unlocked.
@@ -178,7 +175,7 @@ internal class PrayerTimeLauncherModel(
             savedState[FAILURE] = PrayerTimeFailure.ReadFailed(error.localizedMessage)
             return
         }
-        if (isOutdated(isSessionUnlocked)) return
+        if (session.isOutdated(isSessionUnlocked)) return
         savedState[ROWS] = found
         rowsReadUnlocked = isSessionUnlocked
     }
@@ -187,7 +184,7 @@ internal class PrayerTimeLauncherModel(
         val loader = ScopeLoader<List<PrayerTimeOption>>()
         tagLoader = loader
         loader.load(dispatcher) { tagOptions(isSessionUnlocked) }
-        if (isOutdated(isSessionUnlocked)) {
+        if (session.isOutdated(isSessionUnlocked)) {
             tagLoader = ScopeLoader()
             return
         }
@@ -200,7 +197,7 @@ internal class PrayerTimeLauncherModel(
         val loader = ScopeLoader<List<PrayerTimeOption>>()
         collectionLoader = loader
         loader.load(dispatcher) { collectionOptions(isSessionUnlocked) }
-        if (isOutdated(isSessionUnlocked)) {
+        if (session.isOutdated(isSessionUnlocked)) {
             collectionLoader = ScopeLoader()
             return
         }

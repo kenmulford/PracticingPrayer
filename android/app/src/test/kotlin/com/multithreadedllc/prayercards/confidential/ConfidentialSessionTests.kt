@@ -39,7 +39,7 @@ private class CountingAuthenticator(
 }
 
 /** A prompt that stays open until the test answers it. */
-private class OpenPrompt(override val promptHoldsScreenLock: Boolean = false) : DeviceOwnerAuthenticating {
+private class OpenPrompt : DeviceOwnerAuthenticating {
     private var waiting = CompletableDeferred<DeviceOwnerAuthOutcome>()
     var calls = 0
 
@@ -338,7 +338,7 @@ class ConfidentialSessionTests {
     }
 
     @Test
-    fun anOwnerCheckThatEndsWithTheAppStoppedKeepsItsAnswerAndTheSessionLocks() = runTest {
+    fun anOwnerCheckThatEndsWithTheAppStoppedAnswersFalseAndTheSessionLocks() = runTest {
         val prompt = OpenPrompt()
         val session = session(prompt)
         val unlock = async { session.authenticate(OPEN) }
@@ -352,30 +352,28 @@ class ConfidentialSessionTests {
         assertTrue(session.isUnlocked.value)
         prompt.answer(Success)
 
-        assertTrue(answer.await())
+        assertFalse(answer.await())
         assertFalse(session.isUnlocked.value)
     }
 
     @Test
-    fun aFailureAfterAStopLocksOnlyWherePromptHoldsTheScreenLock() = runTest {
-        listOf(true to false, false to true).forEach { (holdsScreenLock, staysUnlocked) ->
-            val prompt = OpenPrompt(holdsScreenLock)
-            val session = session(prompt)
-            val unlock = async { session.authenticate(OPEN) }
-            runCurrent()
-            prompt.answer(Success)
-            assertTrue(unlock.await())
-            val answer = async { session.verifyOwner(CHANGE) }
-            runCurrent()
+    fun aFailureAfterAStopLocks() = runTest {
+        val prompt = OpenPrompt()
+        val session = session(prompt)
+        val unlock = async { session.authenticate(OPEN) }
+        runCurrent()
+        prompt.answer(Success)
+        assertTrue(unlock.await())
+        val answer = async { session.verifyOwner(CHANGE) }
+        runCurrent()
 
-            // The order a result held for the activity's return arrives in.
-            session.appStopped()
-            session.appStarted()
-            prompt.answer(Failed)
+        // The order a result held for the activity's return arrives in.
+        session.appStopped()
+        session.appStarted()
+        prompt.answer(Failed)
 
-            assertFalse(answer.await())
-            assertEquals(staysUnlocked, session.isUnlocked.value)
-        }
+        assertFalse(answer.await())
+        assertFalse(session.isUnlocked.value)
     }
 
     @Test
@@ -446,12 +444,6 @@ class ConfidentialSessionTests {
     }
 
     @Test
-    fun onlyFromApi30DoesThePromptHoldTheScreenLock() {
-        assertFalse(SystemDeviceOwnerAuthenticator({ true }, apiLevel = 29).promptHoldsScreenLock)
-        assertTrue(SystemDeviceOwnerAuthenticator({ true }, apiLevel = 30).promptHoldsScreenLock)
-    }
-
-    @Test
     fun aDeviceWithNoScreenLockHasNoPasscodeAndShowsNothing() = runTest {
         val authenticator = SystemDeviceOwnerAuthenticator(isDeviceSecure = { false }, apiLevel = 36)
         val host = FakeHost()
@@ -515,7 +507,7 @@ class ConfidentialSessionTests {
         val answer = async { authenticator.authenticate(OPEN) }
         runCurrent()
 
-        authenticator.detach(host, isFinishing = true)
+        authenticator.detach(host, isFinishing = true, isChangingConfigurations = false)
 
         assertEquals(Failed, answer.await())
         val next = FakeHost(taskId = 2)
@@ -535,9 +527,39 @@ class ConfidentialSessionTests {
         val answer = async { authenticator.authenticate(OPEN) }
         runCurrent()
 
-        authenticator.detach(before, isFinishing = false)
+        authenticator.detach(before, isFinishing = false, isChangingConfigurations = true)
         authenticator.attach(FakeHost())
         authenticator.onPromptSucceeded()
+
+        assertEquals(Success, answer.await())
+    }
+
+    @Test
+    fun aDestroyedActivityThatIsNotRebuiltAtOnceEndsItsBiometricPrompt() = runTest {
+        val authenticator = SystemDeviceOwnerAuthenticator(isDeviceSecure = { true }, apiLevel = 36)
+        val host = FakeHost()
+        authenticator.attach(host)
+        val answer = async { authenticator.authenticate(OPEN) }
+        runCurrent()
+
+        authenticator.detach(host, isFinishing = false, isChangingConfigurations = false)
+        runCurrent()
+
+        assertTrue(answer.isCompleted)
+        assertEquals(Failed, answer.await())
+    }
+
+    @Test
+    fun aDestroyedActivityKeepsTheScreenLockRequestWhoseResultIsDeliveredAgain() = runTest {
+        val authenticator = SystemDeviceOwnerAuthenticator(isDeviceSecure = { true }, apiLevel = 27)
+        val host = FakeHost()
+        authenticator.attach(host)
+        val answer = async { authenticator.authenticate(OPEN) }
+        runCurrent()
+
+        authenticator.detach(host, isFinishing = false, isChangingConfigurations = false)
+        authenticator.attach(FakeHost())
+        authenticator.onScreenLockResult(true)
 
         assertEquals(Success, answer.await())
     }

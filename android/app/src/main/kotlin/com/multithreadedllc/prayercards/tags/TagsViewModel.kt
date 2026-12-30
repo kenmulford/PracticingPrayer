@@ -70,7 +70,7 @@ internal class TagsViewModel(
     // locked read runs or after it fails.
     private fun sessionChanged(isSessionUnlocked: Boolean) {
         mutableState.update {
-            val isExposed = !isSessionUnlocked && (it.rows as? TagRows.Loaded)?.isSessionUnlocked == true
+            val isExposed = (it.rows as? TagRows.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
             if (isExposed) it.copy(rows = TagRows.Loading) else it
         }
         query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
@@ -125,7 +125,7 @@ internal class TagsViewModel(
             TagRows.Failed
         }
         // A lock can come between the end of the read and the cancel that it brings.
-        if (isSessionUnlocked && !session.isUnlocked.value) return
+        if (session.isOutdated(isSessionUnlocked)) return
         mutableState.update { it.copy(rows = rows) }
         // The question goes with a tag that the list no longer holds.
         if (rows is TagRows.Loaded && state.value.deletingId != null && state.value.deleting == null) {

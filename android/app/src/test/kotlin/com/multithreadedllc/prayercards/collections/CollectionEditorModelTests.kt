@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.collections
 
+import android.database.SQLException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
@@ -482,6 +483,18 @@ class CollectionEditorModelTests {
         main.idle()
     }
 
+    /**
+     * The store's calls. These tests load the driver over Android's stub of `SQLException`, which drops the
+     * message that the store tells a duplicate name by, so this names the refused create as a device does.
+     */
+    private class DuplicateNaming(private val store: CollectionCalls) : CollectionCalls by store {
+        override fun create(name: String, now: LocalDateTime, isSessionUnlocked: Boolean): Long = try {
+            store.create(name, now, isSessionUnlocked)
+        } catch (_: SQLException) {
+            throw CollectionError.DuplicateName()
+        }
+    }
+
     /** The store's calls, but the protection write fails while [isFailing]. */
     private class FailingProtection(private val store: CollectionCalls) : CollectionCalls by store {
         var isFailing = true
@@ -766,7 +779,7 @@ class CollectionEditorModelTests {
     fun saveWhileUnlockedWithAHiddenNameSetsTheDuplicateAlert() {
         owner.unlock()
         val hidden = db.collection("Family", CardProtectionMode.Hidden)
-        val model = editor(null, db.calls)
+        val model = editor(null, DuplicateNaming(db.calls))
         model.changeName("Family")
         model.changeProtectAllCards(true)
 

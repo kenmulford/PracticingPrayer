@@ -9,6 +9,7 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
 import com.multithreadedllc.prayercards.confidential.PinFallbackFlow
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.secureWindowState
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
@@ -353,8 +354,8 @@ class AppServices(
     }
 
     /**
-     * Opens Prayer Time on [items], which are already the ones that may show, and is false for none.
-     * [keepsOrder] leaves them as given instead of by collection. Blocks.
+     * Opens Prayer Time on [items], which are already the ones that may show, and is false for none and for
+     * protected ones after a lock. [keepsOrder] leaves them as given instead of by collection. Blocks.
      */
     internal fun showPrayerTime(
         items: List<PrayerListItem>,
@@ -378,7 +379,14 @@ class AppServices(
             restoring = restoring,
         ) ?: return false
         // Not over a session that is already open.
-        mutablePrayerSession.compareAndSet(null, session)
+        val isShown = mutablePrayerSession.compareAndSet(null, session)
+        // Asked after the session shows: a lock before it had nothing to close, and a later one closes it.
+        if (isShown && !confidential.isUnlocked.value &&
+            ProtectedContent(database).hidesAnyPrayer(items.map { it.record.id })
+        ) {
+            mutablePrayerSession.compareAndSet(session, null)
+            return false
+        }
         return true
     }
 

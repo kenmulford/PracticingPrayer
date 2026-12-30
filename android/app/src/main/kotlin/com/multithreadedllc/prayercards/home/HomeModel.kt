@@ -95,7 +95,7 @@ internal class HomeModel(
     private fun sessionChanged(isSessionUnlocked: Boolean) {
         mutableState.update {
             val values = it.values
-            val isExposed = !isSessionUnlocked && (values as? HomeValues.Loaded)?.isSessionUnlocked == true
+            val isExposed = (values as? HomeValues.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
             if (isExposed) it.copy(values = HomeValues.Relocking(values.lastPrayed)) else it
         }
         query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
@@ -126,7 +126,7 @@ internal class HomeModel(
             null
         }
         // A lock can come between the end of the read and the cancel that it brings.
-        if (isSessionUnlocked && !session.isUnlocked.value) return
+        if (session.isOutdated(isSessionUnlocked)) return
         mutableState.update {
             if (loaded == null) it.copy(values = HomeValues.Failed) else HomeUiState(readAt = now, values = loaded)
         }

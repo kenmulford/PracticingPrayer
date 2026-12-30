@@ -373,12 +373,9 @@ class CardEditorModel(
         ProtectionPolicy.effectiveMode(card, boxes.firstOrNull { it.id == card.boxId })
 
     /** What the write passes on as `ownerVerified`, or null when a needed check did not pass. */
-    private suspend fun ownerCheck(lowering: Boolean): Boolean? {
-        var verified: Boolean? = null
-        session.changeCard(lowering) { verified = it }?.join()
+    private suspend fun ownerCheck(lowering: Boolean): Boolean? =
         // A lock can close the editor during the check, after which nothing is written.
-        return verified.takeIf { state.value.end == null }
-    }
+        session.ownerCheck(lowering).takeIf { state.value.end == null }
 
     private fun finish(end: CardEditorEnd) = mutableState.update { it.copy(end = end) }
 

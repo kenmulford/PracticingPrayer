@@ -160,7 +160,8 @@ class RestoreUiTests {
         )
         services.notificationAuthorization = FakeNotificationAuthorization()
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
-        compose.setContent { Shell() }
+        compose.activityRule.scenario.onActivity { it.setContent(content = app) }
+        compose.waitForIdle()
     }
 
     @After
@@ -169,6 +170,9 @@ class RestoreUiTests {
         services.database?.close()
         directory.deleteRecursively()
     }
+
+    // One value for every setContent, because saved state is restored by where the content is set from.
+    private val app: @Composable () -> Unit = { Shell() }
 
     // With no on-screen keyboard, so that the first Back is the dialog's own.
     @Composable
@@ -357,7 +361,7 @@ class RestoreUiTests {
         openPicker()
 
         compose.activityRule.scenario.recreate()
-        compose.activityRule.scenario.onActivity { activity -> activity.setContent { Shell() } }
+        compose.activityRule.scenario.onActivity { activity -> activity.setContent(content = app) }
         compose.waitForIdle()
         restoreFromBackup().assertIsNotEnabled()
         answerPicker(Uri.fromFile(shared("maui-made.pcrd")))
@@ -520,7 +524,7 @@ class RestoreUiTests {
         assertFalse(typed in saved)
 
         compose.activityRule.scenario.recreate()
-        compose.activityRule.scenario.onActivity { activity -> activity.setContent { Shell() } }
+        compose.activityRule.scenario.onActivity { activity -> activity.setContent(content = app) }
         compose.waitUntilAtLeastOneExists(passphraseTitle(), TIMEOUT_MILLIS)
         assertKept()
         assertNothingWasReplaced()

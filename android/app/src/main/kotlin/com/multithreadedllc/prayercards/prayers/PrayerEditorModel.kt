@@ -12,7 +12,7 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
-import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.cards.listedCard
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -78,13 +78,8 @@ class DatabasePrayerEditorStore(private val database: PrayerDatabase) : PrayerEd
         .prayers(PrayerSegment.All, isSessionUnlocked = isSessionUnlocked, includesArchived = true)
         .firstOrNull { it.record.id == id }
 
-    override fun cardName(id: Long, isSessionUnlocked: Boolean): String? = database
-        .cardList(isSessionUnlocked = isSessionUnlocked)
-        .sections
-        .flatMap { it.cards }
-        .firstOrNull { it.card.id == id }
-        ?.card
-        ?.title
+    override fun cardName(id: Long, isSessionUnlocked: Boolean): String? =
+        database.listedCard(id, isSessionUnlocked)?.card?.title
 
     override fun tags(isSessionUnlocked: Boolean): List<PrayerTagRecord> =
         TagStore(database).tags(isSessionUnlocked).map { it.tag }
@@ -270,6 +265,9 @@ class PrayerEditorModel(
     /** A restored prayer may be one that a locked session must not show, so it is read again. */
     private val needsRecheck = prayerId != null && restored?.isLoaded == true && !session.isUnlocked.value
 
+    /** A restored new prayer can be written for a protected card, so its card is checked the same way. */
+    private val isDraftUnchecked = prayerId == null && restored?.cardId != null && !session.isUnlocked.value
+
     private val mutableState = MutableStateFlow(initialState())
     val state: StateFlow<PrayerEditorState> = mutableState.asStateFlow()
 
@@ -307,6 +305,13 @@ class PrayerEditorModel(
         val needsCard = prayerId == null && cardId != null && !isCardResolved
         val keptCardId = restored?.cardId
         reading = viewModelScope.launch {
+            if (isDraftUnchecked) {
+                if (withContext(ioDispatcher) { hidesCard(checkNotNull(keptCardId)) }) {
+                    dropDraft()
+                    return@launch
+                }
+                mutableState.update { it.copy(phase = PrayerEditorPhase.Ready) }
+            }
             try {
                 val read = readInSession { isSessionUnlocked ->
                     TagsAndPrayer(
@@ -652,6 +657,14 @@ class PrayerEditorModel(
         }
     }
 
+    /** Closes as the lock would have, with nothing of the draft kept or shown. */
+    private fun dropDraft() {
+        title.empty()
+        details.empty()
+        picker.close()
+        mutableState.update { it.copy(isFinished = true) }
+    }
+
     private fun nameKeptCard(id: Long, name: String?) = mutableState.update {
         // A card picked while the read ran has its name already.
         if (it.cardId == id) it.copy(cardName = name ?: ProtectionPolicy.maskedTitle) else it
@@ -670,7 +683,7 @@ class PrayerEditorModel(
     }
 
     private fun initialState(): PrayerEditorState {
-        val isUnread = prayerId != null && (!isLoaded || needsRecheck)
+        val isUnread = isDraftUnchecked || prayerId != null && (!isLoaded || needsRecheck)
         val phase = if (isUnread) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
         val kept = restored
         if (kept == null) {

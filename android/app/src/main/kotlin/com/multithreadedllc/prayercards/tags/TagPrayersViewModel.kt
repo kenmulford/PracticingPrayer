@@ -121,7 +121,7 @@ class TagPrayersViewModel(
     // locked read runs or after it fails.
     private fun sessionChanged(isSessionUnlocked: Boolean) {
         mutableState.update {
-            val isExposed = !isSessionUnlocked && (it.rows as? PrayerRows.Loaded)?.isSessionUnlocked == true
+            val isExposed = (it.rows as? PrayerRows.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
             if (isExposed) it.copy(rows = PrayerRows.Loading) else it
         }
         query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
@@ -223,7 +223,7 @@ class TagPrayersViewModel(
                 }
             }
             // A lock can come between the end of the read and the cancel that it brings.
-            if (isSessionUnlocked && !session.isUnlocked.value) return
+            if (session.isOutdated(isSessionUnlocked)) return
             if (page == null) {
                 mutableState.update { it.copy(isClosed = true) }
                 return

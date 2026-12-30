@@ -12,7 +12,7 @@ import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
-import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.cards.listedCard
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddPrayer
@@ -65,13 +65,8 @@ class DatabaseQuickAddStore(private val database: PrayerDatabase) : QuickAddStor
 
     override fun systemCard(): QuickAddSystemCard? = saver.systemCard()
 
-    override fun cardTitle(id: Long, isSessionUnlocked: Boolean): String? = database
-        .cardList(isSessionUnlocked = isSessionUnlocked)
-        .sections
-        .flatMap { it.cards }
-        .firstOrNull { it.card.id == id && !it.isMasked }
-        ?.card
-        ?.title
+    override fun cardTitle(id: Long, isSessionUnlocked: Boolean): String? =
+        database.listedCard(id, isSessionUnlocked)?.takeUnless { it.isMasked }?.card?.title
 
     override fun save(request: QuickAddRequest, now: LocalDateTime): Int = saver.save(request, now).savedCount
 
@@ -291,7 +286,7 @@ class QuickAddModel(
         }
 
         // A read of the unlocked names can end after a lock.
-        if (isSessionUnlocked && !session.isUnlocked.value) return
+        if (session.isOutdated(isSessionUnlocked)) return
         mutableState.update {
             val next = it.copy(
                 collections = collections,

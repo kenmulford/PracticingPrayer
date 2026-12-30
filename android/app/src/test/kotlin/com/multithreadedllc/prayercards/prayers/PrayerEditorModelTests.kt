@@ -801,16 +801,33 @@ class PrayerEditorModelTests {
     }
 
     @Test
-    fun aRestoredNewPrayerNamesNoProtectedCard() {
+    fun aRestoredNewPrayerOnAProtectedCardClosesBeforeAnyOfItShows() {
         store.protectedCards += CARD
         unlock()
+        val savedState = SavedStateHandle()
+        editor(cardId = CARD, savedState = savedState).type("Typed", "Typed notes")
+
+        // Process death ends the unlocked session with the process.
+        val restored = unloaded(cardId = CARD, savedState = savedState, session = newSession())
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        restored.load()
+        settle()
+
+        assertTrue(restored.current.isFinished)
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        assertNull(restored.current.cardName)
+    }
+
+    @Test
+    fun aRestoredNewPrayerOnAnOpenCardShowsOnceItsCardIsChecked() {
         val savedState = SavedStateHandle()
         editor(cardId = CARD, savedState = savedState)
 
         val restored = editor(cardId = CARD, savedState = savedState, session = newSession())
 
-        assertEquals(CARD, restored.current.cardId)
-        assertEquals("Protected", restored.current.cardName)
+        assertFalse(restored.current.isFinished)
+        assertEquals(PrayerEditorPhase.Ready, restored.current.phase)
+        assertEquals("Sarah Mitchell", restored.current.cardName)
     }
 
     @Test

@@ -80,7 +80,7 @@ internal class CollectionCardsViewModel(
     // A lock drops the cards here and not in the read, so that nothing read unlocked stays up while the
     // locked read runs or after it fails.
     private fun sessionChanged(isSessionUnlocked: Boolean) {
-        if (!isSessionUnlocked && state.value.isSessionUnlocked) {
+        if (session.isOutdated(state.value.isSessionUnlocked)) {
             mutableState.value = initial.copy(isDroppedByLock = true)
         }
         requests.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
@@ -95,7 +95,7 @@ internal class CollectionCardsViewModel(
         try {
             val read = withContext(ioDispatcher) { load(isSessionUnlocked) }
             // A lock can come between the end of the read and the cancel that it brings.
-            if (isSessionUnlocked && !session.isUnlocked.value) return
+            if (session.isOutdated(isSessionUnlocked)) return
             mutableState.value = read
         } catch (error: CancellationException) {
             throw error

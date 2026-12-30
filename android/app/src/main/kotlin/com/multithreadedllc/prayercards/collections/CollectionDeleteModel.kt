@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionDeleteOption
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
@@ -14,7 +15,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,7 +51,7 @@ internal class CollectionDeleteModel(
     val state: StateFlow<CollectionDeleteState> = mutableState.asStateFlow()
 
     init {
-        viewModelScope.launch { session.relockCount.drop(1).collect { closeIfHidden() } }
+        onEachLock(session) { closeIfHidden() }
     }
 
     /** Reads the collection to ask about. A flow that is already under way for [id] goes on. */

@@ -262,6 +262,19 @@ class PrayerTimeProtectedTests {
     }
 
     @Test
+    fun aLockAfterTheProtectedPrayersWereReadStartsNothing() {
+        val services = openServices()
+        services.seedCards()
+        unlock(services)
+        val items = PrayerTimeLauncher(checkNotNull(services.database))
+            .items(PrayerTimeScope.All, isSessionUnlocked = true)
+        runBlocking { withContext(Dispatchers.Main) { services.confidential.relock() } }
+
+        assertFalse(services.showPrayerTime(items))
+        assertNull(services.prayerSession.value)
+    }
+
+    @Test
     fun aLockedCollectionRowIsOneItemWithItsNameLockAndSelectedState() {
         val services = openServices()
         services.seedLockedCollection()

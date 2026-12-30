@@ -3,8 +3,10 @@ package com.multithreadedllc.prayercards.prayertime
 import androidx.compose.ui.unit.IntSize
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import java.io.Serializable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
@@ -36,7 +38,7 @@ internal data class SessionCard(
 internal data class RecordingFailure(val message: String?, val card: Int?)
 
 /** A prayer marked from its menu, which the screen has yet to tell of. */
-internal data class MarkResult(val title: String, val isAnswered: Boolean)
+internal data class MarkResult(val title: String, val isAnswered: Boolean, val isProtected: Boolean = false)
 
 internal data class PrayerSessionState(
     val cards: List<SessionCard>,
@@ -148,6 +150,7 @@ internal data class PrayerSessionSnapshot(
 internal class PrayerSession private constructor(
     val items: List<PrayerListItem>,
     initial: PrayerSessionState,
+    private val protectedCardIds: Set<Long>,
     private val recordPrayed: (List<Long>) -> Unit,
     private val markAnswered: (Long) -> Unit,
     private val markActive: (Long) -> Unit,
@@ -307,7 +310,11 @@ internal class PrayerSession private constructor(
                 mutableState.update {
                     it.copy(
                         answeredIds = if (wasAnswered) it.answeredIds - id else it.answeredIds + id,
-                        markResult = MarkResult(item.record.title, isAnswered = !wasAnswered),
+                        markResult = MarkResult(
+                            title = item.record.title,
+                            isAnswered = !wasAnswered,
+                            isProtected = item.record.prayerCardId in protectedCardIds,
+                        ),
                     )
                 }
                 reconcile()
@@ -455,12 +462,18 @@ internal class PrayerSession private constructor(
             val collections = cardList.sections.flatMap { section ->
                 section.box?.let { box -> section.cards.map { it.card.id to box } }.orEmpty()
             }.toMap()
+            val protectedCardIds = cardList.sections.flatMap { section ->
+                section.cards.filter {
+                    ProtectionPolicy.effectiveMode(it.card, section.box) != CardProtectionMode.Unprotected
+                }
+            }.mapTo(HashSet()) { it.card.id }
             val cards = ordered.groupBy { it.record.prayerCardId }.map { (cardId, prayers) ->
                 SessionCard(cardId, prayers.first().cardTitle, collections[cardId], prayers)
             }
             val initial = if (restoring == null) PrayerSessionState(cards) else restored(cards, restoring)
             return PrayerSession(
-                ordered, initial, recordPrayed, markAnswered, markActive, reconcile, scope, ioDispatcher,
+                ordered, initial, protectedCardIds, recordPrayed, markAnswered, markActive, reconcile, scope,
+                ioDispatcher,
             ).also { it.holdsLandscape = restoring?.holdsLandscape }
         }
 

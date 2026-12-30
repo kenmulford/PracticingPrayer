@@ -306,6 +306,28 @@ internal class PrayerTimeLauncherTests {
     }
 
     @Test
+    fun aLockThatComesDuringTheCheckStartsTheUnprotectedPrayersAlone() = runTest {
+        val open = prayer(card("Open relocked"), "open")
+        val secret = prayer(lockedCard("Secret relocked"), "secret")
+        var session: ConfidentialSession? = null
+        var locksDuringTheCheck = false
+        val authenticator = CountingOwnerAuthenticator(
+            onPrompt = { if (locksDuringTheCheck) session?.relock() },
+        )
+        val checked = session(authenticator).also { session = it }
+        checked.authenticate(R.string.show_confidential_cards)
+        locksDuringTheCheck = true
+
+        // First from an unlocked session, and then from the locked one that this leaves.
+        repeat(2) {
+            val items = started(PrayerTimeScope.All, checked).ids()
+
+            assertTrue(open in items)
+            assertFalse(secret in items)
+        }
+    }
+
+    @Test
     fun aCancelledCheckStartsTheUnprotectedPrayersAloneAndStaysLocked() = runTest {
         val open = prayer(card("Open cancelled"), "open")
         val secret = prayer(lockedCard("Secret cancelled"), "secret")

@@ -221,8 +221,7 @@ private fun rememberCardBulkAnnouncer(): (CardBulkAnnouncement) -> Unit {
     val snackbar = LocalAppSnackbar.current
     return remember(context, snackbar) {
         { done ->
-            val namesHidden = (done as? CardBulkAnnouncement.Moved)?.namesHidden == true
-            snackbar.show(announcementText(context.resources, done), namesHidden)
+            snackbar.show(announcementText(context.resources, done), done.namesHidden)
         }
     }
 }

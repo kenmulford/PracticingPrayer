@@ -13,6 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.backup.PreparedRestore
 import com.multithreadedllc.prayercards.backup.RestoreCompletion
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
+import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
+import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
@@ -335,6 +337,10 @@ class LeftoverLaunchTests {
     @Test
     fun tryAgainAfterAFailedPutBackShowsTheRecoveredData() {
         createDatabase(leftover, "Leftover retry")
+        // The Collections page shows no collection until there is a card.
+        PrayerDatabase.openOrCreate(leftover.path).use {
+            CardMutations(it, AppPreferences(store)).create(CardDraft("Leftover card"), LocalDateTime.now())
+        }
         val old = leftover.readBytes()
         assertTrue(directory.setWritable(false))
         val services = services()

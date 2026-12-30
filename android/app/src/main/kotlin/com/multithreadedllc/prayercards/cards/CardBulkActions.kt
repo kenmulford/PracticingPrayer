@@ -114,8 +114,12 @@ internal suspend fun ConfidentialSession.ownerCheck(
     dispatcher: CoroutineDispatcher,
     lowers: () -> Boolean,
 ): Boolean? {
-    val isLowering = withContext(dispatcher) { lowersOrFalse(lowers) }
+    return ownerCheck(withContext(dispatcher) { lowersOrFalse(lowers) })
+}
+
+/** As the call above, for a caller that has asked already whether its change takes protection away. */
+internal suspend fun ConfidentialSession.ownerCheck(lowering: Boolean): Boolean? {
     var ownerVerified: Boolean? = null
-    changeCard(isLowering) { ownerVerified = it }?.join()
+    changeCard(lowering) { ownerVerified = it }?.join()
     return ownerVerified
 }

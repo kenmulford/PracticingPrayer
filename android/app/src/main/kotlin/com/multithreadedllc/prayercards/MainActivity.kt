@@ -61,7 +61,8 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        (application as PracticingPrayerApplication).systemAuthenticator.detach(promptHost, isFinishing)
+        (application as PracticingPrayerApplication).systemAuthenticator
+            .detach(promptHost, isFinishing, isChangingConfigurations)
         super.onDestroy()
     }
 }

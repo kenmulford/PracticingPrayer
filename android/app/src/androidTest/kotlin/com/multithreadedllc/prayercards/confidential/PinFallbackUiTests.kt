@@ -101,7 +101,8 @@ class PinFallbackUiTests {
         )
         services.notificationAuthorization = FakeNotificationAuthorization()
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
-        compose.setContent { Shell() }
+        compose.activityRule.scenario.onActivity { it.setContent(content = app) }
+        compose.waitForIdle()
         compose.onNode(destination(R.string.home)).assertIsSelected()
     }
 
@@ -114,6 +115,9 @@ class PinFallbackUiTests {
         directory.deleteRecursively()
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(keyAlias)
     }
+
+    // One value for every setContent, because saved state is restored by where the content is set from.
+    private val app: @Composable () -> Unit = { Shell() }
 
     // With no on-screen keyboard, which the screen's own tests cover.
     @Composable
@@ -203,7 +207,7 @@ class PinFallbackUiTests {
         val answer = ask(R.string.enter_pin)
         entry().performTextInput("12")
         compose.activityRule.scenario.recreate()
-        compose.activityRule.scenario.onActivity { it.setContent { Shell() } }
+        compose.activityRule.scenario.onActivity { it.setContent(content = app) }
 
         compose.waitUntilAtLeastOneExists(hasContentDescription(string(R.string.pin)), TIMEOUT_MILLIS)
         entry().assert(

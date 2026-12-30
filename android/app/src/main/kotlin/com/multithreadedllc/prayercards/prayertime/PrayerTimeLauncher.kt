@@ -106,7 +106,8 @@ internal class PrayerTimeLauncher(private val database: PrayerDatabase) {
     /**
      * The prayers of [scope] that a session may start with. A protected prayer joins only after the owner
      * check, on every start, also while [session] is unlocked, because Prayer Time shows it on a large
-     * open screen. The reads run on [io].
+     * open screen. A lock that comes during the check or the reads after it takes that back. The reads run
+     * on [io].
      */
     suspend fun items(
         scope: PrayerTimeScope,
@@ -116,13 +117,18 @@ internal class PrayerTimeLauncher(private val database: PrayerDatabase) {
         val visible = withContext(io) { items(scope) }
         val reason = R.string.start_prayer_time_with_protected
         if (session.isUnlocked.value) {
+            val locks = session.relockCount.value
             val unlocked = withContext(io) { items(scope, isSessionUnlocked = true) }
             val holdsProtected = unlocked.map { it.record.id }.toSet() != visible.map { it.record.id }.toSet()
-            return if (holdsProtected && session.verifyOwner(reason)) unlocked else visible
+            val passed = holdsProtected && session.verifyOwner(reason)
+            return if (passed && session.relockCount.value == locks) unlocked else visible
         }
         // Decided from the masked cards and never from their prayers, so that a start tells nothing of them.
-        if (!withContext(io) { holdsMaskedUserCard(scope) } || !session.authenticate(reason)) return visible
+        if (!withContext(io) { holdsMaskedUserCard(scope) }) return visible
+        val locks = session.relockCount.value
+        if (!session.authenticate(reason)) return visible
         val revealed = withContext(io) { items(scope, isSessionUnlocked = true) }
+        if (session.relockCount.value != locks) return visible
         if (revealed.isEmpty()) throw PrayerTimeLauncherError.NoActivePrayers()
         return revealed
     }

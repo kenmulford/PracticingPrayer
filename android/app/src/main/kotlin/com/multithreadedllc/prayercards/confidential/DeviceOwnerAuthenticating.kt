@@ -18,12 +18,6 @@ import kotlinx.coroutines.sync.withLock
 enum class DeviceOwnerAuthOutcome { Success, Failed, PasscodeNotSet }
 
 fun interface DeviceOwnerAuthenticating {
-    /**
-     * True where the prompt takes the screen lock itself, so the app is never stopped for it, and a stop
-     * while it is open means the app was left.
-     */
-    val promptHoldsScreenLock: Boolean get() = false
-
     /** Call on the main thread. */
     suspend fun authenticate(@StringRes reason: Int): DeviceOwnerAuthOutcome
 }
@@ -61,17 +55,20 @@ class SystemDeviceOwnerAuthenticator(
     // that the app removes.
     internal val usesBiometricPrompt: Boolean get() = apiLevel >= Build.VERSION_CODES.P
 
-    override val promptHoldsScreenLock: Boolean get() = apiLevel >= Build.VERSION_CODES.R
-
     internal fun attach(host: PromptHost) {
         hosts += host
     }
 
-    /** Call as the host's activity is destroyed. One that is not finishing is built again. */
-    internal fun detach(host: PromptHost, isFinishing: Boolean) {
+    /**
+     * Call as the host's activity is destroyed. A biometric prompt's result is kept across a change of
+     * configuration and lost with any other destroyed activity. The screen-lock screen's result is
+     * delivered to the activity that is built next, unless this one finishes.
+     */
+    internal fun detach(host: PromptHost, isFinishing: Boolean, isChangingConfigurations: Boolean) {
         hosts -= host
+        val isResultLost = isFinishing || usesBiometricPrompt && !isChangingConfigurations
         // By task, because a recreation puts another host in the place of the one that showed it.
-        if (isFinishing) pending?.takeIf { it.taskId == host.taskId }?.outcome?.complete(DeviceOwnerAuthOutcome.Failed)
+        if (isResultLost) pending?.takeIf { it.taskId == host.taskId }?.outcome?.complete(DeviceOwnerAuthOutcome.Failed)
     }
 
     override suspend fun authenticate(@StringRes reason: Int): DeviceOwnerAuthOutcome = onePrompt.withLock {

@@ -287,7 +287,7 @@ private fun MarkResultEffect(result: MarkResult?, onShown: () -> Unit) {
             )
         }
         val message = if (result.isAnswered) R.string.name_marked_answered else R.string.name_marked_active
-        snackbar.show(resources.getString(message, result.title))
+        snackbar.show(resources.getString(message, result.title), namesHidden = result.isProtected)
         onShown()
     }
 }

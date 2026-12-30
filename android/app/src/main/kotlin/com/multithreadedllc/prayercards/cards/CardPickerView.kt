@@ -163,7 +163,7 @@ fun CardPickerView(
             CardPickerState.Failed
         }
         // A read of the unlocked names can end after a lock.
-        if (isSessionUnlocked && !session.isUnlocked.value) return@LaunchedEffect
+        if (session.isOutdated(isSessionUnlocked)) return@LaunchedEffect
         val shown = state as? CardPickerState.Loaded
         // The list would otherwise hold on to its first row, with the rows of a wider search above it.
         if (shown != null && shown.searchText != query) listState.requestScrollToItem(0)

@@ -590,6 +590,18 @@ internal class CardSelectionModelTests {
     }
 
     @Test
+    fun theMessageOfAMergeWithAProtectedCardHidesItsNameWithTheLock() {
+        plan = plan.copy(isProtected = true)
+        val model = selecting(DAVID, SARAH)
+        model.settle { openMerge() }
+        model.typeName("Family")
+
+        model.settle { confirmMerge() }
+
+        assertEquals(listOf(CardBulkAnnouncement.Merged(2, "Family", namesHidden = true)), announced)
+    }
+
+    @Test
     fun aBlankNameMergesNothing() {
         val model = selecting(SARAH, DAVID)
         model.settle { openMerge() }
@@ -679,6 +691,20 @@ internal class CardSelectionModelTests {
         assertEquals("David", restored.state.value.mergePage?.startingName)
         restored.settle { confirmMerge() }
         assertEquals(listOf("merge [2, 1] Together"), writes)
+    }
+
+    @Test
+    fun aRestoredMergePageClosesWhenALockedReadDoesNotShowEveryCardOfIt() {
+        val maskedDavid = listItem("Protected", id = DAVID.card.id, isMasked = true)
+        listOf(listOf(SARAH, maskedDavid), listOf(SARAH)).forEach { lockedRead ->
+            val savedState = SavedStateHandle()
+            selecting(DAVID, SARAH, savedState = savedState).settle { openMerge() }
+
+            val restored = model(savedState)
+            restored.settle { cardsRead(lockedRead) }
+
+            assertNull(restored.state.value.mergePage)
+        }
     }
 
     @Test

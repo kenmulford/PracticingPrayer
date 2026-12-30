@@ -461,9 +461,10 @@ class CollectionCardsViewTests {
         askToDelete()
         compose.onNodeWithText(DELETE_ALL).performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("Couldn't Delete"), TIMEOUT)
-        compose.onNodeWithText("OK").performClick()
-        compose.waitUntilDoesNotExist(hasText("Couldn't Delete"), TIMEOUT)
+        // The services' own authenticator refuses the owner check, and a refused check says nothing.
+        compose.waitUntilDoesNotExist(hasText(UNASSIGN), TIMEOUT)
+        compose.waitForIdle()
+        compose.onNodeWithText("Couldn't Delete").assertDoesNotExist()
         compose.onNodeWithText("Refused church").assertIsDisplayed()
         compose.onNodeWithText(DELETED).assertDoesNotExist()
         assertNotNull(stored("Refused church"))

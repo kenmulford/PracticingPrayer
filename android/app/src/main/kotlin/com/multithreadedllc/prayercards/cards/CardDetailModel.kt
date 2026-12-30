@@ -30,10 +30,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -245,21 +242,21 @@ internal class CardDetailModel(
 
     private val isBusy: Boolean get() = state.value.isChanging || state.value.isClosed
 
-    private var choicesRead: Job? = null
+    private val moveTo = MoveToChoices(
+        savedState = savedState,
+        key = MOVING,
+        scope = viewModelScope,
+        session = session,
+        ioDispatcher = dispatcher,
+        collections = calls::collections,
+        shown = { state.value.moveChoices },
+        show = { choices -> mutableState.update { it.copy(moveChoices = choices) } },
+        fail = { failure -> mutableState.update { it.copy(moveChoices = null, failure = failure) } },
+    )
 
     init {
         // A page under another one reads again too, because it does not resume when the app locks.
         viewModelScope.launch { session.isUnlocked.drop(1).collect { read() } }
-        // Apart from the page's read, so that a slow one leaves no choice read unlocked on the sheet.
-        viewModelScope.launch {
-            session.isUnlocked.drop(1).collect { isUnlocked ->
-                if (savedState.get<Boolean>(MOVING) != true) return@collect
-                if (!isUnlocked) {
-                    mutableState.update { if (it.moveChoices == null) it else it.copy(moveChoices = emptyList()) }
-                }
-                readMoveChoices()
-            }
-        }
         onEachLock(session) {
             if (withContext(dispatcher) { hidesCard(cardId) }) {
                 dismissMoveTo()
@@ -313,14 +310,10 @@ internal class CardDetailModel(
 
     fun openMoveTo() {
         if (isBusy) return
-        savedState[MOVING] = true
-        readMoveChoices()
+        moveTo.open()
     }
 
-    fun dismissMoveTo() {
-        savedState[MOVING] = false
-        mutableState.update { it.copy(moveChoices = null) }
-    }
+    fun dismissMoveTo() = moveTo.close()
 
     /** [boxId] 0 is Loose Cards. */
     fun move(boxId: Long) {
@@ -429,7 +422,7 @@ internal class CardDetailModel(
         try {
             val read = withContext(dispatcher) { fetch(isShown, isSessionUnlocked) }
             // Read unlocked and back after a lock, whose own read follows this one.
-            if (isSessionUnlocked && !session.isUnlocked.value) return@withLock false
+            if (session.isOutdated(isSessionUnlocked)) return@withLock false
             if (read == null) {
                 close()
                 return@withLock false
@@ -439,8 +432,7 @@ internal class CardDetailModel(
             val deleting = state.value.deletingPrayerId
             if (deleting != null && read.prayers.none { it.record.id == deleting }) dismissDeletePrayer()
             // The sheet that was open when the process died.
-            val isSheetWaiting = savedState.get<Boolean>(MOVING) == true && state.value.moveChoices == null
-            if (isSheetWaiting && choicesRead?.isActive != true) readMoveChoices()
+            moveTo.readIfWaiting()
             true
         } catch (error: CancellationException) {
             throw error
@@ -484,29 +476,6 @@ internal class CardDetailModel(
 
     private fun CardList.find(id: Long): Pair<CardSection, CardListItem>? = sections.firstNotNullOfOrNull { section ->
         section.cards.firstOrNull { it.card.id == id }?.let { section to it }
-    }
-
-    private fun readMoveChoices() {
-        choicesRead?.cancel()
-        choicesRead = viewModelScope.launch {
-            val isSessionUnlocked = session.isUnlocked.value
-            try {
-                val choices = withContext(dispatcher) {
-                    CollectionProtection.moveTargets(calls.collections(), isSessionUnlocked)
-                }
-                // Read unlocked and back after a lock, whose own read follows this one.
-                if (isSessionUnlocked && !session.isUnlocked.value) return@launch
-                // Not when the sheet was dismissed while the read ran.
-                if (savedState.get<Boolean>(MOVING) == true) mutableState.update { it.copy(moveChoices = choices) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                // A read that a newer one replaced says nothing.
-                currentCoroutineContext().ensureActive()
-                savedState[MOVING] = false
-                mutableState.update { it.copy(moveChoices = null, failure = ChangeFailure(error.localizedMessage)) }
-            }
-        }
     }
 
     /** [write], then the request for the rebuild, which a failed write never reaches. */

@@ -144,7 +144,7 @@ class SecureWindowTests {
     fun aCardProtectedOnlyByItsCollectionSecuresEveryWindow() {
         open()
         val collections = CollectionStore(database)
-        val vault = collections.create("Vault ${testName.methodName}", now).id
+        val vault = collections.create("Vault ${testName.methodName}".take(CollectionStore.maxNameLength), now).id
         card(database, "Unprotected", boxId = vault)
         collections.setProtection(vault, true, CardProtectionMode.LockedVisible, now, ownerVerified = false)
         tag(database)

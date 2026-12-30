@@ -831,7 +831,7 @@ internal class CardDetailModelTests {
         main.idle()
 
         assertEquals(listOf("archive 1"), calls.writes)
-        assertFalse(model.state.value.isChanging)
+        assertTrue(model.state.value.isClosed)
     }
 
     @Test

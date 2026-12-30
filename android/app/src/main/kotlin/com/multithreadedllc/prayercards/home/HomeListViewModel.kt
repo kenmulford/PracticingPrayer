@@ -147,7 +147,7 @@ class HomeListViewModel(
     // locked read runs or after it fails.
     private fun sessionChanged(isSessionUnlocked: Boolean) {
         mutableState.update {
-            val isExposed = !isSessionUnlocked && (it.rows as? HomeListRows.Loaded)?.isSessionUnlocked == true
+            val isExposed = (it.rows as? HomeListRows.Loaded)?.let { read -> session.isOutdated(read.isSessionUnlocked) } == true
             if (isExposed) it.copy(rows = HomeListRows.Loading) else it
         }
         query.update { it.copy(isSessionUnlocked = isSessionUnlocked) }
@@ -201,7 +201,7 @@ class HomeListViewModel(
             HomeListRows.Failed
         }
         // A lock can come between the end of the read and the cancel that it brings.
-        if (isSessionUnlocked && !session.isUnlocked.value) return
+        if (session.isOutdated(isSessionUnlocked)) return
         mutableState.update { it.copy(rows = rows) }
         // The question goes with a prayer that the list no longer holds.
         val isListRead = rows is HomeListRows.Loaded
