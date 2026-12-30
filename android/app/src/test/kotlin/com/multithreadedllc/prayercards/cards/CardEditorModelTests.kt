@@ -7,15 +7,20 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import java.io.IOException
 import java.time.LocalDateTime
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -95,6 +100,9 @@ private class FakeCardEditorStore : CardEditorStore {
     val calls = mutableListOf<String>()
     val drafts = mutableListOf<CardDraft>()
 
+    /** What each write of a stored card was told about the owner check, in order. */
+    val verified = mutableListOf<Boolean>()
+
     var cardFailure: Exception? = null
     var collectionsFailure: Exception? = null
     var writeFailure: Exception? = null
@@ -123,20 +131,37 @@ private class FakeCardEditorStore : CardEditorStore {
         cards[id] = card(id, draft.title, draft.boxId, draft.protectionMode)
     }
 
-    override fun update(id: Long, draft: CardDraft, now: LocalDateTime) {
+    override fun update(id: Long, draft: CardDraft, now: LocalDateTime, ownerVerified: Boolean) {
         write("update")
         drafts += draft
-        cards[id] = cards.getValue(id).copy(title = draft.title, boxId = draft.boxId)
+        verified += ownerVerified
+        cards[id] = cards.getValue(id)
+            .copy(title = draft.title, boxId = draft.boxId, protectionMode = draft.protectionMode)
     }
 
-    override fun archive(id: Long, now: LocalDateTime) {
+    override fun archiveLowersProtection(id: Long): Boolean =
+        cards[id]?.let { lowers(it, it.copy(boxId = ARCHIVED)) } ?: false
+
+    override fun unarchiveLowersProtection(id: Long): Boolean = cards[id]
+        ?.takeIf { it.boxId == ARCHIVED }
+        ?.let { lowers(it, it.copy(boxId = it.preArchiveBoxId ?: 0)) } ?: false
+
+    private fun lowers(stored: PrayerCardRecord, moved: PrayerCardRecord): Boolean {
+        fun mode(card: PrayerCardRecord) =
+            ProtectionPolicy.effectiveMode(card, boxes.firstOrNull { it.id == card.boxId })
+        return ProtectionPolicy.isLowering(mode(stored), mode(moved))
+    }
+
+    override fun archive(id: Long, now: LocalDateTime, ownerVerified: Boolean) {
         write("archive $id")
+        verified += ownerVerified
         val stored = cards.getValue(id)
         cards[id] = stored.copy(boxId = ARCHIVED, preArchiveBoxId = stored.boxId)
     }
 
-    override fun unarchive(id: Long, now: LocalDateTime) {
+    override fun unarchive(id: Long, now: LocalDateTime, ownerVerified: Boolean) {
         write("unarchive $id")
+        verified += ownerVerified
         val stored = cards.getValue(id)
         cards[id] = stored.copy(boxId = stored.preArchiveBoxId ?: 0, preArchiveBoxId = null)
     }
@@ -160,6 +185,29 @@ class CardEditorModelTests {
     private val announced = mutableListOf<Int>()
     private var rebuilds = 0
 
+    private var outcome = DeviceOwnerAuthOutcome.Success
+    private val prompts = mutableListOf<Int>()
+
+    /** While set, the owner check stays open until a test completes it. */
+    private var openPrompt: CompletableDeferred<DeviceOwnerAuthOutcome>? = null
+
+    private val session by lazy {
+        ConfidentialSession(
+            authenticator = { reason ->
+                prompts += reason
+                openPrompt?.await() ?: outcome
+            },
+            scope = CoroutineScope(dispatcher),
+            announce = {},
+        )
+    }
+
+    private fun unlock() {
+        session.toggle()
+        settle()
+        prompts.clear()
+    }
+
     @Before
     fun replaceTheMainDispatcher() = Dispatchers.setMain(dispatcher)
 
@@ -177,6 +225,7 @@ class CardEditorModelTests {
         savedState = savedState,
         announce = { announced += it },
         reconcileReminders = { rebuilds++ },
+        session = session,
         ioDispatcher = dispatcher,
     )
 
@@ -624,5 +673,333 @@ class CardEditorModelTests {
         assertEquals(FAMILY, restored.current.boxId)
         assertEquals(CHURCH, restored.current.openedBoxId)
         assertTrue(restored.isChanged)
+    }
+
+    @Test
+    fun aNewCardStartsAtOffAndSaveStoresTheChosenProtectionWithoutAsking() {
+        for (mode in CardProtectionMode.entries) {
+            val model = editor()
+            assertEquals(CardProtectionMode.Unprotected, model.current.protection)
+            model.type("Chosen $mode")
+            model.chooseProtection(mode)
+
+            model.saveAndSettle()
+
+            assertEquals(mode, store.drafts.last().protectionMode)
+            assertEquals(CardEditorEnd.Saved, model.current.end)
+        }
+        assertEquals(emptyList<Int>(), prompts)
+        assertEquals(CardProtectionMode.entries.size, rebuilds)
+    }
+
+    @Test
+    fun aNewCardWithNoCollectionOfItsOwnOffersProtectionTheSameWay() {
+        store.boxes = listOf(box(SYSTEM, "System", isSystem = true), box(ARCHIVED, "Archived Cards"))
+        val model = editor()
+        assertTrue(model.current.collections.isEmpty())
+        model.type("Alone")
+        model.chooseProtection(CardProtectionMode.Hidden)
+
+        model.saveAndSettle()
+
+        assertEquals(CardDraft("Alone", protectionMode = CardProtectionMode.Hidden), store.drafts.single())
+    }
+
+    @Test
+    fun saveAndAddAnotherStoresTheProtectionThenReturnsToOffAndKeepsTheCollection() {
+        val model = editor(collectionId = CHURCH)
+        model.type("First")
+        model.chooseProtection(CardProtectionMode.LockedVisible)
+
+        model.saveAndAddAnother()
+        settle()
+
+        assertEquals(
+            CardDraft("First", boxId = CHURCH, protectionMode = CardProtectionMode.LockedVisible),
+            store.drafts.single(),
+        )
+        assertEquals(CardProtectionMode.Unprotected, model.current.protection)
+        assertEquals(CHURCH, model.current.boxId)
+        assertEquals("", model.typed)
+        assertFalse(model.isChanged)
+        assertEquals(emptyList<Int>(), prompts)
+        assertEquals(1, rebuilds)
+    }
+
+    @Test
+    fun aProtectionChoiceThatDiffersFromTheStoredOneIsAChangeThatSaveStores() {
+        val model = editor(cardId = stored(mode = CardProtectionMode.LockedVisible))
+        assertEquals(CardProtectionMode.LockedVisible, model.current.protection)
+        assertFalse(model.isChanged)
+
+        model.chooseProtection(CardProtectionMode.Hidden)
+        assertTrue(model.isChanged)
+        model.chooseProtection(CardProtectionMode.LockedVisible)
+        assertFalse(model.isChanged)
+        model.chooseProtection(CardProtectionMode.Hidden)
+        model.saveAndSettle()
+
+        assertEquals(CardProtectionMode.Hidden, store.cards.getValue(CARD).protectionMode)
+        assertEquals(1, rebuilds)
+    }
+
+    @Test
+    fun aSaveThatLowersProtectionAsksTheOwnerAndThenWrites() {
+        val off = CardProtectionMode.Unprotected
+        val locked = CardProtectionMode.LockedVisible
+        val hidden = CardProtectionMode.Hidden
+        val changes = listOf<Pair<Pair<Long, CardProtectionMode>, CardEditorModel.() -> Unit>>(
+            (0L to locked) to { chooseProtection(off) },
+            (0L to hidden) to { chooseProtection(off) },
+            (0L to hidden) to { chooseProtection(locked) },
+            (LOCKED to off) to { chooseCollection(0) },
+            (HIDDEN to off) to { chooseCollection(LOCKED) },
+            // Its own setting then governs it, which is weaker than its collection's.
+            (HIDDEN to off) to { chooseProtection(locked) },
+        )
+        changes.forEachIndexed { index, (card, change) ->
+            val model = editor(cardId = stored(boxId = card.first, mode = card.second))
+            model.change()
+
+            model.saveAndSettle()
+
+            assertEquals("change $index", List(index + 1) { R.string.change_card_protection }, prompts)
+            assertEquals("change $index", CardEditorEnd.Saved, model.current.end)
+        }
+        assertEquals(List(changes.size) { true }, store.verified)
+        assertEquals(changes.size, rebuilds)
+    }
+
+    @Test
+    fun anUnlockedSessionStillAsksBeforeALoweringSave() {
+        val id = stored(mode = CardProtectionMode.LockedVisible)
+        unlock()
+        val model = editor(cardId = id)
+        model.chooseProtection(CardProtectionMode.Unprotected)
+
+        model.saveAndSettle()
+
+        assertEquals(listOf(R.string.change_card_protection), prompts)
+        assertEquals(listOf(true), store.verified)
+    }
+
+    @Test
+    fun aSaveThatRaisesOrKeepsProtectionAsksNothing() {
+        val off = CardProtectionMode.Unprotected
+        val locked = CardProtectionMode.LockedVisible
+        val changes = listOf<Pair<Pair<Long, CardProtectionMode>, CardEditorModel.() -> Unit>>(
+            (CHURCH to off) to { chooseProtection(locked) },
+            (CHURCH to locked) to { chooseProtection(CardProtectionMode.Hidden) },
+            (CHURCH to off) to { chooseCollection(HIDDEN) },
+            (LOCKED to off) to { type("Renamed") },
+            (CHURCH to locked) to { chooseCollection(HIDDEN) },
+        )
+        for ((card, change) in changes) {
+            val model = editor(cardId = stored(boxId = card.first, mode = card.second))
+            model.change()
+
+            model.saveAndSettle()
+
+            assertEquals(CardEditorEnd.Saved, model.current.end)
+        }
+        assertEquals(emptyList<Int>(), prompts)
+        assertEquals(List(changes.size) { false }, store.verified)
+        assertEquals(changes.size, rebuilds)
+    }
+
+    @Test
+    fun aRefusedCheckWritesNothingAndKeepsTheEditorWithItsValues() {
+        outcome = DeviceOwnerAuthOutcome.Failed
+        val model = editor(cardId = stored(boxId = LOCKED))
+        model.type("Typed")
+        model.chooseCollection(FAMILY)
+        model.chooseProtection(CardProtectionMode.Unprotected)
+
+        for (write in listOf(model::save, model::archive)) {
+            write()
+            settle()
+
+            assertNull(model.current.end)
+            assertNull(model.current.failure)
+            assertFalse(model.current.isBusy)
+            assertEquals("Typed", model.typed)
+            assertEquals(FAMILY, model.current.boxId)
+            assertEquals(CardProtectionMode.Unprotected, model.current.protection)
+            assertTrue(model.canSave)
+        }
+        assertEquals(2, prompts.size)
+        assertEquals(emptyList<String>(), store.calls)
+        assertEquals(emptyList<Int>(), announced)
+        assertEquals(0, rebuilds)
+    }
+
+    @Test
+    fun everyWriteIsOffWhileTheOwnerCheckRuns() {
+        val prompt = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        openPrompt = prompt
+        val model = editor(cardId = stored(boxId = LOCKED))
+        model.chooseCollection(0)
+
+        model.save()
+        settle()
+        assertTrue(model.current.isBusy)
+        assertFalse(model.canSave)
+        assertFalse(model.current.canChangeStored)
+        assertFalse(model.current.canDelete)
+        model.save()
+        model.archive()
+        model.unarchive()
+        model.delete()
+        prompt.complete(DeviceOwnerAuthOutcome.Success)
+        settle()
+
+        assertEquals(listOf("update"), store.calls)
+        assertEquals(1, prompts.size)
+    }
+
+    @Test
+    fun archiveAsksWhenItLowersProtectionWhateverIsChosenAndNotSaved() {
+        val id = stored(boxId = LOCKED)
+        val model = editor(cardId = id)
+        model.chooseProtection(CardProtectionMode.Hidden)
+        model.chooseCollection(HIDDEN)
+
+        model.archive()
+        settle()
+
+        assertEquals(listOf(R.string.change_card_protection), prompts)
+        assertEquals(listOf("archive $id"), store.calls)
+        assertEquals(listOf(true), store.verified)
+        assertEquals(1, rebuilds)
+    }
+
+    @Test
+    fun archiveThatKeepsTheCardsOwnProtectionAsksNothing() {
+        val id = stored(mode = CardProtectionMode.LockedVisible)
+        val model = editor(cardId = id)
+        model.chooseProtection(CardProtectionMode.Unprotected)
+
+        model.archive()
+        settle()
+
+        assertEquals(emptyList<Int>(), prompts)
+        assertEquals(listOf(false), store.verified)
+    }
+
+    @Test
+    fun unarchiveAsksWhenItLowersProtection() {
+        store.boxes = store.boxes.map {
+            if (it.id == ARCHIVED) box(ARCHIVED, it.name, mode = CardProtectionMode.LockedVisible) else it
+        }
+        val id = stored(boxId = ARCHIVED)
+        outcome = DeviceOwnerAuthOutcome.Failed
+        val model = editor(cardId = id)
+
+        model.unarchive()
+        settle()
+        assertEquals(emptyList<String>(), store.calls)
+        outcome = DeviceOwnerAuthOutcome.Success
+        model.unarchive()
+        settle()
+
+        assertEquals(listOf("unarchive $id"), store.calls)
+        assertEquals(listOf(true), store.verified)
+        assertEquals(1, rebuilds)
+    }
+
+    @Test
+    fun deleteAsksNoOwnerCheck() {
+        val id = stored(mode = CardProtectionMode.Hidden)
+        val model = editor(cardId = id)
+
+        model.delete()
+        settle()
+
+        assertEquals(emptyList<Int>(), prompts)
+        assertEquals(listOf("delete $id"), store.calls)
+    }
+
+    @Test
+    fun theCollectionsRelistAsTheSessionUnlocksAndLocksAndTheChoicesStay() {
+        val model = editor(collectionId = CHURCH)
+        model.type("Typed")
+        model.chooseProtection(CardProtectionMode.Hidden)
+        model.chooseCollection(HIDDEN)
+
+        unlock()
+
+        val unlocked = model.current.collections
+        assertEquals(listOf("Church", "family", "Kept apart", "Men's group"), unlocked.map { it.name })
+        assertEquals(listOf(false, false, false, false), unlocked.map { it.isLocked })
+
+        session.relock()
+        settle()
+
+        assertEquals(listOf("Church", "family", "Men's group"), model.current.collections.map { it.name })
+        assertEquals(listOf(false, false, true), model.current.collections.map { it.isLocked })
+        assertEquals("Typed", model.typed)
+        assertEquals(HIDDEN, model.current.boxId)
+        assertEquals(CardProtectionMode.Hidden, model.current.protection)
+    }
+
+    @Test
+    fun theChosenProtectionSurvivesTheProcess() {
+        val savedState = SavedStateHandle()
+        val model = editor(cardId = stored(), savedState = savedState)
+        model.chooseProtection(CardProtectionMode.Hidden)
+
+        val restored = editor(cardId = CARD, savedState = savedState)
+
+        assertEquals(CardProtectionMode.Hidden, restored.current.protection)
+        assertEquals(CardProtectionMode.Unprotected, restored.current.openedProtection)
+        assertTrue(restored.isChanged)
+    }
+
+    @Test
+    fun aRestoredEditorOfAProtectedCardClosesWhileLockedWithoutItsTitle() {
+        for ((boxId, mode) in listOf(
+            0L to CardProtectionMode.LockedVisible,
+            0L to CardProtectionMode.Hidden,
+            HIDDEN to CardProtectionMode.Unprotected,
+        )) {
+            val savedState = SavedStateHandle()
+            val first = editor(cardId = stored(boxId = boxId, mode = mode), savedState = savedState)
+            assertNull("A card opened while locked stays", first.current.end)
+
+            val restored = editor(cardId = CARD, savedState = savedState)
+
+            assertEquals(CardEditorEnd.Locked, restored.current.end)
+            assertEquals(CardEditorPhase.Loading, restored.current.phase)
+            assertEquals("", restored.typed)
+            assertNull(restored.current.storedTitle)
+        }
+        assertFalse(CardEditorEnd.Locked.closesCardPage)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun aRestoredEditorStaysWhileUnlocked() {
+        val savedState = SavedStateHandle()
+        editor(cardId = stored(mode = CardProtectionMode.Hidden), savedState = savedState)
+        unlock()
+
+        val restored = editor(cardId = CARD, savedState = savedState)
+
+        assertNull(restored.current.end)
+        assertEquals("Sarah Mitchell", restored.current.storedTitle)
+    }
+
+    @Test
+    fun aRestoredEditorThatCannotJudgeProtectionWhileLockedShowsNothing() {
+        val savedState = SavedStateHandle()
+        editor(cardId = stored(), savedState = savedState)
+        store.collectionsFailure = IOException("Unreadable")
+
+        val restored = editor(cardId = CARD, savedState = savedState)
+
+        assertEquals(CardEditorPhase.Unreadable, restored.current.phase)
+        assertEquals("", restored.typed)
+        assertNull(restored.current.storedTitle)
+        assertEquals(ChangeFailure("Unreadable"), restored.current.failure)
     }
 }

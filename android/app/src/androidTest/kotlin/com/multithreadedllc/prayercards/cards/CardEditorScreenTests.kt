@@ -7,15 +7,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -50,8 +54,11 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
 import com.multithreadedllc.prayercards.pressSystemBack
@@ -106,6 +113,8 @@ class CardEditorScreenTests {
     private val preferences = AppPreferences(MemoryStore())
     private val snackbar = AppSnackbar()
     private val now = LocalDateTime.of(2026, 3, 10, 9, 0)
+    private var outcome = DeviceOwnerAuthOutcome.Success
+    private val prompts = mutableListOf<Int>()
     private lateinit var services: AppServices
     private lateinit var navigator: Navigator
 
@@ -147,6 +156,10 @@ class CardEditorScreenTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
+            authenticator = { reason ->
+                prompts += reason
+                StubDeviceOwnerAuthenticator(outcome).authenticate(reason)
+            },
         )
         runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
     }
@@ -172,7 +185,7 @@ class CardEditorScreenTests {
         compose.onNodeWithText(ADD_ANOTHER).assertIsNotEnabled()
         compose.onNodeWithText(ARCHIVE).assertDoesNotExist()
         compose.onNodeWithText(DELETE).assertDoesNotExist()
-        compose.onNodeWithText("Protection").assertDoesNotExist()
+        segment(OFF).assertIsSelected()
         awaitCollection(named("Church"))
 
         type("  ${named("Added")}  ")
@@ -193,6 +206,7 @@ class CardEditorScreenTests {
 
         compose.onNodeWithText(EDIT).assertIsDisplayed()
         assertEquals(named("Real"), titleText())
+        segment(LOCKED).assertIsSelected()
         compose.onNodeWithText(ADD_ANOTHER).assertDoesNotExist()
         type(named("Renamed"))
         compose.onNodeWithText(SAVE).performClick()
@@ -267,23 +281,167 @@ class CardEditorScreenTests {
     }
 
     @Test
-    fun aSaveThatWouldLowerProtectionShowsCouldntSaveAndWritesNothing() {
+    fun protectionSitsUnderCollectionItsNoteFollowsTheChoiceAndSaveStoresIt() {
+        show()
+        openNew(null)
+
+        val control = compose.onNodeWithContentDescription(PROTECTION)
+        control.assertIsDisplayed()
+        assertTrue(
+            control.fetchSemanticsNode().boundsInRoot.top >=
+                compose.onNodeWithTag(FIELD).fetchSemanticsNode().boundsInRoot.bottom,
+        )
+        segment(OFF).assertIsSelected()
+        compose.onNodeWithText(OFF_NOTE).performScrollTo().assertIsDisplayed()
+        segment(LOCKED).performClick()
+        segment(LOCKED).assertIsSelected()
+        compose.onNodeWithText(LOCKED_NOTE).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(OFF_NOTE).assertDoesNotExist()
+        segment(HIDDEN).performClick()
+        compose.onNodeWithText(HIDDEN_NOTE).performScrollTo().assertIsDisplayed()
+        assertTrue(
+            compose.onNodeWithText(HIDDEN_NOTE).fetchSemanticsNode().boundsInRoot.top >=
+                control.fetchSemanticsNode().boundsInRoot.bottom,
+        )
+        type(named("Kept"))
+        compose.onNodeWithText(SAVE).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(NEW), TIMEOUT)
+        assertEquals(CardProtectionMode.Hidden, cards().single { it.title == named("Kept") }.protectionMode)
+        assertEquals(emptyList<Int>(), prompts)
+    }
+
+    @Test
+    fun atTheLargestTextProtectionIsOneButtonThatOpensAMenu() {
+        val chosen = mutableListOf<CardProtectionMode>()
+        showContent(
+            CardEditorState(isNew = true, isRead = true),
+            fontScale = 2f,
+            onProtectionChange = { chosen += it },
+        )
+
+        val button = compose.onNode(
+            hasText(OFF) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList),
+        )
+        button.performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasClickAction() and hasAnyAncestor(isPopup()), TIMEOUT)
+        assertEquals(listOf(OFF, LOCKED, HIDDEN), menuItems())
+        menuItem(hasText(LOCKED)).performClick()
+
+        compose.runOnIdle { assertEquals(listOf(CardProtectionMode.LockedVisible), chosen) }
+    }
+
+    @Test
+    fun saveAndAddAnotherStoresTheProtectionThenReturnsToOffAndKeepsTheCollection() {
         val boxId = collection(named("Church"))
-        val id = card(named("Card"), boxId)
-        protect(boxId, CardProtectionMode.LockedVisible)
+        show()
+        openNew(boxId)
+        awaitCollection(named("Church"))
+        segment(HIDDEN).performClick()
+        type(named("First"))
+
+        compose.onNodeWithText(ADD_ANOTHER).performScrollTo().performClick()
+
+        compose.waitUntilAtLeastOneExists(hasText(SAVED), TIMEOUT)
+        segment(OFF).assertIsSelected()
+        awaitCollection(named("Church"))
+        val stored = cards().single { it.title == named("First") }
+        assertEquals(CardProtectionMode.Hidden, stored.protectionMode)
+        assertEquals(boxId, stored.boxId)
+    }
+
+    @Test
+    fun aPassedCheckWritesASaveThatLowersProtection() {
+        val id = card(named("Card"), mode = CardProtectionMode.LockedVisible)
         show()
         open(id)
 
-        openMenu()
-        menuItem(hasText("Loose Cards")).performClick()
+        segment(OFF).performClick()
         compose.onNodeWithText(SAVE).performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText(COULDNT_SAVE), TIMEOUT)
-        compose.onNodeWithText("The owner must be verified first").assertIsDisplayed()
-        compose.onNodeWithText(OK).performClick()
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        assertEquals(listOf(R.string.change_card_protection), prompts)
+        assertEquals(CardProtectionMode.Unprotected, storedCard(id)?.protectionMode)
+    }
+
+    @Test
+    fun aCancelledCheckWritesNothingAndKeepsTheEditorWithItsValues() {
+        collection(named("Church"))
+        val id = card(named("Card"), mode = CardProtectionMode.Hidden)
+        outcome = DeviceOwnerAuthOutcome.Failed
+        show()
+        open(id)
+        type(named("Typed"))
+        openMenu()
+        menuItem(hasText(named("Church"))).performClick()
+        segment(OFF).performClick()
+
+        compose.onNodeWithText(SAVE).performClick()
+
+        compose.waitUntil(TIMEOUT) { prompts.size == 1 }
+        compose.waitForIdle()
         compose.onNodeWithText(EDIT).assertIsDisplayed()
-        awaitCollection("Loose Cards")
+        compose.onNodeWithText(COULDNT_SAVE).assertDoesNotExist()
+        compose.onNodeWithText(SAVE).assertIsEnabled()
+        assertEquals(named("Typed"), titleText())
+        awaitCollection(named("Church"))
+        segment(OFF).assertIsSelected()
+        assertEquals(named("Card"), storedCard(id)?.title)
+        assertEquals(0L, storedCard(id)?.boxId)
+        assertEquals(CardProtectionMode.Hidden, storedCard(id)?.protectionMode)
+    }
+
+    @Test
+    fun archivingOutOfAProtectedCollectionAsksAndOnlyAPassedCheckWrites() {
+        val boxId = collection(named("Church"))
+        val id = card(named("Card"), boxId)
+        protect(boxId, CardProtectionMode.LockedVisible)
+        outcome = DeviceOwnerAuthOutcome.Failed
+        show()
+        openOverItsPage(id)
+
+        compose.onNodeWithText(ARCHIVE).performScrollTo().performClick()
+
+        compose.waitUntil(TIMEOUT) { prompts.size == 1 }
+        compose.waitForIdle()
+        compose.onNodeWithText(EDIT).assertIsDisplayed()
         assertEquals(boxId, storedCard(id)?.boxId)
+
+        outcome = DeviceOwnerAuthOutcome.Success
+        compose.onNodeWithText(ARCHIVE).performScrollTo().performClick()
+
+        compose.waitUntilAtLeastOneExists(hasText(HOME), TIMEOUT)
+        compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
+        assertEquals(List(2) { R.string.change_card_protection }, prompts)
+        assertEquals(SchemaUpkeep.archivedBoxId(database), storedCard(id)?.boxId)
+    }
+
+    @Test
+    fun theCollectionFieldRelistsAsTheSessionUnlocksAndLocksAndKeepsTheChoices() {
+        protect(collection(named("Men")), CardProtectionMode.LockedVisible)
+        protect(collection(named("Kept apart")), CardProtectionMode.Hidden)
+        show()
+        openNew(null)
+        awaitCollection("Loose Cards")
+        type(named("Typed"))
+        segment(LOCKED).performClick()
+
+        compose.runOnUiThread { services.confidential.toggle() }
+        compose.waitForIdle()
+        openMenu()
+        assertEquals(listOf("Loose Cards", named("Kept apart"), named("Men")), menuItems())
+        menuItem(hasText(named("Kept apart"))).performClick()
+        awaitCollection(named("Kept apart"))
+
+        compose.runOnUiThread { services.confidential.relock() }
+        compose.waitForIdle()
+
+        assertEquals("", fieldText())
+        openMenu()
+        assertEquals(listOf("Loose Cards", "${named("Men")}, locked"), menuItems())
+        back()
+        assertEquals(named("Typed"), titleText())
+        segment(LOCKED).assertIsSelected()
     }
 
     @Test
@@ -400,6 +558,8 @@ class CardEditorScreenTests {
         compose.onNodeWithText(OK).performClick()
 
         assertEquals("", titleText())
+        compose.onNodeWithContentDescription(PROTECTION).assertDoesNotExist()
+        compose.onNodeWithText(OFF_NOTE).assertDoesNotExist()
         compose.onNodeWithText(SAVE).assertIsNotEnabled()
         compose.onNodeWithText(ARCHIVE).assertIsNotEnabled()
         compose.onNodeWithText(DELETE).assertIsNotEnabled()
@@ -417,6 +577,7 @@ class CardEditorScreenTests {
         type(named("Typed"))
         openMenu()
         menuItem(hasText(named("Church"))).performClick()
+        segment(HIDDEN).performClick()
         askToDelete()
 
         compose.activityRule.scenario.recreate()
@@ -426,6 +587,7 @@ class CardEditorScreenTests {
         compose.onNodeWithText(CANCEL).performClick()
         assertEquals(named("Typed"), titleText())
         awaitCollection(named("Church"))
+        segment(HIDDEN).assertIsSelected()
         close()
         compose.onNodeWithText(DISCARD).assertIsDisplayed()
         assertEquals(0L, storedCard(id)?.boxId)
@@ -483,6 +645,9 @@ class CardEditorScreenTests {
         compose.assertOnScreen(compose.onNodeWithContentDescription("Close"))
         compose.assertOnScreen(compose.onNodeWithText(SAVE))
         compose.onNodeWithTag(FIELD).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(OFF) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
+            .performScrollTo()
+            .assertIsDisplayed()
         compose.onNodeWithText(ARCHIVE).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(DELETE).performScrollTo().assertIsDisplayed()
         askToDelete()
@@ -495,22 +660,34 @@ class CardEditorScreenTests {
         compose.waitForIdle()
     }
 
-    private fun showContent(state: CardEditorState, title: String = "") = compose.setContent {
-        PracticingPrayerTheme {
-            CardEditorContent(
-                state = state,
-                title = rememberTextFieldState(title),
-                onCollectionChange = {},
-                onSave = {},
-                onSaveAndAddAnother = {},
-                onArchive = {},
-                onUnarchive = {},
-                onDelete = {},
-                onDismissFailure = {},
-                onClose = {},
-            )
+    private fun showContent(
+        state: CardEditorState,
+        title: String = "",
+        fontScale: Float = 1f,
+        onProtectionChange: (CardProtectionMode) -> Unit = {},
+    ) = compose.setContent {
+        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+            PracticingPrayerTheme {
+                CardEditorContent(
+                    state = state,
+                    title = rememberTextFieldState(title),
+                    onCollectionChange = {},
+                    onProtectionChange = onProtectionChange,
+                    onSave = {},
+                    onSaveAndAddAnother = {},
+                    onArchive = {},
+                    onUnarchive = {},
+                    onDelete = {},
+                    onDismissFailure = {},
+                    onClose = {},
+                )
+            }
         }
     }
+
+    /** A Protection choice while the text is small enough for connected buttons. */
+    private fun segment(choice: String) =
+        compose.onNode(hasText(choice) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
 
     private fun open(id: Long) {
         compose.runOnIdle { navigator.open(EditorRoute.CardEditor(id, null)) }
@@ -620,6 +797,14 @@ class CardEditorScreenTests {
         const val COULDNT_SAVE = "Couldn't Save"
         const val DISCARD = "Discard Changes"
         const val KEEP = "Keep Editing"
+        const val PROTECTION = "Protection"
+        const val OFF = "Off"
+        const val LOCKED = "Locked"
+        const val HIDDEN = "Hidden"
+        const val OFF_NOTE = "Anyone using this device can see this card."
+        const val LOCKED_NOTE =
+            "The card shows as “Protected” until you unlock with your fingerprint, face or screen lock."
+        const val HIDDEN_NOTE = "The card is hidden from every list until you choose Show Confidential."
         const val TIMEOUT = 10_000L
     }
 }

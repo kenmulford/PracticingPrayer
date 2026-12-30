@@ -77,8 +77,7 @@
     <string name="answered_date">Answered %1$s</string>
     <string name="answered_on">Answered On</string>
     <string name="answered_on_this_day">Answered on This Day</string>
-    <string name="anyone_can_see_tablet">Anyone using this tablet can see this card.</string>
-    <string name="anyone_can_see_phone">Anyone using this phone can see this card.</string>
+    <string name="anyone_can_see_card">Anyone using this device can see this card.</string>
     <string name="app_settings">App Settings</string>
     <string name="archive">Archive</string>
     <string name="archive_card">Archive Card</string>

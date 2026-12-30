@@ -127,6 +127,8 @@ internal data class CardDetail(
     val prayers: List<PrayerListItem>,
     /** Hidden by its own setting or by its collection's. */
     val isHidden: Boolean = false,
+    /** Locked or Hidden, by its own setting or by its collection's. A protected card is not shared. */
+    val isProtected: Boolean = false,
 ) {
     /** A page only ever holds a card that it may show. */
     val actions: List<CardRowAction>
@@ -412,6 +414,7 @@ internal class CardDetailModel(
         }
         val (section, item) = found
         val folder = calls.archivedFolderId()
+        val mode = ProtectionPolicy.effectiveMode(item.card, section.box)
         return CardDetail(
             card = item.card,
             collectionName = section.box?.let { box ->
@@ -420,7 +423,8 @@ internal class CardDetailModel(
             isArchived = folder != 0L && item.card.boxId == folder,
             lastPrayed = calls.lastPrayed(cardId),
             prayers = calls.prayers(cardId),
-            isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
+            isHidden = mode == CardProtectionMode.Hidden,
+            isProtected = mode != CardProtectionMode.Unprotected,
         )
     }
 

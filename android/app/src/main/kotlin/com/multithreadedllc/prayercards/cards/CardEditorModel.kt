@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -20,6 +21,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
@@ -50,16 +52,20 @@ interface CardEditorStore {
 
     fun create(draft: CardDraft, now: LocalDateTime)
 
-    fun update(id: Long, draft: CardDraft, now: LocalDateTime)
+    /** A write that would lower the card's protection is refused unless [ownerVerified]. */
+    fun update(id: Long, draft: CardDraft, now: LocalDateTime, ownerVerified: Boolean)
 
-    fun archive(id: Long, now: LocalDateTime)
+    fun archiveLowersProtection(id: Long): Boolean
 
-    fun unarchive(id: Long, now: LocalDateTime)
+    fun unarchiveLowersProtection(id: Long): Boolean
+
+    fun archive(id: Long, now: LocalDateTime, ownerVerified: Boolean)
+
+    fun unarchive(id: Long, now: LocalDateTime, ownerVerified: Boolean)
 
     fun delete(id: Long)
 }
 
-/** No owner is verified here, so the database refuses a write that would lower a card's protection. */
 class DatabaseCardEditorStore(
     private val database: PrayerDatabase,
     private val preferences: AppPreferences,
@@ -79,12 +85,18 @@ class DatabaseCardEditorStore(
         mutations.create(draft, now)
     }
 
-    override fun update(id: Long, draft: CardDraft, now: LocalDateTime) =
-        mutations.update(id, draft, now, ownerVerified = false)
+    override fun update(id: Long, draft: CardDraft, now: LocalDateTime, ownerVerified: Boolean) =
+        mutations.update(id, draft, now, ownerVerified)
 
-    override fun archive(id: Long, now: LocalDateTime) = mutations.archive(id, now, ownerVerified = false)
+    override fun archiveLowersProtection(id: Long): Boolean = mutations.archiveLowersProtection(id)
 
-    override fun unarchive(id: Long, now: LocalDateTime) = mutations.unarchive(id, now, ownerVerified = false)
+    override fun unarchiveLowersProtection(id: Long): Boolean = mutations.unarchiveLowersProtection(id)
+
+    override fun archive(id: Long, now: LocalDateTime, ownerVerified: Boolean) =
+        mutations.archive(id, now, ownerVerified)
+
+    override fun unarchive(id: Long, now: LocalDateTime, ownerVerified: Boolean) =
+        mutations.unarchive(id, now, ownerVerified)
 
     override fun delete(id: Long) = mutations.delete(id)
 }
@@ -104,6 +116,9 @@ enum class CardEditorEnd(val closesCardPage: Boolean) {
     Archived(closesCardPage = true),
     Unarchived(closesCardPage = false),
     Deleted(closesCardPage = true),
+
+    /** A restored editor of a card that the lock covers. Its page closes itself. */
+    Locked(closesCardPage = false),
 }
 
 /** What the editor shows, apart from the title, which its text field holds. */
@@ -114,9 +129,12 @@ data class CardEditorState(
     val isRead: Boolean = false,
     /** The chosen collection, where 0 is Loose Cards. */
     val boxId: Long = 0,
+    /** The card's own setting, not what it takes from its collection. */
+    val protection: CardProtectionMode = CardProtectionMode.Unprotected,
     /** What the editor opened with, which the fields are compared with. */
     val openedTitle: String = "",
     val openedBoxId: Long = 0,
+    val openedProtection: CardProtectionMode = CardProtectionMode.Unprotected,
     /** The person's own collections that may be named, from A to Z. */
     val collections: List<ListedCollection> = emptyList(),
     /** The system collection or Archived Cards that holds the stored card. */
@@ -126,7 +144,7 @@ data class CardEditorState(
     val isArchived: Boolean = false,
     /** Every prayer on the card, and null until it is read. */
     val prayerCount: Int? = null,
-    /** A save, archive or delete is running. */
+    /** A save, archive or delete is running, or the owner check before one. */
     val isBusy: Boolean = false,
     /** Set when one of those ended well, so the editor closes. */
     val end: CardEditorEnd? = null,
@@ -141,8 +159,8 @@ data class CardEditorState(
 
     val canDelete: Boolean get() = canChangeStored && prayerCount != null
 
-    fun isChanged(title: CharSequence): Boolean =
-        phase == CardEditorPhase.Ready && (title.toString() != openedTitle || boxId != openedBoxId)
+    fun isChanged(title: CharSequence): Boolean = phase == CardEditorPhase.Ready &&
+        (title.toString() != openedTitle || boxId != openedBoxId || protection != openedProtection)
 
     fun canSave(title: CharSequence): Boolean =
         phase == CardEditorPhase.Ready && isRead && isIdle && title.toString().trimmed().isNotEmpty()
@@ -152,8 +170,10 @@ data class CardEditorState(
 @Serializable
 private data class KeptCard(
     val boxId: Long,
+    val protection: CardProtectionMode,
     val openedTitle: String,
     val openedBoxId: Long,
+    val openedProtection: CardProtectionMode,
     val isFilled: Boolean,
     val isStartSettled: Boolean,
     val clearings: Int,
@@ -164,7 +184,7 @@ private const val KEPT_KEY = "editor"
 /**
  * The editor of a new card, or of the card [cardId]. A new card starts in [collectionId] when that is one
  * of the person's collections. The calls of [store] block, so they run on [ioDispatcher]. [announce]
- * shows a result message.
+ * shows a result message. [session] names the collections and asks the owner check.
  */
 @OptIn(SavedStateHandleSaveableApi::class)
 class CardEditorModel(
@@ -174,6 +194,7 @@ class CardEditorModel(
     private val savedState: SavedStateHandle,
     private val announce: (message: Int) -> Unit,
     private val reconcileReminders: () -> Unit,
+    private val session: ConfidentialSession,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
@@ -190,6 +211,17 @@ class CardEditorModel(
     val state: StateFlow<CardEditorState> = mutableState.asStateFlow()
 
     private var isStarted = false
+
+    /** The person's own collections from A to Z, Hidden ones among them, which the lock state lists. */
+    private var ownBoxes: List<CardBoxRecord> = emptyList()
+
+    init {
+        viewModelScope.launch {
+            session.isUnlocked.collect { unlocked ->
+                mutableState.update { it.copy(collections = CollectionProtection.listed(ownBoxes, unlocked)) }
+            }
+        }
+    }
 
     /** Reads the card and the collections, once. It never writes over an edit. */
     fun load() {
@@ -212,7 +244,7 @@ class CardEditorModel(
 
             var boxes: List<CardBoxRecord>? = null
             var prayerCount: Int? = null
-            var failure: ChangeFailure? = null
+            var readError: Exception? = null
             try {
                 withContext(ioDispatcher) {
                     boxes = store.collections()
@@ -221,13 +253,30 @@ class CardEditorModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                failure = ChangeFailure(error.localizedMessage)
+                readError = error
             }
-            show(card, folder, boxes, prayerCount, failure)
+            val stored = card
+            // Restored means the system ended the editor, so the lock has to be judged before anything shows.
+            if (restored != null && stored != null && !session.isUnlocked.value) {
+                val known = boxes
+                if (known == null) {
+                    // Without its collection the card may be protected.
+                    readError?.let(::unreadable)
+                    return@launch
+                }
+                if (effectiveMode(stored, known) != CardProtectionMode.Unprotected) {
+                    title.empty()
+                    finish(CardEditorEnd.Locked)
+                    return@launch
+                }
+            }
+            show(card, folder, boxes, prayerCount, readError?.let { ChangeFailure(it.localizedMessage) })
         }
     }
 
     fun chooseCollection(id: Long) = change { it.copy(boxId = id) }
+
+    fun chooseProtection(mode: CardProtectionMode) = change { it.copy(protection = mode) }
 
     fun dismissFailure() = mutableState.update { it.copy(failure = null) }
 
@@ -237,15 +286,13 @@ class CardEditorModel(
         if (!current.canSave(typed)) return
         perform {
             val now = LocalDateTime.now()
+            val draft = CardDraft(typed.trimmed(), current.boxId, current.protection)
             if (cardId == null) {
-                withContext(ioDispatcher) { store.create(CardDraft(typed.trimmed(), current.boxId), now) }
+                withContext(ioDispatcher) { store.create(draft, now) }
             } else if (current.isChanged(typed)) {
-                withContext(ioDispatcher) {
-                    // The editor has no protection field, so what is stored now goes back.
-                    val stored = store.card(cardId) ?: throw CardMutationError.CardNotFound(cardId)
-                    val mode = stored.protectionMode ?: CardProtectionMode.Unprotected
-                    store.update(cardId, CardDraft(typed.trimmed(), current.boxId, mode), now)
-                }
+                val lowering = withContext(ioDispatcher) { lowersProtection(cardId, draft) }
+                val verified = ownerCheck(lowering) ?: return@perform
+                withContext(ioDispatcher) { store.update(cardId, draft, now, verified) }
             }
             reconcileReminders()
             announce(R.string.card_saved)
@@ -253,40 +300,74 @@ class CardEditorModel(
         }
     }
 
-    /** Saves a new card and empties the title for the next one, in the same collection. */
+    /** Saves a new card, then empties the title and protection for the next one, in the same collection. */
     fun saveAndAddAnother() {
         val current = state.value
         val typed = title.text.toString()
         if (cardId != null || !current.canSave(typed)) return
         perform {
-            withContext(ioDispatcher) {
-                store.create(CardDraft(typed.trimmed(), current.boxId), LocalDateTime.now())
-            }
+            val draft = CardDraft(typed.trimmed(), current.boxId, current.protection)
+            withContext(ioDispatcher) { store.create(draft, LocalDateTime.now()) }
             reconcileReminders()
             announce(R.string.card_saved)
-            // A title typed while the save ran belongs to the next card.
+            // A title typed or a protection chosen while the save ran belongs to the next card.
             if (title.text.toString() == typed) title.empty()
-            change { it.copy(clearings = it.clearings + 1) }
+            change {
+                val chosenSince = it.protection != current.protection
+                it.copy(
+                    protection = if (chosenSince) it.protection else CardProtectionMode.Unprotected,
+                    clearings = it.clearings + 1,
+                )
+            }
         }
     }
 
-    // These write the stored card, so an unsaved title or collection has no part in them.
-    fun archive() = writeStored(CardEditorEnd.Archived) { store.archive(it, LocalDateTime.now()) }
-
-    fun unarchive() = writeStored(CardEditorEnd.Unarchived) { store.unarchive(it, LocalDateTime.now()) }
-
-    fun delete() {
-        if (state.value.canDelete) writeStored(CardEditorEnd.Deleted, store::delete)
+    // These write the stored card, so an unsaved title, collection or protection has no part in them.
+    fun archive() = writeStored(CardEditorEnd.Archived, store::archiveLowersProtection) { id, verified ->
+        store.archive(id, LocalDateTime.now(), verified)
     }
 
-    private fun writeStored(end: CardEditorEnd, write: (Long) -> Unit) {
+    fun unarchive() = writeStored(CardEditorEnd.Unarchived, store::unarchiveLowersProtection) { id, verified ->
+        store.unarchive(id, LocalDateTime.now(), verified)
+    }
+
+    fun delete() {
+        if (!state.value.canDelete) return
+        writeStored(CardEditorEnd.Deleted, lowers = { false }) { id, _ -> store.delete(id) }
+    }
+
+    private fun writeStored(
+        end: CardEditorEnd,
+        lowers: (id: Long) -> Boolean,
+        write: (id: Long, ownerVerified: Boolean) -> Unit,
+    ) {
         val id = cardId ?: return
         if (!state.value.canChangeStored) return
         perform {
-            withContext(ioDispatcher) { write(id) }
+            val lowering = withContext(ioDispatcher) { lowers(id) }
+            val verified = ownerCheck(lowering) ?: return@perform
+            withContext(ioDispatcher) { write(id, verified) }
             reconcileReminders()
             finish(end)
         }
+    }
+
+    /** Whether writing [draft] over the stored card would lower its effective protection. Blocks. */
+    private fun lowersProtection(id: Long, draft: CardDraft): Boolean {
+        val stored = store.card(id) ?: throw CardMutationError.CardNotFound(id)
+        val boxes = store.collections()
+        val edited = stored.copy(boxId = draft.boxId, protectionMode = draft.protectionMode)
+        return ProtectionPolicy.isLowering(effectiveMode(stored, boxes), effectiveMode(edited, boxes))
+    }
+
+    private fun effectiveMode(card: PrayerCardRecord, boxes: List<CardBoxRecord>): CardProtectionMode =
+        ProtectionPolicy.effectiveMode(card, boxes.firstOrNull { it.id == card.boxId })
+
+    /** What the write passes on as `ownerVerified`, or null when a needed check did not pass. */
+    private suspend fun ownerCheck(lowering: Boolean): Boolean? {
+        var verified: Boolean? = null
+        session.changeCard(lowering) { verified = it }?.join()
+        return verified
     }
 
     private fun finish(end: CardEditorEnd) = mutableState.update { it.copy(end = end) }
@@ -321,7 +402,16 @@ class CardEditorModel(
         if (card != null && !isFilled) {
             isFilled = true
             title.fill(card.title)
-            mutableState.update { it.copy(boxId = storedBoxId, openedTitle = card.title, openedBoxId = storedBoxId) }
+            val mode = card.protectionMode ?: CardProtectionMode.Unprotected
+            mutableState.update {
+                it.copy(
+                    boxId = storedBoxId,
+                    protection = mode,
+                    openedTitle = card.title,
+                    openedBoxId = storedBoxId,
+                    openedProtection = mode,
+                )
+            }
         }
         if (cardId == null && own != null && !isStartSettled) {
             isStartSettled = true
@@ -334,11 +424,12 @@ class CardEditorModel(
         }
         val byName = compareBy<CardBoxRecord, String>(TextOrder.localizedCaseInsensitive()) { it.name }
             .thenBy { it.id }
+        ownBoxes = own.orEmpty().sortedWith(byName)
         change {
             it.copy(
                 phase = CardEditorPhase.Ready,
                 isRead = true,
-                collections = CollectionProtection.listed(own.orEmpty().sortedWith(byName), isSessionUnlocked = false),
+                collections = CollectionProtection.listed(ownBoxes, session.isUnlocked.value),
                 systemBox = if (card == null) {
                     null
                 } else {
@@ -367,8 +458,10 @@ class CardEditorModel(
         isNew = cardId == null,
         phase = if (cardId == null) CardEditorPhase.Ready else CardEditorPhase.Loading,
         boxId = restored?.boxId ?: start,
+        protection = restored?.protection ?: CardProtectionMode.Unprotected,
         openedTitle = restored?.openedTitle.orEmpty(),
         openedBoxId = restored?.openedBoxId ?: start,
+        openedProtection = restored?.openedProtection ?: CardProtectionMode.Unprotected,
         clearings = restored?.clearings ?: 0,
     )
 
@@ -378,8 +471,10 @@ class CardEditorModel(
         savedState[KEPT_KEY] = Json.encodeToString(
             KeptCard(
                 boxId = current.boxId,
+                protection = current.protection,
                 openedTitle = current.openedTitle,
                 openedBoxId = current.openedBoxId,
+                openedProtection = current.openedProtection,
                 isFilled = isFilled,
                 isStartSettled = isStartSettled,
                 clearings = current.clearings,

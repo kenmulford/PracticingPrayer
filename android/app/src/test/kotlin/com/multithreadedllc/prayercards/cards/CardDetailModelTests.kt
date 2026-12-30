@@ -242,6 +242,49 @@ internal class CardDetailModelTests {
     }
 
     @Test
+    fun aCardIsMarkedProtectedAndHiddenByItsEffectiveMode() {
+        unlock()
+        val off = CardProtectionMode.Unprotected
+        val locked = CardProtectionMode.LockedVisible
+        val hidden = CardProtectionMode.Hidden
+        val boxes = listOf(
+            collection(3, "Men", protectAllCards = true, mode = locked),
+            collection(4, "Secret", protectAllCards = true, mode = hidden),
+        )
+        // The card's collection and own mode, then whether it is protected and whether it is Hidden.
+        listOf(
+            Triple(0L to off, false, false),
+            Triple(0L to locked, true, false),
+            Triple(0L to hidden, true, true),
+            Triple(3L to off, true, false),
+            Triple(4L to off, true, true),
+        ).forEach { (stored, isProtected, isHidden) ->
+            val calls = FakeCardDetailCalls(card(boxId = stored.first, protection = stored.second), boxes = boxes)
+
+            val model = loaded(calls)
+
+            assertEquals("$stored", isProtected, model.detail.isProtected)
+            assertEquals("$stored", isHidden, model.detail.isHidden)
+        }
+    }
+
+    @Test
+    fun aShownCardThatBecomesLockedByItsOwnSettingKeepsItsNameAndIsMarkedProtected() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        assertFalse(model.detail.isProtected)
+
+        model.settle {
+            calls.cards = listOf(card(protection = CardProtectionMode.LockedVisible))
+            reload()
+        }
+
+        assertTrue(model.detail.isProtected)
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+        assertEquals(listOf(PEACE, KNEE), model.detail.prayers)
+    }
+
+    @Test
     fun aLockReadsThePageAgainAndWithholdsAHiddenCollectionsName() {
         unlock()
         val secret = collection(4, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden)
