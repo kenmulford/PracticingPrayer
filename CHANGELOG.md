@@ -2,6 +2,41 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Core UI
+
+- #645 Port the iOS strings to `strings.xml` with Android wording
+- #646 Build the theme, icons, tag dot and index card component
+- #647 Build the app shell with five destinations, launch states and system back
+- #648 Add the adaptive launcher icon and the in-app artwork
+- #649 Build the shared list parts: states, search, count rows and snackbar
+- #650 Build the shared editor frame, name field and date and time fields
+- #651 Build the Prayers list with search, segments and row actions
+- #652 Build the prayer page
+- #653 Build the Select Card picker
+- #654 Build the tag picker that also creates a tag
+- #655 Build the prayer editor for new and existing prayers
+- #656 Add the reminder fields and the past-reminder refusal to the prayer editor
+- #657 Build the Tags list
+- #658 Build a tag's prayers page
+- #659 Build the tag editor with its color swatches
+- #660 Add the custom color dialog and Delete Color to the tag editor
+- #661 Build the Collections list with card search
+- #662 Build the collection editor and the delete collection flow
+- #663 Build the collection page with its index cards
+- #664 Build the card page with its actions and the Move To sheet
+- #665 Add card selection with Move To, Archive and Delete to a collection
+- #666 Build the card editor
+- #667 Build the Collections page in Settings
+- #668 Add the tag filter to Prayers and Collections
+- #669 Build Home with the Today card
+- #670 Build the four lists that Home opens
+- #671 Build Quick Add
+- #672 Build the Settings list and App Settings
+- #673 Build the Help page
+- #674 Build the About page with Send Diagnostic Info
+- #675 Write crashes and ANRs to the diagnostic log without private text
+- #760 Merge selected cards into one new card
+
 ## 2.0.0 Android Data and domain
 
 - #622 Port the seven database records and the shared read, write and ordering helpers to `prayerkit`

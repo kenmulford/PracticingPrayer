@@ -1,0 +1,289 @@
+package com.multithreadedllc.prayercards.home
+
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.HomeRoute
+import com.multithreadedllc.prayercards.DestinationTopBar
+import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ScrollToTopEffect
+import com.multithreadedllc.prayercards.cards.IndexCard
+import com.multithreadedllc.prayercards.cards.IndexCardScope
+import com.multithreadedllc.prayercards.cards.IndexCardStack
+import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.formattedDay
+import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** What a person does on [HomeContent]. */
+internal data class HomeActions(
+    val onRetry: () -> Unit = {},
+    val onOpen: (HomeRoute) -> Unit = {},
+    val onQuickAdd: () -> Unit = {},
+)
+
+internal fun EntryProviderScope<NavKey>.homeEntry(services: AppServices, navigator: Navigator) {
+    entry(AppTab.Home) { HomeView(services, navigator) }
+}
+
+/** The first screen of the Home destination. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Modifier = Modifier) {
+    val model = viewModel {
+        HomeModel(
+            readMetrics = { now, isSessionUnlocked ->
+                // Both are asked on each read, so a changed setting and a replaced database are used.
+                checkNotNull(services.database)
+                    .homeMetrics(now, services.preferences.overdueDayThreshold, isSessionUnlocked)
+            },
+        )
+    }
+    val state by model.state.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
+    val topBar = rememberTopAppBarState()
+
+    // The entry resumes again when an editor over it closes, so a change made there is read.
+    LifecycleResumeEffect(model) {
+        model.reload()
+        onPauseOrDispose {}
+    }
+    ScrollToTopEffect(navigator, AppTab.Home) {
+        list.scrollToItem(0)
+        topBar.heightOffset = 0f
+        topBar.contentOffset = 0f
+    }
+    HomeContent(
+        state = state,
+        actions = HomeActions(
+            onRetry = model::reload,
+            onOpen = navigator::open,
+            onQuickAdd = { navigator.open(EditorRoute.QuickAdd) },
+        ),
+        modifier = modifier,
+        list = list,
+        topBarState = topBar,
+    )
+}
+
+/** [prayerTime] is the place above the "Last prayed" line, which takes no height while it is null. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HomeContent(
+    state: HomeUiState,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
+    topBarState: TopAppBarState = rememberTopAppBarState(),
+    prayerTime: (@Composable () -> Unit)? = null,
+) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
+    val values = state.values
+    // The page is shorter while loading and would clamp a restored position, so it has its own.
+    val shownList = if (values == HomeValues.Loading) rememberLazyListState() else list
+
+    ListScaffold(
+        state = if (values == HomeValues.Failed) {
+            ListContentState.Error(stringResource(R.string.unable_to_load_home), actions.onRetry)
+        } else {
+            ListContentState.Content
+        },
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            DestinationTopBar(stringResource(R.string.home), scrollBehavior)
+        },
+        floatingActionButton = {
+            QuickAddButton(
+                expanded = !shownList.isScrollInProgress && !isLargeText(),
+                onClick = actions.onQuickAdd,
+            )
+        },
+    ) { contentPadding ->
+        LazyColumn(Modifier.fillMaxSize(), state = shownList, contentPadding = contentPadding) {
+            item {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp).indexCardWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    prayerTime?.invoke()
+                    if (values is HomeValues.Loaded) {
+                        LastPrayedLine(lastPrayedDay(values.lastPrayed, state.readAt))
+                    }
+                    TodayCard(state.readAt.toLocalDate(), values as? HomeValues.Loaded, actions.onOpen)
+                }
+            }
+        }
+    }
+}
+
+/** The words of a "Last prayed" line, which It's Been a While also puts under each prayer. */
+@Composable
+internal fun lastPrayedWords(lastPrayed: LastPrayed): String = when (lastPrayed) {
+    LastPrayed.Never -> stringResource(R.string.not_prayed_yet)
+    LastPrayed.Today -> stringResource(R.string.last_prayed_today)
+    LastPrayed.Yesterday -> stringResource(R.string.last_prayed_yesterday)
+    is LastPrayed.ThisYear -> stringResource(R.string.last_prayed_date, formattedDay(lastPrayed.day, "MMMMd"))
+    is LastPrayed.AnotherYear ->
+        stringResource(R.string.last_prayed_date, formattedDay(lastPrayed.day, "yMMMMd"))
+}
+
+@Composable
+private fun LastPrayedLine(lastPrayed: LastPrayed) {
+    Text(
+        text = lastPrayedWords(lastPrayed),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** A null [counts] draws the rows with no number, because a zero would say there is nothing. */
+@Composable
+private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (HomeRoute) -> Unit) {
+    IndexCardStack {
+        IndexCard(
+            header = {
+                Text(
+                    stringResource(R.string.today),
+                    modifier = Modifier.semantics { heading() },
+                    style = PracticingPrayerTheme.typography.cardName,
+                )
+                Text(
+                    formattedDay(today, "EEEEMMMMd"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+        ) {
+            countLine(R.string.been_a_while, counts?.overdue, R.plurals.prayer_count) {
+                onOpen(HomeRoute.Overdue)
+            }
+            countLine(R.string.unanswered, counts?.unanswered, R.plurals.prayer_count) {
+                onOpen(HomeRoute.Unanswered)
+            }
+            countLine(R.string.active_cards, counts?.activeCards, R.plurals.card_count) {
+                onOpen(HomeRoute.ActiveCards)
+            }
+            if (counts != null && counts.answeredOnThisDay > 0) {
+                countLine(R.string.answered_on_this_day, counts.answeredOnThisDay, R.plurals.prayer_count) {
+                    onOpen(HomeRoute.AnsweredOnThisDay)
+                }
+            }
+        }
+    }
+}
+
+private fun IndexCardScope.countLine(
+    @StringRes title: Int,
+    count: Int?,
+    @PluralsRes unit: Int,
+    onClick: () -> Unit,
+) {
+    line(Modifier.clickable(role = Role.Button, onClick = onClick)) {
+        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (count != null) {
+            val countWithUnit = pluralStringResource(unit, count, count)
+            Text(
+                text = "%d".format(count),
+                // A screen reader hears the unit that the eye gets from the row's title.
+                modifier = Modifier.semantics { contentDescription = countWithUnit },
+                color = PracticingPrayerTheme.colors.accentText,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickAddButton(expanded: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.quick_add)
+    ExtendedFloatingActionButton(
+        text = { Text(label) },
+        // Material hides the text from screen readers, so the icon names the button in both forms.
+        icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = label) },
+        onClick = onClick,
+        expanded = expanded,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    )
+}
+
+private val previewNow = LocalDateTime.of(2026, 12, 26, 9, 0)
+
+@Composable
+private fun HomePreview(values: HomeValues) {
+    PracticingPrayerTheme { HomeContent(HomeUiState(previewNow, values), HomeActions()) }
+}
+
+@FormFactorPreviews
+@Composable
+private fun LoadedHomePreview() = HomePreview(
+    HomeValues.Loaded(
+        overdue = 5,
+        unanswered = 24,
+        activeCards = 7,
+        answeredOnThisDay = 2,
+        lastPrayed = previewNow.minusDays(1),
+    ),
+)
+
+@FormFactorPreviews
+@Composable
+private fun LoadingHomePreview() = HomePreview(HomeValues.Loading)
+
+@FormFactorPreviews
+@Composable
+private fun EmptyHomePreview() = HomePreview(
+    HomeValues.Loaded(overdue = 0, unanswered = 0, activeCards = 0, answeredOnThisDay = 0, lastPrayed = null),
+)
+
+@FormFactorPreviews
+@Composable
+private fun FailedHomePreview() = HomePreview(HomeValues.Failed)

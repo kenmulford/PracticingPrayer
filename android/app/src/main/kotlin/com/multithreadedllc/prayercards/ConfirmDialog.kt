@@ -1,0 +1,98 @@
+package com.multithreadedllc.prayercards
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** A button of a [ConfirmDialog] that does something. [destructive] is for one that deletes. */
+data class DialogAction(val label: String, val onClick: () -> Unit, val destructive: Boolean = false)
+
+/**
+ * Asks before an action. The caller decides whether it shows: [onDismiss] runs for Cancel, system
+ * back and a tap outside, and an action's button runs that action alone.
+ */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    confirm: DialogAction,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    secondAction: DialogAction? = null,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        // Two buttons in one slot lay out as Cancel, the second, then the first, and stack with the
+        // first on top.
+        confirmButton = {
+            secondAction?.let { ActionButton(it) }
+            ActionButton(confirm)
+        },
+        modifier = modifier,
+        dismissButton = {
+            ActionButton(DialogAction(stringResource(R.string.cancel), onDismiss))
+        },
+        title = { Text(title) },
+        text = message?.let {
+            { Text(it, Modifier.verticalScroll(rememberScrollState())) }
+        },
+    )
+}
+
+@Composable
+private fun ActionButton(action: DialogAction) {
+    TextButton(
+        onClick = action.onClick,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = if (action.destructive) {
+                MaterialTheme.colorScheme.error
+            } else {
+                PracticingPrayerTheme.colors.accentText
+            },
+        ),
+    ) {
+        Text(action.label)
+    }
+}
+
+/** The page is drawn too, because a preview of a dialog alone has no size to render. */
+@Composable
+private fun DialogPreviewPage(dialog: @Composable () -> Unit) {
+    PracticingPrayerTheme {
+        Surface(Modifier.fillMaxSize()) { dialog() }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun DeleteDialogPreview() = DialogPreviewPage {
+    ConfirmDialog(
+        title = "Delete Sarah Mitchell?",
+        confirm = DialogAction(stringResource(R.string.delete_card), {}, destructive = true),
+        onDismiss = {},
+        message = "Its prayers are deleted too. This can't be undone.",
+    )
+}
+
+@FormFactorPreviews
+@Composable
+private fun TwoChoiceDialogPreview() = DialogPreviewPage {
+    ConfirmDialog(
+        title = "Delete Church?",
+        confirm = DialogAction("Delete Cards Too", {}, destructive = true),
+        onDismiss = {},
+        message = "Choose what happens to its cards.",
+        secondAction = DialogAction("Keep Cards", {}),
+    )
+}

@@ -20,7 +20,7 @@ object TextNormalization {
 
 // The Unicode White_Space characters by name, because `\s` and `Char.isWhitespace` do not match the
 // same set on the JVM as on Android.
-internal fun Char.isUnicodeWhitespace(): Boolean = when (this) {
+fun Char.isUnicodeWhitespace(): Boolean = when (this) {
     in '\u0009'..'\u000D', ' ', '\u0085', '\u00A0', '\u1680', in '\u2000'..'\u200A',
     '\u2028', '\u2029', '\u202F', '\u205F', '\u3000',
     -> true

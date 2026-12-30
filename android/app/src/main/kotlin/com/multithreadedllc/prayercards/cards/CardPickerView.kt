@@ -1,0 +1,361 @@
+package com.multithreadedllc.prayercards.cards
+
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.multithreadedllc.prayercards.EditorWindow
+import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.SearchBar
+import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
+import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.io.Serializable
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/** The test tag of the chosen card's check, which TalkBack passes over. */
+internal const val CARD_PICKER_CHECK_TAG = "card-picker-check"
+
+/** A collection's cards as the picker draws them. */
+internal data class PickerSection(val section: CardSection, val isLocked: Boolean)
+
+/** A collection with no card to list is left out, and so is a Hidden one while locked. */
+internal fun pickerSections(list: CardList, isSessionUnlocked: Boolean): List<PickerSection> =
+    list.sections.mapNotNull { section ->
+        val box = section.box
+        when {
+            section.cards.isEmpty() -> null
+            box == null -> PickerSection(section, isLocked = false)
+            else -> CollectionProtection.listed(listOf(box), isSessionUnlocked)
+                .firstOrNull()
+                ?.let { PickerSection(section, it.isLocked) }
+        }
+    }
+
+internal sealed interface CardPickerState {
+    data object Loading : CardPickerState
+
+    /** [searchText] is what [sections] were read with, which the field can be ahead of. */
+    data class Loaded(val sections: List<PickerSection>, val searchText: String = "") : CardPickerState
+
+    data object Failed : CardPickerState
+}
+
+// Serializable, because a lazy list saves its keys.
+private data class CollectionKey(val id: Long) : Serializable
+
+private data class CardKey(val id: Long) : Serializable
+
+/**
+ * The "Select Card" picker, in a full-screen dialog over its caller. A tap on a card calls [onSelect]
+ * and then [onDismiss], and closing without a choice calls [onDismiss] alone. The caller holds whether
+ * the picker shows, in saveable state.
+ */
+@Composable
+fun CardPickerView(
+    database: PrayerDatabase,
+    selectedCardId: Long?,
+    onSelect: (cardId: Long, title: String) -> Unit,
+    onDismiss: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    var searchText by rememberSaveable { mutableStateOf("") }
+    // Above the loading branch, so that a restored position waits there for the first read.
+    val listState = rememberLazyListState()
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf<CardPickerState>(CardPickerState.Loading) }
+    // Two fingers can tap two rows before the caller takes the picker away.
+    var isPicked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(database, searchText, attempt) {
+        val query = searchText
+        val result = try {
+            withContext(ioDispatcher) {
+                val list = database.cardList(CardListFilter(searchText = query), isSessionUnlocked = false)
+                CardPickerState.Loaded(pickerSections(list, isSessionUnlocked = false), query)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
+            // The class only, because an exception's message can quote a card.
+            Log.w("CardPickerView", "Could not read the cards: ${error.javaClass.simpleName}")
+            CardPickerState.Failed
+        }
+        val shown = state as? CardPickerState.Loaded
+        // The list would otherwise hold on to its first row, with the rows of a wider search above it.
+        if (shown != null && shown.searchText != query) listState.requestScrollToItem(0)
+        state = result
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        EditorWindow {
+            CardPickerContent(
+                state = state,
+                searchText = searchText,
+                selectedCardId = selectedCardId,
+                onSearchTextChange = { searchText = it },
+                onPick = { cardId, title ->
+                    if (!isPicked) {
+                        isPicked = true
+                        onSelect(cardId, title)
+                        onDismiss()
+                    }
+                },
+                onRetry = { attempt++ },
+                onNavigateUp = onDismiss,
+                listState = listState,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CardPickerContent(
+    state: CardPickerState,
+    searchText: String,
+    selectedCardId: Long?,
+    onSearchTextChange: (String) -> Unit,
+    onPick: (cardId: Long, title: String) -> Unit,
+    onRetry: () -> Unit,
+    onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+) {
+    val content = when (state) {
+        CardPickerState.Loading -> ListContentState.Loading
+        CardPickerState.Failed -> ListContentState.Error(stringResource(R.string.cant_load_cards), onRetry)
+        is CardPickerState.Loaded -> when {
+            state.sections.isNotEmpty() -> ListContentState.Content
+            state.searchText.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
+            else -> ListContentState.NoResults(state.searchText)
+        }
+    }
+    ListScaffold(
+        state = content,
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.select_card)) },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateUp) {
+                        Icon(
+                            painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = stringResource(R.string.navigate_up),
+                        )
+                    }
+                },
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+        },
+        header = {
+            SearchBar(
+                text = searchText,
+                onTextChange = onSearchTextChange,
+                placeholder = stringResource(R.string.search_cards),
+            )
+        },
+    ) { contentPadding ->
+        val sections = (state as? CardPickerState.Loaded)?.sections.orEmpty()
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+            sections.forEach { (section, isLocked) ->
+                item(key = CollectionKey(section.boxId), contentType = "header") {
+                    val name = section.box?.name ?: stringResource(R.string.loose_cards)
+                    CollectionHeader(name, isLocked)
+                }
+                items(section.cards, key = { CardKey(it.card.id) }, contentType = { "card" }) { item ->
+                    CardRow(
+                        item = item,
+                        isChosen = item.card.id == selectedCardId,
+                        onClick = { onPick(item.card.id, item.card.title) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CollectionHeader(name: String, isLocked: Boolean) {
+    val lockedDescription = stringResource(R.string.name_locked, name)
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                heading()
+                if (isLocked) contentDescription = lockedDescription
+            }
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isLocked) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = color)
+        Text(name, color = color, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A Locked card's row never draws the card's name, and cannot be picked. */
+@Composable
+private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) {
+    val lockedDescription = stringResource(R.string.protected_locked)
+    ListItem(
+        headlineContent = {
+            Text(if (item.isMasked) stringResource(R.string.protected_label) else item.card.title)
+        },
+        modifier = Modifier
+            .selectable(selected = isChosen, enabled = !item.isMasked, onClick = onClick)
+            .semantics { if (item.isMasked) contentDescription = lockedDescription },
+        leadingContent = if (item.isMasked) {
+            { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) }
+        } else {
+            null
+        },
+        trailingContent = if (isChosen) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    modifier = Modifier.testTag(CARD_PICKER_CHECK_TAG),
+                )
+            }
+        } else {
+            null
+        },
+    )
+}
+
+private fun sampleCard(id: Long, title: String, isMasked: Boolean = false) = CardListItem(
+    card = PrayerCardRecord(
+        id = id,
+        title = title,
+        canNotify = false,
+        prayerFrequency = PrayerFrequency.Weekly,
+        isAnswered = false,
+        isFavorite = false,
+        isSystem = false,
+        isImported = false,
+        protectionMode = null,
+        boxId = null,
+        preArchiveBoxId = null,
+        systemKey = null,
+        createdAtTicks = 0,
+        updatedAtTicks = 0,
+    ),
+    activePrayerCount = null,
+    previewTitles = emptyList(),
+    hasAnsweredPrayers = null,
+    isMasked = isMasked,
+)
+
+private fun sampleSection(id: Long, name: String?, isLocked: Boolean, vararg cards: CardListItem) = PickerSection(
+    section = CardSection(
+        boxId = id,
+        box = name?.let {
+            CardBoxRecord(
+                id = id,
+                name = it,
+                isSystem = false,
+                systemKey = null,
+                sortOrder = 0,
+                protectAllCards = isLocked,
+                cardProtectionMode = CardProtectionMode.Unprotected,
+                createdAtTicks = 0,
+                updatedAtTicks = 0,
+            )
+        },
+        cards = cards.toList(),
+    ),
+    isLocked = isLocked,
+)
+
+@FormFactorPreviews
+@Composable
+private fun CardPickerPreview() {
+    PracticingPrayerTheme {
+        CardPickerContent(
+            state = CardPickerState.Loaded(
+                listOf(
+                    sampleSection(
+                        0,
+                        name = null,
+                        isLocked = false,
+                        sampleCard(1, "Sarah Mitchell"),
+                        sampleCard(2, "Protected", isMasked = true),
+                    ),
+                    sampleSection(1, "Church", isLocked = true, sampleCard(3, "Protected", isMasked = true)),
+                    sampleSection(
+                        2,
+                        "A collection with a name long enough to wrap onto a second line of a phone",
+                        isLocked = false,
+                        sampleCard(4, "Healing for a neighbor who is waiting on the results of a long test"),
+                    ),
+                ),
+            ),
+            searchText = "",
+            selectedCardId = 1,
+            onSearchTextChange = {},
+            onPick = { _, _ -> },
+            onRetry = {},
+            onNavigateUp = {},
+        )
+    }
+}

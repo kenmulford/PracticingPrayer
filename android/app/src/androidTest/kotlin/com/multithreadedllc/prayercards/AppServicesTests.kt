@@ -6,11 +6,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabaseError
-import com.multithreadedllc.prayercards.prayerkit.data.RowCounts
+import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
+import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -107,14 +109,26 @@ class AppServicesTests {
     private val center = FakeReminderCenter()
     private var readPrayerIds: (() -> List<Long>)? = null
 
-    private val file: File
+    /** One for each test, because a restore's leftover sits beside the database. */
+    private val directory: File
         get() = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
-            .resolve("AppServicesTests-${testName.methodName}.db")
+            .resolve("AppServicesTests-${testName.methodName}")
+
+    private val file: File
+        get() = directory.resolve("prayer_app.db")
+
+    private val leftover: File
+        get() = directory.resolve("prayer_app_backup.tmp")
+
+    private val diagnosticLog = DiagnosticLog(
+        InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("AppServicesTests"),
+    )
 
     private fun services(beforeOpen: () -> Unit = {}) = AppServices(
         databasePath = file.path,
         scope = scope,
         preferences = AppPreferences(store),
+        diagnosticLog = diagnosticLog,
         reminderCenter = { prayerIds ->
             readPrayerIds = prayerIds
             center
@@ -122,7 +136,7 @@ class AppServicesTests {
         openDatabase = { path ->
             opens.incrementAndGet()
             beforeOpen()
-            PrayerDatabase(path).also { opened = it }
+            PrayerDatabase.openOrCreate(path).also { opened = it }
         },
     )
 
@@ -134,11 +148,14 @@ class AppServicesTests {
         }
     }
 
-    private fun createPrayerDatabase() = createDatabase("PrayerCard", "PrayerRequest", "PrayerTag", "CardBox")
+    private fun createPrayerDatabase() =
+        PrayerDatabase.openOrCreate(file.path).use { SchemaUpkeep.runAtLaunch(it) }
 
-    private fun copyFixtureDatabase() {
+    private fun writeUnreadableFile() = file.writeBytes(ByteArray(4096) { 0x41 })
+
+    private fun copyFixtureDatabase(to: File = file) {
         InstrumentationRegistry.getInstrumentation().context.assets.open("long-upgraded.db").use { from ->
-            file.outputStream().use(from::copyTo)
+            to.outputStream().use(from::copyTo)
         }
     }
 
@@ -153,32 +170,46 @@ class AppServicesTests {
     }
 
     @Before
-    fun removeFile() {
-        SQLiteDatabase.deleteDatabase(file)
+    fun createDirectory() {
+        removeDirectory()
+        assertTrue(directory.mkdirs())
     }
 
     @After
     fun tearDown() {
         scope.cancel()
         opened?.close()
-        SQLiteDatabase.deleteDatabase(file)
+        removeDirectory()
+    }
+
+    private fun removeDirectory() {
+        directory.setWritable(true)
+        directory.deleteRecursively()
     }
 
     @Test
-    fun aMissingFileFailsAndCreatesNothing() {
-        val services = services()
+    fun aMissingFileIsCreatedAndUpgraded() {
+        // The default `openDatabase`, which is the one the app runs.
+        val services = AppServices(
+            databasePath = file.path,
+            scope = scope,
+            preferences = AppPreferences(store),
+            diagnosticLog = diagnosticLog,
+            reminderCenter = { center },
+        )
 
         services.open().await()
 
-        assertEquals(AppServices.Phase.Failed, services.phase.value)
-        assertFalse(file.exists())
-        assertThrows(PrayerDatabaseError.FileNotFound::class.java) { PrayerDatabase(file.path) }
+        assertEquals(AppServices.Phase.Open, services.phase.value)
+        val archived = SchemaUpkeep.archivedBoxId(services.database!!)!!
+        assertEquals(archived.toInt(), store.values["ArchivedFolderId"])
+        services.database!!.close()
     }
 
     @Test
     fun aFileThatIsNotSqliteFailsAndKeepsItsBytes() {
-        val bytes = ByteArray(4096) { 0x41 }
-        file.writeBytes(bytes)
+        writeUnreadableFile()
+        val bytes = file.readBytes()
         val services = services()
 
         services.open().await()
@@ -189,20 +220,9 @@ class AppServicesTests {
     }
 
     @Test
-    fun aZeroLengthFileFailsAndItsConnectionIsClosed() {
-        file.writeBytes(ByteArray(0))
-        val services = services()
-
-        services.open().await()
-
-        assertEquals(AppServices.Phase.Failed, services.phase.value)
-        assertEquals(0L, file.length())
-        assertOpenedConnectionIsClosed()
-    }
-
-    @Test
-    fun aDatabaseWithoutTheFourTablesFailsAndItsConnectionIsClosed() {
-        createDatabase("Something")
+    fun aFailedUpgradeClosesTheConnection() {
+        // The upkeep cannot create its index under a name that a table holds.
+        createDatabase("PrayerRequest_PrayerCardId")
         val bytes = file.readBytes()
         val services = services()
 
@@ -214,10 +234,81 @@ class AppServicesTests {
     }
 
     @Test
-    fun tryingAgainOpensOnceTheFileIsThere() {
+    fun aLeftoverIsPutBackBeforeADatabaseIsCreated() {
+        copyFixtureDatabase(to = leftover)
+        val services = services()
+
+        services.open().await()
+
+        assertEquals(AppServices.Phase.Open, services.phase.value)
+        assertEquals((1L..7L).toList(), services.database!!.prayerIds())
+        assertFalse(leftover.exists())
+    }
+
+    @Test
+    fun aLeftoverThatCannotBePutBackFailsWithNothingOpenedOrCreated() {
+        copyFixtureDatabase(to = leftover)
+        assertTrue(directory.setWritable(false))
+        val services = services()
+
+        services.open().await()
+
+        assertEquals(AppServices.Phase.Failed, services.phase.value)
+        assertEquals(0, opens.get())
+        assertFalse(file.exists())
+        assertTrue(leftover.exists())
+    }
+
+    @Test
+    fun aLeftoverBesideAUsedDatabaseIsSetAsideOnceThatOpens() {
+        copyFixtureDatabase()
+        copyFixtureDatabase(to = leftover)
+        val services = services()
+
+        services.open().await()
+
+        assertEquals(AppServices.Phase.Open, services.phase.value)
+        assertFalse(leftover.exists())
+    }
+
+    @Test
+    fun aRestoreHoldsTheRebuildsUntilItEnds() {
+        copyFixtureDatabase()
+        val services = services()
+        services.open().await()
+        center.calls.clear()
+
+        services.beginRestore()
+        assertEquals(AppServices.Phase.Restoring, services.phase.value)
+        services.reconcileReminders().await()
+        services.open().await()
+        assertEquals(emptyList<String>(), center.calls)
+        assertEquals(1, opens.get())
+
+        services.endRestoreBeforeSwap()
+        assertEquals(AppServices.Phase.Open, services.phase.value)
+        services.reconcileReminders().await()
+        assertEquals(LATER_REBUILD, center.calls)
+    }
+
+    @Test
+    fun eachReplacedDatabaseRaisesTheGeneration() {
+        val services = services()
+        assertEquals(0, services.databaseGeneration.value)
+
+        services.didReplaceDatabase()
+        services.didReplaceDatabase()
+
+        assertEquals(2, services.databaseGeneration.value)
+    }
+
+    @Test
+    fun tryingAgainOpensOnceTheFileCanBeRead() {
+        writeUnreadableFile()
         val release = CountDownLatch(1)
         val services = services { if (opens.get() > 1) release.await(10, TimeUnit.SECONDS) }
         services.open().await()
+        assertTrue(file.delete())
         createPrayerDatabase()
 
         val retry = services.open()
@@ -225,7 +316,7 @@ class AppServicesTests {
         assertEquals(AppServices.Phase.Opening, services.phase.value)
         release.countDown()
         retry.await()
-        assertEquals(AppServices.Phase.Open(RowCounts(0, 0, 0, 0)), services.phase.value)
+        assertEquals(AppServices.Phase.Open, services.phase.value)
     }
 
     @Test
@@ -254,11 +345,12 @@ class AppServicesTests {
         services.open().await()
 
         assertEquals(1, opens.get())
-        assertTrue(services.phase.value is AppServices.Phase.Open)
+        assertEquals(AppServices.Phase.Open, services.phase.value)
     }
 
     @Test
     fun openIfNeededDoesNotOpenAgainAfterAFailure() {
+        writeUnreadableFile()
         val services = services()
         services.openIfNeeded().await()
 
@@ -279,7 +371,8 @@ class AppServicesTests {
     }
 
     @Test
-    fun withNoDatabaseNoAlarmIsChangedAndTheFlagStaysUnsetUntilTryingAgainOpensIt() {
+    fun withNoOpenDatabaseNoAlarmIsChangedAndTheFlagStaysUnsetUntilTryingAgainOpensIt() {
+        writeUnreadableFile()
         val services = services()
         services.open().await()
         services.reconcileReminders().await()
@@ -368,7 +461,8 @@ class AppServicesTests {
     }
 
     @Test
-    fun theUpdateRebuildFinishesWhenThereIsNoDatabase() {
+    fun theUpdateRebuildFinishesWhenTheDatabaseDoesNotOpen() {
+        writeUnreadableFile()
         val finished = CountDownLatch(1)
 
         services().rebuildRemindersAfterUpdate { finished.countDown() }
@@ -376,7 +470,6 @@ class AppServicesTests {
         finished.awaitWithin()
         assertEquals(emptyList<String>(), center.calls)
         assertEquals(emptyMap<String, Any>(), store.values)
-        assertFalse(file.exists())
     }
 
     @Test

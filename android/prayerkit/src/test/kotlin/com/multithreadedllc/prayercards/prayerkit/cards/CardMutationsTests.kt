@@ -1,18 +1,24 @@
 package com.multithreadedllc.prayercards.prayerkit.cards
 
 import com.multithreadedllc.prayercards.prayerkit.MapStore
+import com.multithreadedllc.prayercards.prayerkit.allLinks
+import com.multithreadedllc.prayercards.prayerkit.allTags
 import com.multithreadedllc.prayercards.prayerkit.card
 import com.multithreadedllc.prayercards.prayerkit.count
 import com.multithreadedllc.prayercards.prayerkit.execute
+import com.multithreadedllc.prayercards.prayerkit.prayersOn
 import com.multithreadedllc.prayercards.prayerkit.storedRows
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.withContractCopy
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
@@ -728,5 +734,292 @@ class CardMutationsTests {
         assertEquals(0, database.count("PrayerCard", "Id = 4"))
         assertEquals(0, database.count("PrayerRequest", "Id = 5"))
         assertEquals(0, database.count("PrayerInteraction", "PrayerId = 5"))
+    }
+
+    @Test
+    fun `A merge moves every prayer to one new card and deletes the originals`() =
+        withCopy("long-upgraded.db") { database, mutations ->
+            database.addBox(10)
+            database.execute("UPDATE PrayerCard SET BoxId = 10, IsFavorite = 0 WHERE Id IN (2, 3)")
+            // Two prayers of one title, with every field that a move could drop.
+            database.execute(
+                "UPDATE PrayerRequest SET Title = 'Same', Details = 'Kept', CanNotify = 1, NotifyHour = 7, " +
+                    "NotifyMinute = 30, IsImported = 1 WHERE Id IN (5, 7)",
+            )
+            database.execute(
+                "INSERT INTO PrayerCardTag (PrayerCardId, PrayerTagId, PrayerRequestId, CreatedAt) " +
+                    "SELECT 0, Id, 5, CreatedAt FROM PrayerTag LIMIT 1",
+            )
+            val prayers = database.prayers()
+            val cards = database.cardIds()
+            val tags = database.allTags()
+            val links = database.allLinks()
+            val history = database.history()
+
+            val id = mutations.merge(listOf(3, 2), "Worship Team", now = now)
+
+            val merged = database.card(id)
+            assertEquals("Worship Team", merged.title)
+            assertEquals(10L, merged.boxId)
+            assertEquals(null, merged.preArchiveBoxId)
+            assertEquals(CardProtectionMode.Unprotected, merged.protectionMode)
+            assertFalse(merged.isFavorite)
+            assertEquals(now.ticks, merged.createdAtTicks)
+            assertEquals(cards - setOf(2L, 3L) + id, database.cardIds())
+            val expected = prayers.map {
+                if (it.prayerCardId == 2L || it.prayerCardId == 3L) {
+                    it.copy(prayerCardId = id, updatedAtTicks = now.ticks)
+                } else {
+                    it
+                }
+            }
+            assertEquals(expected, database.prayers())
+            assertEquals(3, database.prayersOn(id).size)
+            assertTrue(database.prayersOn(id).any { it.isAnswered })
+            assertEquals(2, database.prayersOn(id).count { it.title == "Same" })
+            assertEquals(tags, database.allTags())
+            assertEquals(links, database.allLinks())
+            assertEquals(history, database.history())
+        }
+
+    @Test
+    fun `Cards with no prayers merge into one with none`() = withCopy("long-upgraded.db") { database, mutations ->
+        val first = mutations.addEmptyCard()
+        val second = mutations.addEmptyCard()
+        val prayers = database.prayers()
+
+        val id = mutations.merge(listOf(first, second), "Both", now = now)
+
+        assertEquals(0, database.count("PrayerCard", "Id IN ($first, $second)"))
+        assertEquals(0, database.prayersOn(id).size)
+        assertEquals(prayers, database.prayers())
+    }
+
+    // Card 3 is a favorite in the fixture and card 2 is not.
+    @Test
+    fun `A merged card is a favorite if any original was`() {
+        val expected = listOf(listOf(2L, 3L) to true, listOf(3L, 2L) to true, listOf(2L) to false)
+        for ((cards, isFavorite) in expected) {
+            withCopy("long-upgraded.db") { database, mutations ->
+                val all = if (cards.size > 1) cards else cards + mutations.addEmptyCard()
+
+                val id = mutations.merge(all, "Merged", now = now)
+
+                assertEquals("$cards", isFavorite, database.card(id).isFavorite)
+            }
+        }
+    }
+
+    @Test
+    fun `An archived merge stays archived and unarchives to the first collection a card has`() {
+        // The stored collection of the first selected card: none, a deleted one, or a real one.
+        for ((stash, destination) in listOf("NULL" to 11L, "99" to 11L, "0" to 11L, "10" to 10L)) {
+            withCopy("long-upgraded.db") { database, mutations ->
+                database.addBox(10)
+                database.addBox(11)
+                database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = $stash WHERE Id = 2")
+                database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 11 WHERE Id = 3")
+
+                val id = mutations.merge(listOf(2, 3), "Archived", now = now)
+
+                assertEquals(2L, database.card(id).boxId)
+                assertEquals(stash, destination, database.card(id).preArchiveBoxId)
+                mutations.unarchive(id, now = now, ownerVerified = false)
+                assertEquals(stash, destination, database.card(id).boxId)
+            }
+        }
+    }
+
+    @Test
+    fun `A merge refuses the Quick Add card`() = withCopy("long-upgraded.db") { database, mutations ->
+        val before = database.storedRows()
+
+        assertThrows(CardMutationError.SystemCard::class.java) { mutations.merge(listOf(2, 4), "X", now = now) }
+        assertThrows(CardMutationError.SystemCard::class.java) { mutations.mergePlan(listOf(4, 2)) }
+
+        assertEquals(before, database.storedRows())
+    }
+
+    @Test
+    fun `A merge of a missing card changes nothing`() = withCopy("long-upgraded.db") { database, mutations ->
+        val before = database.storedRows()
+
+        val error = assertThrows(CardMutationError.CardNotFound::class.java) {
+            mutations.merge(listOf(2, 3, 999), "X", now = now)
+        }
+
+        assertEquals(999L, error.id)
+        assertEquals(before, database.storedRows())
+    }
+
+    @Test
+    fun `A merge needs a name`() = withCopy("long-upgraded.db") { database, mutations ->
+        val before = database.storedRows()
+
+        assertThrows(CardMutationError.EmptyTitle::class.java) { mutations.merge(listOf(2, 3), " \n", now = now) }
+
+        assertEquals(before, database.storedRows())
+    }
+
+    @Test
+    fun `A merge needs two cards`() = withCopy("long-upgraded.db") { database, mutations ->
+        val before = database.storedRows()
+
+        for (cards in listOf(emptyList(), listOf(2L), listOf(2L, 2L))) {
+            assertThrows(CardMutationError.TooFewCards::class.java) { mutations.merge(cards, "X", now = now) }
+        }
+
+        assertEquals(before, database.storedRows())
+    }
+
+    // The second card fails to delete, after the prayers have moved and the first card is gone.
+    @Test
+    fun `A merge that fails part way changes nothing`() = withCopy("long-upgraded.db") { database, mutations ->
+        database.execute(
+            "CREATE TRIGGER pk_fail BEFORE DELETE ON PrayerCard WHEN OLD.Id = 3 " +
+                "BEGIN SELECT RAISE(ABORT, 'fail'); END",
+        )
+        val before = database.storedRows()
+
+        assertThrows(RuntimeException::class.java) { mutations.merge(listOf(2, 3), "X", now = now) }
+
+        assertEquals(before, database.storedRows())
+    }
+
+    @Test
+    fun `A merge of cards with no protection of their own follows the collection`() {
+        for (mode in CardProtectionMode.entries) {
+            withCopy("long-upgraded.db") { database, mutations ->
+                database.addBox(10, protecting = mode)
+                database.execute("UPDATE PrayerCard SET BoxId = 10 WHERE Id IN (2, 3)")
+
+                assertEquals(null, mutations.mergePlan(listOf(2, 3)).addedProtection)
+                val id = mutations.merge(listOf(2, 3), "Merged", now = now)
+
+                assertEquals(CardProtectionMode.Unprotected, database.card(id).protectionMode)
+                assertEquals(mode, database.effectiveMode(id))
+            }
+        }
+    }
+
+    @Test
+    fun `A merge takes the strongest protection of its cards`() {
+        val cases = listOf(
+            Triple(CardProtectionMode.LockedVisible, CardProtectionMode.Unprotected, CardProtectionMode.LockedVisible),
+            Triple(CardProtectionMode.Unprotected, CardProtectionMode.Hidden, CardProtectionMode.Hidden),
+            Triple(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden, CardProtectionMode.Hidden),
+            Triple(CardProtectionMode.Hidden, CardProtectionMode.LockedVisible, CardProtectionMode.Hidden),
+        )
+        for ((first, second, strongest) in cases) {
+            withCopy("long-upgraded.db") { database, mutations ->
+                database.execute("UPDATE PrayerCard SET ProtectionMode = ${first.rawValue} WHERE Id = 2")
+                database.execute("UPDATE PrayerCard SET ProtectionMode = ${second.rawValue} WHERE Id = 3")
+                // The line shows only when a card whose prayers were open joins the protected one.
+                val isOpen = CardProtectionMode.Unprotected in listOf(first, second)
+
+                val plan = mutations.mergePlan(listOf(2, 3))
+                val id = mutations.merge(listOf(2, 3), "Merged", now = now)
+
+                assertEquals("$first $second", strongest.takeIf { isOpen }, plan.addedProtection)
+                assertTrue(plan.isProtected)
+                assertEquals("$first $second", strongest, database.card(id).protectionMode)
+            }
+        }
+    }
+
+    @Test
+    fun `A card's own Locked in a Hidden collection merges to Hidden`() =
+        withCopy("long-upgraded.db") { database, mutations ->
+            database.addBox(10, protecting = CardProtectionMode.Hidden)
+            database.execute("UPDATE PrayerCard SET BoxId = 10 WHERE Id IN (2, 3)")
+            database.execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 3")
+
+            assertEquals(null, mutations.mergePlan(listOf(2, 3)).addedProtection)
+            val id = mutations.merge(listOf(2, 3), "Merged", now = now)
+
+            assertEquals(CardProtectionMode.Hidden, database.card(id).protectionMode)
+            assertEquals(CardProtectionMode.Hidden, database.effectiveMode(id))
+        }
+
+    @Test
+    fun `A card with no prayers adds no protection to name`() = withCopy("long-upgraded.db") { database, mutations ->
+        database.execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        val empty = mutations.addEmptyCard()
+
+        val plan = mutations.mergePlan(listOf(2, empty))
+
+        assertEquals(CardProtectionMode.LockedVisible, plan.protectionMode)
+        assertEquals(null, plan.addedProtection)
+    }
+
+    @Test
+    fun `Cards with no protection anywhere make no protected card`() =
+        withCopy("long-upgraded.db") { _, mutations ->
+            assertFalse(mutations.mergePlan(listOf(2, 3)).isProtected)
+        }
+
+    @Test
+    fun `An archived merge keeps the protection a card would have after unarchiving`() =
+        withCopy("long-upgraded.db") { database, mutations ->
+            database.addBox(10)
+            database.addBox(11, protecting = CardProtectionMode.Hidden)
+            database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 2")
+            database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 11 WHERE Id = 3")
+
+            val plan = mutations.mergePlan(listOf(2, 3))
+            val id = mutations.merge(listOf(2, 3), "Merged", now = now)
+
+            assertEquals(CardProtectionMode.Hidden, plan.addedProtection)
+            assertTrue(plan.isProtected)
+            assertEquals(CardProtectionMode.Hidden, database.card(id).protectionMode)
+            assertEquals(CardProtectionMode.Hidden, database.effectiveMode(id))
+            mutations.unarchive(id, now = now, ownerVerified = false)
+            assertEquals(10L, database.card(id).boxId)
+            assertEquals(CardProtectionMode.Hidden, database.effectiveMode(id))
+        }
+
+    @Test
+    fun `An archived merge that unarchives to the protected collection adds no protection of its own`() =
+        withCopy("long-upgraded.db") { database, mutations ->
+            database.addBox(10)
+            database.addBox(11, protecting = CardProtectionMode.Hidden)
+            database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 10 WHERE Id = 2")
+            database.execute("UPDATE PrayerCard SET BoxId = 2, PreArchiveBoxId = 11 WHERE Id = 3")
+
+            val plan = mutations.mergePlan(listOf(3, 2))
+            val id = mutations.merge(listOf(3, 2), "Merged", now = now)
+
+            assertEquals(null, plan.addedProtection)
+            assertEquals(CardProtectionMode.Unprotected, database.card(id).protectionMode)
+            mutations.unarchive(id, now = now, ownerVerified = false)
+            assertEquals(CardProtectionMode.Hidden, database.effectiveMode(id))
+        }
+
+    @Test
+    fun `A merge in a protected Archived collection stays protected after unarchiving`() =
+        withCopy("long-upgraded.db") { database, mutations ->
+            database.protectArchived(CardProtectionMode.LockedVisible)
+            database.execute("UPDATE PrayerCard SET BoxId = 2 WHERE Id IN (2, 3)")
+
+            val plan = mutations.mergePlan(listOf(2, 3))
+            val id = mutations.merge(listOf(2, 3), "Merged", now = now)
+
+            assertEquals(null, plan.addedProtection)
+            assertEquals(CardProtectionMode.LockedVisible, database.card(id).protectionMode)
+            mutations.unarchive(id, now = now, ownerVerified = false)
+            assertEquals(CardProtectionMode.LockedVisible, database.effectiveMode(id))
+        }
+
+    private fun CardMutations.addEmptyCard(): Long = create(CardDraft(title = "Empty"), now = now).id
+
+    private fun PrayerDatabase.prayers() = read { PrayerRequestRecord.fetchAll(it) }.sortedBy { it.id }
+
+    private fun PrayerDatabase.cardIds() = read { PrayerCardRecord.fetchAll(it) }.map { it.id }.sorted()
+
+    private fun PrayerDatabase.history() = read { PrayerInteractionRecord.fetchAll(it) }.sortedBy { it.id }
+
+    private fun PrayerDatabase.effectiveMode(cardId: Long): CardProtectionMode {
+        val card = card(cardId)
+        return ProtectionPolicy.effectiveMode(card, read { PrayerDatabase.collection(of = card, it) })
     }
 }

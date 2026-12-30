@@ -1,0 +1,470 @@
+package com.multithreadedllc.prayercards.cards
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.CardsRoute
+import com.multithreadedllc.prayercards.CountRow
+import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.DestinationTopBar
+import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.RowCount
+import com.multithreadedllc.prayercards.ScrollToTopEffect
+import com.multithreadedllc.prayercards.SearchBar
+import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
+import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.tags.TagFilterMenu
+import com.multithreadedllc.prayercards.tags.selectedNames
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** What a person does on [CardsContent]. */
+internal data class CardsActions(
+    val onSearchTextChange: (String) -> Unit = {},
+    val onSelectTags: (Set<Long>) -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onOpenCollection: (collectionId: Long) -> Unit = {},
+    val onOpenCard: (cardId: Long) -> Unit = {},
+    val onNewCard: () -> Unit = {},
+    val onNewCollection: () -> Unit = {},
+)
+
+internal fun EntryProviderScope<NavKey>.cardsEntry(services: AppServices, navigator: Navigator) {
+    entry(AppTab.Cards) { CardsView(services, navigator) }
+}
+
+/** Collections, the first screen of the Cards destination. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Modifier = Modifier) {
+    val viewModel = viewModel {
+        CardsViewModel(
+            savedState = createSavedStateHandle(),
+            readCards = { filter, isSessionUnlocked ->
+                checkNotNull(services.database).cardList(filter, isSessionUnlocked)
+            },
+            readTags = { isSessionUnlocked ->
+                TagStore(checkNotNull(services.database)).tags(isSessionUnlocked).map { it.tag }
+            },
+        )
+    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    // Above the loading branch, so that a restored position waits there for the first read.
+    val collections = rememberLazyListState()
+    val results = rememberLazyListState()
+    val topBar = rememberTopAppBarState()
+
+    // The entry resumes again when an editor over it closes, so a change made there is read.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.reload()
+        onPauseOrDispose {}
+    }
+    ScrollToTopEffect(navigator, AppTab.Cards) {
+        val isNarrowed = (viewModel.state.value.rows as? CardsState.Loaded)?.isNarrowed == true
+        (if (isNarrowed) results else collections).scrollToItem(0)
+        topBar.heightOffset = 0f
+        topBar.contentOffset = 0f
+    }
+    CardsContent(
+        state = state,
+        searchText = viewModel.searchText,
+        actions = CardsActions(
+            onSearchTextChange = viewModel::search,
+            onSelectTags = viewModel::selectTags,
+            onRetry = viewModel::reload,
+            onOpenCollection = { navigator.open(CardsRoute.Collection(it)) },
+            onOpenCard = { navigator.open(CardsRoute.Card(it)) },
+            onNewCard = { navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = null)) },
+            onNewCollection = { navigator.open(EditorRoute.CollectionEditor(collectionId = null)) },
+        ),
+        modifier = modifier,
+        collections = collections,
+        results = results,
+        topBarState = topBar,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CardsContent(
+    state: CardsUiState,
+    searchText: String,
+    actions: CardsActions,
+    modifier: Modifier = Modifier,
+    collections: LazyListState = rememberLazyListState(),
+    results: LazyListState = rememberLazyListState(),
+    topBarState: TopAppBarState = rememberTopAppBarState(),
+) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
+    // Restored tag choices wait for the tag read, so that the line naming them is there with the first
+    // row, where a line added later would sit above the top of the list.
+    val loaded = (state.rows as? CardsState.Loaded)?.takeIf { it.tagIds.isEmpty() || state.tags.isNotEmpty() }
+
+    // The list would otherwise hold on to its first row, with the rows of a wider search or filter
+    // above it.
+    var listedQuery by rememberSaveable { mutableStateOf("") }
+    var listedTags by rememberSaveable { mutableStateOf("") }
+    SideEffect {
+        if (loaded == null) return@SideEffect
+        val tags = loaded.tagIds.sorted().joinToString()
+        if (loaded.query != listedQuery || tags != listedTags) {
+            results.requestScrollToItem(0)
+            listedQuery = loaded.query
+            listedTags = tags
+        }
+    }
+
+    val content = when {
+        state.rows == CardsState.Failed ->
+            ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), actions.onRetry)
+        loaded == null -> ListContentState.Loading
+        loaded.list.totalMatchCount > 0 -> ListContentState.Content
+        loaded.isSearch -> ListContentState.NoResults(loaded.query)
+        loaded.tagIds.isNotEmpty() -> ListContentState.Empty(
+            title = stringResource(R.string.no_matching_cards),
+            description = stringResource(R.string.no_cards_with_selected_tags),
+            action = StateAction(stringResource(R.string.clear_filter)) { actions.onSelectTags(emptySet()) },
+        )
+        else -> ListContentState.Empty(
+            title = stringResource(R.string.no_prayer_cards),
+            action = StateAction(stringResource(R.string.add_card), actions.onNewCard),
+        )
+    }
+    ListScaffold(
+        state = content,
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            DestinationTopBar(stringResource(R.string.collections), scrollBehavior) {
+                TagFilterMenu(state.tags, state.selectedTagIds, actions.onSelectTags)
+            }
+        },
+        header = {
+            SearchBar(
+                text = searchText,
+                onTextChange = actions.onSearchTextChange,
+                placeholder = stringResource(R.string.search_cards),
+            )
+        },
+        floatingActionButton = { AddMenu(actions.onNewCard, actions.onNewCollection) },
+    ) { contentPadding ->
+        if (loaded != null) {
+            if (loaded.isNarrowed) {
+                ResultRows(
+                    sections = loaded.list.sections,
+                    filteredBy = selectedNames(loaded.tagIds, state.tags).joinToString(),
+                    listState = results,
+                    contentPadding = contentPadding,
+                    onOpen = actions.onOpenCard,
+                )
+            } else {
+                CollectionRows(loaded.list.sections, collections, contentPadding, actions.onOpenCollection)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionRows(
+    sections: List<CardSection>,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    onOpen: (collectionId: Long) -> Unit,
+) {
+    val rows = remember(sections) {
+        val groups = CollectionProtection.rootSections(sections, isSessionUnlocked = false)
+        groups.user + groups.system
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        rows.forEachIndexed { index, section ->
+            if (index > 0 && section.isArchived) {
+                item(key = "divider", contentType = "divider") {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }
+            }
+            item(key = section.boxId, contentType = "row") { CollectionRow(section, onOpen) }
+        }
+    }
+}
+
+private val CardSection.isArchived: Boolean get() = box?.systemKey == "archived"
+
+@Composable
+private fun CollectionRow(section: CardSection, onOpen: (collectionId: Long) -> Unit) {
+    val name = if (section.isArchived) {
+        stringResource(R.string.archived_cards)
+    } else {
+        section.box?.name ?: stringResource(R.string.loose_cards)
+    }
+    if (CollectionProtection.rootState(section.box, isSessionUnlocked = false) == CollectionRootState.Locked) {
+        val lockedDescription = stringResource(R.string.name_locked, name)
+        CountRow(
+            name = name,
+            onClick = null,
+            modifier = Modifier.semantics { contentDescription = lockedDescription },
+            leading = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },
+        )
+    } else {
+        val icon = if (section.isArchived) R.drawable.ic_archive else R.drawable.ic_cards_stack
+        CountRow(
+            name = name,
+            onClick = { onOpen(section.boxId) },
+            count = RowCount(section.cards.size, R.plurals.card_count),
+            leading = { Icon(painterResource(icon), contentDescription = null) },
+        )
+    }
+}
+
+@Composable
+private fun ResultRows(
+    sections: List<CardSection>,
+    filteredBy: String,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    onOpen: (cardId: Long) -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        if (filteredBy.isNotEmpty()) {
+            item(key = "filtered by", contentType = "filter") {
+                Text(
+                    stringResource(R.string.filtered_by, filteredBy),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+        sections.filter { it.cards.isNotEmpty() }.forEach { section ->
+            item(key = "collection ${section.boxId}", contentType = "header") {
+                val name = section.box?.name ?: stringResource(R.string.loose_cards)
+                CollectionHeader(
+                    name = stringResource(R.string.name_and_count, name, section.cards.size),
+                    isLocked = false,
+                )
+            }
+            items(section.cards, key = { it.card.id }, contentType = { "card" }) { item ->
+                CardRow(item, onClick = { onOpen(item.card.id) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddMenu(onNewCard: () -> Unit, onNewCollection: () -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    Box {
+        FloatingActionButton(
+            onClick = { isOpen = true },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) {
+            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_a_card_or_a_collection))
+        }
+        DropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.new_card)) },
+                onClick = {
+                    isOpen = false
+                    onNewCard()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.new_collection)) },
+                onClick = {
+                    isOpen = false
+                    onNewCollection()
+                },
+            )
+        }
+    }
+}
+
+private fun sampleResult(id: Long, title: String, active: Int, isFavorite: Boolean = false) = CardListItem(
+    card = PrayerCardRecord(
+        id = id,
+        title = title,
+        canNotify = false,
+        prayerFrequency = PrayerFrequency.Weekly,
+        isAnswered = false,
+        isFavorite = isFavorite,
+        isSystem = false,
+        isImported = false,
+        protectionMode = null,
+        boxId = null,
+        preArchiveBoxId = null,
+        systemKey = null,
+        createdAtTicks = 0,
+        updatedAtTicks = 0,
+    ),
+    activePrayerCount = active,
+    previewTitles = emptyList(),
+    hasAnsweredPrayers = false,
+    isMasked = false,
+)
+
+private fun sampleSection(
+    id: Long,
+    name: String?,
+    cards: Int,
+    systemKey: String? = null,
+    isLocked: Boolean = false,
+) = CardSection(
+    boxId = id,
+    box = name?.let {
+        CardBoxRecord(
+            id = id,
+            name = it,
+            isSystem = systemKey != null,
+            systemKey = systemKey,
+            sortOrder = 0,
+            protectAllCards = isLocked,
+            cardProtectionMode = if (isLocked) CardProtectionMode.LockedVisible else CardProtectionMode.Unprotected,
+            createdAtTicks = 0,
+            updatedAtTicks = 0,
+        )
+    },
+    cards = List(cards) { sampleResult(id * 100 + it, "Card", active = 0) },
+)
+
+private fun sampleList(vararg sections: CardSection) = CardList(sections.toList(), sections.sumOf { it.cards.size })
+
+private val sampleCollections = sampleList(
+    sampleSection(0, name = null, cards = 1),
+    sampleSection(1, "Church", cards = 5),
+    sampleSection(2, "Family", cards = 2),
+    sampleSection(3, "A collection with a name long enough to wrap onto a second line of a phone", cards = 0),
+    sampleSection(4, "System", cards = 1, systemKey = "system"),
+    sampleSection(5, "Archived", cards = 1, systemKey = "archived"),
+)
+
+@Composable
+private fun CardsPreview(rows: CardsState, searchText: String = "") = CardsPreview(CardsUiState(rows), searchText)
+
+@Composable
+private fun CardsPreview(state: CardsUiState, searchText: String = "") {
+    PracticingPrayerTheme { CardsContent(state = state, searchText = searchText, actions = CardsActions()) }
+}
+
+@FormFactorPreviews
+@Composable
+private fun CollectionsPreview() = CardsPreview(CardsState.Loaded(sampleCollections))
+
+@FormFactorPreviews
+@Composable
+private fun LockedCollectionsPreview() = CardsPreview(
+    CardsState.Loaded(
+        sampleList(
+            sampleSection(1, "Church", cards = 5),
+            sampleSection(2, "Counseling", cards = 2, isLocked = true),
+            sampleSection(5, "Archived", cards = 0, systemKey = "archived"),
+        ),
+    ),
+)
+
+@FormFactorPreviews
+@Composable
+private fun CardResultsPreview() = CardsPreview(
+    CardsState.Loaded(
+        sampleList(
+            CardSection(
+                boxId = 0,
+                box = null,
+                cards = listOf(sampleResult(1, "Aunt Rosa", active = 0)),
+            ),
+            sampleSection(1, "Church", cards = 0).copy(
+                cards = listOf(
+                    sampleResult(2, "Sarah Mitchell", active = 3, isFavorite = true),
+                    sampleResult(3, "A card with a name long enough to wrap onto a second line of a phone", active = 1),
+                ),
+            ),
+        ),
+        query = "a",
+    ),
+    searchText = "a",
+)
+
+@FormFactorPreviews
+@Composable
+private fun LoadingCardsPreview() = CardsPreview(CardsState.Loading)
+
+@FormFactorPreviews
+@Composable
+private fun EmptyCardsPreview() = CardsPreview(CardsState.Loaded(sampleList()))
+
+@FormFactorPreviews
+@Composable
+private fun NoCardResultsPreview() =
+    CardsPreview(CardsState.Loaded(sampleList(), query = "peace"), searchText = "peace")
+
+@FormFactorPreviews
+@Composable
+private fun FailedCardsPreview() = CardsPreview(CardsState.Failed)
+
+@FormFactorPreviews
+@Composable
+private fun NoMatchingCardsPreview() = CardsPreview(
+    CardsUiState(
+        rows = CardsState.Loaded(sampleList(), tagIds = setOf(1L)),
+        tags = listOf(PrayerTagRecord(1, "Family", "#B84040", isSystem = false, createdAtTicks = 0, updatedAtTicks = 0)),
+        selectedTagIds = setOf(1L),
+    ),
+)

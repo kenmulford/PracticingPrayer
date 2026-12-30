@@ -1,0 +1,610 @@
+package com.multithreadedllc.prayercards.cards
+
+import androidx.lifecycle.SavedStateHandle
+import com.multithreadedllc.prayercards.collections.MainDispatcherRule
+import com.multithreadedllc.prayercards.collections.collection
+import com.multithreadedllc.prayercards.prayerkit.cards.CardList
+import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
+import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
+import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.prayers.samplePrayer
+import java.time.LocalDate
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+private const val CARD = 1L
+private const val ARCHIVED = 9L
+private val PRAYED = LocalDateTime.of(2026, 12, 3, 9, 30)
+
+private fun card(
+    id: Long = CARD,
+    title: String = "Sarah Mitchell",
+    boxId: Long = 0,
+    isFavorite: Boolean = false,
+    protection: CardProtectionMode = CardProtectionMode.Unprotected,
+) = PrayerCardRecord(
+    id = id,
+    title = title,
+    canNotify = false,
+    prayerFrequency = PrayerFrequency.Weekly,
+    isAnswered = false,
+    isFavorite = isFavorite,
+    isSystem = false,
+    isImported = false,
+    protectionMode = protection,
+    boxId = boxId,
+    preArchiveBoxId = null,
+    systemKey = null,
+    createdAtTicks = 0,
+    updatedAtTicks = 0,
+)
+
+private val PEACE = samplePrayer(1, "Peace for Eli", "Sarah Mitchell")
+private val KNEE = samplePrayer(2, "Knee surgery", "Sarah Mitchell", answeredOn = LocalDate.of(2026, 12, 1))
+
+/** Holds one person's cards and applies each write to them, so that the next read shows it. */
+private class FakeCardDetailCalls(
+    vararg cards: PrayerCardRecord,
+    var boxes: List<CardBoxRecord> = emptyList(),
+) : CardDetailCalls {
+    var cards = cards.toList()
+    var prayers = listOf(PEACE, KNEE)
+    var prayed: LocalDateTime? = PRAYED
+    val writes = mutableListOf<String>()
+    val reads = mutableListOf<String>()
+    var readFailure: Exception? = null
+    var collectionsFailure: Exception? = null
+    var writeFailure: Exception? = null
+
+    private fun box(card: PrayerCardRecord) = boxes.firstOrNull { it.id == card.boxId }
+
+    override fun cardList(isSessionUnlocked: Boolean): CardList {
+        readFailure?.let { throw it }
+        reads += "cards unlocked=$isSessionUnlocked"
+        val sections = cards
+            .filterNot { ProtectionPolicy.isHiddenWhileLocked(it, box(it), isSessionUnlocked) }
+            .groupBy { it.boxId ?: 0 }
+            .map { (boxId, inBox) ->
+                val items = inBox.map { card ->
+                    val masked = ProtectionPolicy.isAccessBlocked(card, box(card), isSessionUnlocked)
+                    CardListItem(
+                        card = if (masked) card.copy(title = ProtectionPolicy.maskedTitle) else card,
+                        activePrayerCount = null,
+                        previewTitles = emptyList(),
+                        hasAnsweredPrayers = null,
+                        isMasked = masked,
+                    )
+                }
+                CardSection(boxId, boxes.firstOrNull { it.id == boxId }, items)
+            }
+        return CardList(sections, sections.sumOf { it.cards.size })
+    }
+
+    override fun collections(): List<CardBoxRecord> {
+        collectionsFailure?.let { throw it }
+        return boxes
+    }
+
+    override fun prayers(cardId: Long): List<PrayerListItem> {
+        reads += "prayers $cardId"
+        return prayers
+    }
+
+    override fun lastPrayed(cardId: Long): LocalDateTime? = prayed
+
+    override fun archivedFolderId(): Long = ARCHIVED
+
+    private fun write(line: String, change: () -> Unit = {}) {
+        writeFailure?.let { throw it }
+        writes += line
+        change()
+    }
+
+    private fun changeCard(id: Long, change: (PrayerCardRecord) -> PrayerCardRecord) {
+        cards = cards.map { if (it.id == id) change(it) else it }
+    }
+
+    override fun setFavorite(id: Long, isFavorite: Boolean, now: LocalDateTime) =
+        write("favorite $id $isFavorite") { changeCard(id) { it.copy(isFavorite = isFavorite) } }
+
+    override fun move(id: Long, boxId: Long, now: LocalDateTime) =
+        write("move $id to $boxId") { changeCard(id) { it.copy(boxId = boxId) } }
+
+    override fun archive(id: Long, now: LocalDateTime) =
+        write("archive $id") { changeCard(id) { it.copy(boxId = ARCHIVED, preArchiveBoxId = it.boxId) } }
+
+    override fun unarchive(id: Long, now: LocalDateTime) =
+        write("unarchive $id") { changeCard(id) { it.copy(boxId = it.preArchiveBoxId ?: 0) } }
+
+    override fun delete(id: Long) = write("delete $id") { cards = cards.filterNot { it.id == id } }
+
+    override fun markAnswered(prayerId: Long, now: LocalDateTime) = write("answered $prayerId")
+
+    override fun markActive(prayerId: Long, now: LocalDateTime) = write("active $prayerId")
+
+    override fun deletePrayer(prayerId: Long) =
+        write("delete prayer $prayerId") { prayers = prayers.filterNot { it.record.id == prayerId } }
+}
+
+internal class CardDetailModelTests {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private fun model(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
+        CardDetailModel(CARD, savedState, calls, dispatcher = main.dispatcher)
+
+    private fun loaded(calls: CardDetailCalls, savedState: SavedStateHandle = SavedStateHandle()) =
+        model(calls, savedState).also {
+            it.reload()
+            main.idle()
+        }
+
+    private val CardDetailModel.detail: CardDetail
+        get() = (state.value.content as CardContent.Loaded).detail
+
+    private fun CardDetailModel.settle(action: CardDetailModel.() -> Unit) {
+        action()
+        main.idle()
+    }
+
+    @Test
+    fun theFirstReadIsAWaitUntilItReturns() {
+        val model = model(FakeCardDetailCalls(card()))
+
+        model.reload()
+
+        assertEquals(CardContent.Loading, model.state.value.content)
+    }
+
+    @Test
+    fun aLoadReadsTheCardItsCollectionItsPrayersAndTheLastPraying() {
+        val calls = FakeCardDetailCalls(card(boxId = 3), boxes = listOf(collection(3, "Church")))
+
+        val model = loaded(calls)
+
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+        assertEquals("Church", model.detail.collectionName)
+        assertEquals(PRAYED, model.detail.lastPrayed)
+        assertEquals(listOf(PEACE, KNEE), model.detail.prayers)
+        assertFalse(model.detail.isArchived)
+        assertFalse(model.state.value.isClosed)
+    }
+
+    @Test
+    fun aCardInNoCollectionNamesNone() {
+        assertNull(loaded(FakeCardDetailCalls(card())).detail.collectionName)
+    }
+
+    @Test
+    fun aMissingLockedOrHiddenCardClosesAtTheFirstReadWithoutReadingItsPrayers() {
+        listOf(
+            FakeCardDetailCalls(card(id = 2)),
+            FakeCardDetailCalls(card(protection = CardProtectionMode.LockedVisible)),
+            FakeCardDetailCalls(card(protection = CardProtectionMode.Hidden)),
+        ).forEach { calls ->
+            val model = loaded(calls)
+
+            assertTrue(model.state.value.isClosed)
+            assertEquals(CardContent.Loading, model.state.value.content)
+            assertEquals(listOf("cards unlocked=false"), calls.reads)
+        }
+    }
+
+    @Test
+    fun aShownCardThatIsNowLockedKeepsItsNameAndRows() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.boxes = listOf(collection(4, "Private", protectAllCards = true, mode = CardProtectionMode.LockedVisible))
+
+        model.settle { calls.cards = listOf(card(boxId = 4)); reload() }
+
+        assertFalse(model.state.value.isClosed)
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+        assertEquals("Private", model.detail.collectionName)
+        assertEquals(listOf(PEACE, KNEE), model.detail.prayers)
+    }
+
+    @Test
+    fun aShownCardInAHiddenCollectionKeepsItsPageAndWithholdsTheName() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.boxes = listOf(collection(4, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden))
+        calls.cards = listOf(card(boxId = 4))
+
+        model.settle { reload() }
+
+        assertFalse(model.state.value.isClosed)
+        assertEquals("", model.detail.collectionName)
+    }
+
+    @Test
+    fun aCardThatNoLongerExistsAtALaterReadCloses() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.cards = emptyList()
+
+        model.settle { reload() }
+
+        assertTrue(model.state.value.isClosed)
+    }
+
+    @Test
+    fun aFailedFirstReadShowsItsMessageAndRetryReadsAgain() {
+        val calls = FakeCardDetailCalls(card())
+        calls.readFailure = IllegalStateException("The disk is full")
+        val model = loaded(calls)
+
+        assertEquals(CardContent.Failed("The disk is full"), model.state.value.content)
+        assertNull(model.state.value.failure)
+
+        calls.readFailure = null
+        model.settle { retry() }
+
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+    }
+
+    @Test
+    fun aFailedLaterReadKeepsThePageAndShowsTheError() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.readFailure = IllegalStateException("The disk is full")
+
+        model.settle { reload() }
+
+        assertEquals(ChangeFailure("The disk is full"), model.state.value.failure)
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+
+        model.failureShown()
+
+        assertNull(model.state.value.failure)
+    }
+
+    @Test
+    fun aSearchKeepsTheTitlesThatContainItInAnyCase() {
+        val accented = samplePrayer(3, "Ren\u00e9 and family", "Sarah Mitchell")
+        val prayers = listOf(PEACE, KNEE, accented)
+
+        assertEquals(listOf(PEACE), matchingPrayers(prayers, "  PEACE "))
+        assertEquals(listOf(KNEE), matchingPrayers(prayers, "surg"))
+        assertEquals(listOf(accented), matchingPrayers(prayers, "rene\u0301"))
+        assertEquals(emptyList<PrayerListItem>(), matchingPrayers(prayers, "zz"))
+        // The card's name is not searched.
+        assertEquals(emptyList<PrayerListItem>(), matchingPrayers(prayers, "Mitchell"))
+        assertEquals(prayers, matchingPrayers(prayers, " \t "))
+        assertEquals(prayers, matchingPrayers(prayers, ""))
+    }
+
+    @Test
+    fun closingTheSearchClearsItsTextAndBothAreSaved() {
+        val savedState = SavedStateHandle()
+        val model = loaded(FakeCardDetailCalls(card()), savedState)
+
+        model.openSearch()
+        model.search("peace")
+
+        val restored = model(FakeCardDetailCalls(card()), savedState)
+        assertTrue(restored.state.value.isSearchOpen)
+        assertEquals("peace", restored.searchText)
+
+        model.closeSearch()
+
+        assertFalse(model.state.value.isSearchOpen)
+        assertEquals("", model.searchText)
+        assertEquals("", model(FakeCardDetailCalls(card()), savedState).searchText)
+    }
+
+    @Test
+    fun theAnsweredGroupStartsClosedAndStaysAsSaved() {
+        val savedState = SavedStateHandle()
+        val model = loaded(FakeCardDetailCalls(card()), savedState)
+        assertFalse(model.state.value.isAnsweredExpanded)
+
+        model.toggleAnswered()
+
+        assertTrue(model.state.value.isAnsweredExpanded)
+        assertTrue(model(FakeCardDetailCalls(card()), savedState).state.value.isAnsweredExpanded)
+        model.toggleAnswered()
+        assertFalse(model.state.value.isAnsweredExpanded)
+    }
+
+    @Test
+    fun favoriteAndUnfavoriteWriteReadAgainAndSayWhich() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.settle { toggleFavorite() }
+
+        assertTrue(model.detail.card.isFavorite)
+        assertEquals(CardResult.Favorited, model.state.value.result)
+        assertFalse(model.state.value.isClosed)
+        assertFalse(model.state.value.isChanging)
+
+        model.resultShown()
+        model.settle { toggleFavorite() }
+
+        assertFalse(model.detail.card.isFavorite)
+        assertEquals(CardResult.Unfavorited, model.state.value.result)
+        assertEquals(listOf("favorite 1 true", "favorite 1 false"), calls.writes)
+    }
+
+    @Test
+    fun moveToListsThePersonsCollectionsByNameWithoutTheHiddenOnes() {
+        val calls = FakeCardDetailCalls(
+            card(),
+            boxes = listOf(
+                collection(1, "System", isSystem = true),
+                collection(2, "work"),
+                collection(3, "Private", protectAllCards = true, mode = CardProtectionMode.LockedVisible),
+                collection(4, "Secret", protectAllCards = true, mode = CardProtectionMode.Hidden),
+                collection(5, "Church"),
+            ),
+        )
+        val model = loaded(calls)
+        assertNull(model.state.value.moveChoices)
+
+        model.settle { openMoveTo() }
+
+        val choices = model.state.value.moveChoices.orEmpty()
+        assertEquals(listOf("Church", "Private", "work"), choices.map { it.name })
+        assertEquals(listOf(false, true, false), choices.map { it.isLocked })
+
+        model.dismissMoveTo()
+
+        assertNull(model.state.value.moveChoices)
+        assertEquals(emptyList<String>(), calls.writes)
+    }
+
+    @Test
+    fun anOpenMoveToSheetIsReadAgainAfterTheProcessDied() {
+        val savedState = SavedStateHandle()
+        val calls = FakeCardDetailCalls(card(), boxes = listOf(collection(5, "Church")))
+        loaded(calls, savedState).settle { openMoveTo() }
+
+        val restored = loaded(calls, savedState)
+
+        assertEquals(listOf("Church"), restored.state.value.moveChoices?.map { it.name })
+    }
+
+    @Test
+    fun aFailedReadOfTheCollectionsOpensNoSheet() {
+        val calls = FakeCardDetailCalls(card())
+        calls.collectionsFailure = IllegalStateException("The disk is full")
+        val model = loaded(calls)
+
+        model.settle { openMoveTo() }
+
+        assertNull(model.state.value.moveChoices)
+        assertEquals(ChangeFailure("The disk is full"), model.state.value.failure)
+    }
+
+    @Test
+    fun aMoveClosesTheSheetAndNamesTheCollectionAlsoForTheCurrentOne() {
+        val calls = FakeCardDetailCalls(card(), boxes = listOf(collection(5, "Church")))
+        val model = loaded(calls)
+        model.settle { openMoveTo() }
+
+        model.settle { move(5) }
+
+        assertNull(model.state.value.moveChoices)
+        assertEquals("Church", model.detail.collectionName)
+        assertEquals(CardResult.Moved("Church"), model.state.value.result)
+
+        model.settle { openMoveTo() }
+        model.settle { move(5) }
+        assertEquals(CardResult.Moved("Church"), model.state.value.result)
+
+        model.settle { openMoveTo() }
+        model.settle { move(0) }
+
+        assertNull(model.detail.collectionName)
+        assertEquals(CardResult.Moved(null), model.state.value.result)
+        assertEquals(listOf("move 1 to 5", "move 1 to 5", "move 1 to 0"), calls.writes)
+    }
+
+    @Test
+    fun archiveClosesThePage() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.settle { archive() }
+
+        assertEquals(listOf("archive 1"), calls.writes)
+        assertEquals(CardResult.Archived, model.state.value.result)
+        assertTrue(model.state.value.isClosed)
+    }
+
+    @Test
+    fun unarchiveKeepsThePage() {
+        val calls = FakeCardDetailCalls(card(boxId = ARCHIVED))
+        val model = loaded(calls)
+        assertTrue(model.detail.isArchived)
+
+        model.settle { unarchive() }
+
+        assertFalse(model.detail.isArchived)
+        assertFalse(model.state.value.isClosed)
+        assertEquals(CardResult.Unarchived, model.state.value.result)
+    }
+
+    @Test
+    fun deleteAsksFirstAndClosesThePageOnYes() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.requestDelete()
+        assertTrue(model.state.value.isDeletingCard)
+        model.dismissDelete()
+        assertFalse(model.state.value.isDeletingCard)
+        model.settle { confirmDelete() }
+        assertEquals(emptyList<String>(), calls.writes)
+
+        model.requestDelete()
+        model.settle { confirmDelete() }
+
+        assertEquals(listOf("delete 1"), calls.writes)
+        assertEquals(CardResult.Deleted, model.state.value.result)
+        assertTrue(model.state.value.isClosed)
+        assertFalse(model.state.value.isDeletingCard)
+    }
+
+    @Test
+    fun aMarkWritesReadsAgainAndSaysWhich() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.settle { setAnswered(1, true) }
+        assertEquals(CardResult.PrayerAnswered, model.state.value.result)
+
+        model.settle { setAnswered(2, false) }
+        assertEquals(CardResult.PrayerActive, model.state.value.result)
+        assertEquals(listOf("answered 1", "active 2"), calls.writes)
+    }
+
+    @Test
+    fun aPrayerDeleteAsksFirstAndRemovesTheRow() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.requestDeletePrayer(1)
+        assertEquals(1L, model.state.value.deletingPrayerId)
+        model.settle { confirmDeletePrayer() }
+
+        assertNull(model.state.value.deletingPrayerId)
+        assertEquals(listOf(KNEE), model.detail.prayers)
+        assertEquals(CardResult.PrayerDeleted, model.state.value.result)
+    }
+
+    @Test
+    fun theDeleteQuestionsSurviveTheProcess() {
+        val savedState = SavedStateHandle()
+        val model = loaded(FakeCardDetailCalls(card()), savedState)
+        model.requestDelete()
+        model.requestDeletePrayer(2)
+
+        val restored = loaded(FakeCardDetailCalls(card()), savedState)
+
+        assertTrue(restored.state.value.isDeletingCard)
+        assertEquals(2L, restored.state.value.deletingPrayerId)
+    }
+
+    @Test
+    fun aLoweringChangeIsRefusedShowsItsErrorAndKeepsThePage() {
+        val calls = FakeCardDetailCalls(card(), boxes = listOf(collection(5, "Church")))
+        val model = loaded(calls)
+        calls.writeFailure = ProtectionError.OwnerVerificationRequired()
+        val refused = ChangeFailure("The owner must be verified first")
+
+        listOf<CardDetailModel.() -> Unit>({ move(5) }, { archive() }, { unarchive() }).forEach { change ->
+            model.settle(change)
+
+            assertEquals(refused, model.state.value.failure)
+            assertNull(model.state.value.result)
+            assertFalse(model.state.value.isClosed)
+            assertFalse(model.state.value.isChanging)
+            model.failureShown()
+        }
+        assertEquals("Sarah Mitchell", model.detail.card.title)
+    }
+
+    @Test
+    fun aFailedChangeShowsItsErrorAndNoResult() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.writeFailure = IllegalStateException("The disk is full")
+        val changes = listOf<CardDetailModel.() -> Unit>(
+            { toggleFavorite() },
+            { requestDelete(); confirmDelete() },
+            { setAnswered(1, true) },
+            { requestDeletePrayer(1); confirmDeletePrayer() },
+        )
+
+        changes.forEach { change ->
+            model.settle(change)
+
+            assertEquals(ChangeFailure("The disk is full"), model.state.value.failure)
+            assertNull(model.state.value.result)
+            assertFalse(model.state.value.isClosed)
+            model.failureShown()
+        }
+        assertFalse(model.detail.card.isFavorite)
+    }
+
+    @Test
+    fun aSecondChangeWaitsForNothingAndWritesNothing() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.toggleFavorite()
+        assertTrue(model.state.value.isChanging)
+        model.toggleFavorite()
+        model.setAnswered(1, true)
+        model.archive()
+        model.requestDeletePrayer(1)
+        main.idle()
+
+        assertEquals(listOf("favorite 1 true"), calls.writes)
+        assertNull(model.state.value.deletingPrayerId)
+        assertFalse(model.state.value.isChanging)
+    }
+
+    @Test
+    fun aCardArchivedInTheEditorClosesOnTheReturn() {
+        val calls = FakeCardDetailCalls(card())
+        val savedState = SavedStateHandle()
+        loaded(calls, savedState).editingCard()
+        calls.cards = listOf(card(boxId = ARCHIVED))
+
+        // The model of a process that died while the editor covered the page.
+        val restored = loaded(calls, savedState)
+
+        assertTrue(restored.state.value.isClosed)
+    }
+
+    @Test
+    fun aCardUnarchivedInTheEditorStaysOpen() {
+        val calls = FakeCardDetailCalls(card(boxId = ARCHIVED))
+        val model = loaded(calls)
+        model.editingCard()
+        calls.cards = listOf(card())
+
+        model.settle { reload() }
+
+        assertFalse(model.state.value.isClosed)
+        assertFalse(model.detail.isArchived)
+    }
+
+    @Test
+    fun anArchivedCardEditedAndStillArchivedStaysOpen() {
+        val calls = FakeCardDetailCalls(card(boxId = ARCHIVED))
+        val model = loaded(calls)
+        model.editingCard()
+
+        model.settle { reload() }
+
+        assertFalse(model.state.value.isClosed)
+    }
+
+    @Test
+    fun aCardThatIsArchivedElsewhereStaysOpen() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.cards = listOf(card(boxId = ARCHIVED))
+
+        model.settle { reload() }
+
+        assertFalse(model.state.value.isClosed)
+        assertTrue(model.detail.isArchived)
+    }
+}

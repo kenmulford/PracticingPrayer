@@ -1,0 +1,621 @@
+package com.multithreadedllc.prayercards
+
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
+
+@RunWith(AndroidJUnit4::class)
+class EditorScaffoldTest {
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(DeviceSettingsRule()).around(compose)
+
+    private val editor = EditorProbe()
+
+    @Test
+    fun fillsTheDialogWindowWithATopBarOverItsFields() {
+        show()
+
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val frame = node(compose.onNodeWithTag(EDITOR))
+        assertEquals(screen.width(), frame.size.width)
+        assertEquals(screen.height(), frame.size.height)
+        assertEquals(Offset.Zero, frame.positionOnScreen)
+
+        val close = node(close()).boundsInRoot
+        val title = node(compose.onNodeWithText(TITLE)).boundsInRoot
+        val save = node(save()).boundsInRoot
+        val field = node(field(1)).boundsInRoot
+        assertTrue("Close, then the title", close.right <= title.left)
+        assertTrue("the title, then Save", title.right <= save.left)
+        assertTrue("the fields are under the bar", field.top >= save.bottom)
+
+        // The host's navigation bar would be here if the editor did not cover it.
+        val insets = compose.activity.window.decorView.rootWindowInsets
+        val row = screen.height() - insets.getInsets(WindowInsets.Type.navigationBars()).bottom - 20
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+        val shot = instrumentation.uiAutomation.takeScreenshot()
+        assertEquals(PAGE.toArgb(), shot.getPixel(screen.width() / 2, row))
+    }
+
+    @Test
+    fun saveCallsTheSaveActionOncePerTap() {
+        show()
+
+        save().performClick()
+        compose.runOnIdle { assertEquals(1, editor.saves) }
+        save().performClick()
+        compose.runOnIdle { assertEquals(2, editor.saves) }
+    }
+
+    @Test
+    fun saveIsDimmedAndDoesNothingWhenOffOrSaving() {
+        editor.saveEnabled = false
+        show()
+
+        save().assertIsNotEnabled().performClick()
+        compose.runOnIdle {
+            editor.saveEnabled = true
+            editor.saving = true
+        }
+        save().assertIsNotEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(0, editor.saves)
+            editor.saving = false
+        }
+        save().assertIsEnabled()
+    }
+
+    @Test
+    fun closeLeavesAnUnchangedEditorAtOnce() {
+        show()
+
+        close().performClick()
+
+        compose.onNodeWithText(DISCARD).assertDoesNotExist()
+        compose.onNodeWithTag(EDITOR).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, editor.closes) }
+    }
+
+    @Test
+    fun systemBackOnAnUnchangedEditorGoesToTheDialogsOwnDismissRequest() {
+        show()
+
+        pressBack()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { editor.dismisses == 1 }
+        compose.onNodeWithText(DISCARD).assertDoesNotExist()
+        compose.onNodeWithTag(EDITOR).assertDoesNotExist()
+        assertEquals(0, editor.closes)
+    }
+
+    @Test
+    fun whileASaveRunsAnUnchangedEditorStillLeavesAtOnce() {
+        editor.saving = true
+        show()
+
+        close().performClick()
+
+        compose.onNodeWithTag(EDITOR).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, editor.closes) }
+    }
+
+    @Test
+    fun closeOnAChangedEditorAsksWithTwoButtonsOnlyAndKeepEditingKeepsIt() {
+        show()
+        change()
+
+        close().performClick()
+
+        assertEquals(setOf(DISCARD, KEEP), textsOfTheQuestion())
+        compose.onNodeWithText(KEEP).performClick()
+        compose.onNodeWithText(DISCARD).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(TYPED, editor.name.text.toString())
+            assertEquals(0, editor.closes + editor.dismisses + editor.saves)
+        }
+    }
+
+    @Test
+    fun discardChangesLeavesWithoutSaving() {
+        show()
+        change()
+
+        close().performClick()
+        compose.onNodeWithText(DISCARD).performClick()
+
+        compose.onNodeWithTag(EDITOR).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, editor.closes)
+            assertEquals(0, editor.saves)
+        }
+    }
+
+    @Test
+    fun systemBackAsksOnceAndThenClosesTheQuestion() {
+        show()
+        change()
+
+        pressBack()
+        compose.onAllNodesWithText(DISCARD).assertCountEquals(1)
+        pressBack()
+
+        compose.onNodeWithText(DISCARD).assertDoesNotExist()
+        compose.onNodeWithTag(EDITOR).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, editor.closes + editor.dismisses) }
+    }
+
+    @Test
+    fun aTapOutsideClosesTheQuestion() {
+        show()
+        change()
+        close().performClick()
+        compose.onNodeWithText(DISCARD).assertIsDisplayed()
+
+        tapNearTheTop()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodesWithText(DISCARD).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag(EDITOR).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, editor.closes + editor.dismisses) }
+    }
+
+    @Test
+    fun aSaveThatEndsWithTheEditorOpenGivesTheControlsBack() {
+        show()
+        change()
+        save().performClick()
+        compose.runOnIdle { editor.saving = true }
+
+        close().performClick()
+        compose.onNodeWithText(KEEP).performClick()
+        pressBack()
+        compose.onNodeWithText(KEEP).performClick()
+
+        compose.runOnIdle { editor.saving = false }
+        save().performClick()
+        compose.runOnIdle {
+            assertEquals(2, editor.saves)
+            assertEquals(TYPED, editor.name.text.toString())
+        }
+        pressBack()
+        compose.onNodeWithText(KEEP).performClick()
+        close().performClick()
+        compose.onNodeWithText(DISCARD).performClick()
+        compose.runOnIdle { assertEquals(1, editor.closes) }
+    }
+
+    @Test
+    fun theSystemBarIconsAreDarkOnTheLightPage() {
+        show()
+
+        assertEquals(true to true, lightSystemBars())
+    }
+
+    @Test
+    fun theSystemBarIconsAreLightOnTheDarkPage() {
+        show(dark = true)
+
+        assertEquals(false to false, lightSystemBars())
+    }
+
+    @Test
+    fun theLastFieldOfALongEditorStaysAboveTheKeyboard() {
+        show(fields = 12)
+        val screen = node(compose.onNodeWithTag(EDITOR)).size
+
+        field(12).performScrollTo().performClick()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(editor.view) > 0 }
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            val field = node(field(12))
+            val bottom = field.positionInRoot.y + field.size.height
+            bottom <= screen.height - imeHeight(editor.view) && field.boundsInRoot.height >= field.size.height - 1
+        }
+        // The window keeps its size, so the page color stays behind the keyboard.
+        assertEquals(screen, node(compose.onNodeWithTag(EDITOR)).size)
+
+        // A keyboard left up would take the next test's Back.
+        field(12).performImeAction()
+        compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(editor.view) == 0 }
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+    }
+
+    @Test
+    fun aHardwareKeyboardReachesEveryControlAndEnterOpensAField() {
+        show(pickers = true)
+        field(1).performClick()
+
+        val reached = mutableSetOf<String?>()
+        repeat(12) {
+            pressKey(KeyEvent.KEYCODE_TAB)
+            reached += focused()
+        }
+        assertEquals(setOf("Close", "Save", name(1), name(2), DAY_LABEL, TIME_LABEL), reached)
+        compose.runOnIdle { assertEquals("", editor.name.text.toString()) }
+
+        var steps = 0
+        while (focused() != DAY_LABEL && steps++ < 12) pressKey(KeyEvent.KEYCODE_TAB)
+        pressKey(KeyEvent.KEYCODE_ENTER)
+
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
+    }
+
+    @Test
+    fun typedTextAndAnOpenQuestionSurviveRecreation() {
+        val content: @Composable () -> Unit = { TestEditor() }
+        compose.activityRule.scenario.onActivity { it.setContent(content = content) }
+        change()
+        close().performClick()
+
+        compose.activityRule.scenario.recreate()
+        compose.activityRule.scenario.onActivity { it.setContent(content = content) }
+
+        compose.onNodeWithText(DISCARD).assertIsDisplayed()
+        compose.onNodeWithText(KEEP).performClick()
+        compose.runOnIdle { assertEquals(TYPED, editor.name.text.toString()) }
+    }
+
+    @Test
+    fun typedTextAndAnOpenQuestionSurviveProcessDeath() {
+        val restoration = StateRestorationTester(compose)
+        // With no dialog, because a dialog saves its state where the tester cannot reach.
+        restoration.setContent { TestEditor(inDialog = false) }
+        change()
+        close().performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText(DISCARD).assertIsDisplayed()
+        compose.onNodeWithText(KEEP).performClick()
+        compose.runOnIdle { assertEquals(TYPED, editor.name.text.toString()) }
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestTextAndDisplaySizeEveryControlCanBeReached() {
+        val title = "Editor title far too long to fit on one line of any phone"
+        show(title = title, fields = 8)
+        assertEquals(2f, compose.activity.resources.configuration.fontScale)
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(title, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue("the title ends in an ellipsis", layouts.single().isLineEllipsized(0))
+        compose.assertOnScreen(close())
+        compose.assertOnScreen(save())
+        (1..8).forEach { field(it).performScrollTo().assertIsDisplayed() }
+
+        change()
+        close().performClick()
+        compose.assertOnScreen(compose.onNodeWithText(DISCARD))
+        compose.assertOnScreen(compose.onNodeWithText(KEEP))
+    }
+
+    private fun show(
+        title: String = TITLE,
+        dark: Boolean = false,
+        fields: Int = 2,
+        pickers: Boolean = false,
+    ) = compose.setContent { TestEditor(title, dark, fields, pickers) }
+
+    @Composable
+    private fun TestEditor(
+        title: String = TITLE,
+        dark: Boolean = false,
+        fields: Int = 2,
+        pickers: Boolean = false,
+        inDialog: Boolean = true,
+    ) {
+        var open by rememberSaveable { mutableStateOf(true) }
+        val frame: @Composable () -> Unit = {
+            val name = rememberTextFieldState()
+            val others = List(fields - 1) { rememberTextFieldState() }
+            val view = LocalView.current
+            SideEffect {
+                editor.name = name
+                editor.view = view
+            }
+            EditorScaffold(
+                title = title,
+                isChanged = name.text.isNotEmpty(),
+                saveEnabled = editor.saveEnabled,
+                isSaving = editor.saving,
+                onSave = { editor.saves++ },
+                onClose = {
+                    editor.closes++
+                    open = false
+                },
+                modifier = Modifier.testTag(EDITOR),
+            ) {
+                NameField(name, name(1), Modifier.testTag("field-1"))
+                others.forEachIndexed { index, state ->
+                    val number = index + 2
+                    NameField(
+                        state = state,
+                        label = name(number),
+                        modifier = Modifier.testTag("field-$number"),
+                        imeAction = if (number == fields) ImeAction.Done else ImeAction.Next,
+                    )
+                }
+                if (pickers) {
+                    DateField(DAY_LABEL, LocalDate.of(2026, 3, 10), onDateChange = {})
+                    TimeField(TIME_LABEL, LocalTime.of(14, 30), onTimeChange = {})
+                }
+            }
+        }
+        if (inDialog) {
+            EditorHost(
+                open = open,
+                dark = dark,
+                onDismiss = {
+                    editor.dismisses++
+                    open = false
+                },
+                content = frame,
+            )
+        } else {
+            PracticingPrayerTheme(darkTheme = dark) { if (open) frame() }
+        }
+    }
+
+    private fun name(number: Int) = "Editor frame name $number"
+
+    private fun field(number: Int) = compose.onNodeWithTag("field-$number")
+
+    private fun close() = compose.onNodeWithContentDescription("Close")
+
+    private fun save() = compose.onNodeWithText("Save")
+
+    private fun node(interaction: SemanticsNodeInteraction): SemanticsNode = interaction.fetchSemanticsNode()
+
+    /** A change made without focusing a field, so no keyboard takes the next Back. */
+    private fun change() {
+        compose.runOnIdle { editor.name.setTextAndPlaceCursorAtEnd(TYPED) }
+        compose.waitForIdle()
+    }
+
+    private fun pressBack() = pressKey(KeyEvent.KEYCODE_BACK)
+
+    /** Through the system, as a key on a real keyboard or the back button goes. */
+    private fun pressKey(code: Int) {
+        compose.waitForIdle()
+        // A window that just opened takes keys only once it has the focus.
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+        instrumentation.sendKeyDownUpSync(code)
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+        compose.waitForIdle()
+    }
+
+    private fun tapNearTheTop() {
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val down = SystemClock.uptimeMillis()
+        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { action ->
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, screen.width() / 2f, screen.height() / 8f, 0)
+            instrumentation.sendPointerSync(event)
+            event.recycle()
+        }
+    }
+
+    /** The name of the control that has the focus. */
+    private fun focused(): String? {
+        // The screen under the dialog keeps a focus of its own.
+        val inEditor = isFocused() and hasAnyAncestor(isDialog())
+        val config = compose.onAllNodes(inEditor).fetchSemanticsNodes().singleOrNull()?.config ?: return null
+        return config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+            ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+    }
+
+    private fun textsOfTheQuestion(): Set<String> {
+        var root = node(compose.onNodeWithText(DISCARD, useUnmergedTree = true))
+        while (true) root = root.parent ?: break
+        fun texts(node: SemanticsNode): List<String> =
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                node.children.flatMap(::texts)
+        return texts(root).toSet()
+    }
+
+    private fun lightSystemBars(): Pair<Boolean, Boolean> {
+        compose.waitForIdle()
+        return compose.runOnUiThread {
+            val window = (editor.view.parent as DialogWindowProvider).window
+            val controller = WindowCompat.getInsetsController(window, editor.view)
+            controller.isAppearanceLightStatusBars to controller.isAppearanceLightNavigationBars
+        }
+    }
+
+    private class EditorProbe {
+        var saves = 0
+        var closes = 0
+        var dismisses = 0
+        var saveEnabled by mutableStateOf(true)
+        var saving by mutableStateOf(false)
+        lateinit var name: TextFieldState
+        lateinit var view: View
+    }
+
+    private companion object {
+        const val EDITOR = "editor"
+        const val TITLE = "Editor frame test"
+        const val TYPED = "Typed in the editor frame test"
+        const val DAY_LABEL = "Editor frame day"
+        const val TIME_LABEL = "Editor frame time"
+        const val DISCARD = "Discard Changes"
+        const val KEEP = "Keep Editing"
+        const val SETTLE_MILLIS = 300L
+        const val TIMEOUT_MILLIS = 10_000L
+        val PAGE = Color(0xFFEBE4D3)
+    }
+}
+
+/** Hosts [content] as an editor route does: a full-screen dialog over a screen with a navigation bar. */
+@Composable
+internal fun EditorHost(open: Boolean, dark: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    PracticingPrayerTheme(darkTheme = dark) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(selected = true, onClick = {}, icon = {}, label = { Text("Home") })
+                }
+            },
+        ) { padding -> Box(Modifier.padding(padding)) }
+        if (open) {
+            Dialog(
+                onDismissRequest = onDismiss,
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                content = content,
+            )
+        }
+    }
+}
+
+/** A test at 200% text and the largest display size. */
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.FUNCTION)
+internal annotation class LargestSizes
+
+/** A test in a window less than 300 dp high. */
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.FUNCTION)
+internal annotation class ShortWindow
+
+/** Sets the device up as a test asks before its activity launches, and puts it back. */
+internal class DeviceSettingsRule : TestRule {
+    override fun apply(base: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            val largest = description.getAnnotation(LargestSizes::class.java) != null
+            val short = description.getAnnotation(ShortWindow::class.java) != null
+            if (!largest && !short) return base.evaluate()
+
+            val (width, height) = physical("size").split("x").map { it.toInt() }
+            val density = physical("density").toInt()
+            val fontScale = shell("settings get system font_scale").trim()
+            try {
+                if (largest) {
+                    shell("settings put system font_scale 2.0")
+                    // The largest step Settings offers: 1.5 times the default, but never under 320 dp wide.
+                    shell("wm density ${minOf(density * 3 / 2, minOf(width, height) / 2)}")
+                }
+                if (short) shell("wm size ${width}x${280 * density / 160}")
+                base.evaluate()
+            } finally {
+                if (largest) {
+                    shell("wm density reset")
+                    shell(
+                        if (fontScale == "null") "settings delete system font_scale"
+                        else "settings put system font_scale $fontScale",
+                    )
+                }
+                if (short) shell("wm size reset")
+            }
+        }
+    }
+
+    private fun physical(what: String): String =
+        shell("wm $what").lineSequence().first { it.startsWith("Physical") }.substringAfter(": ").trim()
+}
+
+internal val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+/** Returns once the command has ended. */
+internal fun shell(command: String): String =
+    ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+        .use { it.readBytes().decodeToString() }
+
+internal fun imeHeight(view: View): Int {
+    var height = 0
+    instrumentation.runOnMainSync {
+        height = ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+    }
+    return height
+}
+
+/** Fails unless all of the node is on the screen, which `assertIsDisplayed` does not ask. */
+internal fun ComposeTestRule.assertOnScreen(interaction: SemanticsNodeInteraction) {
+    interaction.assertIsDisplayed()
+    val node = interaction.fetchSemanticsNode()
+    val (start, end) = runOnUiThread {
+        val coordinates = node.layoutInfo.coordinates
+        coordinates.localToScreen(Offset.Zero) to
+            coordinates.localToScreen(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+    }
+    val screen = instrumentation.uiAutomation.takeScreenshot()
+    assertTrue(
+        "$start to $end on a ${screen.width} by ${screen.height} screen",
+        start.x >= -1f && start.y >= -1f && end.x <= screen.width + 1f && end.y <= screen.height + 1f,
+    )
+}

@@ -27,6 +27,8 @@ sealed class CardMutationError(message: String) : Exception(message) {
     data class SystemCard(val id: Long) : CardMutationError("The card with the id $id belongs to the app")
 
     class ArchivedFolderUnset : CardMutationError("No Archived collection is set")
+
+    class TooFewCards : CardMutationError("A merge needs two cards")
 }
 
 data class CardDraft(
@@ -34,6 +36,19 @@ data class CardDraft(
     val boxId: Long = 0,
     val protectionMode: CardProtectionMode = CardProtectionMode.Unprotected,
     val isImported: Boolean? = null,
+)
+
+/** What merging cards would make. The merge writes it and the page before it reads it, so the two agree. */
+data class CardMergePlan(
+    val boxId: Long,
+    val preArchiveBoxId: Long?,
+    val isFavorite: Boolean,
+    /** The new card's own mode. */
+    val protectionMode: CardProtectionMode,
+    /** The mode that a prayer with no protection now would get, or null when no prayer gains any. */
+    val addedProtection: CardProtectionMode?,
+    /** One of the cards is protected, where it is or where it would unarchive to. */
+    val isProtected: Boolean,
 )
 
 /** Every function blocks, so call it off the main thread. */
@@ -94,6 +109,101 @@ class CardMutations(private val database: PrayerDatabase, private val preference
         }
     }
 
+    fun mergePlan(ids: List<Long>): CardMergePlan {
+        val folder = preferences.archivedFolderId.toLong()
+        return database.read { mergePlan(ids, folder, it) }
+    }
+
+    /**
+     * Moves every prayer on the cards to one new card and deletes them, in one write, and returns the
+     * new id. [ids] are in the order they were selected, which decides where an archived merge unarchives
+     * to. It never lowers protection, so it asks for no owner check.
+     */
+    fun merge(ids: List<Long>, title: String, now: LocalDateTime): Long {
+        validate(CardDraft(title))
+        val folder = preferences.archivedFolderId.toLong()
+        val ticks = now.ticks
+        return database.write { connection ->
+            val plan = mergePlan(ids, folder, connection)
+            val draft = CardDraft(title, plan.boxId, plan.protectionMode)
+            val mergedId = insertRow(draft, ticks, connection = connection)
+            requireCard(mergedId, connection)
+                .copy(isFavorite = plan.isFavorite, preArchiveBoxId = plan.preArchiveBoxId)
+                .update(connection)
+            for (id in ids.distinct()) {
+                // Tags and history are stored by prayer ID, so they follow.
+                connection.execute(
+                    "UPDATE PrayerRequest SET PrayerCardId = ?, UpdatedAt = ? WHERE PrayerCardId = ?",
+                    listOf(mergedId, ticks, id),
+                )
+                // Only after the move, because this deletes the prayers still on a card.
+                deleteRows(id, connection)
+            }
+            mergedId
+        }
+    }
+
+    private fun mergePlan(ids: List<Long>, folder: Long, connection: SQLiteConnection): CardMergePlan {
+        val cards = ids.distinct().map { requireMutableCard(it, connection) }
+        if (cards.size < 2) throw CardMutationError.TooFewCards()
+        val first = cards.first()
+        val boxId = first.boxId ?: 0
+        val isArchived = folder != 0L && boxId == folder
+        val unarchiveBoxIds = cards.map { unarchiveBoxId(it, connection) }
+        val preArchiveBoxId = if (isArchived) unarchiveBoxIds.firstOrNull { it != 0L } else null
+
+        val current = cards.map { effectiveMode(it, connection) }
+        // An archived card also has the protection it would take back on unarchiving.
+        val unarchived = if (isArchived) {
+            cards.zip(unarchiveBoxIds) { card, target -> effectiveMode(card.copy(boxId = target), connection) }
+        } else {
+            emptyList()
+        }
+        val strongest = (current + unarchived).reduce { kept, mode ->
+            if (ProtectionPolicy.isLowering(mode, kept)) mode else kept
+        }
+
+        // What a card with no mode of its own would have where the new card stays, or ends up.
+        val followed = effectiveMode(
+            first.copy(
+                protectionMode = CardProtectionMode.Unprotected,
+                boxId = if (isArchived) preArchiveBoxId ?: 0 else boxId,
+            ),
+            connection,
+        )
+        val hasOwn = cards.any {
+            (it.protectionMode ?: CardProtectionMode.Unprotected) != CardProtectionMode.Unprotected
+        }
+        val own = if (hasOwn || ProtectionPolicy.isLowering(strongest, followed)) {
+            strongest
+        } else {
+            CardProtectionMode.Unprotected
+        }
+
+        val shown = effectiveMode(first.copy(protectionMode = own, boxId = boxId), connection)
+        val protectsAPrayer = cards.zip(current).any { (card, was) ->
+            was == CardProtectionMode.Unprotected && hasPrayer(card.id, connection)
+        }
+        return CardMergePlan(
+            boxId = boxId,
+            preArchiveBoxId = preArchiveBoxId,
+            isFavorite = cards.any { it.isFavorite },
+            protectionMode = own,
+            addedProtection = shown.takeIf { it != CardProtectionMode.Unprotected && protectsAPrayer },
+            isProtected = strongest != CardProtectionMode.Unprotected,
+        )
+    }
+
+    private fun hasPrayer(cardId: Long, connection: SQLiteConnection): Boolean =
+        connection.prepare("SELECT EXISTS (SELECT 1 FROM PrayerRequest WHERE PrayerCardId = ?)").use { row ->
+            row.bindLong(1, cardId)
+            row.step() && row.getLong(0) != 0L
+        }
+
+    /** Where unarchiving would put [card], which is 0 when its stored collection is none or gone. */
+    private fun unarchiveBoxId(card: PrayerCardRecord, connection: SQLiteConnection): Long =
+        card.preArchiveBoxId?.takeIf { it != 0L && CardBoxRecord.exists(connection, it) } ?: 0
+
     private sealed interface Relocation {
         data class Move(val boxId: Long) : Relocation
 
@@ -147,7 +257,7 @@ class CardMutations(private val database: PrayerDatabase, private val preference
             if (folder == 0L || (stored.boxId ?: 0) != folder) {
                 null
             } else {
-                val target = stored.preArchiveBoxId?.takeIf { it != 0L && CardBoxRecord.exists(connection, it) } ?: 0
+                val target = unarchiveBoxId(stored, connection)
                 Change(stored, stored.copy(boxId = target, preArchiveBoxId = null))
             }
         }
@@ -169,11 +279,11 @@ class CardMutations(private val database: PrayerDatabase, private val preference
         stored: PrayerCardRecord,
         changed: PrayerCardRecord,
         connection: SQLiteConnection,
-    ): Boolean {
-        fun effective(card: PrayerCardRecord) =
-            ProtectionPolicy.effectiveMode(card, PrayerDatabase.collection(of = card, connection))
-        return ProtectionPolicy.isLowering(effective(stored), effective(changed))
-    }
+    ): Boolean =
+        ProtectionPolicy.isLowering(effectiveMode(stored, connection), effectiveMode(changed, connection))
+
+    private fun effectiveMode(card: PrayerCardRecord, connection: SQLiteConnection): CardProtectionMode =
+        ProtectionPolicy.effectiveMode(card, PrayerDatabase.collection(of = card, connection))
 
     private fun validate(draft: CardDraft) {
         if (draft.title.isAllWhitespace()) throw CardMutationError.EmptyTitle()

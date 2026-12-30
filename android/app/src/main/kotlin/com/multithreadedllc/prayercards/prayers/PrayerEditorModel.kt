@@ -1,0 +1,613 @@
+package com.multithreadedllc.prayercards.prayers
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
+import androidx.lifecycle.viewmodel.compose.saveable
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.empty
+import com.multithreadedllc.prayercards.fill
+import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.TicksDateError
+import com.multithreadedllc.prayercards.prayerkit.data.localDateTimeFromTicks
+import com.multithreadedllc.prayercards.prayerkit.data.ticks
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderTrigger
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import kotlin.coroutines.cancellation.CancellationException
+import com.multithreadedllc.prayercards.trimmed
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** The prayer editor's calls into the database. Every function blocks. */
+interface PrayerEditorStore {
+    /** Null when no prayer has the id, or it is on a card that is Locked or Hidden. */
+    fun prayer(id: Long): PrayerListItem?
+
+    /** The card's name as a locked session may show it, or null when the card is Hidden or gone. */
+    fun cardName(id: Long): String?
+
+    fun tags(): List<PrayerTagRecord>
+
+    fun create(draft: PrayerDraft, now: LocalDateTime): Long
+
+    fun update(id: Long, draft: PrayerDraft, now: LocalDateTime)
+
+    fun markAnswered(id: Long, answeredDate: LocalDateTime, now: LocalDateTime)
+
+    fun markActive(id: Long, now: LocalDateTime)
+
+    fun delete(id: Long)
+}
+
+class DatabasePrayerEditorStore(private val database: PrayerDatabase) : PrayerEditorStore {
+    private val prayers = PrayerStore(database)
+
+    // A prayer on an archived card is not gone and not protected, so it opens.
+    override fun prayer(id: Long): PrayerListItem? = prayers
+        .prayers(PrayerSegment.All, isSessionUnlocked = false, includesArchived = true)
+        .firstOrNull { it.record.id == id }
+
+    override fun cardName(id: Long): String? = database.cardList(isSessionUnlocked = false)
+        .sections
+        .flatMap { it.cards }
+        .firstOrNull { it.card.id == id }
+        ?.card
+        ?.title
+
+    override fun tags(): List<PrayerTagRecord> = TagStore(database).tags(isSessionUnlocked = false).map { it.tag }
+
+    override fun create(draft: PrayerDraft, now: LocalDateTime): Long = prayers.create(draft, now)
+
+    override fun update(id: Long, draft: PrayerDraft, now: LocalDateTime) = prayers.update(id, draft, now)
+
+    override fun markAnswered(id: Long, answeredDate: LocalDateTime, now: LocalDateTime) =
+        prayers.markAnswered(id, answeredDate, now)
+
+    override fun markActive(id: Long, now: LocalDateTime) = prayers.markActive(id, now)
+
+    override fun delete(id: Long) = prayers.delete(id)
+}
+
+enum class PrayerEditorPhase {
+    /** The first read of an existing prayer has not returned. */
+    Loading,
+    Ready,
+
+    /** The existing prayer is gone, protected or could not be read. */
+    NotFound,
+}
+
+/** The reminder fields. The time is a minute of the day and the date an epoch day, so that both can be saved. */
+@Serializable
+data class ReminderValues(
+    val isOn: Boolean = false,
+    val frequency: PrayerFrequency = PrayerFrequency.OneTime,
+    val minuteOfDay: Int = 0,
+    val epochDay: Long = 0,
+    /** From 0, Sunday, to 6, as stored. */
+    val weekday: Int = 0,
+    val dayOfMonth: Int = 1,
+) {
+    val time: LocalTime get() = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
+    val date: LocalDate get() = LocalDate.ofEpochDay(epochDay)
+}
+
+/** The values a person can change. */
+@Serializable
+data class PrayerEditorValues(
+    val cardId: Long? = null,
+    val title: String = "",
+    val details: String = "",
+    val isAnswered: Boolean = false,
+    /** The Answered On day as an epoch day. */
+    val answeredDay: Long = 0,
+    val tagIds: Set<Long> = emptySet(),
+    val reminder: ReminderValues = ReminderValues(),
+)
+
+/** What the editor shows, apart from the title and details, which their text fields hold. */
+data class PrayerEditorState(
+    val answeredOn: LocalDate,
+    val phase: PrayerEditorPhase = PrayerEditorPhase.Ready,
+    val cardId: Long? = null,
+    val cardName: String? = null,
+    val isAnswered: Boolean = false,
+    val tagIds: Set<Long> = emptySet(),
+    val tags: List<PrayerTagRecord> = emptyList(),
+    val reminder: ReminderValues = ReminderValues(),
+    val today: LocalDate = answeredOn,
+    /** A save was stopped because its Never reminder is not in the future. */
+    val isRefused: Boolean = false,
+    /** What the editor opened with, which the fields are compared with. */
+    val opened: PrayerEditorValues = PrayerEditorValues(answeredDay = answeredOn.toEpochDay()),
+    /** A save or a delete is running. */
+    val isBusy: Boolean = false,
+    /** A save or a delete ended well, so the editor closes. */
+    val isFinished: Boolean = false,
+    val failure: ChangeFailure? = null,
+    /** How often "Save and Add Another" emptied the fields. */
+    val clearings: Int = 0,
+) {
+    val tagNames: List<String> get() = tags.filter { it.id in tagIds }.map { it.name }
+
+    /** Today, or the stored date of a Never reminder that opened with an earlier one. */
+    val firstReminderDay: LocalDate
+        get() = opened.reminder.let {
+            if (it.isOn && it.frequency == PrayerFrequency.OneTime) minOf(it.date, today) else today
+        }
+
+    fun values(title: CharSequence, details: CharSequence) = PrayerEditorValues(
+        cardId = cardId,
+        title = title.toString(),
+        details = details.toString(),
+        isAnswered = isAnswered,
+        answeredDay = answeredOn.toEpochDay(),
+        tagIds = tagIds,
+        reminder = reminder,
+    )
+
+    fun isChanged(title: CharSequence, details: CharSequence): Boolean =
+        phase == PrayerEditorPhase.Ready && values(title, details) != opened
+
+    fun canSave(title: CharSequence): Boolean =
+        phase == PrayerEditorPhase.Ready && title.toString().trimmed().isNotEmpty() && cardId != null &&
+            !isBusy && !isFinished
+}
+
+/** What has to survive process death, beside the two text fields. */
+@Serializable
+private data class Kept(
+    val cardId: Long?,
+    val cardName: String?,
+    val isAnswered: Boolean,
+    val answeredDay: Long,
+    val tagIds: Set<Long>,
+    val opened: PrayerEditorValues,
+    val clearings: Int,
+    val isLoaded: Boolean,
+    val isCardResolved: Boolean,
+    val createdId: Long?,
+    val originalAnswered: Boolean,
+    val reminder: ReminderValues,
+    val isRefused: Boolean,
+    val sentReminder: Boolean,
+)
+
+private const val KEPT_KEY = "editor"
+
+private data class TagsAndPrayer(
+    val tags: List<PrayerTagRecord>,
+    val prayer: PrayerListItem?,
+    val passedCardName: String?,
+)
+
+/** Null for ticks that hold no date, whose field then keeps today's value. */
+private fun <T> readable(read: () -> T): T? = try {
+    read()
+} catch (_: TicksDateError) {
+    null
+}
+
+/**
+ * The editor of a new prayer, or of the prayer [prayerId]. [cardId] is the card a new prayer starts
+ * on. The calls of [store] block, so they run on [ioDispatcher]. [announce] shows a result message.
+ * A new reminder starts at the default time of [preferences].
+ */
+@OptIn(SavedStateHandleSaveableApi::class)
+class PrayerEditorModel(
+    private val prayerId: Long?,
+    private val cardId: Long?,
+    private val store: PrayerEditorStore,
+    private val savedState: SavedStateHandle,
+    private val announce: (message: Int) -> Unit,
+    private val preferences: AppPreferences,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
+    private val today = LocalDate.now(clock)
+
+    val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
+    val details: TextFieldState = savedState.saveable("details", saver = TextFieldState.Saver) { TextFieldState() }
+
+    private val restored: Kept? = savedState.get<String>(KEPT_KEY)?.let { Json.decodeFromString<Kept>(it) }
+
+    private var isLoaded = restored?.isLoaded ?: false
+    private var isCardResolved = restored?.isCardResolved ?: false
+
+    /** The prayer a save created, which a retry updates. */
+    private var createdId = restored?.createdId
+
+    /** Whether the stored prayer is answered, so that a save with Answered off has to make it active. */
+    private var originalAnswered = restored?.originalAnswered ?: false
+
+    /**
+     * Whether a save has sent a reminder. The stored columns may then hold its values, so every later
+     * save sends what the editor shows.
+     */
+    private var sentReminder = restored?.sentReminder ?: false
+
+    private val mutableState = MutableStateFlow(initialState())
+    val state: StateFlow<PrayerEditorState> = mutableState.asStateFlow()
+
+    private var isStarted = false
+    private var reading: Job? = null
+
+    /** Reads the tags, and the prayer or the passed card, once. It never writes over an edit. */
+    fun load() {
+        if (isStarted) return
+        isStarted = true
+        val needsPrayer = prayerId != null && !isLoaded
+        val needsCard = prayerId == null && cardId != null && !isCardResolved
+        reading = viewModelScope.launch {
+            try {
+                val read = withContext(ioDispatcher) {
+                    TagsAndPrayer(
+                        tags = store.tags(),
+                        prayer = if (needsPrayer) store.prayer(checkNotNull(prayerId)) else null,
+                        passedCardName = if (needsCard) store.cardName(checkNotNull(cardId)) else null,
+                    )
+                }
+                if (needsPrayer) show(read.prayer)
+                if (needsCard) preselect(read.passedCardName)
+                mutableState.update { it.copy(tags = read.tags) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update {
+                    it.copy(
+                        phase = if (needsPrayer) PrayerEditorPhase.NotFound else it.phase,
+                        failure = ChangeFailure(error.localizedMessage),
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectCard(id: Long, name: String) = change { it.copy(cardId = id, cardName = name) }
+
+    /** Takes the chosen set of the tag picker, and reads the tags again, because it can create one. */
+    fun selectTags(ids: Set<Long>) {
+        change { it.copy(tagIds = ids) }
+        val earlier = reading
+        reading = viewModelScope.launch {
+            // Waits, because cancelling would drop the first read and ending first would show an older list.
+            earlier?.join()
+            try {
+                val tags = withContext(ioDispatcher) { store.tags() }
+                mutableState.update { it.copy(tags = tags) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                fail(error)
+            }
+        }
+    }
+
+    fun setAnswered(isAnswered: Boolean) = change { it.copy(isAnswered = isAnswered) }
+
+    fun setAnsweredOn(day: LocalDate) = change { it.copy(answeredOn = day) }
+
+    fun dismissFailure() = mutableState.update { it.copy(failure = null) }
+
+    fun setReminder(reminder: ReminderValues) = change { it.copy(reminder = reminder) }
+
+    fun dismissRefusal() = change { it.copy(isRefused = false) }
+
+    fun save() {
+        if (!state.value.canSave(title.text) || refusesReminder()) return
+        val entry = entry()
+        perform {
+            write(entry)
+            announce(entry.message)
+            mutableState.update { it.copy(isFinished = true) }
+        }
+    }
+
+    /** Saves a new prayer and empties the fields for the next one, on the same card. */
+    fun saveAndAddAnother() {
+        if (prayerId != null || !state.value.canSave(title.text) || refusesReminder()) return
+        val entry = entry()
+        val typedTitle = title.text.toString()
+        val typedDetails = details.text.toString()
+        perform {
+            write(entry)
+            announce(entry.message)
+            createdId = null
+            originalAnswered = false
+            sentReminder = false
+            // Text typed while the save ran belongs to the next prayer.
+            if (title.text.toString() == typedTitle) title.empty()
+            if (details.text.toString() == typedDetails) details.empty()
+            change {
+                val cleared = it.copy(
+                    isAnswered = false,
+                    answeredOn = today,
+                    tagIds = emptySet(),
+                    reminder = newReminder(),
+                    clearings = it.clearings + 1,
+                )
+                cleared.copy(opened = cleared.values(title = "", details = ""))
+            }
+        }
+    }
+
+    fun delete() {
+        val id = prayerId ?: return
+        val current = state.value
+        if (current.phase != PrayerEditorPhase.Ready || current.isBusy || current.isFinished) return
+        perform {
+            withContext(ioDispatcher) { store.delete(id) }
+            announce(R.string.prayer_deleted)
+            mutableState.update { it.copy(isFinished = true) }
+        }
+    }
+
+    /** A Never reminder that is not in the future stops a save, unless it is as the editor opened with it. */
+    private fun refusesReminder(): Boolean {
+        val shown = state.value.reminder
+        val opened = state.value.opened.reminder
+        if (!shown.isOn || shown.frequency != PrayerFrequency.OneTime) return false
+        // Not the weekday or the day of month, which a Never reminder does not use.
+        val isAsOpened = opened.isOn && opened.frequency == shown.frequency &&
+            opened.minuteOfDay == shown.minuteOfDay && opened.epochDay == shown.epochDay
+        if (isAsOpened) return false
+        val fire = ReminderTrigger.oneTimeFire(
+            notifyDate = shown.date.atStartOfDay(),
+            createdAt = LocalDateTime.now(clock),
+            hour = shown.time.hour,
+            minute = shown.time.minute,
+            zone = clock.zone,
+        )
+        if (fire > clock.instant()) return false
+        change { it.copy(isRefused = true) }
+        return true
+    }
+
+    private class Entry(val draft: PrayerDraft, val answeredOn: LocalDateTime?, val message: Int)
+
+    /** The values at the moment of the tap, which every call of one save writes. */
+    private fun entry(): Entry {
+        val current = state.value
+        val typedDetails = details.text.toString()
+        val isReminderChanged = current.reminder != current.opened.reminder
+        // An unchanged reminder of a stored prayer is left out, so that its columns stay as stored.
+        sentReminder = prayerId == null || sentReminder || isReminderChanged
+        keep()
+        return Entry(
+            draft = PrayerDraft(
+                prayerCardId = checkNotNull(current.cardId),
+                title = title.text.toString().trimmed(),
+                details = typedDetails.takeIf { it.trimmed().isNotEmpty() },
+                tagIds = current.tagIds.sorted(),
+                reminder = if (sentReminder) draft(current.reminder) else null,
+            ),
+            answeredOn = if (current.isAnswered) current.answeredOn.atStartOfDay() else null,
+            message = when {
+                !isReminderChanged -> R.string.prayer_saved
+                current.reminder.isOn -> R.string.prayer_saved_reminder_on
+                else -> R.string.prayer_saved_reminder_off
+            },
+        )
+    }
+
+    /** A value the repeat does not use is null, which the store leaves alone or writes as none. */
+    private fun draft(reminder: ReminderValues): PrayerReminder {
+        val frequency = reminder.frequency
+        val usesDate = frequency == PrayerFrequency.OneTime || frequency == PrayerFrequency.Yearly
+        return PrayerReminder(
+            canNotify = reminder.isOn,
+            frequency = frequency,
+            hour = reminder.time.hour.toLong(),
+            minute = reminder.time.minute.toLong(),
+            dayOfWeek = reminder.weekday.toLong().takeIf { frequency == PrayerFrequency.Weekly },
+            dayOfMonth = reminder.dayOfMonth.toLong().takeIf { frequency == PrayerFrequency.Monthly },
+            dateTicks = if (usesDate) reminder.date.atStartOfDay().ticks else null,
+        )
+    }
+
+    private fun newReminder() = ReminderValues(
+        minuteOfDay = preferences.defaultNotifyHour.coerceIn(0, 23) * 60 +
+            preferences.defaultNotifyMinute.coerceIn(0, 59),
+        epochDay = today.toEpochDay(),
+        weekday = today.dayOfWeek.value % 7,
+        dayOfMonth = today.dayOfMonth,
+    )
+
+    /** Only a reminder that is on fills the fields. A day it does not store is the one it fires on. */
+    private fun storedReminder(record: PrayerRequestRecord): ReminderValues {
+        val fresh = newReminder()
+        if (!record.canNotify) return fresh
+        val frequency = record.prayerFrequency
+        val hour = record.notifyHour?.coerceIn(0, 23)?.toInt() ?: fresh.time.hour
+        val minute = record.notifyMinute?.coerceIn(0, 59)?.toInt() ?: fresh.time.minute
+        val nextDay by lazy {
+            readable {
+                ReminderTrigger.nextFire(record, hour, minute, clock.instant(), clock.zone)
+                    ?.atZone(clock.zone)
+                    ?.toLocalDate()
+            }
+        }
+        val createdDay by lazy { readable { localDateTimeFromTicks(record.createdAtTicks).dayOfMonth } }
+        val storedTicks = record.notifyDateTicks
+        val date = when {
+            storedTicks != null -> readable { localDateTimeFromTicks(storedTicks).toLocalDate() }
+            frequency == PrayerFrequency.Yearly -> nextDay
+            else -> null
+        }
+        val weekday = record.notifyDayOfWeek?.takeIf { it in 0L..6L }?.toInt()
+            ?: if (frequency == PrayerFrequency.Weekly) nextDay?.let { it.dayOfWeek.value % 7 } else null
+        val dayOfMonth = record.notifyDayOfMonth?.takeIf { it > 0 }?.coerceAtMost(31)?.toInt()
+            ?: if (frequency == PrayerFrequency.Monthly) createdDay else null
+        return ReminderValues(
+            isOn = true,
+            frequency = frequency,
+            minuteOfDay = hour * 60 + minute,
+            epochDay = date?.toEpochDay() ?: fresh.epochDay,
+            weekday = weekday ?: fresh.weekday,
+            dayOfMonth = dayOfMonth ?: fresh.dayOfMonth,
+        )
+    }
+
+    private suspend fun write(entry: Entry) {
+        val now = LocalDateTime.now(clock)
+        val storedId = prayerId ?: createdId
+        val id = if (storedId != null) {
+            withContext(ioDispatcher) { store.update(storedId, entry.draft, now) }
+            storedId
+        } else {
+            withContext(ioDispatcher) { store.create(entry.draft, now) }.also {
+                // Kept before any later step can fail, so that a retry never creates a second prayer.
+                createdId = it
+                keep()
+            }
+        }
+        if (entry.answeredOn != null) {
+            withContext(ioDispatcher) { store.markAnswered(id, entry.answeredOn, now) }
+            originalAnswered = true
+        } else if (originalAnswered) {
+            withContext(ioDispatcher) { store.markActive(id, now) }
+            originalAnswered = false
+        }
+        keep()
+    }
+
+    private fun perform(work: suspend () -> Unit) {
+        mutableState.update { it.copy(isBusy = true, failure = null) }
+        viewModelScope.launch {
+            // Closing the editor must not split a create from its mark or drop the result message.
+            withContext(NonCancellable) {
+                try {
+                    work()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    fail(error)
+                }
+                mutableState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    private fun fail(error: Exception) {
+        mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
+    }
+
+    private fun show(item: PrayerListItem?) {
+        if (item == null) {
+            mutableState.update { it.copy(phase = PrayerEditorPhase.NotFound) }
+            return
+        }
+        val record = item.record
+        title.fill(record.title)
+        details.fill(record.details.orEmpty())
+        isLoaded = true
+        originalAnswered = record.isAnswered
+        change {
+            val shown = it.copy(
+                phase = PrayerEditorPhase.Ready,
+                cardId = record.prayerCardId,
+                cardName = item.cardTitle,
+                isAnswered = record.isAnswered,
+                answeredOn = record.answeredAtTicks?.let { ticks -> localDateTimeFromTicks(ticks).toLocalDate() }
+                    ?: today,
+                tagIds = item.tagIds.toSet(),
+                reminder = storedReminder(record),
+            )
+            shown.copy(opened = shown.values(title.text, details.text))
+        }
+    }
+
+    /** A passed card counts as no change, and a pick made before this read stays. */
+    private fun preselect(name: String?) {
+        isCardResolved = true
+        change {
+            when {
+                name == null -> it
+                it.cardId == null -> it.copy(cardId = cardId, cardName = name, opened = it.opened.copy(cardId = cardId))
+                else -> it.copy(opened = it.opened.copy(cardId = cardId))
+            }
+        }
+    }
+
+    private fun initialState(): PrayerEditorState {
+        val phase = if (prayerId != null && !isLoaded) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
+        val kept = restored
+        if (kept == null) {
+            val reminder = newReminder()
+            return PrayerEditorState(
+                answeredOn = today,
+                phase = phase,
+                reminder = reminder,
+                opened = PrayerEditorValues(answeredDay = today.toEpochDay(), reminder = reminder),
+            )
+        }
+        return PrayerEditorState(
+            answeredOn = LocalDate.ofEpochDay(kept.answeredDay),
+            phase = phase,
+            cardId = kept.cardId,
+            cardName = kept.cardName,
+            isAnswered = kept.isAnswered,
+            tagIds = kept.tagIds,
+            reminder = kept.reminder,
+            today = today,
+            isRefused = kept.isRefused,
+            opened = kept.opened,
+            clearings = kept.clearings,
+        )
+    }
+
+    private fun change(change: (PrayerEditorState) -> PrayerEditorState) {
+        mutableState.update(change)
+        keep()
+    }
+
+    private fun keep() {
+        val current = state.value
+        savedState[KEPT_KEY] = Json.encodeToString(
+            Kept(
+                cardId = current.cardId,
+                cardName = current.cardName,
+                isAnswered = current.isAnswered,
+                answeredDay = current.answeredOn.toEpochDay(),
+                tagIds = current.tagIds,
+                opened = current.opened,
+                clearings = current.clearings,
+                isLoaded = isLoaded,
+                isCardResolved = isCardResolved,
+                createdId = createdId,
+                originalAnswered = originalAnswered,
+                reminder = current.reminder,
+                isRefused = current.isRefused,
+                sentReminder = sentReminder,
+            ),
+        )
+    }
+
+
+}
