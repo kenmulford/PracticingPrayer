@@ -30,15 +30,19 @@ class ReminderScheduler(
     private val log: (String) -> Unit = ::logError,
 ) {
     fun reconcile(now: Instant) {
-        // The read and the whole plan first, so that a failed read leaves every pending alarm,
-        // 1.7.2's included, and the next rebuild starts again.
+        if (!preferences.allowNotifications) {
+            // Before the read, so that a failed read leaves no alarm of a reminder turned off.
+            removePendingRequests()
+            // Still recomputed, because the tag lists the due prayers in the app.
+            recomputeRecentlyNotified(notifyingPrayers(), now)
+            return
+        }
+        // The read and the whole plan first, so that a failed read with notifications on leaves
+        // every pending alarm, 1.7.2's included, and the next rebuild starts again.
         val records = notifyingPrayers()
-        // Also with AllowNotifications off, because the tag lists the due prayers in the app.
         recomputeRecentlyNotified(records, now)
         val requests = plan(records, now)
-        // Also with AllowNotifications off, so that no 1.7.2 leftover survives that rebuild.
-        if (!preferences.nativeRemindersMigrated) clearLegacyRequests()
-        center.removeAllPendingRequests()
+        removePendingRequests()
         for (request in requests) {
             try {
                 center.add(request)
@@ -120,6 +124,11 @@ class ReminderScheduler(
                 if (!row.isNull(0) && !row.isNull(1)) put(row.getLong(0), row.getLong(1))
             }
         }
+    }
+
+    private fun removePendingRequests() {
+        if (!preferences.nativeRemindersMigrated) clearLegacyRequests()
+        center.removeAllPendingRequests()
     }
 
     private fun clearLegacyRequests() {

@@ -9,6 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -127,14 +129,42 @@ class LegacyReminderCleanupTests {
         }
     }
 
-    @Test
-    fun aFailedDatabaseReadThrowsAndKeepsTheStoredLists() {
-        val name = fixtureStore()
-        val cleanup = LegacyReminderCleanup(context, { error("The database read failed") }, name, false)
+    private fun failingCleanup(store: String, cancelUnknownAlarms: Boolean = false) =
+        LegacyReminderCleanup(context, { error("The database read failed") }, store, cancelUnknownAlarms)
 
-        assertThrows(IllegalStateException::class.java) { cleanup.run() }
-
+    private fun assertListsAreKept(name: String) {
         assertTrue(store(name).contains("PendingList"))
         assertTrue(store(name).contains("DeliveredList"))
+    }
+
+    @Test
+    fun aFailedDatabaseReadCancelsTheStoredListsAlarmsAndKeepsTheLists() {
+        val name = fixtureStore()
+        // Only the database names it, so it waits for a run that can read the IDs.
+        val ofTheDatabase = 910_400
+        arm(*FIXTURE_IDS.toIntArray(), ofTheDatabase)
+
+        assertThrows(IllegalStateException::class.java) { failingCleanup(name).run() }
+
+        assertEquals(emptyList<Int>(), FIXTURE_IDS.filter { pendingLegacyAlarm(it) != null })
+        assertNotNull(pendingLegacyAlarm(ofTheDatabase))
+        assertListsAreKept(name)
+
+        cleanup(name, ofTheDatabase.toLong()).run()
+
+        assertNull(pendingLegacyAlarm(ofTheDatabase))
+        assertListsAreRemoved(name)
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    @Test
+    fun fromApi34AFailedDatabaseReadStillRemovesEveryAlarm() {
+        val name = fixtureStore()
+        arm(930_003, 28)
+
+        assertThrows(IllegalStateException::class.java) { failingCleanup(name, cancelUnknownAlarms = true).run() }
+
+        assertEquals(emptyList<PendingAlarm>(), pendingAlarms(PLUGIN_RECEIVER))
+        assertListsAreKept(name)
     }
 }

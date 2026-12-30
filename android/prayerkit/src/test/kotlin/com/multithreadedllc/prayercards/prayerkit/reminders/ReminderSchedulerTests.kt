@@ -464,11 +464,67 @@ class ReminderSchedulerTests {
                 center.legacy += "legacy"
                 execute("ALTER TABLE PrayerRequest RENAME COLUMN Title TO Renamed")
                 assertThrows(RecordDecodingError::class.java) { reconcile() }
-                assertEquals(emptyList<String>(), center.calls)
-                assertEquals(setOf("legacy"), center.legacy)
-                assertEquals(false, preferences.nativeRemindersMigrated)
+                assertEquals(
+                    if (allowNotifications) emptyList() else listOf("removeLegacyRequests", "removeAllPendingRequests"),
+                    center.calls,
+                )
+                assertEquals(if (allowNotifications) setOf("legacy") else emptySet(), center.legacy)
+                assertEquals(!allowNotifications, preferences.nativeRemindersMigrated)
             }
         }
+    }
+
+    @Test
+    fun withNotificationsOffAFailedReadLeavesNoAlarmPending() {
+        // The read of the prayers fails on the first, the read of the archived cards on the second.
+        for (column in listOf("PrayerRequest RENAME COLUMN Title", "PrayerCard RENAME COLUMN BoxId")) {
+            for (migrated in listOf(false, true)) {
+                withCopy(LONG_UPGRADED) {
+                    val case = "$column, migrated $migrated"
+                    store.values["AllowNotifications"] = false
+                    store.values["ArchivedFolderId"] = 2
+                    store.values[MIGRATED] = migrated
+                    if (!migrated) center.legacy += "legacy"
+                    center.pending += ReminderRequest(99, noon)
+                    tagLink(tagId = 6, prayerId = 5)
+                    val links = rows("SELECT * FROM PrayerCardTag ORDER BY Id")
+                    execute("ALTER TABLE $column TO Renamed")
+
+                    assertThrows(case, Exception::class.java) { reconcile() }
+
+                    assertEquals(case, emptyList<ReminderRequest>(), center.pending)
+                    assertEquals(case, emptySet<String>(), center.legacy)
+                    assertEquals(
+                        case,
+                        listOfNotNull("removeLegacyRequests".takeUnless { migrated }, "removeAllPendingRequests"),
+                        center.calls,
+                    )
+                    assertEquals(case, links, rows("SELECT * FROM PrayerCardTag ORDER BY Id"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun withNotificationsOffARebuildWithNothingPendingAndNoNotifyingPrayerAddsNothing() = withCopy(FRESH) {
+        store.values["AllowNotifications"] = false
+        reconcile()
+        assertEquals(listOf("removeLegacyRequests", "removeAllPendingRequests"), center.calls)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+    }
+
+    @Test
+    fun withNotificationsOffAFailedRecomputeLeavesNoAlarmPending() = withCopy(LONG_UPGRADED) {
+        store.values["AllowNotifications"] = false
+        center.legacy += "legacy"
+        center.pending += ReminderRequest(99, noon)
+        execute(
+            "CREATE TRIGGER RefuseLink BEFORE INSERT ON PrayerCardTag BEGIN SELECT RAISE(ABORT, 'Heal'); END",
+        )
+        reconcile()
+        assertEquals(emptySet<String>(), center.legacy)
+        assertEquals(emptyList<ReminderRequest>(), center.pending)
+        assertEquals(listOf("Recently Notified recompute failed: SQLiteException"), messages)
     }
 
     @Test
