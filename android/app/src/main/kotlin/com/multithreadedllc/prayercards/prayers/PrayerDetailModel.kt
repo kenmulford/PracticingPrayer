@@ -1,0 +1,248 @@
+package com.multithreadedllc.prayercards.prayers
+
+import android.content.Context
+import android.icu.text.MessageFormat
+import android.text.format.DateFormat
+import androidx.annotation.StringRes
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.prayerkit.data.TicksDate
+import com.multithreadedllc.prayercards.prayerkit.data.localDateTimeFromTicks
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
+import java.text.DateFormatSymbols
+import java.text.SimpleDateFormat
+import java.time.LocalDateTime
+import java.util.Calendar
+import java.util.Date
+import java.util.GregorianCalendar
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val OPENED_EDITOR_KEY = "openedEditor"
+
+/** What a change did, for the message the page shows once. */
+enum class PrayerResult(@param:StringRes val message: Int) {
+    MarkedAnswered(R.string.prayer_marked_answered),
+    MarkedActive(R.string.prayer_marked_active),
+    Deleted(R.string.prayer_deleted),
+}
+
+sealed interface PrayerPage {
+    data object Loading : PrayerPage
+
+    data class Loaded(
+        val prayer: PrayerRequestRecord,
+        val cardTitle: String,
+        val tags: List<PrayerTagRecord>,
+        val prayedCount: Int,
+    ) : PrayerPage
+
+    data object NotFound : PrayerPage
+
+    /** An editor that the page opened left no prayer to show, so the page closes. */
+    data object Closed : PrayerPage
+}
+
+data class PrayerDetailState(
+    val page: PrayerPage = PrayerPage.Loading,
+    /** A mark or a delete runs, or a delete ended and the page is about to close. */
+    val isChanging: Boolean = false,
+    val result: PrayerResult? = null,
+    val error: String? = null,
+)
+
+/** One prayer's page. The calls block, so they run on [dispatcher]. */
+class PrayerDetailModel(
+    private val prayerId: Long,
+    private val readPrayers: (isSessionUnlocked: Boolean, includesArchived: Boolean) -> List<PrayerListItem>,
+    private val readTags: (isSessionUnlocked: Boolean) -> List<TagSummary>,
+    private val countPrayed: (prayerId: Long) -> Int,
+    private val writeAnswered: (id: Long, now: LocalDateTime) -> Unit,
+    private val writeActive: (id: Long, now: LocalDateTime) -> Unit,
+    private val writeDelete: (id: Long) -> Unit,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(PrayerDetailState())
+    val state: StateFlow<PrayerDetailState> = mutableState.asStateFlow()
+
+    private var reading: Job? = null
+    private var isDeleting = false
+
+    fun load() {
+        // A read during a delete could find no prayer and show "Prayer Not Found" as the page closes.
+        if (isDeleting) return
+        reading?.cancel()
+        reading = viewModelScope.launch { read() }
+    }
+
+    /** Call as the page opens an editor, so that a read which then finds no prayer closes the page. */
+    fun onEditorOpened() {
+        // A read still running would find the prayer and forget the editor.
+        reading?.cancel()
+        savedState[OPENED_EDITOR_KEY] = true
+    }
+
+    fun markAnswered(now: LocalDateTime = LocalDateTime.now()) =
+        mark(PrayerResult.MarkedAnswered) { writeAnswered(prayerId, now) }
+
+    fun markActive(now: LocalDateTime = LocalDateTime.now()) =
+        mark(PrayerResult.MarkedActive) { writeActive(prayerId, now) }
+
+    fun delete() {
+        if (!beginChange()) return
+        isDeleting = true
+        reading?.cancel()
+        viewModelScope.launch {
+            val failure = failureOf { writeDelete(prayerId) }
+            if (failure == null) {
+                mutableState.update { it.copy(result = PrayerResult.Deleted) }
+            } else {
+                isDeleting = false
+                mutableState.update { it.copy(isChanging = false, error = failure) }
+            }
+        }
+    }
+
+    fun onResultShown() {
+        mutableState.update { it.copy(result = null) }
+    }
+
+    fun onErrorShown() {
+        mutableState.update { it.copy(error = null) }
+    }
+
+    private fun beginChange(): Boolean {
+        val current = state.value
+        if (current.isChanging || current.page !is PrayerPage.Loaded) return false
+        mutableState.update { it.copy(isChanging = true) }
+        return true
+    }
+
+    private fun mark(result: PrayerResult, write: () -> Unit) {
+        if (!beginChange()) return
+        viewModelScope.launch {
+            val failure = failureOf(write)
+            load()
+            // The buttons stay disabled until the page shows what was written.
+            reading?.join()
+            mutableState.update {
+                it.copy(
+                    isChanging = false,
+                    result = if (failure == null) result else it.result,
+                    error = failure ?: it.error,
+                )
+            }
+        }
+    }
+
+    /** The message of the failure of [write], or null when it worked. */
+    private suspend fun failureOf(write: () -> Unit): String? = try {
+        withContext(dispatcher) { write() }
+        null
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        error.message.orEmpty()
+    }
+
+    private suspend fun read() {
+        val found = try {
+            withContext(dispatcher) { find() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            mutableState.update {
+                it.copy(
+                    page = if (it.page == PrayerPage.Loading) PrayerPage.NotFound else it.page,
+                    error = error.message.orEmpty(),
+                )
+            }
+            return
+        }
+        val page = when {
+            found != null -> found.also { savedState[OPENED_EDITOR_KEY] = false }
+            savedState.get<Boolean>(OPENED_EDITOR_KEY) == true -> PrayerPage.Closed
+            else -> PrayerPage.NotFound
+        }
+        mutableState.update { it.copy(page = page) }
+    }
+
+    private fun find(): PrayerPage.Loaded? {
+        // With Archived Cards, so that a prayer on one never counts as deleted or protected.
+        val item = readPrayers(false, true).firstOrNull { it.record.id == prayerId } ?: return null
+        val tags = readTags(false).map { it.tag }.filter { it.id in item.tagIds }
+        return PrayerPage.Loaded(item.record, item.cardTitle, tags, countPrayed(prayerId))
+    }
+
+    companion object {
+        /** The Reminder row's words, in [context]'s locale and the device's 12 or 24 hour setting. */
+        fun reminderSummary(prayer: PrayerRequestRecord, context: Context): String {
+            if (!prayer.canNotify) return context.getString(R.string.off)
+            val locale = context.resources.configuration.locales[0]
+            // A day with no clock change, so that every hour of it exists.
+            val clock = GregorianCalendar(
+                2000,
+                Calendar.JANUARY,
+                1,
+                prayer.notifyHour?.toInt() ?: 9,
+                prayer.notifyMinute?.toInt() ?: 0,
+            )
+            val time = DateFormat.getTimeFormat(context).format(clock.time)
+            return when (prayer.prayerFrequency) {
+                PrayerFrequency.Daily -> context.getString(R.string.daily_at, time)
+                PrayerFrequency.Weekly -> {
+                    val day = prayer.notifyDayOfWeek
+                    // 1.7.2 stores -1 for no day.
+                    if (day != null && day in 0L..6L) {
+                        val names = DateFormatSymbols.getInstance(locale).weekdays
+                        context.getString(R.string.weekly_on_day_at, names[Calendar.SUNDAY + day.toInt()], time)
+                    } else {
+                        context.getString(R.string.weekly_at, time)
+                    }
+                }
+                PrayerFrequency.Monthly -> {
+                    val day = prayer.notifyDayOfMonth
+                    if (day != null && day in 1L..31L) {
+                        val ordinal = MessageFormat("{0,ordinal}", locale).format(arrayOf<Any>(day))
+                        context.getString(R.string.monthly_on_the_day_at, ordinal, time)
+                    } else {
+                        context.getString(R.string.monthly_at, time)
+                    }
+                }
+                PrayerFrequency.Yearly -> {
+                    val pattern = DateFormat.getBestDateTimePattern(locale, "MMMd")
+                    val day = dateOf(prayer.notifyDateTicks)?.let { SimpleDateFormat(pattern, locale).format(it) }
+                    context.getString(R.string.yearly_on_date_at, day.orEmpty(), time)
+                }
+                PrayerFrequency.OneTime ->
+                    context.getString(R.string.once_on_date_at, mediumDate(prayer.notifyDateTicks, context), time)
+            }
+        }
+
+        /** The day of [ticks] in the device's medium date format, or nothing where there is no date to read. */
+        fun mediumDate(ticks: Long?, context: Context): String =
+            dateOf(ticks)?.let { DateFormat.getMediumDateFormat(context).format(it) }.orEmpty()
+
+        private fun dateOf(ticks: Long?): Date? {
+            if (ticks == null || ticks !in TicksDate.validTicks) return null
+            val local = localDateTimeFromTicks(ticks)
+            // Noon, because a clock change can skip a day's midnight.
+            return GregorianCalendar(local.year, local.monthValue - 1, local.dayOfMonth, 12, 0).time
+        }
+    }
+}
