@@ -514,5 +514,5 @@
     <string name="faq_13_question">Is my data private?</string>
     <string name="faq_13_answer">Yes. All your data stays on your device. There are no accounts, no cloud sync, and no way for anyone else to see your prayers. Backups are files you control.</string>
     <string name="faq_14_question">Can I merge cards?</string>
-    <string name="faq_14_answer">Yes. Open a collection on the \"Cards\" tab, tap \"Select Cards\", which is under \"More\" in your own collections, select two or more cards, then tap \"Merge…\". Enter a \"Name\", then tap \"Merge\". Their prayers move to the new card and the original cards are deleted, which can\'t be undone.</string>
+    <string name="faq_14_answer">Yes. Open a collection on the \"Cards\" tab, choose \"Select Cards\" from \"More options\", select two or more cards, then choose \"Merge…\" from \"More options\". Enter a \"Name\", then tap \"Merge\". Their prayers move to the new card and the original cards are deleted, which can\'t be undone.</string>
 </resources>

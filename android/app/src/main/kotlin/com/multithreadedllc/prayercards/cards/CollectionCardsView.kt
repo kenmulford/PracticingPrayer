@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -39,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -56,6 +60,8 @@ import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.EditorWindow
+import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -88,6 +94,10 @@ internal data class CardSelectionActions(
     val onConfirmDelete: () -> Unit = {},
     val onDismissDelete: () -> Unit = {},
     val onFailureShown: () -> Unit = {},
+    val onOpenMerge: () -> Unit = {},
+    val onMerge: () -> Unit = {},
+    val onDismissMerge: () -> Unit = {},
+    val onMergeFailureShown: () -> Unit = {},
 )
 
 /** Registers the page of one collection apart from the other screens, so that a UI test can show it alone. */
@@ -133,6 +143,9 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     LaunchedEffect(state.cards, state.hasFailed) {
         if (state.hasFailed) selectionModel.readFailed() else state.cards?.let(selectionModel::cardsRead)
     }
+    LaunchedEffect(selectionModel) {
+        snapshotFlow { selectionModel.mergeName.text.toString() }.collect { selectionModel.mergeNameChanged() }
+    }
 
     CollectionCardsContent(
         state = state,
@@ -156,7 +169,12 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             onConfirmDelete = selectionModel::confirmDelete,
             onDismissDelete = selectionModel::dismissDelete,
             onFailureShown = selectionModel::failureShown,
+            onOpenMerge = selectionModel::openMerge,
+            onMerge = selectionModel::confirmMerge,
+            onDismissMerge = selectionModel::dismissMerge,
+            onMergeFailureShown = selectionModel::mergeFailureShown,
         ),
+        mergeName = selectionModel.mergeName,
     )
 
     CollectionDeleteFlow(
@@ -189,6 +207,8 @@ private fun announcementText(resources: Resources, done: CardBulkAnnouncement): 
         resources.getQuantityString(R.plurals.archived_cards, done.count, done.count)
     is CardBulkAnnouncement.Deleted ->
         resources.getQuantityString(R.plurals.deleted_cards, done.count, done.count)
+    is CardBulkAnnouncement.Merged ->
+        resources.getQuantityString(R.plurals.merged_cards_into, done.count, done.count, done.name)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,6 +225,7 @@ internal fun CollectionCardsContent(
     listState: LazyListState = rememberLazyListState(),
     selection: CardSelectionState = CardSelectionState(),
     selectionActions: CardSelectionActions = CardSelectionActions(),
+    mergeName: TextFieldState = rememberTextFieldState(),
 ) {
     val content = when {
         state.hasFailed -> ListContentState.Error(stringResource(R.string.cant_load_prayer_cards), onRetry)
@@ -228,6 +249,7 @@ internal fun CollectionCardsContent(
                     onMoveTo = selectionActions.onOpenMoveTo,
                     onArchive = selectionActions.onArchive,
                     onDelete = selectionActions.onRequestDelete,
+                    onMerge = selectionActions.onOpenMerge,
                 )
             } else {
                 CollectionTopBar(
@@ -278,11 +300,38 @@ internal fun CollectionCardsContent(
             onDismiss = selectionActions.onDismissMoveTo,
         )
     }
+    // Not before the cards are read, which is when the field gets its name.
+    val mergePage = selection.mergePage
+    val startingName = mergePage?.startingName
+    if (mergePage != null && startingName != null) {
+        Dialog(onDismissRequest = selectionActions.onDismissMerge, properties = EditorWindowProperties) {
+            EditorWindow {
+                MergeCardsContent(
+                    name = mergeName,
+                    startingName = startingName,
+                    cardCount = mergePage.ids.size,
+                    cardNames = selection.mergingNames,
+                    addedProtection = mergePage.addedProtection,
+                    isMerging = selection.isWorking,
+                    onMerge = selectionActions.onMerge,
+                    onClose = selectionActions.onDismissMerge,
+                )
+            }
+        }
+    }
     selection.failure?.let {
         CollectionErrorDialog(
             title = stringResource(R.string.couldnt_update_cards),
             message = it.message,
             onDismiss = selectionActions.onFailureShown,
+        )
+    }
+    // After the merge page, so that its window is over the page's.
+    selection.mergeFailure?.let {
+        CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_merge_cards),
+            message = it.message,
+            onDismiss = selectionActions.onMergeFailureShown,
         )
     }
 }

@@ -15,11 +15,33 @@ class CardBulkActionsTests {
         moveCard = { id, boxId -> write(id, "move $id to $boxId") },
         archiveCard = { write(it, "archive $it") },
         deleteCard = { write(it, "delete $it") },
+        mergeCards = { ids, title -> write(ids.first(), "merge $ids $title") },
+        planMerge = { error("No test here asks for a plan") },
     )
 
     private fun write(id: Long, line: String) {
         failures[id]?.let { throw it }
         writes += line
+    }
+
+    @Test
+    fun aMergeIsOneWriteThatTakesTheCardsInTheOrderTheyWereSelected() {
+        val result = actions.merge(listOf(4, 2), "Family")
+
+        assertEquals(listOf("merge [4, 2] Family"), writes)
+        assertEquals(setOf(2L, 4L), result.succeeded)
+        assertNull(result.error)
+    }
+
+    @Test
+    fun aMergeThatFailsHasChangedNoCard() {
+        val failure = IllegalStateException("The disk is full")
+        failures[4] = failure
+
+        val result = actions.merge(listOf(4, 2), "Family")
+
+        assertEquals(emptySet<Long>(), result.succeeded)
+        assertSame(failure, result.error)
     }
 
     @Test

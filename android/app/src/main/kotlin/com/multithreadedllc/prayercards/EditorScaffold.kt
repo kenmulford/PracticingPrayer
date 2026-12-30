@@ -53,7 +53,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * The frame of every editor: a top bar with Close, [title] and Save over the caller's fields, which scroll.
+ * The frame of every editor: a top bar with Close, [title] and [saveLabel] over the caller's fields, which
+ * scroll.
  *
  * It opens no window. The host puts it in a dialog with `usePlatformDefaultWidth = false` and
  * `decorFitsSystemWindows = false`, and that dialog's own dismiss request takes system back while
@@ -70,6 +71,7 @@ fun EditorScaffold(
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    saveLabel: String = stringResource(R.string.save),
     snackbarHost: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -96,7 +98,7 @@ fun EditorScaffold(
                 },
                 actions = {
                     TextButton(onClick = onSave, enabled = saveEnabled && !isSaving, colors = accentTextButtonColors()) {
-                        Text(stringResource(R.string.save))
+                        Text(saveLabel)
                     }
                 },
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),

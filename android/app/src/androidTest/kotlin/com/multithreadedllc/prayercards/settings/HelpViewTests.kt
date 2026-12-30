@@ -64,6 +64,7 @@ private val FAQ = listOf(
     R.string.faq_3_question to R.string.faq_3_answer,
     R.string.faq_4_question to R.string.faq_4_answer,
     R.string.faq_5_question to R.string.faq_5_answer,
+    R.string.faq_14_question to R.string.faq_14_answer,
     R.string.faq_6_question to R.string.faq_6_answer,
     R.string.faq_7_question to R.string.faq_7_answer,
     R.string.faq_8_question to R.string.faq_8_answer,
@@ -177,7 +178,7 @@ class HelpViewTests {
     }
 
     @Test
-    fun theHelpKeyOpensThirteenCollapsedQuestionsInOrder() {
+    fun theHelpKeyOpensFourteenCollapsedQuestionsInOrder() {
         setShell(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, 1600.dp)))
         openHelpFromHome()
 

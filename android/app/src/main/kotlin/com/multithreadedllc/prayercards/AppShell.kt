@@ -87,9 +87,10 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 /** Above this the labels of the navigation bar no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
 
-internal val EditorWindowMetadata = DialogSceneStrategy.dialog(
-    DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-)
+/** The window of an editor's dialog, which covers the screen. */
+internal val EditorWindowProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+
+internal val EditorWindowMetadata = DialogSceneStrategy.dialog(EditorWindowProperties)
 
 /** The app below the theme. */
 @Composable

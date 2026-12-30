@@ -180,11 +180,10 @@ class CardSelectionTests {
         compose.onNodeWithText("1 Selected").assertIsDisplayed()
         compose.onNode(plain("Press Sarah")).assertIsSelected()
         compose.onNode(plain("Press David")).assertIsNotSelected()
-        listOf(CLOSE, MOVE_TO, ARCHIVE, DELETE).forEach {
+        listOf(CLOSE, MOVE_TO, ARCHIVE, DELETE, MORE).forEach {
             compose.onNodeWithContentDescription(it).assertIsEnabled()
         }
         compose.onNodeWithContentDescription(NEW_CARD).assertDoesNotExist()
-        compose.onNodeWithContentDescription(MORE).assertDoesNotExist()
         compose.onNodeWithTag("navigation-bar").assertIsDisplayed()
     }
 
@@ -498,7 +497,7 @@ class CardSelectionTests {
         longPress(card("Largest pick, 1 active prayer, Largest pick prayer"))
 
         assertEquals(1, layout("1 Selected").lineCount)
-        listOf(CLOSE, MOVE_TO, ARCHIVE, DELETE).forEach {
+        listOf(CLOSE, MOVE_TO, ARCHIVE, DELETE, MORE).forEach {
             compose.assertOnScreen(compose.onNodeWithContentDescription(it))
         }
         askToDelete("Delete 1 Card?")
@@ -800,7 +799,7 @@ class CardSelectionTests {
     }
 }
 
-private class SelectionSettings : KeyValueStore {
+internal class SelectionSettings : KeyValueStore {
     private val values = mutableMapOf<String, Any>()
 
     override fun get(key: String): Any? = values[key]
@@ -818,7 +817,7 @@ private class SelectionSettings : KeyValueStore {
     }
 }
 
-private object SelectionNoReminders : ReminderCenter {
+internal object SelectionNoReminders : ReminderCenter {
     override fun removeLegacyRequests() = Unit
 
     override fun removeAllPendingRequests() = Unit

@@ -16,6 +16,7 @@ data class FaqItem(
             FaqItem(3, R.string.faq_3_question, R.string.faq_3_answer),
             FaqItem(4, R.string.faq_4_question, R.string.faq_4_answer),
             FaqItem(5, R.string.faq_5_question, R.string.faq_5_answer),
+            FaqItem(14, R.string.faq_14_question, R.string.faq_14_answer),
             FaqItem(6, R.string.faq_6_question, R.string.faq_6_answer),
             FaqItem(7, R.string.faq_7_question, R.string.faq_7_answer),
             FaqItem(8, R.string.faq_8_question, R.string.faq_8_answer),

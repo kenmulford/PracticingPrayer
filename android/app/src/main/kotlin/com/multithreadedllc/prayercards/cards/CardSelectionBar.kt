@@ -2,6 +2,9 @@ package com.multithreadedllc.prayercards.cards
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -10,6 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -27,6 +34,7 @@ internal fun CardSelectionBar(
     onMoveTo: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
+    onMerge: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val count = selection.selectedIds.size
@@ -51,6 +59,7 @@ internal fun CardSelectionBar(
             BarAction(R.drawable.ic_drive_file_move, R.string.move_to, selection.canMove, onMoveTo)
             BarAction(R.drawable.ic_archive, R.string.archive, selection.canChange, onArchive)
             BarAction(R.drawable.ic_delete, R.string.delete, selection.canChange, onDelete)
+            MoreMenu(selection.canMerge, onMerge)
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -68,10 +77,35 @@ private fun BarAction(@DrawableRes icon: Int, @StringRes label: Int, enabled: Bo
     }
 }
 
+// The button stays enabled, so that the menu can show "Merge…" as disabled.
+@Composable
+private fun MoreMenu(canMerge: Boolean, onMerge: () -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { isOpen = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
+        }
+        DropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.merge_ellipsis)) },
+                onClick = {
+                    isOpen = false
+                    onMerge()
+                },
+                enabled = canMerge,
+            )
+        }
+    }
+}
+
 @FormFactorPreviews
 @Composable
 private fun CardSelectionBarPreview() {
     PracticingPrayerTheme {
-        CardSelectionBar(CardSelectionState(isSelecting = true), {}, {}, {}, {})
+        CardSelectionBar(CardSelectionState(isSelecting = true), {}, {}, {}, {}, {})
     }
 }

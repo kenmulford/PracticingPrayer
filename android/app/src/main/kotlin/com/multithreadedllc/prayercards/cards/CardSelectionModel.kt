@@ -1,11 +1,17 @@
 package com.multithreadedllc.prayercards.cards
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.tags.trimSpace
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +27,8 @@ private const val SELECTING = "selecting"
 private const val SELECTED = "selectedCards"
 private const val MOVING = "movingCards"
 private const val DELETING = "deletingCards"
+private const val MERGING = "mergingCards"
+private const val MERGE_NAME = "mergeName"
 
 /** What an action over a selection did, with [count] the cards it changed. */
 internal sealed interface CardBulkAnnouncement {
@@ -32,6 +40,21 @@ internal sealed interface CardBulkAnnouncement {
     data class Archived(override val count: Int) : CardBulkAnnouncement
 
     data class Deleted(override val count: Int) : CardBulkAnnouncement
+
+    /** [name] is the new card's. */
+    data class Merged(override val count: Int, val name: String) : CardBulkAnnouncement
+}
+
+/** The page that names the card a merge makes. */
+internal data class CardMergePage(
+    /** The cards to merge, in the order they were selected. */
+    val ids: List<Long>,
+    /** The name the field started with, null until the cards are read. */
+    val startingName: String? = null,
+    /** Null until read, and after a read that failed. */
+    val plan: CardMergePlan? = null,
+) {
+    val addedProtection: CardProtectionMode? get() = plan?.addedProtection
 }
 
 /** The selection on the page of one collection. */
@@ -43,15 +66,18 @@ internal data class CardSelectionState(
     /** Null while the Move To sheet is closed. */
     val moveChoices: List<ListedCollection>? = null,
     val isAskingToDelete: Boolean = false,
+    /** Null while the merge page is closed. */
+    val mergePage: CardMergePage? = null,
     val isWorking: Boolean = false,
     val failure: ChangeFailure? = null,
+    val mergeFailure: ChangeFailure? = null,
 ) {
     private val selected: List<CardListItem> get() = cards.filter { !it.isMasked && it.card.id in selectedIds }
 
     /** The cards that Move To takes. */
     val movableIds: Set<Long> get() = selected.mapTo(mutableSetOf()) { it.card.id }
 
-    /** The cards that Archive and Delete take, which leaves out the app's own. */
+    /** The cards that Archive, Delete and Merge take, which leaves out the app's own. */
     val changeable: List<CardListItem> get() = selected.filter { it.card.isSystem != true }
 
     /** The active prayers that Delete would take with its cards. */
@@ -60,6 +86,13 @@ internal data class CardSelectionState(
     val canMove: Boolean get() = !isWorking && movableIds.isNotEmpty()
 
     val canChange: Boolean get() = !isWorking && changeable.isNotEmpty()
+
+    val canMerge: Boolean get() = !isWorking && changeable.size > 1
+
+    /** The names of the cards on the merge page, in the order they were selected. */
+    val mergingNames: List<String> get() = mergePage?.ids.orEmpty().mapNotNull(::title)
+
+    fun title(cardId: Long): String? = cards.firstOrNull { it.card.id == cardId }?.card?.title
 }
 
 /**
@@ -79,11 +112,15 @@ internal class CardSelectionModel(
             isSelecting = savedState[SELECTING] ?: false,
             selectedIds = savedState.get<LongArray>(SELECTED)?.toSet().orEmpty(),
             isAskingToDelete = savedState[DELETING] ?: false,
+            mergePage = savedState.get<LongArray>(MERGING)?.let { CardMergePage(it.toList()) },
         ),
     )
     val state: StateFlow<CardSelectionState> = mutableState.asStateFlow()
 
     private val current: CardSelectionState get() = state.value
+
+    /** The new card's name on the merge page. */
+    val mergeName = TextFieldState()
 
     init {
         // The sheet that was open when the process died.
@@ -113,6 +150,7 @@ internal class CardSelectionModel(
         select(emptySet())
         dismissMoveTo()
         dismissDelete()
+        dismissMerge()
     }
 
     /** Takes what a good read of the page found, and drops a selected card that is gone or masked. */
@@ -121,6 +159,10 @@ internal class CardSelectionModel(
         select(current.selectedIds.filterTo(mutableSetOf(), ::isSelectable))
         if (current.movableIds.isEmpty()) dismissMoveTo()
         if (current.changeable.isEmpty()) dismissDelete()
+        // A card that is gone stays among the others, so that the merge is refused and merges none of them.
+        if (current.mergePage != null && current.mergingNames.isEmpty()) dismissMerge()
+        fillMergeName()
+        if (!current.isWorking) readMergePlan()
     }
 
     /** Keeps the selection, with nothing to act on until a read succeeds. */
@@ -128,6 +170,7 @@ internal class CardSelectionModel(
         mutableState.update { it.copy(cards = emptyList()) }
         dismissMoveTo()
         dismissDelete()
+        dismissMerge()
     }
 
     fun openMoveTo() {
@@ -170,8 +213,79 @@ internal class CardSelectionModel(
         perform(CardBulkAnnouncement::Deleted) { actions.delete(ids) }
     }
 
+    fun openMerge() {
+        if (!current.canMerge) return
+        val mergeable = current.changeable.mapTo(mutableSetOf()) { it.card.id }
+        val ids = current.selectedIds.filter { it in mergeable }
+        savedState.remove<String>(MERGE_NAME)
+        savedState[MERGING] = ids.toLongArray()
+        mutableState.update { it.copy(mergePage = CardMergePage(ids)) }
+        fillMergeName()
+        readMergePlan()
+    }
+
+    fun dismissMerge() {
+        savedState.remove<LongArray>(MERGING)
+        savedState.remove<String>(MERGE_NAME)
+        mutableState.update { it.copy(mergePage = null) }
+    }
+
+    /** Keeps the typed name for after process death, unless it belongs to a protected card. */
+    fun mergeNameChanged() {
+        // Null while it is not known whether a card is protected.
+        val plan = current.mergePage?.plan ?: return
+        if (plan.isProtected) {
+            savedState.remove<String>(MERGE_NAME)
+        } else {
+            savedState[MERGE_NAME] = mergeName.text.toString()
+        }
+    }
+
+    fun confirmMerge() {
+        val ids = current.mergePage?.ids ?: return
+        val name = mergeName.text.toString().trimSpace()
+        if (current.isWorking || name.isEmpty()) return
+        perform(
+            announcement = { CardBulkAnnouncement.Merged(it, name) },
+            failed = { copy(mergeFailure = it) },
+        ) { actions.merge(ids, name) }
+    }
+
     fun failureShown() {
         mutableState.update { it.copy(failure = null) }
+    }
+
+    fun mergeFailureShown() {
+        mutableState.update { it.copy(mergeFailure = null) }
+    }
+
+    // Once for each time the page opens, and again after process death.
+    @OptIn(ExperimentalFoundationApi::class)
+    private fun fillMergeName() {
+        val page = current.mergePage?.takeIf { it.startingName == null } ?: return
+        val first = page.ids.firstNotNullOfOrNull(current::title) ?: return
+        mergeName.setTextAndPlaceCursorAtEnd(savedState.get<String>(MERGE_NAME) ?: first)
+        // Undo must not bring back the name of an earlier merge.
+        mergeName.undoState.clearHistory()
+        mutableState.update { it.copy(mergePage = page.copy(startingName = first)) }
+    }
+
+    private fun readMergePlan() {
+        val ids = current.mergePage?.ids ?: return
+        viewModelScope.launch {
+            val plan = try {
+                withContext(ioDispatcher) { actions.mergePlan(ids) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The merge reads the same plan, and says what is wrong when it is tried.
+                return@launch
+            }
+            mutableState.update {
+                if (it.mergePage?.ids == ids) it.copy(mergePage = it.mergePage.copy(plan = plan)) else it
+            }
+            mergeNameChanged()
+        }
     }
 
     private fun changeableIds(): Set<Long> = current.changeable.mapTo(mutableSetOf()) { it.card.id }
@@ -211,7 +325,11 @@ internal class CardSelectionModel(
     }
 
     /** One action at a time, which runs to its end even when the page goes away under it. */
-    private fun perform(announcement: (count: Int) -> CardBulkAnnouncement, work: () -> CardBulkResult) {
+    private fun perform(
+        announcement: (count: Int) -> CardBulkAnnouncement,
+        failed: CardSelectionState.(ChangeFailure) -> CardSelectionState = { copy(failure = it) },
+        work: () -> CardBulkResult,
+    ) {
         mutableState.update { it.copy(isWorking = true) }
         viewModelScope.launch {
             withContext(NonCancellable) {
@@ -223,7 +341,7 @@ internal class CardSelectionModel(
                     announce(announcement(result.succeeded.size))
                 } else {
                     select(current.selectedIds - result.succeeded)
-                    mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
+                    mutableState.update { it.failed(ChangeFailure(error.localizedMessage)) }
                 }
                 reload()
             }

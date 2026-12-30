@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.cards
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -8,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.collections.collection
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.prayerkit.cards.CardMergePlan
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
@@ -40,10 +42,25 @@ internal class CardSelectionModelTests {
     /** Runs as each card is written. */
     private var duringWrite: () -> Unit = {}
 
+    private var plan = CardMergePlan(
+        boxId = 0,
+        preArchiveBoxId = null,
+        isFavorite = false,
+        protectionMode = CardProtectionMode.Unprotected,
+        addedProtection = null,
+        isProtected = false,
+    )
+    private var planFailure: Exception? = null
+
     private val actions = CardBulkActions(
         moveCard = { id, boxId -> write(id, "move $id to $boxId") },
         archiveCard = { write(it, "archive $it") },
         deleteCard = { write(it, "delete $it") },
+        mergeCards = { ids, title -> write(ids.first(), "merge $ids $title") },
+        planMerge = {
+            planFailure?.let { throw it }
+            plan
+        },
     )
 
     private fun write(id: Long, line: String) {
@@ -82,6 +99,16 @@ internal class CardSelectionModelTests {
     }
 
     private val CardSelectionModel.selectedIds: Set<Long> get() = state.value.selectedIds
+
+    private val CardSelectionModel.typedName: String get() = mergeName.text.toString()
+
+    /** What the field does as the person types. */
+    private fun CardSelectionModel.typeName(name: String) {
+        mergeName.setTextAndPlaceCursorAtEnd(name)
+        mergeNameChanged()
+    }
+
+    private fun SavedStateHandle.holds(name: String): Boolean = keys().any { get<Any>(it) == name }
 
     @Test
     fun aPageStartsOutsideSelection() {
@@ -429,6 +456,218 @@ internal class CardSelectionModelTests {
 
         assertEquals(listOf("Church", "Family"), restored.state.value.moveChoices?.map { it.name })
         assertEquals(setOf(1L), restored.selectedIds)
+    }
+
+    @Test
+    fun aMergeNeedsTwoCardsThatCanBeMerged() {
+        val model = selecting()
+        assertFalse(model.state.value.canMerge)
+
+        model.toggle(SARAH.card.id)
+        model.toggle(QUICK_ADD.card.id)
+        assertFalse(model.state.value.canMerge)
+        model.settle { openMerge() }
+        assertNull(model.state.value.mergePage)
+
+        model.toggle(DAVID.card.id)
+        assertTrue(model.state.value.canMerge)
+    }
+
+    @Test
+    fun theMergePageTakesTheCardsInTheOrderSelectedAndTheFirstOnesName() {
+        val model = selecting(DAVID, QUICK_ADD, SARAH)
+
+        model.settle { openMerge() }
+
+        assertEquals(listOf(2L, 1L), model.state.value.mergePage?.ids)
+        assertEquals(listOf("David", "Sarah"), model.state.value.mergingNames)
+        assertEquals("David", model.typedName)
+        assertEquals("David", model.state.value.mergePage?.startingName)
+    }
+
+    @Test
+    fun aFirstCardThatWasDeselectedGivesItsNameToTheEarliestStillSelected() {
+        val model = selecting(DAVID, SARAH, ROSA)
+        model.toggle(DAVID.card.id)
+        model.toggle(DAVID.card.id)
+
+        model.settle { openMerge() }
+
+        assertEquals(listOf(1L, 3L, 2L), model.state.value.mergePage?.ids)
+        assertEquals("Sarah", model.typedName)
+    }
+
+    @Test
+    fun closingTheMergePageWritesNothingAndKeepsTheSelection() {
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+        model.typeName("Together")
+
+        model.dismissMerge()
+
+        assertNull(model.state.value.mergePage)
+        assertTrue(model.state.value.isSelecting)
+        assertEquals(setOf(1L, 2L), model.selectedIds)
+        assertEquals(emptyList<String>(), writes)
+        model.settle { openMerge() }
+        assertEquals("Sarah", model.typedName)
+    }
+
+    @Test
+    fun aMergeWritesOnceEndsSelectionAndNamesTheNewCard() {
+        val model = selecting(DAVID, SARAH, QUICK_ADD)
+        model.settle { openMerge() }
+        model.typeName("  Family ")
+
+        model.settle { confirmMerge() }
+
+        assertEquals(listOf("merge [2, 1] Family"), writes)
+        assertEquals(listOf(CardBulkAnnouncement.Merged(2, "Family")), announced)
+        assertFalse(model.state.value.isSelecting)
+        assertNull(model.state.value.mergePage)
+        assertEquals(1, reloads)
+    }
+
+    @Test
+    fun aBlankNameMergesNothing() {
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+        model.typeName("   ")
+
+        model.settle { confirmMerge() }
+
+        assertEquals(emptyList<String>(), writes)
+        assertTrue(model.state.value.mergePage != null)
+    }
+
+    @Test
+    fun aSecondTapWhileAMergeRunsWritesNothing() {
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+
+        model.confirmMerge()
+        assertTrue(model.state.value.isWorking)
+        assertFalse(model.state.value.canMerge)
+        model.confirmMerge()
+        main.idle()
+
+        assertEquals(listOf("merge [1, 2] Sarah"), writes)
+    }
+
+    @Test
+    fun aMergeThatHasStartedFinishesWhenThePageIsLeft() {
+        val store = ViewModelStore()
+        val built = selecting(SARAH, DAVID)
+        val model = ViewModelProvider.create(store, viewModelFactory { initializer { built } })[
+            CardSelectionModel::class,
+        ]
+        model.settle { openMerge() }
+        duringWrite = { store.clear() }
+
+        model.settle { confirmMerge() }
+
+        assertEquals(listOf("merge [1, 2] Sarah"), writes)
+        assertEquals(listOf(CardBulkAnnouncement.Merged(2, "Sarah")), announced)
+    }
+
+    @Test
+    fun aFailedMergeKeepsThePageTheNameAndTheSelection() {
+        failures[1] = IllegalStateException("The disk is full")
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+        model.typeName("Together")
+
+        model.settle { confirmMerge() }
+
+        assertEquals(ChangeFailure("The disk is full"), model.state.value.mergeFailure)
+        assertNull(model.state.value.failure)
+        assertEquals(setOf(1L, 2L), model.selectedIds)
+        assertEquals("Together", model.typedName)
+        assertEquals(listOf(1L, 2L), model.state.value.mergePage?.ids)
+        assertEquals(emptyList<CardBulkAnnouncement>(), announced)
+        assertEquals(1, reloads)
+
+        model.mergeFailureShown()
+        assertNull(model.state.value.mergeFailure)
+    }
+
+    // The store then refuses the merge, where dropping the card would merge the others.
+    @Test
+    fun aCardGoneFromThePageStaysInTheMerge() {
+        val model = selecting(SARAH, DAVID, ROSA)
+        model.settle { openMerge() }
+
+        model.settle { cardsRead(listOf(SARAH, ROSA)) }
+
+        assertEquals(listOf(1L, 2L, 3L), model.state.value.mergePage?.ids)
+        assertEquals(setOf(1L, 3L), model.selectedIds)
+    }
+
+    @Test
+    fun theMergePageTheOrderAndTheTypedNameSurviveARestoreFromSavedState() {
+        val savedState = SavedStateHandle()
+        val model = selecting(DAVID, SARAH, savedState = savedState)
+        model.settle { openMerge() }
+        model.typeName("Together")
+
+        val restored = model(savedState)
+        restored.settle { cardsRead(EVERY_CARD) }
+
+        assertEquals(listOf(2L, 1L), restored.state.value.mergePage?.ids)
+        assertEquals("Together", restored.typedName)
+        assertEquals("David", restored.state.value.mergePage?.startingName)
+        restored.settle { confirmMerge() }
+        assertEquals(listOf("merge [2, 1] Together"), writes)
+    }
+
+    @Test
+    fun aNameThatBelongsToAProtectedCardIsNeverSaved() {
+        plan = plan.copy(isProtected = true)
+        val savedState = SavedStateHandle()
+        val model = selecting(SARAH, DAVID, savedState = savedState)
+        model.settle { openMerge() }
+        assertFalse(savedState.holds("Sarah"))
+
+        model.typeName("Sarah and David")
+        assertFalse(savedState.holds("Sarah and David"))
+
+        val restored = model(savedState)
+        restored.settle { cardsRead(EVERY_CARD) }
+        assertEquals(listOf(1L, 2L), restored.state.value.mergePage?.ids)
+        assertEquals("Sarah", restored.typedName)
+    }
+
+    @Test
+    fun aNameIsNotSavedBeforeItIsKnownToBeUnprotected() {
+        planFailure = IllegalStateException("Disk")
+        val savedState = SavedStateHandle()
+        val model = selecting(SARAH, DAVID, savedState = savedState)
+
+        model.settle { openMerge() }
+        model.typeName("Together")
+
+        assertFalse(savedState.holds("Together"))
+    }
+
+    @Test
+    fun thePageSaysWhichProtectionTheMergeAdds() {
+        plan = plan.copy(addedProtection = CardProtectionMode.Hidden, isProtected = true)
+        val model = selecting(SARAH, DAVID)
+
+        model.settle { openMerge() }
+
+        assertEquals(CardProtectionMode.Hidden, model.state.value.mergePage?.addedProtection)
+    }
+
+    @Test
+    fun aFailedReadClosesTheMergePageAndKeepsTheSelection() {
+        val model = selecting(SARAH, DAVID)
+        model.settle { openMerge() }
+
+        model.readFailed()
+
+        assertNull(model.state.value.mergePage)
+        assertEquals(setOf(1L, 2L), model.selectedIds)
     }
 
     @Test
