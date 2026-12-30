@@ -1,0 +1,279 @@
+package com.multithreadedllc.prayercards
+
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+/** What a [ListScaffold] shows under its header. */
+sealed interface ListContentState {
+    data object Loading : ListContentState
+
+    /** Nothing to list. A filter that matches nothing uses this too, with its own words. */
+    data class Empty(
+        val title: String,
+        val description: String? = null,
+        val action: StateAction? = null,
+    ) : ListContentState
+
+    /** A search that matches nothing. */
+    data class NoResults(val searchText: String) : ListContentState
+
+    data class Error(val message: String, val onRetry: () -> Unit) : ListContentState
+
+    data object Content : ListContentState
+}
+
+/** The button of an empty state. */
+data class StateAction(val label: String, val onClick: () -> Unit)
+
+/** The space under the last row beside the floating button's own height. */
+private val FloatingButtonClearance = 32.dp
+
+/** The space a Material scaffold puts under its floating button. */
+private val FloatingButtonSpacing = 16.dp
+
+/**
+ * A list screen. [topBar], [header] and [floatingActionButton] stay in place in every [state].
+ *
+ * [list] shows for [ListContentState.Content] and scrolls behind the floating button and the
+ * keyboard, so it passes its argument to its lazy list as the content padding.
+ */
+@Composable
+fun ListScaffold(
+    state: ListContentState,
+    modifier: Modifier = Modifier,
+    topBar: @Composable () -> Unit = {},
+    header: @Composable ColumnScope.() -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    list: @Composable (contentPadding: PaddingValues) -> Unit,
+) {
+    var buttonHeight by remember { mutableIntStateOf(0) }
+    var snackbarHeight by remember { mutableIntStateOf(0) }
+    // Material puts a snackbar above the floating button. The two trade places here, so that the
+    // message stays low and moves the button up.
+    val lift by animateIntAsState(snackbarHeight, label = "snackbarLift")
+
+    Scaffold(
+        modifier = modifier,
+        topBar = topBar,
+        snackbarHost = {
+            AppSnackbarHost(
+                Modifier
+                    .offset {
+                        val under = if (buttonHeight > 0) {
+                            buttonHeight + FloatingButtonSpacing.roundToPx()
+                        } else {
+                            0
+                        }
+                        IntOffset(0, under)
+                    }
+                    .onSizeChanged { snackbarHeight = it.height },
+            )
+        },
+        floatingActionButton = {
+            Box(
+                Modifier
+                    .offset { IntOffset(0, -lift) }
+                    .onSizeChanged { buttonHeight = it.height },
+            ) {
+                floatingActionButton()
+            }
+        },
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { innerPadding ->
+        val direction = LocalLayoutDirection.current
+        val buttonRoom = if (buttonHeight > 0) {
+            with(LocalDensity.current) { buttonHeight.toDp() } + FloatingButtonClearance
+        } else {
+            0.dp
+        }
+        val bottomPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + buttonRoom)
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    start = innerPadding.calculateStartPadding(direction),
+                    top = innerPadding.calculateTopPadding(),
+                    end = innerPadding.calculateEndPadding(direction),
+                )
+                .consumeWindowInsets(innerPadding),
+        ) {
+            Column(Modifier.fillMaxWidth(), content = header)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (state) {
+                    ListContentState.Loading -> CircularProgressIndicator(
+                        Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = innerPadding.calculateBottomPadding()),
+                    )
+                    ListContentState.Content -> list(bottomPadding)
+                    is ListContentState.Empty -> StateWords(
+                        title = state.title,
+                        description = state.description,
+                        contentPadding = bottomPadding,
+                    ) {
+                        state.action?.let {
+                            FilledTonalButton(onClick = it.onClick) { ButtonLabel(it.label) }
+                        }
+                    }
+                    is ListContentState.NoResults -> StateWords(
+                        title = if (state.searchText.isBlank()) {
+                            stringResource(R.string.no_results)
+                        } else {
+                            stringResource(R.string.no_results_for, state.searchText)
+                        },
+                        description = stringResource(R.string.check_spelling),
+                        contentPadding = bottomPadding,
+                    )
+                    is ListContentState.Error -> StateWords(
+                        title = state.message,
+                        contentPadding = bottomPadding,
+                    ) {
+                        Button(onClick = state.onRetry) { ButtonLabel(stringResource(R.string.retry)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ButtonLabel(text: String) {
+    Text(text, textAlign = TextAlign.Center)
+}
+
+/** The centered words of a state, which scroll when they do not fit. */
+@Composable
+private fun StateWords(
+    title: String,
+    contentPadding: PaddingValues,
+    description: String? = null,
+    button: @Composable () -> Unit = {},
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        if (description != null) {
+            Text(
+                description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+            )
+        }
+        button()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ListScaffoldPreview(state: ListContentState) {
+    PracticingPrayerTheme {
+        ListScaffold(
+            state = state,
+            topBar = { TopAppBar(title = { Text("Prayers") }) },
+            header = {
+                SearchBar(text = "", onTextChange = {}, placeholder = stringResource(R.string.search_prayers))
+                SegmentButtons(
+                    choices = listOf(R.string.active, R.string.answered, R.string.all),
+                    selected = R.string.active,
+                    onSelect = {},
+                    label = { stringResource(it) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            },
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = {},
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = null)
+                }
+            },
+        ) { contentPadding ->
+            LazyColumn(contentPadding = contentPadding) {
+                items(12) {
+                    CountRow(name = "Healing after knee surgery", onClick = {}, secondLine = "Sarah Mitchell")
+                }
+            }
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun LoadingListPreview() = ListScaffoldPreview(ListContentState.Loading)
+
+@FormFactorPreviews
+@Composable
+private fun EmptyListPreview() = ListScaffoldPreview(
+    ListContentState.Empty(
+        title = stringResource(R.string.no_active_prayers),
+        description = stringResource(R.string.add_a_prayer_to_this_card),
+        action = StateAction("Add Prayer") {},
+    ),
+)
+
+@FormFactorPreviews
+@Composable
+private fun NoResultsListPreview() = ListScaffoldPreview(ListContentState.NoResults("peace"))
+
+@FormFactorPreviews
+@Composable
+private fun ErrorListPreview() =
+    ListScaffoldPreview(ListContentState.Error(stringResource(R.string.cant_load_prayers)) {})
+
+@FormFactorPreviews
+@Composable
+private fun FilledListPreview() = ListScaffoldPreview(ListContentState.Content)

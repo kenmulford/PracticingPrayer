@@ -122,6 +122,7 @@
     <string name="choose_cards">Choose Cards</string>
     <string name="choose_cards_ellipsis">Choose Cards…</string>
     <string name="clear_filter">Clear Filter</string>
+    <string name="clear_text">Clear text</string>
     <string name="close">Close</string>
     <string name="collapsed">Collapsed</string>
     <string name="collection">Collection</string>
