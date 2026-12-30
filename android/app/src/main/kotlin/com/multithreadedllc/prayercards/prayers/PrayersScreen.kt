@@ -1,7 +1,6 @@
 package com.multithreadedllc.prayercards.prayers
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,11 +14,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +28,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -42,17 +37,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.ui.NavDisplay
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
-import com.multithreadedllc.prayercards.DestinationSuite
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.DetailPaneContent
-import com.multithreadedllc.prayercards.FoldLayout
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListDetailPreview
 import com.multithreadedllc.prayercards.ListPaneContent
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
@@ -62,9 +53,7 @@ import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.listPaneMetadata
-import com.multithreadedllc.prayercards.rememberListDetailScene
 import com.multithreadedllc.prayercards.LocalAppSnackbar
-import com.multithreadedllc.prayercards.LocalFoldLayout
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
@@ -383,15 +372,10 @@ private fun PrayersListPreview() = PrayersPreview(PrayersUiState(rows = PrayerRo
 @Composable
 private fun PrayersEmptyPreview() = PrayersPreview(PrayersUiState(rows = PrayerRows.Loaded(emptyList())))
 
-/** Prayers beside the open prayer, where the window has the room. A foldable's is an upright fold. */
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+/** Prayers beside the open prayer, where the window has the room. */
 @FormFactorPreviews
 @Composable
 private fun PrayersPanesPreview() {
-    val size = currentWindowDpSize()
-    val middle = size.width / 2
-    val fold = FoldLayout.Fold(DpRect(middle, 0.dp, middle, size.height), runsTopToBottom = true, isHalfFolded = false)
-        .takeIf { size.width >= 600.dp && size.width < 840.dp }
     val list = NavEntry<NavKey>(AppTab.Prayers, metadata = listPaneMetadata(AppTab.Prayers)) {
         ListPaneContent {
             PrayersContent(
@@ -421,23 +405,7 @@ private fun PrayersPanesPreview() {
             )
         }
     }
-    PracticingPrayerTheme {
-        CompositionLocalProvider(
-            LocalFoldLayout provides FoldLayout.pick(size, fold),
-            // The renderer has no back dispatcher, which NavDisplay needs.
-            LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
-        ) {
-            DestinationSuite(selected = AppTab.Prayers, onSelect = {}) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    NavDisplay(
-                        entries = listOf(list, detail),
-                        sceneStrategies = listOf(rememberListDetailScene(maxHeight)),
-                        onBack = {},
-                    )
-                }
-            }
-        }
-    }
+    ListDetailPreview(AppTab.Prayers, listOf(list, detail))
 }
 
 @FormFactorPreviews

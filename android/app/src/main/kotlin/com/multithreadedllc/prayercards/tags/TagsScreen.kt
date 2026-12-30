@@ -4,7 +4,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -20,11 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,8 +37,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -50,24 +44,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.ui.NavDisplay
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.CountRow
-import com.multithreadedllc.prayercards.DestinationSuite
 import com.multithreadedllc.prayercards.DetailPaneContent
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
-import com.multithreadedllc.prayercards.FoldLayout
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListDetailPreview
 import com.multithreadedllc.prayercards.ListPaneContent
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
-import com.multithreadedllc.prayercards.LocalFoldLayout
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.R
@@ -83,7 +72,6 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.listPaneMetadata
-import com.multithreadedllc.prayercards.rememberListDetailScene
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
@@ -380,14 +368,9 @@ private fun TagsPreview(state: TagsUiState) {
 @Composable
 private fun TagsListPreview() = TagsPreview(TagsUiState(TagRows.Loaded(sampleTags)))
 
-/** Tags beside the pane of the tag [openTagId], where the window has the room. A foldable's is an upright fold. */
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+/** Tags beside the pane of the tag [openTagId], where the window has the room. */
 @Composable
 private fun TagsPanes(openTagId: Long?) {
-    val size = currentWindowDpSize()
-    val middle = size.width / 2
-    val fold = FoldLayout.Fold(DpRect(middle, 0.dp, middle, size.height), runsTopToBottom = true, isHalfFolded = false)
-        .takeIf { size.width >= 600.dp && size.width < 840.dp }
     val list = NavEntry<NavKey>(AppTab.Tags, metadata = tagsPaneMetadata()) {
         ListPaneContent {
             TagsContent(
@@ -420,23 +403,7 @@ private fun TagsPanes(openTagId: Long?) {
             }
         }
     }
-    PracticingPrayerTheme {
-        CompositionLocalProvider(
-            LocalFoldLayout provides FoldLayout.pick(size, fold),
-            // The renderer has no back dispatcher, which NavDisplay needs.
-            LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
-        ) {
-            DestinationSuite(selected = AppTab.Tags, onSelect = {}) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    NavDisplay(
-                        entries = listOfNotNull(list, detail),
-                        sceneStrategies = listOf(rememberListDetailScene(maxHeight)),
-                        onBack = {},
-                    )
-                }
-            }
-        }
-    }
+    ListDetailPreview(AppTab.Tags, listOfNotNull(list, detail))
 }
 
 @FormFactorPreviews

@@ -2,7 +2,6 @@ package com.multithreadedllc.prayercards.settings
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -13,33 +12,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.ui.NavDisplay
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CollectionsMarkedRowShape
 import com.multithreadedllc.prayercards.CountRow
-import com.multithreadedllc.prayercards.DestinationSuite
 import com.multithreadedllc.prayercards.DestinationTopBar
-import com.multithreadedllc.prayercards.FoldLayout
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListDetailPreview
 import com.multithreadedllc.prayercards.ListScaffold
-import com.multithreadedllc.prayercards.LocalFoldLayout
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ScrollToTopEffect
@@ -47,7 +36,6 @@ import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.listPaneMetadata
-import com.multithreadedllc.prayercards.rememberListDetailScene
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalTime
@@ -149,16 +137,10 @@ private fun SettingsListPreview() {
     PracticingPrayerTheme { SettingsContent(onOpen = {}) }
 }
 
-/** The list beside App Settings, where the window has the room. A foldable's is an upright fold. */
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+/** The list beside App Settings, where the window has the room. */
 @FormFactorPreviews
 @Composable
 private fun SettingsPanesPreview() {
-    val size = currentWindowDpSize()
-    val middle = size.width / 2
-    val fold = FoldLayout.Fold(DpRect(middle, 0.dp, middle, size.height), runsTopToBottom = true, isHalfFolded = false)
-        .takeIf { size.width >= 600.dp && size.width < 840.dp }
-    val layout = FoldLayout.pick(size, fold)
     val defaultPage = @Composable {
         AppSettingsContent(
             settings = AppSettings(
@@ -180,21 +162,5 @@ private fun SettingsPanesPreview() {
             SettingsContent(onOpen = {}, chosen = SettingsRoute.AppSettings.takeIf { isInTwoPanes() })
         }
     }
-    PracticingPrayerTheme {
-        CompositionLocalProvider(
-            LocalFoldLayout provides layout.copy(arrangement = SettingsLayout.pick(layout)),
-            // The renderer has no back dispatcher, which NavDisplay needs.
-            LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
-        ) {
-            DestinationSuite(selected = AppTab.Settings, onSelect = {}) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    NavDisplay(
-                        entries = listOf(list),
-                        sceneStrategies = listOf(rememberListDetailScene(maxHeight)),
-                        onBack = {},
-                    )
-                }
-            }
-        }
-    }
+    ListDetailPreview(AppTab.Settings, listOf(list), arrange = SettingsLayout::pick)
 }

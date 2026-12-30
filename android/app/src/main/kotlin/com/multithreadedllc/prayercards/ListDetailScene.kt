@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.adaptive.layout.AdaptStrategy
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
@@ -67,12 +69,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
+import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.cards.cardsPanes
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** The list's width beside the other pane, where no upright fold sets it. */
 internal val ListPaneWidth = 400.dp
@@ -196,6 +204,45 @@ internal fun listPaneMetadata(sceneKey: Any, placeholder: @Composable () -> Unit
 /** The metadata of an entry that the other pane shows. */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 internal fun detailPaneMetadata(sceneKey: Any): Map<String, Any> = ListDetailSceneStrategy.detailPane(sceneKey)
+
+/**
+ * [entries] in the list-detail scene beside the destinations of [tab], for a preview of any size. A window of
+ * medium width is taken for a foldable's, with an upright fold at its middle. [arrange] is for a destination
+ * that takes another arrangement than the window's.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun ListDetailPreview(
+    tab: AppTab,
+    entries: List<NavEntry<NavKey>>,
+    arrange: (FoldLayout) -> FoldLayout.Arrangement = FoldLayout::arrangement,
+) {
+    val size = currentWindowDpSize()
+    val middle = size.width / 2
+    val fold = FoldLayout.Fold(DpRect(middle, 0.dp, middle, size.height), runsTopToBottom = true, isHalfFolded = false)
+        .takeIf {
+            size.width >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp &&
+                size.width < WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND.dp
+        }
+    val layout = FoldLayout.pick(size, fold)
+    PracticingPrayerTheme {
+        CompositionLocalProvider(
+            LocalFoldLayout provides layout.copy(arrangement = arrange(layout)),
+            // The renderer has no back dispatcher, which NavDisplay needs.
+            LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
+        ) {
+            DestinationSuite(selected = tab, onSelect = {}) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    NavDisplay(
+                        entries = entries,
+                        sceneStrategies = listOf(rememberListDetailScene(maxHeight)),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+    }
+}
 
 // The entry's own key, from which the scene above and below a level fold finds the page of each half.
 private const val CARDS_KEY = "cards-key"
