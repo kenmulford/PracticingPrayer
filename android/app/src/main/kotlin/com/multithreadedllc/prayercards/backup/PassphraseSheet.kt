@@ -41,11 +41,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.EditorWindow
-import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
@@ -74,8 +75,15 @@ internal enum class Use(
         R.string.passphrase_length_hint.takeIf { this == ProtectBackup && !isChecking && !canConfirm(passphrase) }
 }
 
+private val PassphraseWindowProperties = DialogProperties(
+    usePlatformDefaultWidth = false,
+    decorFitsSystemWindows = false,
+    securePolicy = SecureFlagPolicy.SecureOn,
+)
+
 /**
- * The full-screen passphrase dialog. The caller owns [passphrase], and does not make it with
+ * The full-screen passphrase dialog. Its window is always secure, whatever the app's window is, because
+ * the passphrase can be shown. The caller owns [passphrase], and does not make it with
  * `rememberTextFieldState`, which writes the text with the screen's saved state. While [isChecking], only
  * Close works. [refusals] counts the wrong passphrases, after each of which the field takes the focus back.
  * [onRestoreWithoutProtected] is offered under the field where it is given.
@@ -97,7 +105,7 @@ internal fun PassphraseSheet(
     LaunchedEffect(passphrase) {
         snapshotFlow { passphrase.text.toString() }.drop(1).collect { isRefused = false }
     }
-    Dialog(onDismissRequest = onClose, properties = EditorWindowProperties) {
+    Dialog(onDismissRequest = onClose, properties = PassphraseWindowProperties) {
         EditorWindow {
             PassphraseForm(
                 use = use,
