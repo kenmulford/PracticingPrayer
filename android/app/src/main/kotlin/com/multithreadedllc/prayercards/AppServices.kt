@@ -133,7 +133,8 @@ class AppServices(
         mutablePrayerSession.value = null
     }
 
-    private fun showPrayerTime(items: List<PrayerListItem>, restoring: PrayerSessionSnapshot? = null): Boolean {
+    /** Opens Prayer Time on [items], which are already the ones that may show, and is false for none. Blocks. */
+    internal fun showPrayerTime(items: List<PrayerListItem>, restoring: PrayerSessionSnapshot? = null): Boolean {
         val session = PrayerSession.of(
             items = items,
             // Unlocked, so that every card finds its collection. The items are already the ones that may show.

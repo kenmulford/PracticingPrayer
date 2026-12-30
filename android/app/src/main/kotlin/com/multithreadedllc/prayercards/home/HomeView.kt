@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -54,8 +55,14 @@ import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherContent
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncherModel
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -86,6 +93,22 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
+    val launcher = viewModel {
+        PrayerTimeLauncherModel(
+            savedState = createSavedStateHandle(),
+            activePrayers = {
+                PrayerStore(checkNotNull(services.database)).prayers(
+                    segment = PrayerSegment.Active,
+                    isSessionUnlocked = false,
+                    includesArchived = false,
+                )
+            },
+            items = { PrayerTimeLauncher(checkNotNull(services.database)).items(it) },
+            startSession = { services.showPrayerTime(it) },
+        )
+    }
+    val sheet by launcher.sheet.collectAsStateWithLifecycle()
+    val failure by launcher.failure.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     val topBar = rememberTopAppBarState()
 
@@ -110,6 +133,15 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         modifier = modifier,
         list = list,
         topBarState = topBar,
+        prayerTime = { PrayerTimeButton(onClick = launcher::openChoices) },
+    )
+    // Outside the list, so that scrolling or folding never drops an open sheet.
+    PrayerTimeLauncherContent(
+        sheet = sheet,
+        failure = failure,
+        onStart = launcher::start,
+        onDismissSheet = launcher::dismissSheet,
+        onDismissFailure = launcher::dismissFailure,
     )
 }
 
@@ -261,7 +293,9 @@ private val previewNow = LocalDateTime.of(2026, 12, 26, 9, 0)
 
 @Composable
 private fun HomePreview(values: HomeValues) {
-    PracticingPrayerTheme { HomeContent(HomeUiState(previewNow, values), HomeActions()) }
+    PracticingPrayerTheme {
+        HomeContent(HomeUiState(previewNow, values), HomeActions(), prayerTime = { PrayerTimeButton(onClick = {}) })
+    }
 }
 
 @FormFactorPreviews
