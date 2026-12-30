@@ -36,7 +36,7 @@ AVDS="$("$EMULATOR" -list-avds)" || { echo "ui-tests.sh: cannot list virtual dev
 missing=0
 for target in "${TARGETS[@]}"; do
   if ! grep -qxF -- "$target" <<<"$AVDS"; then
-    echo "ui-tests.sh: virtual device '$target' does not exist" >&2
+    echo "ui-tests.sh: virtual device '$target' does not exist, see android/scripts/create-avds.sh" >&2
     missing=1
   fi
 done

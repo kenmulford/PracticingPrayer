@@ -1,0 +1,145 @@
+package com.multithreadedllc.prayercards
+
+import android.app.Activity
+import android.app.UiAutomation
+import android.os.SystemClock
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assume.assumeTrue
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
+
+/**
+ * A way to hold a foldable. [rotations] are tried in turn, because which of them puts the fold upright
+ * depends on the natural orientation of the device.
+ */
+internal enum class Posture(val deviceState: String, val rotations: List<Int>) {
+    Closed("CLOSED", listOf(UiAutomation.ROTATION_FREEZE_0)),
+    Flat("OPENED", listOf(UiAutomation.ROTATION_FREEZE_0)),
+    Upright("HALF_OPENED", listOf(UiAutomation.ROTATION_FREEZE_0, UiAutomation.ROTATION_FREEZE_90)),
+    Level("HALF_OPENED", listOf(UiAutomation.ROTATION_FREEZE_90, UiAutomation.ROTATION_FREEZE_0)),
+}
+
+/** What the app is told of the fold, and the width of its window. */
+internal data class FoldReport(val fold: FoldingFeature?, val widthDp: Int) {
+    fun shows(posture: Posture): Boolean = when (posture) {
+        Posture.Closed -> fold == null && widthDp < 600
+        Posture.Flat -> fold?.state == FoldingFeature.State.FLAT
+        Posture.Upright -> isHalfOpened(FoldingFeature.Orientation.VERTICAL)
+        Posture.Level -> isHalfOpened(FoldingFeature.Orientation.HORIZONTAL)
+    }
+
+    private fun isHalfOpened(orientation: FoldingFeature.Orientation) =
+        fold?.state == FoldingFeature.State.HALF_OPENED && fold.orientation == orientation
+}
+
+/**
+ * Folds a foldable through the shell, and leaves it flat in its natural rotation when the test ends. A test
+ * that asks this of a device with no fold states is skipped. The app must have an activity on screen.
+ */
+internal class FoldHelper : TestRule {
+    private var states = emptyMap<String, Int>()
+    private var hasHeld = false
+    private var autoRotated = false
+
+    override fun apply(base: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            try {
+                base.evaluate()
+            } finally {
+                if (hasHeld) release()
+            }
+        }
+    }
+
+    /** Returns what the app reports once it shows [posture]. */
+    fun hold(posture: Posture): FoldReport {
+        states = deviceStates()
+        assumeTrue("The device has no fold states", Posture.entries.any { it.deviceState in states })
+        val state = states[posture.deviceState]
+            ?: throw AssertionError("The device has no ${posture.deviceState} state for the $posture fold state")
+
+        if (!hasHeld) autoRotated = shell("settings get system accelerometer_rotation").trim() == "1"
+        hasHeld = true
+        change(state)
+
+        var last: FoldReport? = null
+        for (rotation in posture.rotations) {
+            instrumentation.uiAutomation.setRotation(rotation)
+            val deadline = SystemClock.elapsedRealtime() + WAIT_MILLIS
+            while (SystemClock.elapsedRealtime() < deadline) {
+                last = report() ?: last
+                last?.takeIf { it.shows(posture) }?.let { return it }
+                SystemClock.sleep(POLL_MILLIS)
+            }
+        }
+        throw AssertionError("The app did not report the $posture fold state. Its last report was $last")
+    }
+
+    private fun deviceStates(): Map<String, Int> {
+        val output = shell("cmd device_state print-states")
+        val found = DEVICE_STATE.findAll(output).associate { it.groupValues[2] to it.groupValues[1].toInt() }
+        // Output that this cannot read would otherwise skip every test of a foldable.
+        check("Supported states" in output && (found.isNotEmpty() || "DeviceState" !in output)) {
+            "Cannot read the device states from: $output"
+        }
+        return found
+    }
+
+    private fun change(state: Int) {
+        shell("cmd device_state state $state")
+        wake()
+    }
+
+    // Folding can put the device to sleep.
+    private fun wake() {
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+    }
+
+    private fun release() {
+        states[Posture.Flat.deviceState]?.let(::change)
+        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+        shell("cmd device_state state reset")
+        wake()
+        if (autoRotated) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+    }
+
+    private fun report(): FoldReport? {
+        // Fetched on each read, because folding recreates the activity.
+        var resumed: Activity? = null
+        instrumentation.runOnMainSync {
+            resumed = ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .firstOrNull()
+        }
+        // The fold can put the device to sleep after the wake that followed the change.
+        val activity = resumed ?: run {
+            wake()
+            return null
+        }
+        val layout = runBlocking {
+            withTimeoutOrNull(REPORT_MILLIS) {
+                WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).first()
+            }
+        } ?: return null
+        return FoldReport(
+            layout.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull(),
+            activity.resources.configuration.screenWidthDp,
+        )
+    }
+
+    private companion object {
+        /** A line of `print-states`, as `DeviceState{identifier=1, name='HALF_OPENED', ...`. */
+        val DEVICE_STATE = Regex("identifier=(\\d+), name='([^']+)'")
+        const val WAIT_MILLIS = 10_000L
+        const val REPORT_MILLIS = 1_000L
+        const val POLL_MILLIS = 200L
+    }
+}

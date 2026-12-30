@@ -62,7 +62,7 @@ This Mac keeps exactly five iOS simulators, shared with the ios-budget-app repo.
 
 - The MAUI E2E suite needs an iPad: the iPhone keyboard has no dismiss button, so `DismissKeyboardIfPresent` fails.
 - Shut down any simulator you booted for hand checks when you finish.
-- The Android emulator `pp_api36` is outside this set.
+- The Android emulators `pp_api36`, `pp_tablet_api36` and `pp_fold_api36` are outside this set.
 
 ## Building issues (milestone-driver)
 
