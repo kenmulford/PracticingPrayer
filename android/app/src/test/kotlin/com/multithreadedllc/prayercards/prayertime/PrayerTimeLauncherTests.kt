@@ -1,0 +1,204 @@
+package com.multithreadedllc.prayercards.prayertime
+
+import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
+import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
+import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import java.io.File
+import java.time.LocalDateTime
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The Archived Cards collection of the fixture. */
+private const val ARCHIVED_BOX = 2L
+
+/** The fixture's own system card. */
+private const val SYSTEM_CARD = 4L
+
+private val NOW = LocalDateTime.of(2026, 12, 3, 9, 30)
+
+private class MemoryStore : KeyValueStore {
+    private val values = mutableMapOf<String, Any>()
+
+    override fun get(key: String): Any? = values[key]
+
+    override fun putBoolean(key: String, value: Boolean) {
+        values[key] = value
+    }
+
+    override fun putInt(key: String, value: Int) {
+        values[key] = value
+    }
+
+    override fun putString(key: String, value: String) {
+        values[key] = value
+    }
+}
+
+private fun List<PrayerListItem>.ids() = map { it.record.id }.toSet()
+
+internal class PrayerTimeLauncherTests {
+    // Gradle runs a module's tests from the module's directory.
+    private val file = File.createTempFile("launcher", ".db").also {
+        File("../../contracts/db/long-upgraded.db").copyTo(it, overwrite = true)
+    }
+    private val database = PrayerDatabase(file.path)
+    private val preferences = AppPreferences(MemoryStore()).also { it.archivedFolderId = ARCHIVED_BOX.toInt() }
+    private val launcher = PrayerTimeLauncher(database)
+    private val cards = CardMutations(database, preferences)
+    private val store = PrayerStore(database)
+
+    @After
+    fun closeDatabase() {
+        database.close()
+        listOf("", "-journal", "-wal", "-shm").forEach { File(file.path + it).delete() }
+    }
+
+    private fun card(
+        title: String,
+        boxId: Long = 0,
+        protection: CardProtectionMode = CardProtectionMode.Unprotected,
+    ) = cards.create(CardDraft(title, boxId, protection), NOW).id
+
+    private fun prayer(cardId: Long, title: String, tagIds: List<Long> = emptyList()) =
+        store.create(PrayerDraft(cardId, title, tagIds = tagIds), NOW)
+
+    private fun titles(scope: PrayerTimeScope, isSessionUnlocked: Boolean = false) =
+        launcher.items(scope, isSessionUnlocked).map { it.record.title }
+
+    @Test
+    fun allHoldsTheActivePrayersOutsideArchivedCards() {
+        val kept = card("Kept all")
+        val archived = card("Archived all")
+        val keptPrayer = prayer(kept, "kept")
+        val answered = prayer(kept, "answered")
+        val gone = prayer(archived, "gone")
+        store.markAnswered(answered, now = NOW)
+        cards.archive(archived, NOW, ownerVerified = false)
+
+        val items = launcher.items(PrayerTimeScope.All)
+
+        assertEquals(
+            store.prayers(PrayerSegment.Active, isSessionUnlocked = false, includesArchived = false),
+            items,
+        )
+        assertTrue(keptPrayer in items.ids())
+        assertTrue(answered !in items.ids())
+        assertTrue(gone !in items.ids())
+    }
+
+    @Test
+    fun chosenCardsAndACollectionOrderByCardNameAndThenPrayerTitle() {
+        val box = CollectionStore(database).create("Order collection", NOW).id
+        val zulu = card("zulu order", box)
+        val mike = card("Mike order", box)
+        val alpha = card("alpha order", box)
+        val locked = card("bravo order", box, CardProtectionMode.LockedVisible)
+        val loose = card("november order")
+        cards.setFavorite(zulu, true, NOW)
+        val names = mapOf(zulu to "zulu", mike to "Mike", alpha to "alpha", locked to "bravo", loose to "november")
+        names.forEach { (id, name) ->
+            listOf("Beta", "amen").forEach { prayer(id, "$it $name") }
+        }
+        fun pairs(vararg of: String) = of.flatMap { listOf("amen $it", "Beta $it") }
+        val chosen = PrayerTimeScope.Cards(names.keys)
+
+        assertEquals(pairs("alpha", "Mike", "november", "zulu"), titles(chosen))
+        assertEquals(pairs("alpha", "bravo", "Mike", "november", "zulu"), titles(chosen, isSessionUnlocked = true))
+        assertEquals(pairs("alpha", "Mike", "zulu"), titles(PrayerTimeScope.Collection(box)))
+        assertEquals(
+            pairs("alpha", "bravo", "Mike", "zulu"),
+            titles(PrayerTimeScope.Collection(box), isSessionUnlocked = true),
+        )
+    }
+
+    @Test
+    fun chosenCardsTakeArchivedAndSystemCards() {
+        val archived = card("Archived chosen")
+        val archivedPrayer = prayer(archived, "archived")
+        cards.archive(archived, NOW, ownerVerified = false)
+        val systemPrayer = prayer(SYSTEM_CARD, "system")
+
+        val items = launcher.items(PrayerTimeScope.Cards(setOf(archived, SYSTEM_CARD)))
+
+        assertTrue(items.ids().containsAll(listOf(archivedPrayer, systemPrayer)))
+    }
+
+    @Test
+    fun tagsTakeAPrayerWithAnyChosenTagAndLeaveOutArchivedCards() {
+        val tags = TagStore(database)
+        val red = tags.createTag("Red launcher", "#C0392B", NOW).id
+        val blue = tags.createTag("Blue launcher", "#2874A6", NOW).id
+        val kept = card("Kept tags")
+        val archived = card("Archived tags")
+        val redPrayer = prayer(kept, "red", listOf(red))
+        val bluePrayer = prayer(kept, "blue", listOf(blue))
+        prayer(kept, "none")
+        prayer(archived, "gone", listOf(red))
+        cards.archive(archived, NOW, ownerVerified = false)
+
+        val items = launcher.items(PrayerTimeScope.Tags(setOf(red, blue)))
+
+        assertEquals(setOf(redPrayer, bluePrayer), items.ids())
+    }
+
+    @Test
+    fun chosenPrayersKeepTheirOrderAndDropTheAnsweredAndProtected() {
+        val open = card("Open prayers")
+        val secret = card("Secret prayers", protection = CardProtectionMode.LockedVisible)
+        val archived = card("Archived prayers")
+        val first = prayer(open, "b")
+        val second = prayer(open, "a")
+        val answered = prayer(open, "answered")
+        val hidden = prayer(secret, "secret")
+        val filed = prayer(archived, "filed")
+        store.markAnswered(answered, now = NOW)
+        cards.archive(archived, NOW, ownerVerified = false)
+
+        val items = launcher.items(PrayerTimeScope.Prayers(listOf(first, answered, hidden, filed, second)))
+
+        assertEquals(listOf(first, filed, second), items.map { it.record.id })
+    }
+
+    @Test
+    fun aCollectionLeavesOutSystemCardsAndArchivedCardsIsEmpty() {
+        val archived = card("Archived collection")
+        prayer(archived, "filed")
+        cards.archive(archived, NOW, ownerVerified = false)
+        prayer(SYSTEM_CARD, "system")
+
+        assertTrue(launcher.items(PrayerTimeScope.Collection(ARCHIVED_BOX)).isEmpty())
+        val inSystemBox = launcher.items(PrayerTimeScope.Collection(boxOf(SYSTEM_CARD)))
+        assertTrue(inSystemBox.none { it.record.prayerCardId == SYSTEM_CARD })
+    }
+
+    @Test
+    fun theActivePrayersOfAListAreNoScopeWhenAllAreAnswered() {
+        val card = card("Answered only")
+        val answered = prayer(card, "answered")
+        val active = prayer(card, "active")
+        store.markAnswered(answered, now = NOW)
+        val items = store.prayers(card)
+
+        assertEquals(PrayerTimeScope.Prayers(listOf(active)), PrayerTimeScope.activePrayers(items))
+        assertNull(PrayerTimeScope.activePrayers(items.filter { it.record.isAnswered }))
+    }
+
+    private fun boxOf(cardId: Long): Long = database.read { connection ->
+        connection.prepare("SELECT BoxId FROM PrayerCard WHERE Id = $cardId").use { row ->
+            row.step()
+            row.getLong(0)
+        }
+    }
+}

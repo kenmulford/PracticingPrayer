@@ -397,16 +397,14 @@ class CardDetailScreenTests {
     }
 
     @Test
-    fun theBarHoldsItsFourControlsInOrderWithNoTitlePrayOrShare() {
+    fun theBarHoldsItsFourControlsInOrderWithNoTitleOrShare() {
         show(loaded())
         val controls = listOf(R.string.navigate_up, R.string.new_prayer, R.string.edit_card, R.string.more_options)
 
         val lefts = controls.map { button(it).fetchSemanticsNode().boundsInRoot.left }
         assertEquals(lefts.sorted(), lefts)
         compose.onNodeWithTag("card-bar-title").assertDoesNotExist()
-        listOf("Pray", "Share").forEach {
-            compose.onNode(hasText(it) or hasContentDescription(it)).assertDoesNotExist()
-        }
+        compose.onNode(hasText("Share") or hasContentDescription("Share")).assertDoesNotExist()
         button(R.string.navigate_up).performClick()
         button(R.string.new_prayer).performClick()
         button(R.string.edit_card).performClick()

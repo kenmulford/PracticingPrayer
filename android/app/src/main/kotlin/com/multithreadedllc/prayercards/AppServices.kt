@@ -3,16 +3,27 @@ package com.multithreadedllc.prayercards
 import android.util.Log
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
 import com.multithreadedllc.prayercards.prayerkit.backup.LeftoverRecovery
+import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingCoordinator
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerInteractionRecorder
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.prayers.items
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderScheduler
+import com.multithreadedllc.prayercards.prayertime.PrayerSession
+import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.reminders.ReminderReconciler
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
+import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +72,11 @@ class AppServices(
 
     private var openJob: Job? = null
 
+    private val mutablePrayerSession = MutableStateFlow<PrayerSession?>(null)
+
+    /** Prayer Time shows while this holds a session. */
+    internal val prayerSession: StateFlow<PrayerSession?> = mutablePrayerSession.asStateFlow()
+
     private val center = reminderCenter { checkNotNull(database).prayerIds() }
 
     private val reconciler = ReminderReconciler {
@@ -95,6 +111,44 @@ class AppServices(
 
     fun didReplaceDatabase() {
         mutableDatabaseGeneration.update { it + 1 }
+    }
+
+    /** Opens Prayer Time on the prayers of [prayerTimeScope], and does nothing when it has none. Blocks. */
+    internal fun startPrayerTime(prayerTimeScope: PrayerTimeScope) {
+        showPrayerTime(PrayerTimeLauncher(checkNotNull(database)).items(prayerTimeScope))
+    }
+
+    /**
+     * Opens Prayer Time as [snapshot] left it, and is false when none of its prayers can be read. A prayer
+     * answered since stays. Blocks.
+     */
+    internal fun restorePrayerTime(snapshot: PrayerSessionSnapshot): Boolean {
+        val items = PrayerStore(checkNotNull(database))
+            .prayers(PrayerSegment.All, isSessionUnlocked = false, includesArchived = true)
+            .items(withIds = snapshot.prayerIds)
+        return showPrayerTime(items, snapshot)
+    }
+
+    internal fun closePrayerTime() {
+        mutablePrayerSession.value = null
+    }
+
+    private fun showPrayerTime(items: List<PrayerListItem>, restoring: PrayerSessionSnapshot? = null): Boolean {
+        val session = PrayerSession.of(
+            items = items,
+            // Unlocked, so that every card finds its collection. The items are already the ones that may show.
+            cardList = checkNotNull(database).cardList(isSessionUnlocked = true),
+            recordPrayed = { ids ->
+                PrayerInteractionRecorder(checkNotNull(database)).recordPrayed(ids, LocalDateTime.now())
+            },
+            // The app's own, so that a write finishes when Prayer Time is closed.
+            scope = scope,
+            ioDispatcher = ioDispatcher,
+            restoring = restoring,
+        ) ?: return false
+        // Not over a session that is already open.
+        mutablePrayerSession.compareAndSet(null, session)
+        return true
     }
 
     /**

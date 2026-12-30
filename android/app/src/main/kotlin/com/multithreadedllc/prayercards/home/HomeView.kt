@@ -55,6 +55,7 @@ import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.prayers.homeMetrics
+import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -93,6 +94,7 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
         model.reload()
         onPauseOrDispose {}
     }
+    AfterPrayerTime(services, model::reload)
     ScrollToTopEffect(navigator, AppTab.Home) {
         list.scrollToItem(0)
         topBar.heightOffset = 0f

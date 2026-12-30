@@ -32,9 +32,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +66,7 @@ import com.multithreadedllc.prayercards.cards.cardDetailEntries
 import com.multithreadedllc.prayercards.cards.cardEditorEntry
 import com.multithreadedllc.prayercards.cards.cardsEntry
 import com.multithreadedllc.prayercards.cards.collectionCardsEntry
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.collections.collectionsEntry
 import com.multithreadedllc.prayercards.home.homeEntry
@@ -70,6 +76,8 @@ import com.multithreadedllc.prayercards.prayers.prayerDetailEntries
 import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.quickAddEntry
+import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
+import com.multithreadedllc.prayercards.prayertime.PrayerSessionView
 import com.multithreadedllc.prayercards.settings.AboutView
 import com.multithreadedllc.prayercards.settings.appSettingsEntry
 import com.multithreadedllc.prayercards.settings.helpEntry
@@ -79,6 +87,9 @@ import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Above this the labels of the navigation bar no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
@@ -104,6 +115,57 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         onSkipTour = { services.onboarding.skip() },
         entries = { navigator -> screenEntries(services, navigator) },
     )
+    // Outside the launch states, so that what it saves is kept while the database opens again.
+    PrayerTime(services, phase)
+}
+
+/** Prayer Time, in a full-screen dialog over the app while [services] holds a session. */
+@Composable
+private fun PrayerTime(services: AppServices, phase: AppServices.Phase) {
+    val session by services.prayerSession.collectAsStateWithLifecycle()
+    // The session is read as the state is saved, so that the saved copy is never behind it.
+    val kept = rememberSaveable(
+        saver = Saver<MutableState<PrayerSessionSnapshot?>, PrayerSessionSnapshot>(
+            save = { services.prayerSession.value?.snapshot() ?: it.value },
+            restore = { mutableStateOf(it) },
+        ),
+    ) { mutableStateOf<PrayerSessionSnapshot?>(null) }
+    // Empty for an error with no message.
+    var startFailure by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // A saved session with none open is one whose process the system ended.
+    LaunchedEffect(phase) {
+        val snapshot = kept.value
+        if (snapshot == null || phase != AppServices.Phase.Open || services.prayerSession.value != null) {
+            return@LaunchedEffect
+        }
+        try {
+            if (!withContext(Dispatchers.IO) { services.restorePrayerTime(snapshot) }) kept.value = null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            kept.value = null
+            startFailure = error.localizedMessage.orEmpty()
+        }
+    }
+
+    session?.let { open ->
+        val close = {
+            kept.value = null
+            services.closePrayerTime()
+        }
+        Dialog(onDismissRequest = close, properties = EditorWindowProperties) {
+            DialogSystemBars()
+            PrayerSessionView(open, onClose = close)
+        }
+    }
+    startFailure?.let {
+        CollectionErrorDialog(
+            title = stringResource(R.string.couldnt_start_prayer_time),
+            message = it.ifEmpty { null },
+            onDismiss = { startFailure = null },
+        )
+    }
 }
 
 /**

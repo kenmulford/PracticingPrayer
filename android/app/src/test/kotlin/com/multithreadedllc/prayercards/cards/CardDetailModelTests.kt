@@ -67,6 +67,13 @@ private class FakeCardDetailCalls(
     var readFailure: Exception? = null
     var collectionsFailure: Exception? = null
     var writeFailure: Exception? = null
+    var prayerTimeFailure: Exception? = null
+    val prayerTimeStarts = mutableListOf<Long>()
+
+    override fun startPrayerTime(cardId: Long) {
+        prayerTimeFailure?.let { throw it }
+        prayerTimeStarts += cardId
+    }
 
     private fun box(card: PrayerCardRecord) = boxes.firstOrNull { it.id == card.boxId }
 
@@ -606,5 +613,49 @@ internal class CardDetailModelTests {
 
         assertFalse(model.state.value.isClosed)
         assertTrue(model.detail.isArchived)
+    }
+
+    @Test
+    fun aCardCanBePrayedWhileItHoldsAnActivePrayerWhateverTheSearchShows() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        model.openSearch()
+        model.search("zz")
+        assertTrue(model.detail.canPray)
+
+        calls.prayers = listOf(KNEE)
+        model.settle { reload() }
+        assertFalse(model.detail.canPray)
+
+        calls.prayers = emptyList()
+        model.settle { reload() }
+        assertFalse(model.detail.canPray)
+    }
+
+    @Test
+    fun aSecondTapWhileTheReadRunsStartsPrayerTimeOnce() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+
+        model.settle {
+            pray()
+            pray()
+        }
+
+        assertEquals(listOf(CARD), calls.prayerTimeStarts)
+        assertNull(model.state.value.prayerTimeFailure)
+    }
+
+    @Test
+    fun aPrayerTimeThatCannotBeReadKeepsItsMessageUntilItIsShown() {
+        val calls = FakeCardDetailCalls(card())
+        val model = loaded(calls)
+        calls.prayerTimeFailure = IllegalStateException("The disk is full")
+
+        model.settle { pray() }
+        assertEquals(ChangeFailure("The disk is full"), model.state.value.prayerTimeFailure)
+
+        model.prayerTimeFailureShown()
+        assertNull(model.state.value.prayerTimeFailure)
     }
 }

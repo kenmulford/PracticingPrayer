@@ -21,11 +21,13 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.prayers.lastPrayed
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,12 +73,16 @@ internal interface CardDetailCalls {
     fun markActive(prayerId: Long, now: LocalDateTime)
 
     fun deletePrayer(prayerId: Long)
+
+    /** Opens Prayer Time on the card's active prayers, and does nothing when it has none. */
+    fun startPrayerTime(cardId: Long)
 }
 
 /** [database] is asked on each call, so that a database that replaced the open one is the one used. */
 internal class StoreCardDetailCalls(
     private val database: () -> PrayerDatabase,
     private val preferences: AppPreferences,
+    private val openPrayerTime: (PrayerTimeScope) -> Unit,
 ) : CardDetailCalls {
     private fun mutations() = CardMutations(database(), preferences)
 
@@ -110,6 +116,8 @@ internal class StoreCardDetailCalls(
     override fun markActive(prayerId: Long, now: LocalDateTime) = store().markActive(prayerId, now)
 
     override fun deletePrayer(prayerId: Long) = store().delete(prayerId)
+
+    override fun startPrayerTime(cardId: Long) = openPrayerTime(PrayerTimeScope.Cards(setOf(cardId)))
 }
 
 /** What a read of the card gave. */
@@ -125,6 +133,9 @@ internal data class CardDetail(
     /** A page only ever holds a card that it may show. */
     val actions: List<CardRowAction>
         get() = CardRowActionModel(card.isFavorite, isArchived, card.isSystem == true, isMasked = false).menuActions
+
+    /** Whether the card has a prayer for Prayer Time, whatever a search of the page shows. */
+    val canPray: Boolean get() = prayers.any { !it.record.isAnswered }
 }
 
 internal sealed interface CardContent {
@@ -171,6 +182,8 @@ internal data class CardDetailState(
     /** The result of a change, until the screen has shown it. */
     val result: CardResult? = null,
     val failure: ChangeFailure? = null,
+    /** Why Prayer Time did not start. */
+    val prayerTimeFailure: ChangeFailure? = null,
     /** The page has nothing more to show and leaves. */
     val isClosed: Boolean = false,
 )
@@ -207,6 +220,8 @@ internal class CardDetailModel(
 
     // One read at a time, so that an older one never lands over a newer one.
     private val reads = Mutex()
+
+    private var prayerTimeStart: Job? = null
 
     private val shownDetail: CardDetail? get() = (state.value.content as? CardContent.Loaded)?.detail
 
@@ -314,6 +329,24 @@ internal class CardDetailModel(
         val id = state.value.deletingPrayerId ?: return
         dismissDeletePrayer()
         change({ CardResult.PrayerDeleted }) { calls.deletePrayer(id) }
+    }
+
+    /** A second tap while the read runs does nothing. */
+    fun pray() {
+        if (prayerTimeStart?.isActive == true || state.value.isClosed) return
+        prayerTimeStart = viewModelScope.launch {
+            try {
+                withContext(dispatcher) { calls.startPrayerTime(cardId) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update { it.copy(prayerTimeFailure = ChangeFailure(error.localizedMessage)) }
+            }
+        }
+    }
+
+    fun prayerTimeFailureShown() {
+        mutableState.update { it.copy(prayerTimeFailure = null) }
     }
 
     fun resultShown() {
