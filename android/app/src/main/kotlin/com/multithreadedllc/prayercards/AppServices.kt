@@ -1,11 +1,17 @@
 package com.multithreadedllc.prayercards
 
+import android.os.SystemClock
 import android.util.Log
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
 import com.multithreadedllc.prayercards.prayerkit.backup.LeftoverRecovery
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
+import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptStore
+import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptTracker
+import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord
+import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemResult
+import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemStore
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
@@ -38,6 +44,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Fails every call, for an [AppServices] that was given no store, so that it never reads as no PIN. */
+private object UnavailableSecItemStore : SecItemStore {
+    private fun failed() = SecItemResult.Failed(IllegalStateException("No PIN store"))
+
+    override fun copyData(service: String, account: String) = failed()
+
+    override fun update(service: String, account: String, data: ByteArray) = failed()
+
+    override fun add(service: String, account: String, data: ByteArray) = failed()
+}
+
 class AppServices(
     private val databasePath: String,
     private val scope: CoroutineScope,
@@ -47,7 +64,22 @@ class AppServices(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val openDatabase: (String) -> PrayerDatabase = { PrayerDatabase.openOrCreate(it) },
     private val isOnboardingSuppressed: Boolean = false,
+    /** The app passes its `SystemSecItemStore`. With none, no PIN can be read or set. */
+    pinStore: SecItemStore = UnavailableSecItemStore,
+    /** The app passes the system's boot count. */
+    bootCount: () -> Int = { 0 },
 ) {
+    /** Its reads and writes block, so callers run them on a background dispatcher. */
+    val pinRecord = PinRecord(pinStore)
+
+    /** As [pinRecord], over the same store. */
+    val pinAttempts = PinAttemptTracker(
+        PinAttemptStore(pinStore),
+        // Counts deep sleep, and setting the clock does not move it.
+        monotonic = { SystemClock.elapsedRealtime() / 1000.0 },
+        bootCount = bootCount,
+    )
+
     /** Lazy, so that the app's start reads no settings. */
     val onboarding: OnboardingCoordinator by lazy {
         OnboardingCoordinator(preferences, isSuppressed = isOnboardingSuppressed)

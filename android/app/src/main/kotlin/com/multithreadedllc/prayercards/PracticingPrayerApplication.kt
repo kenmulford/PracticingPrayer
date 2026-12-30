@@ -2,6 +2,9 @@ package com.multithreadedllc.prayercards
 
 import android.app.Application
 import android.os.Build
+import android.provider.Settings
+import com.multithreadedllc.prayercards.confidential.PinRecord
+import com.multithreadedllc.prayercards.confidential.SystemSecItemStore
 import com.multithreadedllc.prayercards.notifications.createReminderNotificationChannel
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.reminders.SystemReminderCenter
@@ -34,6 +37,11 @@ open class PracticingPrayerApplication : Application() {
             diagnosticLog = diagnosticLog,
             reminderCenter = { prayerIds -> SystemReminderCenter(this, prayerIds) },
             isOnboardingSuppressed = isOnboardingSuppressed,
+            pinStore = SystemSecItemStore(
+                folder = lazy { noBackupFilesDir },
+                oldRecord = PinRecord(this)::read,
+            ),
+            bootCount = { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT) },
         )
     }
 
