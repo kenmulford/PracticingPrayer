@@ -19,7 +19,11 @@ internal enum class PrayerTimeLayout {
 
     /** The space at each side of the card, in a window [windowWidth] wide. */
     fun cardMargin(windowWidth: Dp): Dp =
-        if (this == Flat && windowWidth >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp) 24.dp else 16.dp
+        if (this != HalfFoldedWide && windowWidth >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp) {
+            24.dp
+        } else {
+            16.dp
+        }
 
     /** The widest the buttons under the card are together, or unspecified for no limit. */
     fun maxButtonsWidth(windowWidth: Dp): Dp = when {
@@ -33,6 +37,26 @@ internal enum class PrayerTimeLayout {
             fold == null || !fold.isHalfFolded -> Flat
             fold.runsTopToBottom -> HalfFoldedWide
             else -> HalfFoldedTall
+        }
+    }
+}
+
+/** How near the middle of a level fold either half comes. */
+private val FoldClearance = 20.dp
+
+/**
+ * The halves of Prayer Time around a level fold, from the top of its content: the upper one ends at
+ * [upperEnd], and the buttons under the fold start no higher than [lowerStart].
+ */
+internal data class PrayerTimeHalves(val upperEnd: Dp, val lowerStart: Dp) {
+    companion object {
+        /** Around a fold from [foldTop] to [foldBottom], which neither half reaches into however wide it is. */
+        fun around(foldTop: Dp, foldBottom: Dp): PrayerTimeHalves {
+            val middle = (foldTop + foldBottom) / 2
+            return PrayerTimeHalves(
+                upperEnd = minOf(foldTop, middle - FoldClearance),
+                lowerStart = maxOf(foldBottom, middle + FoldClearance),
+            )
         }
     }
 }

@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,16 +17,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -58,8 +63,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -80,6 +88,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -186,13 +195,22 @@ internal fun PrayerSessionView(
         )
     }
     val window = LocalFoldLayout.current
+    // The fold is in the app window's coordinates, and Prayer Time is in a dialog with a window of its own.
+    var foldShift by remember { mutableStateOf(0.dp) }
+    val appView = activity?.window?.decorView
+    val density = LocalDensity.current
     PrayerSessionContent(
         state = state,
         actions = actions,
-        modifier = modifier,
+        modifier = modifier.onGloballyPositioned {
+            if (appView == null) return@onGloballyPositioned
+            val onScreen = IntArray(2).also(appView::getLocationOnScreen)
+            foldShift = with(density) { (onScreen[1] - it.positionOnScreen().y).toDp() }
+        },
         countDown = session::countDown,
         layout = PrayerTimeLayout.pick(window.fold),
         windowWidth = window.width,
+        fold = window.fold?.bounds?.let { DpRect(it.left, it.top + foldShift, it.right, it.bottom + foldShift) },
     )
 }
 
@@ -200,6 +218,7 @@ internal fun PrayerSessionView(
  * The inside of Prayer Time's window: the face of a card on screen, or the end of the session.
  * [countDown] runs while auto advance does, from the start again after each move and each new interval.
  * [layout] and [windowWidth], the whole window's, give the measures, and a width of 0 gives a phone's.
+ * [fold] is in this content's coordinates, and only [PrayerTimeLayout.HalfFoldedTall] reads it.
  */
 @Composable
 internal fun PrayerSessionContent(
@@ -209,11 +228,16 @@ internal fun PrayerSessionContent(
     countDown: suspend () -> Unit = {},
     layout: PrayerTimeLayout = PrayerTimeLayout.Flat,
     windowWidth: Dp = 0.dp,
+    fold: DpRect? = null,
 ) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
     var measurements by remember { mutableStateOf(PrayerSession.FaceMeasurements()) }
     var slot by remember { mutableStateOf(PrayerCardSlot()) }
     var buttonsHeight by remember { mutableIntStateOf(0) }
+    var topRowHeight by remember { mutableIntStateOf(0) }
+    var underFoldHeight by remember { mutableIntStateOf(0) }
+    val tabletopFold = fold?.takeIf { layout == PrayerTimeLayout.HalfFoldedTall }
+    val halves = tabletopFold?.let { PrayerTimeHalves.around(it.top, it.bottom) }
     val border = with(LocalDensity.current) { IndexCardBorderWidth.roundToPx() }
     // A height measured in another layout would split the cards once more on the way to the new one.
     val faceHeight = if (slot.layout == layout && slot.height > 0) slot.height - border else 0
@@ -230,7 +254,14 @@ internal fun PrayerSessionContent(
         modifier = modifier.fillMaxSize(),
         // Lifted by the buttons' height, so that a message covers neither.
         snackbarHost = {
-            val lift = with(LocalDensity.current) { (if (state.card != null) buttonsHeight else 0).toDp() }
+            val lift = with(LocalDensity.current) {
+                when {
+                    // Above the fold, which a message must not cross.
+                    halves != null -> (underFoldHeight - WindowInsets.safeDrawing.getBottom(this)).coerceAtLeast(0)
+                    state.card != null -> buttonsHeight
+                    else -> 0
+                }.toDp()
+            }
             AppSnackbarHost(Modifier.padding(bottom = lift))
         },
         containerColor = PracticingPrayerTheme.colors.prayerTimeBackground,
@@ -239,32 +270,69 @@ internal fun PrayerSessionContent(
     ) { innerPadding ->
         BoxWithConstraints {
             val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
-            Column(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                IndexCardRuler(state.cards, faceHeight, cardMargin, onMeasured = { measurements = it })
-                SessionTopRow(state, actions, onChoose = { isChoosing = true })
-                val isTight = isShort && isLargeText()
-                SessionFaces(
-                    state = state,
-                    actions = actions,
-                    buttonsHeight = { buttonsHeight },
-                    scrollsName = { face ->
-                        val names =
-                            if (face.count > 1) measurements.numberedNameHeights else measurements.nameHeights
-                        // A name that stayed in place would leave the prayers no room.
-                        isTight ||
-                            (faceHeight > 0 && (names[state.cards[face.cardIndex].id] ?: 0) > faceHeight / 2)
-                    },
-                    layout = layout,
-                    cardMargin = cardMargin,
-                    onSlotHeight = { slot = slot.taking(PrayerCardSlot(layout, it), state.isComplete) },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-                if (state.card != null) {
-                    MoveButtons(
+            val upperEnd = halves?.upperEnd?.coerceIn(0.dp, maxHeight)
+            Column(Modifier.fillMaxSize()) {
+                // Half-folded on a table, the bottom inset is the lower half's, under the fold.
+                val above = if (upperEnd == null) {
+                    Modifier.weight(1f).padding(innerPadding).consumeWindowInsets(innerPadding)
+                } else {
+                    Modifier
+                        .height(upperEnd)
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
+                }
+                Column(above.fillMaxWidth()) {
+                    IndexCardRuler(state.cards, faceHeight, cardMargin, onMeasured = { measurements = it })
+                    // The auto advance menu opens under the top row, and stops at the fold.
+                    val menuMaxHeight = upperEnd?.let {
+                        val rowEnd = with(LocalDensity.current) {
+                            (WindowInsets.safeDrawing.getTop(this) + topRowHeight).toDp()
+                        }
+                        (it - rowEnd).coerceAtLeast(48.dp)
+                    } ?: Dp.Unspecified
+                    SessionTopRow(
                         state = state,
                         actions = actions,
-                        maxWidth = layout.maxButtonsWidth(windowWidth),
-                        modifier = Modifier.onSizeChanged { buttonsHeight = it.height },
+                        onChoose = { isChoosing = true },
+                        menuMaxHeight = menuMaxHeight,
+                        modifier = Modifier.onSizeChanged { topRowHeight = it.height },
+                    )
+                    val isTight = isShort && isLargeText()
+                    SessionFaces(
+                        state = state,
+                        actions = actions,
+                        buttonsHeight = { if (halves == null) buttonsHeight else 0 },
+                        scrollsName = { face ->
+                            val names =
+                                if (face.count > 1) measurements.numberedNameHeights else measurements.nameHeights
+                            // A name that stayed in place would leave the prayers no room.
+                            isTight ||
+                                (faceHeight > 0 && (names[state.cards[face.cardIndex].id] ?: 0) > faceHeight / 2)
+                        },
+                        layout = layout,
+                        cardMargin = cardMargin,
+                        showsDone = halves == null,
+                        onSlotHeight = { slot = slot.taking(PrayerCardSlot(layout, it), state.isComplete) },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                    if (halves == null && state.card != null) {
+                        MoveButtons(
+                            state = state,
+                            actions = actions,
+                            maxWidth = layout.maxButtonsWidth(windowWidth),
+                            modifier = Modifier.onSizeChanged { buttonsHeight = it.height },
+                        )
+                    }
+                }
+                if (tabletopFold != null && halves != null && upperEnd != null) {
+                    UnderFold(
+                        state = state,
+                        actions = actions,
+                        foldHeight = (tabletopFold.bottom - upperEnd).coerceAtLeast(0.dp),
+                        clearance = (halves.lowerStart - tabletopFold.bottom).coerceAtLeast(0.dp),
+                        windowWidth = windowWidth,
+                        modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { underFoldHeight = it.height },
                     )
                 }
             }
@@ -287,6 +355,44 @@ internal fun PrayerSessionContent(
             message = it.ifEmpty { null },
             onDismiss = actions.onDismissError,
         )
+    }
+}
+
+/**
+ * What shows under a level fold: nothing for [foldHeight], and then a panel to the window's side and bottom
+ * edges with the large buttons, or with Done at the end, which start [clearance] or more down it.
+ */
+@Composable
+private fun UnderFold(
+    state: PrayerSessionState,
+    actions: PrayerSessionActions,
+    foldHeight: Dp,
+    clearance: Dp,
+    windowWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val side = if (windowWidth >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp) 32.dp else 16.dp
+    val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    Column(modifier) {
+        Spacer(Modifier.height(foldHeight))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PracticingPrayerTheme.colors.cardsUnderneath)
+                .testTag("prayer-time-panel")
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(top = clearance, bottom = maxOf(clearance, bottomInset))
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = side),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (state.card != null) {
+                PrayerTimeLargeControls(state, actions)
+            } else {
+                DoneButton(actions.onClose)
+            }
+        }
     }
 }
 
@@ -326,6 +432,7 @@ private fun SessionFaces(
     scrollsName: (PrayerSession.Face) -> Boolean,
     layout: PrayerTimeLayout,
     cardMargin: Dp,
+    showsDone: Boolean,
     onSlotHeight: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -364,6 +471,7 @@ private fun SessionFaces(
                 wasEveryCardShown = state.wasEveryCardShown,
                 // A face that is left runs no action.
                 onDone = { if (shown == null) actions.onClose() },
+                showsDone = showsDone,
                 modifier = Modifier
                     .fillMaxWidth()
                     .extendedDown { if (shown != null) buttonsHeight() else 0 }
@@ -413,8 +521,14 @@ private fun Modifier.extendedDown(extra: () -> Int): Modifier = layout { measura
 }
 
 @Composable
-private fun SessionTopRow(state: PrayerSessionState, actions: PrayerSessionActions, onChoose: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp)) {
+private fun SessionTopRow(
+    state: PrayerSessionState,
+    actions: PrayerSessionActions,
+    onChoose: () -> Unit,
+    menuMaxHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp)) {
         IconButton(onClick = actions.onClose, modifier = Modifier.align(Alignment.CenterStart)) {
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_prayer_time))
         }
@@ -439,6 +553,7 @@ private fun SessionTopRow(state: PrayerSessionState, actions: PrayerSessionActio
             interval = state.interval,
             onAutoChange = actions.onAutoChange,
             onInterval = actions.onInterval,
+            menuMaxHeight = menuMaxHeight,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
     }
@@ -451,6 +566,7 @@ private fun AutoAdvanceMenu(
     interval: Int,
     onAutoChange: (Boolean) -> Unit,
     onInterval: (Int) -> Unit,
+    menuMaxHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
@@ -470,6 +586,7 @@ private fun AutoAdvanceMenu(
         DropdownMenu(
             expanded = isOpen,
             onDismissRequest = { isOpen = false },
+            modifier = Modifier.heightIn(max = menuMaxHeight),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             SecureMenuWindow()
@@ -568,23 +685,28 @@ private fun MoveButtons(
 }
 
 @Composable
-private fun PauseResumeButton(
+internal fun PauseResumeButton(
     isPaused: Boolean,
     actions: PrayerSessionActions,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-) {
-    OutlinedButton(
-        onClick = if (isPaused) actions.onResume else actions.onPause,
-        modifier = modifier,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        contentPadding = contentPadding,
-    ) {
+    shape: Shape = ButtonDefaults.outlinedShape,
+    label: @Composable () -> Unit = {
         ButtonLabel(
             if (isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause,
             if (isPaused) R.string.resume else R.string.pause,
         )
+    },
+) {
+    OutlinedButton(
+        onClick = if (isPaused) actions.onResume else actions.onPause,
+        modifier = modifier,
+        shape = shape,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = contentPadding,
+    ) {
+        label()
     }
 }
 
@@ -605,7 +727,12 @@ private fun ButtonLabel(@DrawableRes symbol: Int, @StringRes word: Int, isSymbol
 }
 
 @Composable
-private fun SessionEnd(wasEveryCardShown: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier) {
+private fun SessionEnd(
+    wasEveryCardShown: Boolean,
+    onDone: () -> Unit,
+    showsDone: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -627,9 +754,14 @@ private fun SessionEnd(wasEveryCardShown: Boolean, onDone: () -> Unit, modifier:
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.headlineSmall,
         )
-        Button(onClick = onDone, modifier = Modifier.widthIn(min = 200.dp).heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.done))
-        }
+        if (showsDone) DoneButton(onDone)
+    }
+}
+
+@Composable
+private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(onClick = onClick, modifier = modifier.widthIn(min = 200.dp).heightIn(min = 56.dp)) {
+        Text(stringResource(R.string.done))
     }
 }
 
@@ -708,6 +840,35 @@ private fun SessionPreview(state: PrayerSessionState) {
         PrayerSessionContent(state, PrayerSessionActions(), windowWidth = currentWindowDpSize().width)
     }
 }
+
+/** The window half-folded on a table, with the fold across its middle. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun TabletopPreview(state: PrayerSessionState) {
+    val window = currentWindowDpSize()
+    val middle = window.height / 2
+    PracticingPrayerTheme {
+        PrayerSessionContent(
+            state = state,
+            actions = PrayerSessionActions(),
+            layout = PrayerTimeLayout.HalfFoldedTall,
+            windowWidth = window.width,
+            fold = DpRect(left = 0.dp, top = middle, right = window.width, bottom = middle),
+        )
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun TabletopCardPreview() = TabletopPreview(sampleSessionState(faceIndex = 1))
+
+@FormFactorPreviews
+@Composable
+private fun TabletopAutoAdvancePreview() = TabletopPreview(sampleSessionState(faceIndex = 1).copy(isAuto = true))
+
+@FormFactorPreviews
+@Composable
+private fun TabletopEndPreview() = TabletopPreview(sampleSessionState(faceIndex = 3))
 
 @FormFactorPreviews
 @Composable

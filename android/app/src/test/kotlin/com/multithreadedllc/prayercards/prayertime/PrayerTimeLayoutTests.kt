@@ -54,11 +54,36 @@ class PrayerTimeLayoutTests {
     }
 
     @Test
-    fun halfFoldedKeepsThePhonesMarginAndLimitsNoButtons() {
+    fun halfFoldedLimitsNoButtons() {
         listOf(PrayerTimeLayout.HalfFoldedWide, PrayerTimeLayout.HalfFoldedTall).forEach { layout ->
-            assertEquals(16.dp, layout.cardMargin(1280.dp))
             assertEquals(Dp.Unspecified, layout.maxButtonsWidth(1280.dp))
         }
+    }
+
+    @Test
+    fun theCardBesideAnUprightFoldKeepsThePhonesMargin() {
+        assertEquals(16.dp, PrayerTimeLayout.HalfFoldedWide.cardMargin(1280.dp))
+    }
+
+    @Test
+    fun theCardAboveALevelFoldIs24DpFromEachSideFrom600Dp() {
+        assertEquals(16.dp, PrayerTimeLayout.HalfFoldedTall.cardMargin(599.dp))
+        assertEquals(24.dp, PrayerTimeLayout.HalfFoldedTall.cardMargin(600.dp))
+    }
+
+    @Test
+    fun theHalvesStop20DpFromAFoldInTheMiddle() {
+        assertEquals(PrayerTimeHalves(430.dp, 470.dp), PrayerTimeHalves.around(450.dp, 450.dp))
+    }
+
+    @Test
+    fun theHalvesFollowAFoldOffTheMiddle() {
+        assertEquals(PrayerTimeHalves(280.dp, 320.dp), PrayerTimeHalves.around(290.dp, 310.dp))
+    }
+
+    @Test
+    fun aFoldWiderThan40DpHoldsNeitherHalf() {
+        assertEquals(PrayerTimeHalves(420.dp, 480.dp), PrayerTimeHalves.around(420.dp, 480.dp))
     }
 
     @Test
