@@ -22,6 +22,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -90,6 +91,7 @@ private fun MoreMenu(canMerge: Boolean, onMerge: () -> Unit) {
             onDismissRequest = { isOpen = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            SecureMenuWindow()
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.merge_ellipsis)) },
                 onClick = {

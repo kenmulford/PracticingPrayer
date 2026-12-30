@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -89,6 +90,7 @@ internal fun ColorSwatch(
                 onDismissRequest = { isMenuOpen = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
+                SecureMenuWindow()
                 DropdownMenuItem(
                     text = { Text(deleteLabel) },
                     onClick = {

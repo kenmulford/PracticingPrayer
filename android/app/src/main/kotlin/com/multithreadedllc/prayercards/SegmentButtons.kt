@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -142,6 +143,7 @@ private fun <T> ChoiceMenu(
             Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            SecureMenuWindow()
             choices.forEachIndexed { index, choice ->
                 val current = choice == selected
                 DropdownMenuItem(

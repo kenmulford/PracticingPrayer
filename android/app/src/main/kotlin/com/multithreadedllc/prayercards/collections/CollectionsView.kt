@@ -47,6 +47,7 @@ import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
@@ -244,6 +245,7 @@ private fun CollectionListRow(
                 onDismissRequest = actions.onCloseMenu,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
+                SecureMenuWindow()
                 DropdownMenuItem(
                     text = { Text(editLabel) },
                     onClick = {

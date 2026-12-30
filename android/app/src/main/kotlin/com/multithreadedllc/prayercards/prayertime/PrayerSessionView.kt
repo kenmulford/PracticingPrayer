@@ -91,6 +91,7 @@ import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -445,6 +446,7 @@ private fun AutoAdvanceMenu(
             onDismissRequest = { isOpen = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            SecureMenuWindow()
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.auto_advance)) },
                 onClick = {

@@ -3,12 +3,12 @@ package com.multithreadedllc.prayercards
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.fragment.app.FragmentActivity
 import com.multithreadedllc.prayercards.confidential.ActivityPromptHost
+import com.multithreadedllc.prayercards.confidential.setSecureContent
 import com.multithreadedllc.prayercards.notifications.isReminderTap
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeOrientation
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -34,7 +34,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             receiveReminderTap(intent)
         }
-        setContent {
+        setSecureContent(services.secureWindow) {
             PracticingPrayerTheme {
                 AppShell(services, modifier = Modifier.testTag("main-surface"))
             }

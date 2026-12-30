@@ -57,6 +57,7 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
@@ -252,6 +253,7 @@ private fun TagRow(summary: TagSummary, onOpen: () -> Unit, onEdit: () -> Unit, 
             onDismissRequest = { isMenuOpen = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            SecureMenuWindow()
             DropdownMenuItem(
                 text = { Text(editLabel) },
                 onClick = {

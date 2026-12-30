@@ -9,6 +9,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.AbstractOwnableSynchronizer
 import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -70,6 +73,46 @@ class PrayerDatabaseWriteTests {
 
         database.insert("d")
         assertEquals(listOf("a", "d"), database.names())
+    }
+
+    @Test
+    fun eachCommittedWriteRaisesTheCommitCountByOne() = open().use { database ->
+        assertEquals(0L, database.commits.value)
+
+        database.insert("a")
+        assertEquals(1L, database.commits.value)
+
+        database.insert("b")
+        database.names()
+        assertEquals(2L, database.commits.value)
+    }
+
+    @Test
+    fun aWriteThatRollsBackLeavesTheCommitCount() = open().use { database ->
+        database.insert("a")
+
+        assertThrows(IllegalStateException::class.java) {
+            database.write {
+                it.execSQL("INSERT INTO Entry (Name) VALUES ('b')")
+                error("stop")
+            }
+        }
+        assertThrows(RuntimeException::class.java) { database.insert("a") }
+
+        assertEquals(1L, database.commits.value)
+    }
+
+    @Test
+    fun aCollectorOfTheCommitCountCanReadTheDatabase() = open().use { database ->
+        var seen = emptyList<String>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        // Resumes on the writing thread, where a read inside the write would throw.
+        val collector = scope.launch { database.commits.collect { seen = database.names() } }
+
+        database.insert("a")
+
+        assertEquals(listOf("a"), seen)
+        collector.cancel()
     }
 
     @Test

@@ -93,6 +93,7 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateMessage
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -461,6 +462,8 @@ private fun MoreOptions(offered: List<CardRowAction>, isChanging: Boolean, actio
             onDismissRequest = { open = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            SecureMenuWindow()
+
             @Composable
             fun item(label: Int, onClick: () -> Unit) {
                 DropdownMenuItem(

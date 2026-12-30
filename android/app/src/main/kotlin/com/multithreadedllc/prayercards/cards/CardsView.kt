@@ -54,6 +54,7 @@ import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.onboarding.showsCollectionsTip
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
@@ -364,6 +365,7 @@ private fun AddMenu(
             onDismissRequest = { isOpen = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            SecureMenuWindow()
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.new_card)) },
                 onClick = {

@@ -48,6 +48,7 @@ import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardHeaderTopPadding
 import com.multithreadedllc.prayercards.cards.IndexCardShape
 import com.multithreadedllc.prayercards.cards.indexCardSidePadding
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
@@ -294,6 +295,7 @@ private fun MoreButton(
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options_for, title))
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            SecureMenuWindow()
             DropdownMenuItem(
                 text = { Text(stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)) },
                 onClick = {

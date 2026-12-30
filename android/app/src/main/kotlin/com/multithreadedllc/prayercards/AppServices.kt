@@ -8,6 +8,7 @@ import com.multithreadedllc.prayercards.backup.RestoreResult
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
+import com.multithreadedllc.prayercards.confidential.secureWindowState
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
@@ -17,6 +18,7 @@ import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptStore
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptTracker
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord
+import com.multithreadedllc.prayercards.prayerkit.confidential.PrivacyCoverPolicy
 import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemResult
 import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemStore
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -136,6 +138,16 @@ class AppServices(
     @Volatile
     var database: PrayerDatabase? = null
         private set
+
+    /** True while screenshots must be blank. It follows the cards, and never whether the session is unlocked. */
+    val secureWindow: StateFlow<Boolean> = secureWindowState(
+        phase = phase,
+        generation = databaseGeneration,
+        commits = { checkNotNull(database).commits },
+        hasProtectedCards = { PrivacyCoverPolicy.hasProtectedCards(checkNotNull(database)) },
+        scope = scope,
+        ioDispatcher = ioDispatcher,
+    )
 
     private var openJob: Job? = null
 

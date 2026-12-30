@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -77,6 +78,7 @@ fun CollectionField(
             colors = editorFieldColors(),
         )
         ExposedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            SecureMenuWindow()
             choices.forEach { choice ->
                 ChoiceItem(
                     choice = choice,
