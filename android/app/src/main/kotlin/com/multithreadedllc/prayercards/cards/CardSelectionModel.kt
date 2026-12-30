@@ -128,6 +128,8 @@ internal class CardSelectionModel(
 
     private val current: CardSelectionState get() = state.value
 
+    private var hasRead = false
+
     /** The new card's name on the merge page. */
     val mergeName = TextFieldState()
 
@@ -179,6 +181,7 @@ internal class CardSelectionModel(
 
     /** Takes what a good read of the page found, and drops a selected card that is gone or masked. */
     fun cardsRead(cards: List<CardListItem>) {
+        hasRead = true
         mutableState.update { it.copy(cards = cards) }
         select(current.selectedIds.filterTo(mutableSetOf(), ::isSelectable))
         if (current.movableIds.isEmpty()) dismissMoveTo()
@@ -195,11 +198,16 @@ internal class CardSelectionModel(
         if (!current.isWorking) readMergePlan()
     }
 
-    /** Keeps the selection, with nothing to act on until a read succeeds. */
+    /**
+     * Keeps the selection, with nothing to act on until a read succeeds. A question or a sheet that was
+     * restored waits for the first read that succeeds.
+     */
     fun readFailed() {
         droppedByLock()
-        dismissMoveTo()
-        dismissDelete()
+        if (hasRead) {
+            dismissMoveTo()
+            dismissDelete()
+        }
         dismissMerge()
     }
 

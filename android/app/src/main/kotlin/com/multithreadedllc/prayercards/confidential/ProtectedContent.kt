@@ -4,20 +4,27 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
+import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
+import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.CollectionRootState
+import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.effectiveProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * What a lock may not leave on screen. Read from [database] on each call, because the copy a screen
@@ -46,9 +53,33 @@ internal class ProtectedContent(private val database: PrayerDatabase?) {
 
     /** A Locked collection keeps its name, so only a Hidden one is taken away. */
     fun hidesCollection(id: Long): Boolean {
-        val box = readOrNull { database -> CollectionStore(database).collections().firstOrNull { it.id == id } }
-        return box == null ||
-            CollectionProtection.rootState(box, isSessionUnlocked = false) == CollectionRootState.Hidden
+        val state = lockedStateOf(id)
+        return state == null || state == CollectionRootState.Hidden
+    }
+
+    /**
+     * Whether the page at [route], saved by a process that has ended, may not come back to a locked
+     * session. It also takes the page and the editors of a Locked collection, which a lock leaves to the
+     * screen itself.
+     */
+    fun hidesSaved(route: NavKey): Boolean = when (route) {
+        is CardsRoute.Collection -> shutsCollection(route.id)
+        is EditorRoute.CardEditor ->
+            route.cardId?.let(::hidesCard) ?: route.collectionId?.let(::shutsCollection) ?: false
+        is EditorRoute.PrayerEditor ->
+            route.prayerId?.let(::hidesPrayer) ?: route.cardId?.let(::hidesCard) ?: false
+        is EditorRoute.CollectionEditor -> route.collectionId?.let(::shutsCollection) ?: false
+        else -> hides(route)
+    }
+
+    // Loose Cards has no record to protect.
+    private fun shutsCollection(id: Long): Boolean =
+        id != LOOSE_CARDS_ID && lockedStateOf(id) != CollectionRootState.Normal
+
+    /** What a locked session makes of the collection, or null when it is missing or can't be read. */
+    private fun lockedStateOf(id: Long): CollectionRootState? = readOrNull { database ->
+        CollectionStore(database).collections().firstOrNull { it.id == id }
+            ?.let { CollectionProtection.rootState(it, isSessionUnlocked = false) }
     }
 
     /** Whether [route] is the page of a card or a prayer that is hidden. */
@@ -70,6 +101,31 @@ internal class ProtectedContent(private val database: PrayerDatabase?) {
         null
     }
 }
+
+/** The pages of every destination but Settings that [hides] names. [hides] blocks, so it runs on [ioDispatcher]. */
+internal suspend fun Navigator.pagesHidden(
+    hides: (NavKey) -> Boolean,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+): Set<NavKey> {
+    val asked = mutableSetOf<NavKey>()
+    val hidden = mutableSetOf<NavKey>()
+    // A destination's first screen is never one of them, so a fresh start reads nothing.
+    fun unasked() = lockableKeys().filterNotTo(mutableSetOf()) { it is AppTab || it in asked }
+    var next = unasked()
+    // Again for a page that opened while the others were read.
+    while (next.isNotEmpty()) {
+        hidden += withContext(ioDispatcher) { next.filter(hides) }
+        asked += next
+        next = unasked()
+    }
+    return hidden
+}
+
+/**
+ * Takes off each destination the pages that an ended process saved and that may not come back, with every
+ * page over them. Runs before those pages are drawn.
+ */
+internal suspend fun Navigator.closeSavedPages(content: ProtectedContent) = remove(pagesHidden(content::hidesSaved))
 
 /** Runs [onLock] after each lock from now on, also a lock of a session that is locked already. */
 internal fun ViewModel.onEachLock(session: ConfidentialSession, onLock: suspend () -> Unit) {

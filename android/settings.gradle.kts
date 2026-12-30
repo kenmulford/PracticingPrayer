@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "PracticingPrayer"
 
-include(":app", ":prayerkit")
+include(":app", ":prayerkit", ":processdeath")

@@ -13,8 +13,11 @@ ANDROID_DIR="$(cd "$DIR/.." && pwd)"
 . "$DIR/common.sh"
 
 APP_ID="com.multithreadedllc.prayercards"
+# The tests that end the app's process are a module of their own, under this package.
+END_PACKAGE="$APP_ID.processdeath"
 BOOT_SECONDS=300
-RESULTS="$ANDROID_DIR/app/build/outputs/androidTest-results/connected"
+APP_RESULTS="$ANDROID_DIR/app/build/outputs/androidTest-results/connected"
+END_RESULTS="$ANDROID_DIR/processdeath/build/outputs/androidTest-results/connected"
 LOG_DIR="$ANDROID_DIR/build/ui-tests"
 
 if [ -n "${MILESTONE_DESTINATION:-}" ]; then
@@ -23,13 +26,17 @@ else
   TARGETS=(pp_api36 pp_tablet_api36 pp_fold_api36)
 fi
 
-GRADLE_ARGS=(-p "$ANDROID_DIR" :app:connectedDebugAndroidTest)
 CLASSES="$(printf '%s' "${MILESTONE_TESTS:-}" | tr ' \n\t' ',,,' | tr -s ',')"
 CLASSES="${CLASSES#,}"
 CLASSES="${CLASSES%,}"
-if [ -n "$CLASSES" ]; then
-  GRADLE_ARGS+=("-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES")
-fi
+APP_CLASSES=""
+END_CLASSES=""
+for class in ${CLASSES//,/ }; do
+  case "$class" in
+    "$END_PACKAGE".*) END_CLASSES="${END_CLASSES:+$END_CLASSES,}$class" ;;
+    *) APP_CLASSES="${APP_CLASSES:+$APP_CLASSES,}$class" ;;
+  esac
+done
 
 # Every target is checked before the first test, so a missing one cannot leave a half-run suite.
 AVDS="$("$EMULATOR" -list-avds)" || { echo "ui-tests.sh: cannot list virtual devices" >&2; exit 1; }
@@ -68,30 +75,47 @@ boot() {
 trap shutdown_started EXIT
 trap 'exit 130' INT TERM
 
-# Test cases that ran, from the XML files written after the marker.
+# Test cases that ran, from the XML files under a results directory written after the marker.
 executed_tests() {
   local xml cases skipped
-  xml="$(find "$RESULTS" -name '*.xml' -newer "$1" -exec cat {} + 2>/dev/null)"
+  xml="$(find "$1" -name '*.xml' -newer "$2" -exec cat {} + 2>/dev/null)"
   cases="$(grep -o '<testcase ' <<<"$xml" | wc -l)"
   skipped="$(grep -o '<skipped' <<<"$xml" | wc -l)"
   echo $((cases - skipped))
 }
 
-run_on() {
-  local avd="$1" marker result=0
-  boot "$avd" || { echo "ui-tests.sh: $avd did not boot" >&2; return 1; }
+# Runs one module's tests, those of its classes when any are named, on the booted device.
+run_module() {
+  local avd="$1" task="$2" results="$3" classes="$4" marker result=0
+  local args=(-p "$ANDROID_DIR" "$task")
+  [ -z "$classes" ] || args+=("-Pandroid.testInstrumentationRunnerArguments.class=$classes")
 
-  # An install over a build signed with another key is refused, and the tests seed their own data.
+  # An install over a build signed with another key is refused, the tests seed their own data, and those
+  # that end the process start from an app that holds none.
   "$ADB" -s "$SERIAL" uninstall "$APP_ID" >/dev/null 2>&1
   "$ADB" -s "$SERIAL" uninstall "$APP_ID.test" >/dev/null 2>&1
+  "$ADB" -s "$SERIAL" uninstall "$END_PACKAGE" >/dev/null 2>&1
 
   marker="$(mktemp)"
-  ANDROID_SERIAL="$SERIAL" "$ANDROID_DIR/gradlew" "${GRADLE_ARGS[@]}" || result=1
-  if [ "$(executed_tests "$marker")" -le 0 ]; then
-    echo "ui-tests.sh: $avd executed no test" >&2
+  ANDROID_SERIAL="$SERIAL" "$ANDROID_DIR/gradlew" "${args[@]}" || result=1
+  if [ "$(executed_tests "$results" "$marker")" -le 0 ]; then
+    echo "ui-tests.sh: $avd executed no test of $task" >&2
     result=1
   fi
   rm -f "$marker"
+  return "$result"
+}
+
+run_on() {
+  local avd="$1" result=0
+  boot "$avd" || { echo "ui-tests.sh: $avd did not boot" >&2; return 1; }
+
+  if [ -z "$CLASSES" ] || [ -n "$APP_CLASSES" ]; then
+    run_module "$avd" :app:connectedDebugAndroidTest "$APP_RESULTS" "$APP_CLASSES" || result=1
+  fi
+  if [ -z "$CLASSES" ] || [ -n "$END_CLASSES" ]; then
+    run_module "$avd" :processdeath:connectedDebugAndroidTest "$END_RESULTS" "$END_CLASSES" || result=1
+  fi
   return "$result"
 }
 

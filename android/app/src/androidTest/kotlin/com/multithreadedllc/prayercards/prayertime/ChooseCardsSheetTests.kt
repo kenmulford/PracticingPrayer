@@ -124,7 +124,7 @@ private fun loose(cards: List<CardListItem>) =
     if (cards.isEmpty()) emptyList() else listOf(PrayerTimeSection(boxId = 0, box = null, cards = cards))
 
 /** Stands for the read of the cards, and records the search text of each call. */
-private class FakeCards(private var cards: List<CardListItem>) {
+private class FakeCards(var cards: List<CardListItem>) {
     val searches = CopyOnWriteArrayList<String>()
 
     @Volatile
@@ -404,6 +404,26 @@ class ChooseCardsSheetTests {
         start().assertIsEnabled()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
         row("Card number 1").assertIsOn()
+    }
+
+    @Test
+    fun aCheckedCardThatIsNoLongerListedIsNeitherCountedNorStarted() {
+        val cards = FakeCards(two)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Themed { WithoutKeyboard { TestSheet(cards) } } }
+        await("Alpha card")
+        row("Alpha card").performClick()
+        row("Bravo card").performClick()
+
+        cards.cards = two.take(1)
+        restoration.emulateSavedInstanceStateRestore()
+        await("Alpha card")
+        awaitGone("Bravo card")
+
+        start().performClick()
+        compose.runOnIdle { assertEquals(listOf(setOf(1L)), started) }
+        row("Alpha card").performClick()
+        start().assertIsNotEnabled()
     }
 
     @Test

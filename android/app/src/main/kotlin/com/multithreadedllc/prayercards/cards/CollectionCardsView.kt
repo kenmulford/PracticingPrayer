@@ -334,7 +334,7 @@ internal fun CollectionCardsContent(
             onDismiss = selectionActions.onDismissDelete,
         )
     }
-    selection.moveChoices?.let {
+    selection.moveChoices?.takeIf { selection.movableIds.isNotEmpty() }?.let {
         MoveToCollectionSheet(
             choices = it,
             currentCollectionId = null,

@@ -94,12 +94,17 @@ class Navigator internal constructor(
 
     /** Takes the first of [hidden] off each destination, with every screen over it, for the lock [count]. */
     internal fun cut(hidden: Set<NavKey>, count: Int) {
+        remove(hidden)
+        seenLock.value = seen.copy(count = count)
+    }
+
+    /** As [cut], for pages that no lock of this process takes away. */
+    internal fun remove(hidden: Set<NavKey>) {
         stacks.filterKeys { it != AppTab.Settings }.values.forEach { stack ->
             val first = stack.indexOfFirst { it in hidden }
             // Never the first screen, which shows no card or prayer of its own.
             if (first > 0) while (stack.size > first) stack.removeAt(stack.lastIndex)
         }
-        seenLock.value = seen.copy(count = count)
     }
 
     /**

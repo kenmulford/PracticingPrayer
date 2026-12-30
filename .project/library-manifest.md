@@ -35,7 +35,7 @@ One approved choice per purpose, so a redundant alternative is easy to spot.
 | Reading the 1.7.2 PIN (native Android) | `androidx.security:security-crypto` 1.1.0 | Native Android. Apache 2.0. Deprecated, and used only to read the file MAUI wrote (D8) |
 | JSON and coroutines (native Android) | `kotlinx-serialization-json` 1.13.0, `kotlinx-coroutines-core` and `kotlinx-coroutines-android` 1.11.0 | Native Android. Apache 2.0 (D9) |
 | Java APIs on Android 7 (native Android) | `com.android.tools:desugar_jdk_libs` 2.1.5 | Native Android. GPL 2.0 with the Classpath Exception. Core library desugaring for API 24 (D10) |
-| Testing (native Android) | JUnit 4.13.2, `kotlinx-coroutines-test` 1.11.0, `androidx.test` `core`, `runner` and `rules` 1.7.0, `androidx.test.ext:junit` 1.3.0, Compose `ui-test-junit4`, `ui-test-junit4-accessibility` and `ui-test-manifest` 1.11.4 (Compose BOM) | Native Android. JUnit is EPL 1.0, the rest Apache 2.0 (D19) |
+| Testing (native Android) | JUnit 4.13.2, `kotlinx-coroutines-test` 1.11.0, `androidx.test` `core`, `runner` and `rules` 1.7.0, `androidx.test.ext:junit` 1.3.0, `androidx.test.uiautomator:uiautomator` 2.4.1, Compose `ui-test-junit4`, `ui-test-junit4-accessibility` and `ui-test-manifest` 1.11.4 (Compose BOM) | Native Android. JUnit is EPL 1.0, the rest Apache 2.0 (D19) |
 
 ## Adding a dependency (the gate)
 A new dependency is a PAUSE, not an autonomous call. Record what it buys, its license / OSS status, and why nothing approved suffices; a human approves before it's added.

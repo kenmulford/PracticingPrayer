@@ -183,6 +183,12 @@ class AppServices(
     /** Rises each time another database takes the open one's place, so that no screen keeps the old data. */
     val databaseGeneration: StateFlow<Int> = mutableDatabaseGeneration.asStateFlow()
 
+    /**
+     * Set once the pages that an ended process saved are checked for what a locked session may not draw.
+     * Held here, because a recreated activity of this process is left to the lock.
+     */
+    internal val areSavedPagesChecked = MutableStateFlow(false)
+
     /** Set by a successful open and left open for as long as the process lives. */
     @Volatile
     var database: PrayerDatabase? = null

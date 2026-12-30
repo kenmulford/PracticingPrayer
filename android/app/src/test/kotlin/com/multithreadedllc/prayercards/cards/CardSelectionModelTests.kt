@@ -469,6 +469,19 @@ internal class CardSelectionModelTests {
     }
 
     @Test
+    fun aFailedFirstReadAfterARestoreKeepsTheDeleteQuestionForTheRetry() {
+        val savedState = SavedStateHandle()
+        selecting(SARAH, DAVID, savedState = savedState).settle { requestDelete() }
+        val restored = model(savedState)
+
+        restored.readFailed()
+        restored.cardsRead(listOf(SARAH, DAVID))
+
+        assertTrue(restored.state.value.isAskingToDelete)
+        assertEquals(setOf(1L, 2L), restored.selectedIds)
+    }
+
+    @Test
     fun aMissingOrAMaskedCardLeavesTheSelectionAfterAGoodRead() {
         val model = selecting(SARAH, DAVID, ROSA)
 

@@ -46,13 +46,23 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
-/** What one read of "Choose Cards" found. The field can be ahead of [searchText], which it was read with. */
-internal data class ChooseCards(val sections: List<PrayerTimeSection>, val searchText: String = "")
+/**
+ * What one read of "Choose Cards" found. The field can be ahead of [searchText], which it was read with.
+ * [listed] holds every card the screen lists with no search.
+ */
+internal data class ChooseCards(
+    val sections: List<PrayerTimeSection>,
+    val searchText: String = "",
+    val listed: Set<Long> = sections.cardIds(),
+)
+
+private fun List<PrayerTimeSection>.cardIds(): Set<Long> =
+    flatMapTo(mutableSetOf()) { section -> section.cards.map { it.card.id } }
 
 /**
- * "Choose Cards", in a full-screen dialog over its caller. "Start" calls [onStart] with every checked ID,
- * also those the search hides. [eligibleCards] blocks, so it runs on [ioDispatcher]. The caller holds
- * whether the screen shows, in saveable state.
+ * "Choose Cards", in a full-screen dialog over its caller. "Start" calls [onStart] with every checked ID
+ * that is still listed, also those the search hides. [eligibleCards] blocks, so it runs on [ioDispatcher].
+ * The caller holds whether the screen shows, in saveable state.
  */
 @Composable
 internal fun ChooseCardsSheet(
@@ -71,14 +81,20 @@ internal fun ChooseCardsSheet(
     LaunchedEffect(searchText, attempt) {
         val query = searchText
         val shown = (loader.state as? ScopeLoad.Loaded)?.value
-        loader.load(ioDispatcher) { ChooseCards(eligibleCards(query), query) }
+        loader.load(ioDispatcher) {
+            val listed = if (query.isEmpty()) null else eligibleCards("").cardIds()
+            val found = eligibleCards(query)
+            ChooseCards(found, query, listed ?: found.cardIds())
+        }
         // The list would otherwise hold on to its first row, with the rows of a wider search above it.
         if (shown != null && shown.searchText != query) listState.requestScrollToItem(0)
     }
 
     Dialog(onDismissRequest = onDismiss, properties = EditorWindowProperties) {
         EditorWindow {
-            val checkedIds = checked.toSet()
+            // A card deleted or protected since it was checked is neither counted nor started.
+            val listed = (loader.state as? ScopeLoad.Loaded)?.value?.listed
+            val checkedIds = checked.filterTo(mutableSetOf()) { listed == null || it in listed }
             ChooseCardsContent(
                 load = loader.state,
                 searchText = searchText,
@@ -89,7 +105,7 @@ internal fun ChooseCardsSheet(
                     val ids = checked.toSet()
                     checked = (if (isChecked) ids + id else ids - id).toLongArray()
                 },
-                onStart = { onStart(checked.toSet()) },
+                onStart = { onStart(checkedIds) },
                 onRetry = { attempt++ },
                 onClose = onDismiss,
                 listState = listState,
