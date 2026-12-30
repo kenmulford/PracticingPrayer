@@ -1,10 +1,20 @@
 package com.multithreadedllc.prayercards
 
+import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.multithreadedllc.prayercards.confidential.PinRecord
+import com.multithreadedllc.prayercards.confidential.SystemDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.confidential.SystemSecItemStore
+import com.multithreadedllc.prayercards.confidential.selectedAuthenticator
 import com.multithreadedllc.prayercards.notifications.createReminderNotificationChannel
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.reminders.SystemReminderCenter
@@ -29,6 +39,13 @@ open class PracticingPrayerApplication : Application() {
 
     private val diagnosticLog by lazy { DiagnosticLog(filesDir) }
 
+    /** Each `MainActivity` gives it what shows the prompts. */
+    internal val systemAuthenticator by lazy {
+        SystemDeviceOwnerAuthenticator(
+            isDeviceSecure = { getSystemService(KeyguardManager::class.java).isDeviceSecure },
+        )
+    }
+
     val services: AppServices by lazy {
         AppServices(
             databasePath = filesDir.resolve("prayer_app.db").path,
@@ -42,7 +59,39 @@ open class PracticingPrayerApplication : Application() {
                 oldRecord = PinRecord(this)::read,
             ),
             bootCount = { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT) },
+            authenticator = selectedAuthenticator(systemAuthenticator),
+            announce = { message -> defaultAppSnackbar.show(getString(message)) },
         )
+    }
+
+    // Not `ProcessLifecycleOwner`, whose stop is late, and which would add a startup provider.
+    private val lockOnStop = object : ActivityLifecycleCallbacks {
+        private var started = 0
+
+        override fun onActivityStarted(activity: Activity) {
+            if (started++ == 0) services.confidential.appStarted()
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            // A rotation or a fold stops the activity and starts its successor.
+            if (--started == 0 && !activity.isChangingConfigurations) services.confidential.appStopped()
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+        override fun onActivityResumed(activity: Activity) = Unit
+
+        override fun onActivityPaused(activity: Activity) = Unit
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
+    private val lockOnScreenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            services.confidential.screenTurnedOff()
+        }
     }
 
     override fun onCreate() {
@@ -53,6 +102,13 @@ open class PracticingPrayerApplication : Application() {
             CrashHandler(diagnosticLog, versions, Build.MODEL, Thread.getDefaultUncaughtExceptionHandler()),
         )
         createReminderNotificationChannel(this)
+        registerActivityLifecycleCallbacks(lockOnStop)
+        ContextCompat.registerReceiver(
+            this,
+            lockOnScreenOff,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         recordDiagnostics(versions)
     }
 

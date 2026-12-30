@@ -29,7 +29,10 @@ class AppSnackbar(
     }
 }
 
-val LocalAppSnackbar = staticCompositionLocalOf { AppSnackbar() }
+/** The app's queue, which a caller outside composition sends to. */
+internal val defaultAppSnackbar by lazy { AppSnackbar() }
+
+val LocalAppSnackbar = staticCompositionLocalOf { defaultAppSnackbar }
 
 /** Where a screen's `Scaffold` draws the messages of [LocalAppSnackbar]. */
 @Composable

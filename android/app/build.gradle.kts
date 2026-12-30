@@ -84,6 +84,12 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.androidx.biometric)
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Activity 1.2.0 and later need Fragment 1.3.0 or later")
+        }
+    }
     implementation(libs.androidx.window.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

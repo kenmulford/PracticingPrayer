@@ -28,6 +28,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
@@ -104,6 +105,7 @@ internal fun CollectionEditorContent(
         onSave = onSave,
         onClose = onClose,
         modifier = modifier,
+        snackbarHost = { AppSnackbarHost() },
     ) {
         when {
             state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))

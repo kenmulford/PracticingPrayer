@@ -2,6 +2,9 @@ package com.multithreadedllc.prayercards
 
 import android.os.SystemClock
 import android.util.Log
+import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
@@ -68,6 +71,8 @@ class AppServices(
     pinStore: SecItemStore = UnavailableSecItemStore,
     /** The app passes the system's boot count. */
     bootCount: () -> Int = { 0 },
+    authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticating { DeviceOwnerAuthOutcome.Failed },
+    announce: (message: Int) -> Unit = {},
 ) {
     /** Its reads and writes block, so callers run them on a background dispatcher. */
     val pinRecord = PinRecord(pinStore)
@@ -78,6 +83,12 @@ class AppServices(
         // Counts deep sleep, and setting the clock does not move it.
         monotonic = { SystemClock.elapsedRealtime() / 1000.0 },
         bootCount = bootCount,
+    )
+
+    val confidential = ConfidentialSession(
+        authenticator,
+        CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        announce,
     )
 
     /** Lazy, so that the app's start reads no settings. */

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
@@ -88,6 +89,7 @@ internal fun BackupRestoreContent(
     val isLarge = isLargeText()
     Scaffold(
         modifier = modifier,
+        snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = {

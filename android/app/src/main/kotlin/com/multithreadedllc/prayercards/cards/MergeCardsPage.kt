@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.R
@@ -54,6 +55,7 @@ internal fun MergeCardsContent(
         onClose = onClose,
         modifier = modifier,
         saveLabel = stringResource(R.string.merge),
+        snackbarHost = { AppSnackbarHost() },
     ) {
         NameField(name, stringResource(R.string.name), enabled = !isMerging, imeAction = ImeAction.Done)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
