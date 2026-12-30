@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.multithreadedllc.prayercards.collections.endedProcess
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -636,8 +638,7 @@ class QuickAddModelTests {
 
     @Test
     fun aRestoredFormKeepsItsEntriesAndNewCardTarget() {
-        val savedState = SavedStateHandle()
-        val model = quickAdd(savedState)
+        val model = quickAdd()
         model.chooseAddTo(QuickAddTo.NewCard)
         model.cardTitle.type("Family")
         model.chooseCollection(CHURCH)
@@ -647,7 +648,7 @@ class QuickAddModelTests {
         model.entry(1).details.type("Soon")
         settle()
 
-        val restored = quickAdd(savedState)
+        val restored = quickAdd(endedProcess(model.savedValues()))
 
         assertEquals(QuickAddTo.NewCard, restored.current.addTo)
         assertEquals("Family", restored.typedCardTitle)
@@ -662,14 +663,13 @@ class QuickAddModelTests {
 
     @Test
     fun aRestoredFormKeepsItsPickAndReadsTheQuickAddCardAgain() {
-        val savedState = SavedStateHandle()
         store.card = quickCard("Named before")
-        val model = quickAdd(savedState)
+        val model = quickAdd()
         model.selectCard(PICKED, "Picked")
         settle()
         store.card = quickCard("Private", CardProtectionMode.LockedVisible)
 
-        val restored = quickAdd(savedState)
+        val restored = quickAdd(endedProcess(model.savedValues()))
 
         assertEquals(PICKED, restored.current.selectedCardId)
         assertEquals("Picked", restored.current.pickedCardTitle)
@@ -679,11 +679,10 @@ class QuickAddModelTests {
 
     @Test
     fun aRestoredFormStillComparesWithWhatItOpenedWith() {
-        val savedState = SavedStateHandle()
-        given(savedState = savedState)
+        val saved = given().savedValues()
 
         // Process death can lose what the caller passed.
-        val restored = given(prayers = emptyList(), cardTitle = "", savedState = savedState)
+        val restored = given(prayers = emptyList(), cardTitle = "", savedState = endedProcess(saved))
 
         assertEquals("Given card", restored.typedCardTitle)
         assertEquals(listOf("Given"), restored.titles)
@@ -834,20 +833,41 @@ class QuickAddModelTests {
     @Test
     fun aRestoredFormOpensLockedWithAProtectedPickCleared() {
         store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
-        val savedState = SavedStateHandle()
-        val model = quickAdd(savedState)
+        val model = quickAdd()
         unlock()
         model.selectCard(PICKED, "Private")
         model.typeTitle("Healing")
         settle()
-        assertFalse(savedState.get<String>("quickAdd")!!.contains("Private"))
+        val saved = model.savedValues()
+        assertFalse(saved.toString().contains("Private"))
 
         // Process death ends the unlocked session with the process.
-        val restored = quickAdd(savedState, newSession())
+        val restored = quickAdd(endedProcess(saved), newSession())
 
         assertNull(restored.current.pickedCardId)
         assertNull(restored.current.pickedCardTitle)
         assertEquals(listOf("Healing"), restored.titles)
+    }
+
+    @Test
+    fun aSaveInFlightSavesOnlyTheCloseMarkerAndSoDoesTheSavedForm() {
+        val model = given()
+
+        model.save()
+        assertEquals(CloseMarker, model.savedValues())
+        settle()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aFormRestoredFromTheCloseMarkerClosesAndSavesNothing() {
+        val restored = given(savedState = endedProcess(CloseMarker))
+
+        assertTrue(restored.current.isSaved)
+        restored.save()
+        settle()
+        assertEquals(emptyList<Int>(), announced)
     }
 
     @Test

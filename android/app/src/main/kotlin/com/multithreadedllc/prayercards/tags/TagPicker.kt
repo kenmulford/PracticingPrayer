@@ -50,6 +50,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 
 private const val CREATE_ROW_KEY = "create"
 private const val CREATE_ERROR_KEY = "create-error"
@@ -98,21 +99,23 @@ fun TagPicker(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         // The full-screen window of the editors, with its page and system bar icons.
-        EditorWindow {
-            TagPickerContent(
-                state = state,
-                searchText = searchText,
-                selection = selection,
-                onSearchTextChange = {
-                    searchText = it
-                    model.clearCreateError()
-                },
-                onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
-                onCreate = model::create,
-                onRetry = model::load,
-                onClose = onClose,
-                listState = listState,
-            )
+        ProtectedSavedState {
+            EditorWindow {
+                TagPickerContent(
+                    state = state,
+                    searchText = searchText,
+                    selection = selection,
+                    onSearchTextChange = {
+                        searchText = it
+                        model.clearCreateError()
+                    },
+                    onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
+                    onCreate = model::create,
+                    onRetry = model::load,
+                    onClose = onClose,
+                    listState = listState,
+                )
+            }
         }
     }
 }

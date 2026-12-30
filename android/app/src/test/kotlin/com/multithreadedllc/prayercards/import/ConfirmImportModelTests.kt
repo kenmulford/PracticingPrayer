@@ -7,6 +7,7 @@ import androidx.sqlite.execSQL
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayerkit.`import`.TextSelectionParser
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -391,13 +392,27 @@ internal class ConfirmImportModelTests {
     private fun open(payload: SharePayload = PAYLOAD, cardTitle: String? = null): ConfirmImportModel =
         model(checkNotNull(read(drafts, create(payload, cardTitle))))
 
-    private fun model(draft: ConfirmImportDraft, from: ConfirmImportDrafts = drafts): ConfirmImportModel {
+    @Test
+    fun `No value of the form goes to the saved state, because the draft file keeps them`() {
+        val savedState = SavedStateHandle()
+        val model = model(checkNotNull(read(drafts, create(PAYLOAD))), savedState = savedState)
+        model.current.entries[0].title.setTextAndPlaceCursorAtEnd("Typed Prayer")
+        settle()
+
+        assertFalse(SavedValuesKey in savedState.keys())
+    }
+
+    private fun model(
+        draft: ConfirmImportDraft,
+        from: ConfirmImportDrafts = drafts,
+        savedState: SavedStateHandle = SavedStateHandle(),
+    ): ConfirmImportModel {
         val form = confirmImportForm(
             database = database,
             draft = draft,
             drafts = from,
             session = session,
-            savedState = SavedStateHandle(),
+            savedState = savedState,
             announce = { saved += it },
             ioDispatcher = main.dispatcher,
         )

@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,7 +49,7 @@ fun CollectionField(
     enabled: Boolean = true,
     labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
 ) {
-    var isOpen by remember { mutableStateOf(false) }
+    var isOpen by rememberSaveable { mutableStateOf(false) }
     val selected = choices.firstOrNull { it.id == selectedId }
     val name = selected?.name.orEmpty()
     // Only text state takes a label position, and a choice is no edit of the text, so each name gets its own.

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.collections.endedProcess
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -552,16 +554,15 @@ class PrayerEditorModelTests {
 
     @Test
     fun aRetryAfterProcessDeathUpdatesThePrayerAlreadyCreated() {
-        val savedState = SavedStateHandle()
-        val model = editor(cardId = CARD, savedState = savedState)
+        val model = editor(cardId = CARD)
         model.type("Before")
         model.setAnswered(true)
         store.markFailure = IOException()
         model.saveAndSettle()
 
         store.markFailure = null
-        val restored = editor(cardId = CARD, savedState = savedState)
-        // The text fields are saved with the activity's state, which a JVM test has no part of.
+        val restored = editor(cardId = CARD, savedState = endedProcess(model.savedValues()))
+        assertEquals("Before", restored.title.text.toString())
         restored.type("After")
         assertTrue(restored.current.isAnswered)
         restored.saveAndSettle()
@@ -572,16 +573,19 @@ class PrayerEditorModelTests {
     @Test
     fun aRestoredEditorKeepsItsEditsOverTheStoredPrayer() {
         val id = stored("Stored")
-        val savedState = SavedStateHandle()
-        val model = editor(prayerId = id, savedState = savedState)
+        val model = editor(prayerId = id)
         model.selectCard(3, "Church")
         model.setAnswered(true)
         model.selectTags(setOf(1))
+        model.type("Typed", "Typed notes")
         settle()
 
-        val restored = editor(prayerId = id, savedState = savedState)
+        val restored = editor(prayerId = id, savedState = endedProcess(model.savedValues()))
 
         assertEquals(PrayerEditorPhase.Ready, restored.current.phase)
+        assertEquals("Typed", restored.title.text.toString())
+        assertEquals("Typed notes", restored.details.text.toString())
+        assertTrue(restored.isChanged)
         assertEquals(3L, restored.current.cardId)
         assertEquals("Church", restored.current.cardName)
         assertTrue(restored.current.isAnswered)
@@ -758,17 +762,15 @@ class PrayerEditorModelTests {
     }
 
     @Test
-    fun aRestoredEditorOfAProtectedPrayerIsNotFoundWithNothingRestored() {
+    fun aRestoredEditorOfAPrayerProtectedSinceItWasSavedIsNotFoundWithNothingRestored() {
         val id = stored("Protected", "Notes", tagIds = listOf(2))
-        store.protectedCards += CARD
-        unlock()
-        val savedState = SavedStateHandle()
-        val model = editor(prayerId = id, savedState = savedState)
+        val model = editor(prayerId = id)
         model.setAnswered(true)
-        assertFalse(savedState.get<String>("editor")!!.contains("Sarah Mitchell"))
+        val saved = model.savedValues()
+        assertFalse(saved.toString().contains("Sarah Mitchell"))
+        store.protectedCards += CARD
 
-        // Process death ends the unlocked session with the process.
-        val restored = unloaded(prayerId = id, savedState = savedState, session = newSession())
+        val restored = unloaded(prayerId = id, savedState = endedProcess(saved), session = newSession())
         assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
         assertNull(restored.current.cardName)
         restored.load()
@@ -789,11 +791,10 @@ class PrayerEditorModelTests {
     @Test
     fun aRestoredEditorThatCannotBeCheckedShowsNoRestoredField() {
         val id = stored("Stored")
-        val savedState = SavedStateHandle()
-        editor(prayerId = id, savedState = savedState)
+        val saved = editor(prayerId = id).savedValues()
         store.readFailure = IOException("Unreadable")
 
-        val restored = editor(prayerId = id, savedState = savedState)
+        val restored = editor(prayerId = id, savedState = endedProcess(saved))
 
         assertEquals(PrayerEditorPhase.NotFound, restored.current.phase)
         assertEquals(ChangeFailure("Unreadable"), restored.current.failure)
@@ -801,14 +802,13 @@ class PrayerEditorModelTests {
     }
 
     @Test
-    fun aRestoredNewPrayerOnAProtectedCardClosesBeforeAnyOfItShows() {
+    fun aRestoredNewPrayerOnACardProtectedSinceItWasSavedClosesBeforeAnyOfItShows() {
+        val model = editor(cardId = CARD)
+        model.type("Typed", "Typed notes")
+        val saved = model.savedValues()
         store.protectedCards += CARD
-        unlock()
-        val savedState = SavedStateHandle()
-        editor(cardId = CARD, savedState = savedState).type("Typed", "Typed notes")
 
-        // Process death ends the unlocked session with the process.
-        val restored = unloaded(cardId = CARD, savedState = savedState, session = newSession())
+        val restored = unloaded(cardId = CARD, savedState = endedProcess(saved), session = newSession())
         assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
         restored.load()
         settle()
@@ -820,14 +820,118 @@ class PrayerEditorModelTests {
 
     @Test
     fun aRestoredNewPrayerOnAnOpenCardShowsOnceItsCardIsChecked() {
-        val savedState = SavedStateHandle()
-        editor(cardId = CARD, savedState = savedState)
+        val saved = editor(cardId = CARD).savedValues()
 
-        val restored = editor(cardId = CARD, savedState = savedState, session = newSession())
+        val restored = editor(cardId = CARD, savedState = endedProcess(saved), session = newSession())
 
         assertFalse(restored.current.isFinished)
         assertEquals(PrayerEditorPhase.Ready, restored.current.phase)
         assertEquals("Sarah Mitchell", restored.current.cardName)
+    }
+
+    @Test
+    fun aRestoredUnchangedEditorIsUnchanged() {
+        val id = stored("Stored", "Notes")
+
+        val restored = editor(prayerId = id, savedState = endedProcess(editor(prayerId = id).savedValues()))
+
+        assertFalse(restored.isChanged)
+        assertTrue(restored.canSave)
+    }
+
+    @Test
+    fun anEditorOfAProtectedPrayerSavesOnlyTheCloseMarker() {
+        val id = stored("Protected", "Notes", tagIds = listOf(2))
+        store.protectedCards += CARD
+        unlock()
+        val model = editor(prayerId = id)
+        model.type("Typed", "Typed notes")
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aNewPrayerOnAProtectedCardSavesOnlyTheCloseMarker() {
+        store.protectedCards += CARD
+        unlock()
+        val model = editor(cardId = CARD)
+        model.type("Typed")
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aPickedCardCountsAsProtectedUntilItsReadAnswers() {
+        val model = editor()
+        model.type("Typed")
+
+        model.selectCard(3, "Church")
+        assertEquals(CloseMarker, model.savedValues())
+
+        settle()
+        assertEquals("Typed", model.savedValues()["title"])
+    }
+
+    @Test
+    fun aPickedProtectedCardKeepsTheEditorOnTheCloseMarker() {
+        store.protectedCards += 3L
+        val model = editor()
+        model.type("Typed")
+
+        model.selectCard(3, "Church")
+        settle()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aSaveInFlightSavesOnlyTheCloseMarkerAndSoDoesTheSavedEditor() {
+        val model = editor(cardId = CARD)
+        model.type("Once")
+
+        model.save()
+        assertEquals(CloseMarker, model.savedValues())
+        settle()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aFailedSaveSavesTheTypedTextAgain() {
+        val model = editor(cardId = CARD)
+        model.type("Kept", "Notes")
+        store.writeFailure = IOException()
+
+        model.saveAndSettle()
+
+        assertEquals("Kept", model.savedValues()["title"])
+        assertEquals("Notes", model.savedValues()["details"])
+    }
+
+    @Test
+    fun aFormClearedBySaveAndAddAnotherIsSavedCleared() {
+        val model = editor(cardId = CARD)
+        model.type("First", "Notes")
+
+        model.saveAndAddAnother()
+        settle()
+
+        val restored = editor(cardId = CARD, savedState = endedProcess(model.savedValues()))
+        assertEquals("", restored.title.text.toString())
+        assertEquals("", restored.details.text.toString())
+        assertFalse(restored.isChanged)
+    }
+
+    @Test
+    fun anEditorRestoredFromTheCloseMarkerClosesAndShowsNothing() {
+        val id = stored("Stored")
+
+        val restored = editor(prayerId = id, savedState = endedProcess(CloseMarker))
+
+        assertTrue(restored.current.isFinished)
+        assertEquals(PrayerEditorPhase.Loading, restored.current.phase)
+        assertEquals("", restored.title.text.toString())
+        assertEquals(emptyList<String>(), store.calls)
     }
 
     @Test

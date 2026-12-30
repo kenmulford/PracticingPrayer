@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.collections.endedProcess
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -29,6 +31,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -649,29 +652,27 @@ class CardEditorModelTests {
     @Test
     fun aRestoredEditorKeepsItsEditsOverTheStoredCard() {
         val id = stored()
-        val savedState = SavedStateHandle()
-        val model = editor(cardId = id, savedState = savedState)
+        val model = editor(cardId = id)
+        model.type("Typed")
         model.chooseCollection(FAMILY)
         store.cards[id] = card(id, "Changed elsewhere", boxId = 0)
 
-        val restored = editor(cardId = id, savedState = savedState)
+        val restored = editor(cardId = id, savedState = endedProcess(model.savedValues()))
 
         assertEquals(CardEditorPhase.Ready, restored.current.phase)
         assertEquals(FAMILY, restored.current.boxId)
         assertEquals(CHURCH, restored.current.openedBoxId)
         assertEquals("Sarah Mitchell", restored.current.openedTitle)
-        // The title field is saved with the activity's state, which a JVM test has no part of.
-        assertEquals("", restored.typed)
+        assertEquals("Typed", restored.typed)
         assertTrue(restored.isChanged)
     }
 
     @Test
     fun aRestoredNewCardKeepsItsPick() {
-        val savedState = SavedStateHandle()
-        val model = editor(collectionId = CHURCH, savedState = savedState)
+        val model = editor(collectionId = CHURCH)
         model.chooseCollection(FAMILY)
 
-        val restored = editor(collectionId = CHURCH, savedState = savedState)
+        val restored = editor(collectionId = CHURCH, savedState = endedProcess(model.savedValues()))
 
         assertEquals(FAMILY, restored.current.boxId)
         assertEquals(CHURCH, restored.current.openedBoxId)
@@ -947,11 +948,10 @@ class CardEditorModelTests {
 
     @Test
     fun theChosenProtectionSurvivesTheProcess() {
-        val savedState = SavedStateHandle()
-        val model = editor(cardId = stored(), savedState = savedState)
+        val model = editor(cardId = stored())
         model.chooseProtection(CardProtectionMode.Hidden)
 
-        val restored = editor(cardId = CARD, savedState = savedState)
+        val restored = editor(cardId = CARD, savedState = endedProcess(model.savedValues()))
 
         assertEquals(CardProtectionMode.Hidden, restored.current.protection)
         assertEquals(CardProtectionMode.Unprotected, restored.current.openedProtection)
@@ -965,11 +965,11 @@ class CardEditorModelTests {
             0L to CardProtectionMode.Hidden,
             HIDDEN to CardProtectionMode.Unprotected,
         )) {
-            val savedState = SavedStateHandle()
-            val first = editor(cardId = stored(boxId = boxId, mode = mode), savedState = savedState)
+            val first = editor(cardId = stored(boxId = boxId, mode = mode))
             assertNull("A card opened while locked stays", first.current.end)
 
-            val restored = editor(cardId = CARD, savedState = savedState)
+            // The fake hides no card here, so the values are saved as those of an open card are.
+            val restored = editor(cardId = CARD, savedState = endedProcess(first.savedValues()))
 
             assertEquals(CardEditorEnd.Locked, restored.current.end)
             assertEquals(CardEditorPhase.Loading, restored.current.phase)
@@ -982,23 +982,62 @@ class CardEditorModelTests {
 
     @Test
     fun aRestoredEditorStaysWhileUnlocked() {
-        val savedState = SavedStateHandle()
-        editor(cardId = stored(mode = CardProtectionMode.Hidden), savedState = savedState)
+        val saved = editor(cardId = stored(mode = CardProtectionMode.Hidden)).savedValues()
         unlock()
 
-        val restored = editor(cardId = CARD, savedState = savedState)
+        val restored = editor(cardId = CARD, savedState = endedProcess(saved))
 
         assertNull(restored.current.end)
         assertEquals("Sarah Mitchell", restored.current.storedTitle)
     }
 
     @Test
+    fun anEditorOfAProtectedCardSavesOnlyTheCloseMarker() {
+        hiddenCards += CARD
+        unlock()
+        val model = editor(cardId = stored(mode = CardProtectionMode.Hidden))
+        model.type("Typed")
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aNewCardWithHiddenChosenSavesWhatIsTyped() {
+        val model = editor()
+        model.type("Typed")
+        model.chooseProtection(CardProtectionMode.Hidden)
+
+        assertEquals("Typed", model.savedValues()["title"])
+    }
+
+    @Test
+    fun aSaveInFlightSavesOnlyTheCloseMarkerAndSoDoesTheSavedEditor() {
+        val model = editor()
+        model.type("Once")
+
+        model.save()
+        assertEquals(CloseMarker, model.savedValues())
+        settle()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun anEditorRestoredFromTheCloseMarkerClosesAndWritesNothing() {
+        val restored = editor(cardId = stored(), savedState = endedProcess(CloseMarker))
+
+        assertNotNull(restored.current.end)
+        assertEquals("", restored.typed)
+        assertNull(restored.current.storedTitle)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
     fun aRestoredEditorThatCannotJudgeProtectionWhileLockedShowsNothing() {
-        val savedState = SavedStateHandle()
-        editor(cardId = stored(), savedState = savedState)
+        val saved = editor(cardId = stored()).savedValues()
         store.collectionsFailure = IOException("Unreadable")
 
-        val restored = editor(cardId = CARD, savedState = savedState)
+        val restored = editor(cardId = CARD, savedState = endedProcess(saved))
 
         assertEquals(CardEditorPhase.Unreadable, restored.current.phase)
         assertEquals("", restored.typed)

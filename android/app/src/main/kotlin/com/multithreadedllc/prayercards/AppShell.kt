@@ -120,6 +120,7 @@ import com.multithreadedllc.prayercards.prayers.prayerEditorEntry
 import com.multithreadedllc.prayercards.prayers.prayersEntry
 import com.multithreadedllc.prayercards.prayers.quickAddEntry
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.prayertime.PrayerSession
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionSnapshot
 import com.multithreadedllc.prayercards.prayertime.PrayerSessionView
 import com.multithreadedllc.prayercards.settings.AboutView
@@ -288,14 +289,29 @@ private suspend fun closeProtectedContent(
 
 /** The Prayer Time session to open again after the system ended the process. */
 @Composable
-private fun rememberKeptPrayerTime(services: AppServices): MutableState<PrayerSessionSnapshot?> =
+private fun rememberKeptPrayerTime(services: AppServices): MutableState<PrayerSessionSnapshot?> {
+    val session by services.prayerSession.collectAsStateWithLifecycle()
+    // The session that was found to hold no protected prayer, the only one that is ever saved.
+    var unprotected by remember { mutableStateOf<PrayerSession?>(null) }
     // The session is read as the state is saved, so that the saved copy is never behind it.
-    rememberSaveable(
+    val kept = rememberSaveable(
         saver = Saver<MutableState<PrayerSessionSnapshot?>, PrayerSessionSnapshot>(
-            save = { services.prayerSession.value?.snapshot() ?: it.value },
+            save = { saved ->
+                val open = services.prayerSession.value
+                if (open == null) saved.value else open.takeIf { it === unprotected }?.snapshot()
+            },
             restore = { mutableStateOf(it) },
         ),
     ) { mutableStateOf<PrayerSessionSnapshot?>(null) }
+    LaunchedEffect(session) {
+        val open = session ?: return@LaunchedEffect
+        // An older session must not come back in the place of one that may not be saved.
+        kept.value = null
+        val ids = open.items.map { it.record.id }
+        if (!withContext(Dispatchers.IO) { ProtectedContent(services).hidesAnyPrayer(ids) }) unprotected = open
+    }
+    return kept
+}
 
 /**
  * Prayer Time, in a full-screen dialog over the app while [services] holds a session, and what waits for a

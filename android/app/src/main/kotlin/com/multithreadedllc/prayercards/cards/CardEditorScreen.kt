@@ -59,6 +59,7 @@ import com.multithreadedllc.prayercards.TitleField
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -114,19 +115,21 @@ private fun CardEditorScreen(
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.end) { state.end?.let { onClose(it.closesCardPage) } }
 
-    CardEditorContent(
-        state = state,
-        title = model.title,
-        onCollectionChange = model::chooseCollection,
-        onProtectionChange = model::chooseProtection,
-        onSave = model::save,
-        onSaveAndAddAnother = model::saveAndAddAnother,
-        onArchive = model::archive,
-        onUnarchive = model::unarchive,
-        onDelete = model::delete,
-        onDismissFailure = model::dismissFailure,
-        onClose = { onClose(false) },
-    )
+    ProtectedSavedState(isProtected = { model.isProtected }) {
+        CardEditorContent(
+            state = state,
+            title = model.title,
+            onCollectionChange = model::chooseCollection,
+            onProtectionChange = model::chooseProtection,
+            onSave = model::save,
+            onSaveAndAddAnother = model::saveAndAddAnother,
+            onArchive = model::archive,
+            onUnarchive = model::unarchive,
+            onDelete = model::delete,
+            onDismissFailure = model::dismissFailure,
+            onClose = { onClose(false) },
+        )
+    }
 }
 
 /** What the card editor shows. */

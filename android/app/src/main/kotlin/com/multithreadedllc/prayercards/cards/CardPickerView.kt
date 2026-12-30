@@ -63,6 +63,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import java.io.Serializable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -174,28 +175,30 @@ fun CardPickerView(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        EditorWindow {
-            CardPickerContent(
-                state = if (isPickFailed) CardPickerState.Failed else state,
-                searchText = searchText,
-                selectedCardId = selectedCardId,
-                onSearchTextChange = { searchText = it },
-                onPick = { cardId, title ->
-                    if (!isPicked) {
-                        isPicked = true
-                        onSelect(cardId, title)
-                        onDismiss()
-                    }
-                },
-                onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
-                onRetry = {
-                    onRetryPick()
-                    attempt++
-                },
-                onNavigateUp = onDismiss,
-                listState = listState,
-                isSessionUnlocked = isUnlocked,
-            )
+        ProtectedSavedState {
+            EditorWindow {
+                CardPickerContent(
+                    state = if (isPickFailed) CardPickerState.Failed else state,
+                    searchText = searchText,
+                    selectedCardId = selectedCardId,
+                    onSearchTextChange = { searchText = it },
+                    onPick = { cardId, title ->
+                        if (!isPicked) {
+                            isPicked = true
+                            onSelect(cardId, title)
+                            onDismiss()
+                        }
+                    },
+                    onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
+                    onRetry = {
+                        onRetryPick()
+                        attempt++
+                    },
+                    onNavigateUp = onDismiss,
+                    listState = listState,
+                    isSessionUnlocked = isUnlocked,
+                )
+            }
         }
     }
 }

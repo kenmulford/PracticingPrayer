@@ -9,7 +9,11 @@ import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.FormCardPicker
 import com.multithreadedllc.prayercards.cards.ListedCollection
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
+import com.multithreadedllc.prayercards.confidential.provideSavedValues
+import com.multithreadedllc.prayercards.confidential.savedValues
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.listedCard
@@ -177,11 +181,11 @@ interface QuickAddDraftStore {
 private const val KEPT_KEY = "quickAdd"
 
 private class SavedStateDraftStore(private val savedState: SavedStateHandle) : QuickAddDraftStore {
-    override fun read(): KeptQuickAdd? = savedState.get<String>(KEPT_KEY)?.let { Json.decodeFromString(it) }
+    override fun read(): KeptQuickAdd? =
+        (savedState.savedValues()?.get(KEPT_KEY) as String?)?.let { Json.decodeFromString(it) }
 
-    override fun write(kept: KeptQuickAdd) {
-        savedState[KEPT_KEY] = Json.encodeToString(kept)
-    }
+    // Never called: the form hands the saved state its values as the system asks, so none is written before.
+    override fun write(kept: KeptQuickAdd) = Unit
 }
 
 /**
@@ -203,6 +207,9 @@ class QuickAddModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val draftStore: QuickAddDraftStore = SavedStateDraftStore(savedState),
 ) : ViewModel() {
+    /** The ended process saved only that this form closes. */
+    private val wasClosed = draftStore is SavedStateDraftStore && savedState.savedValues() == CloseMarker
+
     private val restored: KeptQuickAdd? = draftStore.read()
 
     private val starting: List<QuickAddText> = restored?.startingEntries
@@ -226,6 +233,7 @@ class QuickAddModel(
             preselectsSystemCard = preselectsSystemCard,
             collectionId = restored?.collectionId ?: 0,
             pickedCardId = restored?.pickedCardId,
+            isSaved = wasClosed,
         ),
     )
     val state: StateFlow<QuickAddState> = mutableState.asStateFlow()
@@ -246,10 +254,16 @@ class QuickAddModel(
     )
 
     init {
-        // Watches the typed text too, which changes no state.
-        viewModelScope.launch {
-            state.collectLatest { current ->
-                snapshotFlow { kept(current) }.collect(draftStore::write)
+        // A form with a draft file, as Confirm Import's, keeps nothing in the saved state.
+        if (draftStore is SavedStateDraftStore) {
+            if (wasClosed) savedState.remove<Any>(SavedValuesKey)
+            savedState.provideSavedValues(::savedValues)
+        } else {
+            // Watches the typed text too, which changes no state.
+            viewModelScope.launch {
+                state.collectLatest { current ->
+                    snapshotFlow { kept(current) }.collect(draftStore::write)
+                }
             }
         }
     }
@@ -469,6 +483,13 @@ class QuickAddModel(
         } else {
             system.card.title
         }
+
+    /** What the saved state holds when the system asks for it: names no card, so a lock changes nothing. */
+    internal fun savedValues(): Map<String, Any?> {
+        val current = state.value
+        if (current.isSaving || current.isSaved) return CloseMarker
+        return mapOf(KEPT_KEY to Json.encodeToString(kept(current)))
+    }
 
     private fun kept(current: QuickAddState) = KeptQuickAdd(
         addTo = current.addTo,

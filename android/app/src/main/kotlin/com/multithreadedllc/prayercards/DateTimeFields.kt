@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.Instant
@@ -242,7 +243,7 @@ private fun DayPickerDialog(
             }
         },
     ) {
-        DatePicker(state, Modifier.verticalScroll(rememberScrollState()))
+        ProtectedSavedState { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) }
     }
 }
 
@@ -279,7 +280,7 @@ private fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: 
     ) {
         // Scrolls, so that large text in a short window never pushes the buttons out.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            if (typing) TimeInput(state) else TimePicker(state)
+            ProtectedSavedState { if (typing) TimeInput(state) else TimePicker(state) }
         }
     }
 }

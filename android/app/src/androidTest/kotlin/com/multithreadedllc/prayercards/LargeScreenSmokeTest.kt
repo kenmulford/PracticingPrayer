@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -63,6 +65,8 @@ class SeededAppRule : TestRule {
                     diagnosticLog = DiagnosticLog(directory),
                     reminderCenter = { NoReminders },
                     isOnboardingSuppressed = true,
+                    // Never the system's prompt, which no test can answer.
+                    authenticator = StubDeviceOwnerAuthenticator(DeviceOwnerAuthOutcome.Success),
                 )
                 services.notificationAuthorization = FakeNotificationAuthorization()
                 try {

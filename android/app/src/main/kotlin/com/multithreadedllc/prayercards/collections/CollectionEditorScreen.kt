@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards.collections
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.EditorSidePadding
@@ -73,31 +75,34 @@ internal fun CollectionEditorScreen(services: AppServices, collectionId: Long?, 
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
-    var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isClosed) { if (state.isClosed) onClose() }
 
-    CollectionEditorContent(
-        state = state,
-        isDeleting = deletingId != null,
-        onNameChange = model::changeName,
-        onProtectAllChange = model::changeProtectAllCards,
-        onProtectionModeChange = model::changeProtectionMode,
-        onSave = model::save,
-        onClose = onClose,
-        onDelete = { deletingId = collectionId },
-        onDismissError = model::dismissError,
-    )
-    CollectionDeleteFlow(
-        services = services,
-        collectionId = deletingId,
-        onDismiss = { deletingId = null },
-        onDeleted = {
-            deletingId = null
-            onClose()
-        },
-    )
+    ProtectedSavedState(isProtected = { model.isProtected }) {
+        var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
+        CollectionEditorContent(
+            state = state,
+            name = model.nameField,
+            isDeleting = deletingId != null,
+            onNameChange = model::changeName,
+            onProtectAllChange = model::changeProtectAllCards,
+            onProtectionModeChange = model::changeProtectionMode,
+            onSave = model::save,
+            onClose = onClose,
+            onDelete = { deletingId = collectionId },
+            onDismissError = model::dismissError,
+        )
+        CollectionDeleteFlow(
+            services = services,
+            collectionId = deletingId,
+            onDismiss = { deletingId = null },
+            onDeleted = {
+                deletingId = null
+                onClose()
+            },
+        )
+    }
 }
 
 @Composable
@@ -112,6 +117,8 @@ internal fun CollectionEditorContent(
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
     isDeleting: Boolean = false,
+    /** The model's own field, so that its text is saved only as the model saves it. */
+    name: TextFieldState = rememberTextFieldState(state.name),
 ) {
     val isBusy = state.isSaving || isDeleting
     EditorScaffold(
@@ -128,6 +135,7 @@ internal fun CollectionEditorContent(
             state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             state.isRead -> CollectionFields(
                 state = state,
+                name = name,
                 isBusy = isBusy,
                 onNameChange = onNameChange,
                 onProtectAllChange = onProtectAllChange,
@@ -142,13 +150,13 @@ internal fun CollectionEditorContent(
 @Composable
 private fun ColumnScope.CollectionFields(
     state: CollectionEditorState,
+    name: TextFieldState,
     isBusy: Boolean,
     onNameChange: (String) -> Unit,
     onProtectAllChange: (Boolean) -> Unit,
     onProtectionModeChange: (CardProtectionMode) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val name = rememberTextFieldState(state.name)
     val report by rememberUpdatedState(onNameChange)
     LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { report(it) } }
     NameField(name, stringResource(R.string.name), imeAction = ImeAction.Done)

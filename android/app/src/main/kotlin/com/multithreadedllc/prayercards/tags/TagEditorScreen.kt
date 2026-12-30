@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
@@ -106,6 +107,7 @@ internal fun TagEditorScreen(services: AppServices, tagId: Long?, onClose: () ->
 
     TagEditorContent(
         state = state,
+        name = model.nameField,
         onNameChange = model::changeName,
         onSelectColor = model::select,
         onSave = model::save,
@@ -145,6 +147,8 @@ internal fun TagEditorContent(
     modifier: Modifier = Modifier,
     isAskingToDelete: Boolean = false,
     colorActions: TagColorActions = TagColorActions(),
+    /** The model's own field, so that its text is saved only as the model saves it. */
+    name: TextFieldState = rememberTextFieldState(state.name),
 ) {
     EditorScaffold(
         title = stringResource(if (state.isNew) R.string.new_tag else R.string.edit_tag),
@@ -158,7 +162,7 @@ internal fun TagEditorContent(
     ) {
         when {
             state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            state.hasFields -> TagFields(state, onNameChange, onSelectColor, onDelete, colorActions)
+            state.hasFields -> TagFields(state, name, onNameChange, onSelectColor, onDelete, colorActions)
         }
     }
     // A restored question waits here until the tag is read again.
@@ -182,12 +186,12 @@ internal fun TagEditorContent(
 @Composable
 private fun ColumnScope.TagFields(
     state: TagEditorState,
+    name: TextFieldState,
     onNameChange: (String) -> Unit,
     onSelectColor: (String) -> Unit,
     onDelete: () -> Unit,
     colorActions: TagColorActions,
 ) {
-    val name = rememberTextFieldState(state.name)
     val report by rememberUpdatedState(onNameChange)
     LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { report(it) } }
     NameField(name, stringResource(R.string.name), enabled = !state.isSystem, imeAction = ImeAction.Done)

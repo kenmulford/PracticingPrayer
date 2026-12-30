@@ -5,8 +5,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionDeleteOption
@@ -54,6 +56,9 @@ internal class MainDispatcherRule : TestWatcher() {
 
     fun runCurrent() = dispatcher.scheduler.runCurrent()
 }
+
+/** What the next process finds of [saved], which a model answered as the system asked for its saved state. */
+internal fun endedProcess(saved: Map<String, Any?>) = SavedStateHandle(mapOf(SavedValuesKey to saved))
 
 /** Records the writes and leaves the collections as they are. */
 internal class FakeCollectionCalls(vararg collections: CardBoxRecord) : CollectionCalls {
@@ -455,27 +460,70 @@ class CollectionEditorModelTests {
 
     @Test
     fun aRestoredEditorKeepsItsEditsAndItsOpenedName() {
-        val savedState = SavedStateHandle()
-        opened(7, FakeCollectionCalls(collection(7, "Church")), savedState).changeName("Chapel")
+        val model = opened(7, FakeCollectionCalls(collection(7, "Church")))
+        model.changeName("Chapel")
         val calls = FakeCollectionCalls(collection(7, "Read later"))
 
-        val restored = opened(7, calls, savedState)
+        val restored = opened(7, calls, endedProcess(model.savedValues()))
 
         val state = restored.state.value
         assertEquals("Chapel", state.name)
+        assertEquals("Chapel", restored.nameField.text.toString())
         assertEquals("Church", state.openedName)
         assertTrue(state.isChanged)
     }
 
     @Test
     fun aRestoredNewEditorKeepsItsTypedName() {
-        val savedState = SavedStateHandle()
-        editor(null, FakeCollectionCalls(), savedState).changeName("Ministry")
+        val model = editor(null, FakeCollectionCalls())
+        model.changeName("Ministry")
 
-        val restored = editor(null, FakeCollectionCalls(), savedState)
+        val restored = editor(null, FakeCollectionCalls(), endedProcess(model.savedValues()))
 
         assertEquals("Ministry", restored.state.value.name)
+        assertEquals("Ministry", restored.nameField.text.toString())
         assertTrue(restored.state.value.isChanged)
+    }
+
+    @Test
+    fun aRestoredEditorSavedAgainBeforeItsReadKeepsWhatWasSaved() {
+        val model = opened(7, FakeCollectionCalls(collection(7, "Church")))
+        model.changeName("Chapel")
+
+        val restored = editor(7, FakeCollectionCalls(collection(7, "Church")), endedProcess(model.savedValues()))
+
+        assertEquals("Chapel", restored.savedValues()["typedName"])
+    }
+
+    @Test
+    fun anEditorOfAHiddenCollectionSavesOnlyTheCloseMarker() {
+        val id = db.collection("Kept apart", CardProtectionMode.Hidden)
+        hiddenCollections += id
+        owner.unlock()
+        val model = opened(id, db.calls)
+        model.changeName("Kept apart still")
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aSaveInFlightSavesOnlyTheCloseMarkerAndSoDoesTheSavedEditor() {
+        val model = editor(null, FakeCollectionCalls())
+        model.changeName("Ministry")
+
+        model.save()
+        assertEquals(CloseMarker, model.savedValues())
+        main.idle()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun anEditorRestoredFromTheCloseMarkerCloses() {
+        val restored = editor(7, FakeCollectionCalls(collection(7, "Church")), endedProcess(CloseMarker))
+
+        assertTrue(restored.state.value.isClosed)
+        assertEquals("", restored.state.value.name)
     }
 
     private fun CollectionEditorModel.settleSave() {
@@ -591,12 +639,14 @@ class CollectionEditorModelTests {
     @Test
     fun aRestoredEditorOfAHiddenCollectionClosesWhileLockedUnnamed() {
         val id = db.collection("Kept apart", CardProtectionMode.Hidden)
-        val savedState = SavedStateHandle()
         owner.unlock()
-        opened(id, db.calls, savedState).changeName("Kept apart still")
+        // The fake hides nothing here, so the values are saved as those of an open collection are.
+        val model = opened(id, db.calls)
+        model.changeName("Kept apart still")
+        val saved = model.savedValues()
         owner.session.relock()
 
-        val restored = editor(id, db.calls, savedState)
+        val restored = editor(id, db.calls, endedProcess(saved))
         assertEquals("", restored.state.value.name)
         restored.load()
         main.idle()
@@ -612,13 +662,12 @@ class CollectionEditorModelTests {
     @Test
     fun theSwitchAndTheChoiceSurviveARestore() {
         val id = db.collection("Church")
-        val savedState = SavedStateHandle()
-        opened(id, db.calls, savedState).run {
+        val model = opened(id, db.calls).apply {
             changeProtectAllCards(true)
             changeProtectionMode(CardProtectionMode.Hidden)
         }
 
-        val state = opened(id, db.calls, savedState).state.value
+        val state = opened(id, db.calls, endedProcess(model.savedValues())).state.value
 
         assertTrue(state.protectAllCards)
         assertEquals(CardProtectionMode.Hidden, state.protectionMode)

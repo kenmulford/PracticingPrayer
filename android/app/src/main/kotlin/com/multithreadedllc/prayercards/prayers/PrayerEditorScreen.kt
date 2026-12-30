@@ -61,6 +61,7 @@ import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.isLargeText
@@ -146,7 +147,6 @@ fun PrayerEditorScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val isPickingCard by model.picker.isOpen.collectAsStateWithLifecycle()
     val isPickFailed by model.picker.hasFailed.collectAsStateWithLifecycle()
-    var isPickingTags by rememberSaveable { mutableStateOf(false) }
     val authorization = remember(notifications) { notifications ?: SystemNotificationAuthorization() }
     val status = rememberNotificationStatus(authorization)
     val requestNotifications = rememberNotificationRequest(authorization) { granted ->
@@ -157,46 +157,49 @@ fun PrayerEditorScreen(
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isFinished) { if (state.isFinished) onClose() }
 
-    PrayerEditorContent(
-        state = state,
-        title = model.title,
-        details = model.details,
-        isNew = prayerId == null,
-        onPickCard = model.picker::open,
-        onPickTags = { isPickingTags = true },
-        onAnsweredChange = model::setAnswered,
-        onAnsweredOnChange = model::setAnsweredOn,
-        onReminderChange = model::setReminder,
-        onSave = model::save,
-        onSaveAndAddAnother = model::saveAndAddAnother,
-        onDelete = model::delete,
-        onDismissRefusal = model::dismissRefusal,
-        onDismissFailure = model::dismissFailure,
-        onClose = onClose,
-        areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
-        onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
-        onOpenSettings = { openNotificationSettings(screenContext) },
-    )
-    if (isPickingCard) {
-        CardPickerView(
+    ProtectedSavedState(isProtected = { model.isProtected }) {
+        var isPickingTags by rememberSaveable { mutableStateOf(false) }
+        PrayerEditorContent(
+            state = state,
+            title = model.title,
+            details = model.details,
+            isNew = prayerId == null,
+            onPickCard = model.picker::open,
+            onPickTags = { isPickingTags = true },
+            onAnsweredChange = model::setAnswered,
+            onAnsweredOnChange = model::setAnsweredOn,
+            onReminderChange = model::setReminder,
+            onSave = model::save,
+            onSaveAndAddAnother = model::saveAndAddAnother,
+            onDelete = model::delete,
+            onDismissRefusal = model::dismissRefusal,
+            onDismissFailure = model::dismissFailure,
+            onClose = onClose,
+            areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
+            onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
+            onOpenSettings = { openNotificationSettings(screenContext) },
+        )
+        if (isPickingCard) {
+            CardPickerView(
+                database = database,
+                session = session,
+                selectedCardId = state.cardId,
+                onSelect = model::selectCard,
+                onMaskedSelect = model.picker::pickMasked,
+                onDismiss = model.picker::close,
+                isPickFailed = isPickFailed,
+                onRetryPick = model.picker::retry,
+                ioDispatcher = ioDispatcher,
+            )
+        }
+        TagPicker(
+            isOpen = isPickingTags,
+            selection = state.tagIds,
+            onSelectionChange = model::selectTags,
+            onClose = { isPickingTags = false },
             database = database,
-            session = session,
-            selectedCardId = state.cardId,
-            onSelect = model::selectCard,
-            onMaskedSelect = model.picker::pickMasked,
-            onDismiss = model.picker::close,
-            isPickFailed = isPickFailed,
-            onRetryPick = model.picker::retry,
-            ioDispatcher = ioDispatcher,
         )
     }
-    TagPicker(
-        isOpen = isPickingTags,
-        selection = state.tagIds,
-        onSelectionChange = model::selectTags,
-        onClose = { isPickingTags = false },
-        database = database,
-    )
 }
 
 /** What [PrayerEditorScreen] shows. */
