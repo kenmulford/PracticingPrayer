@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.cards
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -9,6 +10,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,23 +44,29 @@ fun CollectionField(
     selectedId: Long?,
     onSelect: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
 ) {
     var isOpen by remember { mutableStateOf(false) }
     val selected = choices.firstOrNull { it.id == selectedId }
+    val name = selected?.name.orEmpty()
+    // Only text state takes a label position, and a choice is no edit of the text, so each name gets its own.
+    val text = remember(name) { TextFieldState(name) }
     val label = stringResource(R.string.collection)
     val spokenWhenLocked = selected?.takeIf { it.isLocked }?.let {
         stringResource(R.string.label_and_value, label, stringResource(R.string.name_locked, it.name))
     }
     ExposedDropdownMenuBox(expanded = isOpen, onExpandedChange = { isOpen = it }, modifier = modifier) {
         OutlinedTextField(
-            value = selected?.name.orEmpty(),
-            onValueChange = {},
+            state = text,
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
                 .testTag("collection-field")
                 .semantics { spokenWhenLocked?.let { contentDescription = it } },
+            enabled = enabled,
             readOnly = true,
+            labelPosition = labelPosition,
             label = { Text(label) },
             leadingIcon = if (selected?.isLocked == true) {
                 { LockIcon() }

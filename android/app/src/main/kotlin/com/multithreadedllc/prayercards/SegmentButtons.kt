@@ -59,6 +59,7 @@ fun <T> SegmentButtons(
     onSelect: (T) -> Unit,
     label: @Composable (T) -> String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val labels = choices.map { label(it) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -72,15 +73,21 @@ fun <T> SegmentButtons(
             text.split(' ').all { measurer.measure(it, style, softWrap = false).size.width <= room }
         }
         if (fits && !isLargeText()) {
-            Segments(choices, labels, selected, onSelect)
+            Segments(choices, labels, selected, onSelect, enabled)
         } else {
-            ChoiceMenu(choices, labels, selected, onSelect)
+            ChoiceMenu(choices, labels, selected, onSelect, enabled)
         }
     }
 }
 
 @Composable
-private fun <T> Segments(choices: List<T>, labels: List<String>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> Segments(
+    choices: List<T>,
+    labels: List<String>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    enabled: Boolean,
+) {
     SingleChoiceSegmentedButtonRow(
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
         // The row takes this as an overlap, so a negative one is a gap.
@@ -95,6 +102,7 @@ private fun <T> Segments(choices: List<T>, labels: List<String>, selected: T, on
                 onClick = { onSelect(choice) },
                 shape = if (chosen) CircleShape else RoundedCornerShape(start, end, end, start),
                 modifier = Modifier.fillMaxHeight(),
+                enabled = enabled,
                 colors = SegmentedButtonDefaults.colors(
                     activeContainerColor = MaterialTheme.colorScheme.primary,
                     activeContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -112,7 +120,13 @@ private fun <T> Segments(choices: List<T>, labels: List<String>, selected: T, on
 }
 
 @Composable
-private fun <T> ChoiceMenu(choices: List<T>, labels: List<String>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> ChoiceMenu(
+    choices: List<T>,
+    labels: List<String>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    enabled: Boolean,
+) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
         FilledTonalButton(
@@ -120,6 +134,7 @@ private fun <T> ChoiceMenu(choices: List<T>, labels: List<String>, selected: T, 
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .semantics { role = Role.DropdownList },
+            enabled = enabled,
             shape = RoundedCornerShape(12.dp),
         ) {
             Text(labels.getOrElse(choices.indexOf(selected)) { "" }, Modifier.weight(1f, fill = false))

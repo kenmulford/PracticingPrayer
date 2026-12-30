@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ fun NameField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     imeAction: ImeAction = ImeAction.Next,
+    labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
 ) {
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -102,6 +104,7 @@ fun NameField(
                 }
             },
         enabled = enabled,
+        labelPosition = labelPosition,
         label = { Text(label) },
         inputTransformation = InputTransformation {
             val edit = lineBreakEdit(originalText, asCharSequence()) ?: return@InputTransformation

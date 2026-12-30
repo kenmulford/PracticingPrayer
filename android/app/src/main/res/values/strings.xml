@@ -184,6 +184,7 @@
     <string name="delete_collection_ellipsis">Delete Collection…</string>
     <string name="delete_color">Delete Color</string>
     <string name="delete_prayer">Delete Prayer</string>
+    <string name="delete_prayer_number">Delete Prayer %1$d</string>
     <string name="delete_protected_collection">Delete protected collection</string>
     <string name="delete_tag">Delete Tag</string>
     <string name="delete_ellipsis">Delete…</string>

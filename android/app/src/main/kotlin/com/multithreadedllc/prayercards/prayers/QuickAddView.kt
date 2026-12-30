@@ -1,0 +1,468 @@
+package com.multithreadedllc.prayercards.prayers
+
+import android.content.Context
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.NameField
+import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.SegmentButtons
+import com.multithreadedllc.prayercards.cards.CardPickerView
+import com.multithreadedllc.prayercards.cards.CollectionChoice
+import com.multithreadedllc.prayercards.cards.CollectionField
+import com.multithreadedllc.prayercards.cards.ListedCollection
+import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+
+/** Registers Quick Add apart from the other screens, so that a UI test can show it alone. */
+internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, navigator: Navigator) {
+    editorEntry<EditorRoute.QuickAdd> { key ->
+        val database = checkNotNull(services.database)
+        val announce = rememberSavedAnnouncer()
+        val model = viewModel {
+            QuickAddModel(
+                store = DatabaseQuickAddStore(database),
+                savedState = createSavedStateHandle(),
+                announce = announce,
+                preselectsSystemCard = true,
+            )
+        }
+        QuickAddView(
+            database = database,
+            title = stringResource(R.string.quick_add),
+            model = model,
+            // Only while the form is on top, so that a second close never takes the screen under it.
+            onClose = { if (navigator.stack(navigator.tab).lastOrNull() == key) navigator.goBack() },
+        )
+    }
+}
+
+// The model keeps this past the screen, so it holds no activity.
+@Composable
+private fun rememberSavedAnnouncer(): (Int) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val snackbar = LocalAppSnackbar.current
+    return remember(context, snackbar) { { count -> snackbar.show(savedMessage(context, count)) } }
+}
+
+private fun savedMessage(context: Context, count: Int): String = if (count == 1) {
+    context.getString(R.string.prayer_saved)
+} else {
+    context.getString(R.string.prayers_saved, count)
+}
+
+/** The form of [model] under [title], in the window its caller gives it. */
+@Composable
+internal fun QuickAddView(
+    database: PrayerDatabase,
+    title: String,
+    model: QuickAddModel,
+    onClose: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    var isPickingCard by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(model) { model.load() }
+    LaunchedEffect(state.isSaved) { if (state.isSaved) onClose() }
+
+    QuickAddContent(
+        title = title,
+        state = state,
+        cardTitle = model.cardTitle,
+        onAddToChange = model::chooseAddTo,
+        onCollectionChange = model::chooseCollection,
+        onPickCard = { isPickingCard = true },
+        onAddPrayer = model::addPrayer,
+        onRemovePrayer = model::removePrayer,
+        onSave = model::save,
+        onDismissSaveFailure = model::dismissSaveFailure,
+        onDismissReadFailure = model::dismissReadFailure,
+        onClose = onClose,
+    )
+    if (isPickingCard) {
+        CardPickerView(
+            database = database,
+            selectedCardId = state.selectedCardId,
+            onSelect = model::selectCard,
+            onDismiss = { isPickingCard = false },
+            ioDispatcher = ioDispatcher,
+        )
+    }
+}
+
+/** What [QuickAddView] shows. */
+@Composable
+internal fun QuickAddContent(
+    title: String,
+    state: QuickAddState,
+    cardTitle: TextFieldState,
+    onAddToChange: (QuickAddTo) -> Unit,
+    onCollectionChange: (Long) -> Unit,
+    onPickCard: () -> Unit,
+    onAddPrayer: () -> Unit,
+    onRemovePrayer: (Int) -> Unit,
+    onSave: () -> Unit,
+    onDismissSaveFailure: () -> Unit,
+    onDismissReadFailure: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val canSave by remember(state, cardTitle) { derivedStateOf { state.canSave(cardTitle.text) } }
+    val isChanged by remember(state, cardTitle) { derivedStateOf { state.isChanged(cardTitle.text) } }
+    val enabled = !state.isSaving
+    val labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+
+    Box(modifier) {
+        EditorScaffold(
+            title = title,
+            isChanged = isChanged,
+            saveEnabled = canSave,
+            isSaving = state.isSaving,
+            onSave = onSave,
+            onClose = onClose,
+            snackbarHost = { AppSnackbarHost() },
+        ) {
+            AddTo(state.addTo, enabled, onAddToChange)
+            when (state.addTo) {
+                QuickAddTo.NewCard -> {
+                    NameField(
+                        state = cardTitle,
+                        label = stringResource(R.string.card_title),
+                        enabled = enabled,
+                        labelPosition = labelPosition,
+                    )
+                    CollectionField(
+                        choices = collectionChoices(state.collections),
+                        selectedId = state.collectionId,
+                        onSelect = onCollectionChange,
+                        enabled = enabled,
+                        labelPosition = labelPosition,
+                    )
+                }
+
+                QuickAddTo.ExistingCard -> CardField(
+                    name = if (state.targetsSystemCard) {
+                        state.systemCardTitle ?: stringResource(R.string.quick_add)
+                    } else {
+                        state.pickedCardTitle ?: stringResource(R.string.none)
+                    },
+                    enabled = enabled,
+                    labelPosition = labelPosition,
+                    onClick = onPickCard,
+                )
+            }
+            state.entries.forEachIndexed { index, entry ->
+                key(entry.id) {
+                    PrayerFields(
+                        entry = entry,
+                        number = index + 1,
+                        enabled = enabled,
+                        labelPosition = labelPosition,
+                        onRemove = if (state.entries.size > 1) {
+                            { onRemovePrayer(entry.id) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+            AddPrayerButton(enabled, onAddPrayer)
+        }
+        if (state.isSaving) CircularProgressIndicator(Modifier.align(Alignment.Center))
+    }
+
+    state.saveFailure?.let {
+        CollectionErrorDialog(stringResource(R.string.couldnt_save), it.message, onDismissSaveFailure)
+    }
+    state.readFailure?.let {
+        CollectionErrorDialog(stringResource(R.string.cant_load_cards), it.message, onDismissReadFailure)
+    }
+}
+
+@Composable
+private fun SectionHeading(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier.semantics { heading() },
+        color = PracticingPrayerTheme.colors.accentText,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun AddTo(selected: QuickAddTo, enabled: Boolean, onSelect: (QuickAddTo) -> Unit) {
+    Column {
+        SectionHeading(stringResource(R.string.add_to), Modifier.padding(bottom = 4.dp))
+        SegmentButtons(
+            choices = QuickAddTo.entries,
+            selected = selected,
+            onSelect = onSelect,
+            label = {
+                when (it) {
+                    QuickAddTo.NewCard -> stringResource(R.string.new_card)
+                    QuickAddTo.ExistingCard -> stringResource(R.string.existing_card)
+                }
+            },
+            enabled = enabled,
+        )
+    }
+}
+
+/** Loose Cards, then the person's collections. */
+@Composable
+private fun collectionChoices(collections: List<ListedCollection>): List<CollectionChoice> =
+    listOf(CollectionChoice(0, stringResource(R.string.loose_cards))) +
+        collections.map { CollectionChoice(it.id, it.name, it.isLocked) }
+
+/** The chosen card in an outlined field that is one button, so it takes no cursor and shows no keyboard. */
+@Composable
+private fun CardField(name: String, enabled: Boolean, labelPosition: TextFieldLabelPosition, onClick: () -> Unit) {
+    val label = stringResource(R.string.card)
+    val spoken = stringResource(R.string.label_and_value, label, name)
+    val interactions = remember { MutableInteractionSource() }
+    val text = remember(name) { TextFieldState(name) }
+    Box(
+        Modifier.fillMaxWidth().clearAndSetSemantics {
+            contentDescription = spoken
+            role = Role.Button
+            if (!enabled) disabled()
+            onClick {
+                if (enabled) onClick()
+                true
+            }
+        },
+    ) {
+        OutlinedTextField(
+            state = text,
+            modifier = Modifier.fillMaxWidth().focusProperties { canFocus = false },
+            enabled = enabled,
+            readOnly = true,
+            labelPosition = labelPosition,
+            label = { Text(label) },
+            trailingIcon = { Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null) },
+            colors = editorFieldColors(),
+            // Draws the focused outline and label while the button over the field has the focus.
+            interactionSource = interactions,
+        )
+        // Over the field, which would otherwise take the tap for itself.
+        Box(
+            Modifier.matchParentSize().clickable(
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        )
+    }
+}
+
+/** The heading and fields of one prayer, with [onRemove] null for the only one. */
+@Composable
+private fun ColumnScope.PrayerFields(
+    entry: QuickAddEntry,
+    number: Int,
+    enabled: Boolean,
+    labelPosition: TextFieldLabelPosition,
+    onRemove: (() -> Unit)?,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SectionHeading(stringResource(R.string.prayer_number, number), Modifier.weight(1f))
+        if (onRemove != null) {
+            IconButton(onClick = onRemove, enabled = enabled) {
+                Icon(
+                    painterResource(R.drawable.ic_delete),
+                    contentDescription = stringResource(R.string.delete_prayer_number, number),
+                )
+            }
+        }
+    }
+    NameField(
+        state = entry.title,
+        label = stringResource(R.string.title),
+        enabled = enabled,
+        labelPosition = labelPosition,
+    )
+    OutlinedTextField(
+        state = entry.details,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        labelPosition = labelPosition,
+        label = { Text(stringResource(R.string.details)) },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+        colors = editorFieldColors(),
+    )
+}
+
+@Composable
+private fun AddPrayerButton(enabled: Boolean, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        enabled = enabled,
+    ) {
+        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(R.string.add_prayer), textAlign = TextAlign.Center)
+    }
+}
+
+private const val LONG_NAME = "Unreached people groups of the world and the teams that serve among them"
+
+private val previewCollections = listOf("Church", LONG_NAME).mapIndexed { index, name ->
+    ListedCollection(
+        CardBoxRecord(
+            id = index + 1L,
+            name = name,
+            isSystem = false,
+            systemKey = null,
+            sortOrder = 0,
+            protectAllCards = false,
+            cardProtectionMode = CardProtectionMode.Unprotected,
+            createdAtTicks = 0,
+            updatedAtTicks = 0,
+        ),
+        isLocked = false,
+    )
+}
+
+private fun previewState(
+    addTo: QuickAddTo = QuickAddTo.ExistingCard,
+    entries: List<QuickAddEntry> = listOf(QuickAddEntry(0, "Safe travel for Mom")),
+) = QuickAddState(
+    addTo = addTo,
+    entries = entries,
+    startingEntries = listOf(QuickAddText(0, "", "")),
+    preselectsSystemCard = true,
+    collections = previewCollections,
+)
+
+@Composable
+private fun QuickAddPreview(state: QuickAddState, cardTitle: String = "") {
+    // A preview has no window that hands out back events.
+    CompositionLocalProvider(
+        LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
+    ) {
+        PracticingPrayerTheme {
+            QuickAddContent(
+                title = stringResource(R.string.quick_add),
+                state = state,
+                cardTitle = rememberTextFieldState(cardTitle),
+                onAddToChange = {},
+                onCollectionChange = {},
+                onPickCard = {},
+                onAddPrayer = {},
+                onRemovePrayer = {},
+                onSave = {},
+                onDismissSaveFailure = {},
+                onDismissReadFailure = {},
+                onClose = {},
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+private fun QuickAddExistingCardPreview() = QuickAddPreview(previewState())
+
+@FormFactorPreviews
+@Composable
+private fun QuickAddNewCardPreview() = QuickAddPreview(
+    state = previewState(
+        addTo = QuickAddTo.NewCard,
+        entries = listOf(
+            QuickAddEntry(0, "Safe travel for Mom", "She drives home on Friday."),
+            QuickAddEntry(1),
+        ),
+    ).copy(collectionId = 2),
+    cardTitle = "Sarah Mitchell and her family as they settle into a new town",
+)
+
+@FormFactorPreviews
+@Composable
+private fun QuickAddSavingPreview() = QuickAddPreview(previewState().copy(isSaving = true))
+
+@FormFactorPreviews
+@Composable
+private fun QuickAddCouldntSavePreview() =
+    QuickAddPreview(previewState().copy(saveFailure = QuickAddFailure("The database is full.")))
+
+@FormFactorPreviews
+@Composable
+private fun QuickAddCantLoadPreview() =
+    QuickAddPreview(previewState().copy(readFailure = QuickAddFailure("The database is busy.")))
