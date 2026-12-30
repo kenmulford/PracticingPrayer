@@ -284,7 +284,18 @@ internal fun BoundOverlayWindow() {
         view.viewTreeObserver.addOnGlobalLayoutListener(keep)
         onDispose {
             view.viewTreeObserver.removeOnGlobalLayoutListener(keep)
-            window.attributes = before
+            // Onto the attributes of now, because the other flags may have changed since the copy, such as
+            // FLAG_SECURE, which writing the whole copy back would undo.
+            window.attributes = window.attributes.apply {
+                gravity = before.gravity
+                x = before.x
+                y = before.y
+                width = before.width
+                height = before.height
+                if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = before.fitInsetsTypes
+                val inScreen = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                flags = (flags and inScreen.inv()) or (before.flags and inScreen)
+            }
         }
     }
 }
