@@ -2,7 +2,9 @@ package com.multithreadedllc.prayercards.backup
 
 import android.app.ActivityManager
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
@@ -30,6 +33,7 @@ import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
+import com.multithreadedllc.prayercards.prayerkit.backup.ConfidentialBackupCrypto
 import com.multithreadedllc.prayercards.prayerkit.backup.ConfidentialBackupImporter
 import com.multithreadedllc.prayercards.prayerkit.backup.ConfidentialExportPayload
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -41,16 +45,25 @@ import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -118,7 +131,18 @@ private class Gate {
     fun release() = released.countDown()
 }
 
-/** The last step of a restore, over a database folder of each test's own. */
+/** Holds each passphrase check until the test runs it. */
+private class HeldDispatcher : CoroutineDispatcher() {
+    private val held = LinkedBlockingQueue<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        held.add(block)
+    }
+
+    fun take(): Runnable = checkNotNull(held.poll(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) { "no check was started" }
+}
+
+/** A restore from the warning to its end, over a database folder of each test's own. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class RestoreFlowTests {
@@ -161,6 +185,78 @@ class RestoreFlowTests {
         isOnboardingSuppressed = true,
     ).also { it.notificationAuthorization = FakeNotificationAuthorization() }
 
+    private val restoreFolder: File get() = directory.resolve("Restore")
+    private val cachedCopy: File get() = restoreFolder.resolve("restore-import.pcrd")
+    private val resolver get() = instrumentation.targetContext.contentResolver
+
+    private fun newFlow(
+        services: AppServices,
+        savedState: SavedStateHandle = SavedStateHandle(),
+        availableBytes: (File) -> Long = File::getUsableSpace,
+        closeDatabase: (PrayerDatabase) -> Unit = PrayerDatabase::close,
+        rename: (File, File) -> Boolean = File::renameTo,
+        openPicked: (Uri) -> InputStream? = resolver::openInputStream,
+        checkDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) = RestoreFlow(
+        services = services,
+        directory = restoreFolder,
+        resolver = resolver,
+        savedState = savedState,
+        availableBytes = availableBytes,
+        closeDatabase = closeDatabase,
+        rename = rename,
+        openPicked = openPicked,
+        checkDispatcher = checkDispatcher,
+    )
+
+    private fun <T> onMain(action: () -> T): T = runBlocking(Dispatchers.Main) { action() }
+
+    private fun RestoreFlow.awaitStep(expected: RestoreStep) {
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { step.first { it == expected } } }
+    }
+
+    private fun RestoreFlow.awaitRefusals(count: Int) {
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { passphraseCheck.first { it.refusals == count } } }
+    }
+
+    private fun RestoreFlow.openPicker() = onMain {
+        start()
+        assertTrue(confirm())
+    }
+
+    private fun RestoreFlow.pick(file: File) {
+        openPicker()
+        onMain { onPickerResult(Uri.fromFile(file)) }
+    }
+
+    /** Picks a backup with a protected part and waits for the question about its passphrase. */
+    private fun RestoreFlow.pickProtected(file: File = picked("kotlin-made.pcrd")) {
+        pick(file)
+        awaitStep(RestoreStep.PromptingPassphrase)
+    }
+
+    /** A shared backup where the picker would find it, outside the restore's own folder. */
+    private fun picked(name: String): File = directory.resolve("picked.pcrd").also { copyAsset(name, it) }
+
+    private fun passphrase(): String = asset("passphrase.txt").decodeToString().trim()
+
+    private fun assertNoCopyIsKept() = assertEquals(emptyList<String>(), restoreFolder.list().orEmpty().toList())
+
+    private fun assertStopped(flow: RestoreFlow, services: AppServices, before: PrayerDatabase?) {
+        assertEquals(RestoreStep.Idle, flow.step.value)
+        assertEquals(PassphraseCheck(), flow.passphraseCheck.value)
+        assertEquals("", flow.passphrase.text.toString())
+        assertEquals(0, services.databaseGeneration.value)
+        assertSame(before, services.database)
+        assertEquals(listOf("Original"), services.cardTitles())
+        assertNoCopyIsKept()
+    }
+
+    private fun assertRefused(flow: RestoreFlow, services: AppServices, before: PrayerDatabase?) {
+        assertEquals(RestoreFailure.InvalidBackup, services.restoreResult.value)
+        assertStopped(flow, services, before)
+    }
+
     private fun copyAsset(name: String, to: File) {
         instrumentation.context.assets.open(name).use { from -> to.outputStream().use(from::copyTo) }
     }
@@ -188,10 +284,10 @@ class RestoreFlowTests {
     private fun staged(name: String): File = stagedArchive.also { copyAsset(name, it) }
 
     /** A staged backup of the contract database [name] once [statements] ran on it. */
-    private fun stagedBackupOf(name: String, vararg statements: String): File {
+    private fun stagedBackupOf(name: String, vararg statements: String, protectedPart: ByteArray? = null): File {
         val source = directory.resolve("source.db").also { copyAsset(name, it) }
         edit(source, *statements)
-        val backup = BackupArchive.export(source, confidential = null, directory.resolve("exports"))
+        val backup = BackupArchive.export(source, confidential = protectedPart, directory.resolve("exports"))
         return backup.copyTo(stagedArchive, overwrite = true)
     }
 
@@ -205,7 +301,7 @@ class RestoreFlowTests {
         archive: File,
         confidential: ConfidentialExportPayload? = null,
         hasProtectedPart: Boolean = false,
-        flow: RestoreFlow = RestoreFlow(services),
+        flow: RestoreFlow = newFlow(services),
     ) {
         val restore = flow.restore(archive, confidential, hasProtectedPart)
         assertNotNull(restore)
@@ -277,6 +373,424 @@ class RestoreFlowTests {
         scope.cancel()
         connections.forEach { it.close() }
         directory.deleteRecursively()
+    }
+
+    @Test
+    fun aPickedFileThatIsNotABackupIsRefused() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services)
+
+        flow.pick(directory.resolve("picked.pcrd").apply { writeText("not a backup") })
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertRefused(flow, services, original)
+    }
+
+    @Test
+    fun aFileThatCannotBeReadOrCopiedIsRefused() {
+        val services = openOriginal()
+        val original = services.database
+        val unreadable = listOf<(Uri) -> InputStream?>(
+            { null },
+            { throw FileNotFoundException() },
+            { throw SecurityException() },
+            {
+                object : InputStream() {
+                    override fun read(): Int = throw IOException()
+                }
+            },
+        )
+
+        unreadable.forEach { open ->
+            services.closeRestoreResult()
+            val flow = newFlow(services, openPicked = open)
+
+            flow.pick(picked("maui-made.pcrd"))
+            flow.awaitStep(RestoreStep.Idle)
+
+            assertRefused(flow, services, original)
+        }
+    }
+
+    @Test
+    fun aPickerThatCannotOpenIsRefused() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services)
+        flow.openPicker()
+
+        onMain { flow.pickerFailed() }
+
+        assertRefused(flow, services, original)
+    }
+
+    @Test
+    fun aClosedPickerChangesNothingAndShowsNothing() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services)
+        flow.openPicker()
+
+        onMain { flow.onPickerResult(null) }
+
+        assertNull(services.restoreResult.value)
+        assertStopped(flow, services, original)
+    }
+
+    @Test
+    fun cancelBeforeAnyFileChangesNothing() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services)
+
+        onMain {
+            flow.start()
+            assertEquals(RestoreStep.Confirming, flow.step.value)
+            flow.cancel()
+            assertFalse(flow.confirm())
+            flow.onPickerResult(Uri.fromFile(picked("maui-made.pcrd")))
+            flow.pickerFailed()
+            flow.checkPassphrase(passphrase())
+            flow.restoreWithoutProtected()
+        }
+
+        assertNull(services.restoreResult.value)
+        assertStopped(flow, services, original)
+    }
+
+    @Test
+    fun aBackupWithNoProtectedPartRestoresAtOnce() {
+        val services = openOriginal()
+        val flow = newFlow(services)
+
+        listOf("maui-made.pcrd", "native-made.pcrd").forEachIndexed { index, name ->
+            services.closeRestoreResult()
+
+            flow.pick(picked(name))
+            flow.awaitStep(RestoreStep.Idle)
+
+            assertEquals(name, RestoreCompletion.Everything, services.restoreResult.value)
+            assertEquals(name, index + 1, services.databaseGeneration.value)
+            assertEquals(name, FIXTURE_CARDS, services.cardTitles())
+            assertNoCopyIsKept()
+        }
+    }
+
+    @Test
+    fun aRestoreStaysBusyWhileItsFileIsRead() {
+        val services = openOriginal()
+        val gate = gate()
+        val flow = newFlow(services, openPicked = { gate.hold(); resolver.openInputStream(it) })
+
+        flow.pick(picked("maui-made.pcrd"))
+        gate.awaitArrival()
+
+        onMain {
+            flow.start()
+            assertFalse(flow.confirm())
+            flow.cancel()
+        }
+        assertEquals(RestoreStep.Checking, flow.step.value)
+        gate.release()
+        flow.awaitStep(RestoreStep.Idle)
+        assertEquals(RestoreCompletion.Everything, services.restoreResult.value)
+    }
+
+    @Test
+    fun aRestoreThatStopsBeforeTheSwapDeletesItsCopy() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services, availableBytes = { 0L })
+
+        flow.pick(picked("maui-made.pcrd"))
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(RestoreFailure.InsufficientStorage, services.restoreResult.value)
+        assertStopped(flow, services, original)
+    }
+
+    @Test
+    fun aProtectedBackupAsksForItsPassphraseAndReplacesNothing() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services)
+
+        flow.pickProtected()
+
+        onMain {
+            flow.start()
+            assertFalse(flow.confirm())
+        }
+        assertEquals(RestoreStep.PromptingPassphrase, flow.step.value)
+        assertEquals(PassphraseCheck(), flow.passphraseCheck.value)
+        assertTrue(cachedCopy.exists())
+        assertSame(original, services.database)
+    }
+
+    @Test
+    fun aWrongPassphraseReplacesNothingAndARightOneThenRestoresEverything() {
+        val services = openOriginal()
+        val flow = newFlow(services)
+        flow.pickProtected()
+
+        listOf("not the right passphrase", "still not the passphrase").forEachIndexed { index, wrong ->
+            onMain {
+                flow.passphrase.setTextAndPlaceCursorAtEnd(wrong)
+                flow.checkPassphrase(wrong)
+            }
+            flow.awaitRefusals(index + 1)
+
+            assertEquals(PassphraseCheck(isWrong = true, refusals = index + 1), flow.passphraseCheck.value)
+            assertEquals(RestoreStep.PromptingPassphrase, flow.step.value)
+            assertEquals("", flow.passphrase.text.toString())
+            assertEquals(0, services.databaseGeneration.value)
+            assertEquals(listOf("Original"), services.cardTitles())
+            assertNull(services.restoreResult.value)
+        }
+
+        onMain { flow.checkPassphrase(passphrase()) }
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(RestoreCompletion.Everything, services.restoreResult.value)
+        assertEquals(FIXTURE_CARDS, services.cardTitles())
+        assertEquals(PassphraseCheck(), flow.passphraseCheck.value)
+        assertNoCopyIsKept()
+    }
+
+    @Test
+    fun restoreWithoutProtectedCardsLeavesThemOut() {
+        val services = openOriginal()
+        val flow = newFlow(services)
+        flow.pickProtected()
+
+        onMain {
+            flow.passphrase.setTextAndPlaceCursorAtEnd("anything")
+            flow.restoreWithoutProtected()
+        }
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(RestoreCompletion.ProtectedCardsLeftOut, services.restoreResult.value)
+        assertEquals(FIXTURE_CARDS - "Fixture Card 1", services.cardTitles())
+        assertEquals("", flow.passphrase.text.toString())
+        assertNoCopyIsKept()
+    }
+
+    @Test
+    fun closingAtThePassphraseReplacesNothingAndTheNextRestoreStartsEmpty() {
+        val services = openOriginal()
+        val original = services.database
+        val flow = newFlow(services)
+        flow.pickProtected()
+        onMain { flow.checkPassphrase("not the right passphrase") }
+        flow.awaitRefusals(1)
+        onMain { flow.passphrase.setTextAndPlaceCursorAtEnd("half typed") }
+
+        onMain { flow.cancel() }
+
+        assertNull(services.restoreResult.value)
+        assertStopped(flow, services, original)
+        flow.pickProtected()
+        assertEquals(PassphraseCheck(), flow.passphraseCheck.value)
+        assertEquals("", flow.passphrase.text.toString())
+    }
+
+    @Test
+    fun aRunningCheckIgnoresASecondOneAndRestoreWithoutProtectedCards() {
+        val services = openOriginal()
+        val checks = HeldDispatcher()
+        val flow = newFlow(services, checkDispatcher = checks)
+        flow.pickProtected()
+
+        onMain {
+            flow.checkPassphrase(passphrase())
+            flow.checkPassphrase("another")
+            flow.restoreWithoutProtected()
+        }
+
+        assertEquals(PassphraseCheck(isRunning = true), flow.passphraseCheck.value)
+        assertEquals(RestoreStep.PromptingPassphrase, flow.step.value)
+        assertEquals(0, services.databaseGeneration.value)
+        checks.take().run()
+        flow.awaitStep(RestoreStep.Idle)
+        assertEquals(RestoreCompletion.Everything, services.restoreResult.value)
+    }
+
+    @Test
+    fun aCheckThatEndsAfterCloseHasNoEffect() {
+        val services = openOriginal()
+        val original = services.database
+
+        listOf(passphrase(), "not the right passphrase").forEach { entered ->
+            val checks = HeldDispatcher()
+            val flow = newFlow(services, checkDispatcher = checks)
+            flow.pickProtected()
+            onMain { flow.checkPassphrase(entered) }
+            val check = checks.take()
+
+            onMain {
+                // Run to its end while the main thread is held, so that its result waits behind the close.
+                thread { check.run() }.join()
+                flow.cancel()
+            }
+            onMain {}
+
+            assertNull(services.restoreResult.value)
+            assertStopped(flow, services, original)
+        }
+    }
+
+    @Test
+    fun aCheckFromAClosedDialogLeavesANewRestoreAlone() {
+        val services = openOriginal()
+        val checks = HeldDispatcher()
+        val flow = newFlow(services, checkDispatcher = checks)
+        flow.pickProtected()
+        onMain { flow.checkPassphrase("not the right passphrase") }
+        val oldCheck = checks.take()
+        onMain { flow.cancel() }
+        flow.pickProtected()
+
+        oldCheck.run()
+        onMain {}
+
+        assertEquals(RestoreStep.PromptingPassphrase, flow.step.value)
+        assertEquals(PassphraseCheck(), flow.passphraseCheck.value)
+        assertEquals(0, services.databaseGeneration.value)
+        assertNull(services.restoreResult.value)
+        assertTrue(cachedCopy.exists())
+    }
+
+    @Test
+    fun aDamagedProtectedPartReplacesNothing() {
+        val services = openOriginal()
+        val original = services.database
+        val damaged = listOf(
+            byteArrayOf(1, 2, 3),
+            ConfidentialBackupCrypto.encrypt("not a payload", passphrase()),
+        )
+
+        damaged.forEach { protectedPart ->
+            services.closeRestoreResult()
+            val flow = newFlow(services)
+            flow.pickProtected(stagedBackupOf("long-upgraded.db", protectedPart = protectedPart))
+
+            onMain { flow.checkPassphrase(passphrase()) }
+            flow.awaitStep(RestoreStep.Idle)
+
+            assertRefused(flow, services, original)
+        }
+    }
+
+    @Test
+    fun protectedCardsThatCannotBeAddedAreReportedAfterTheRightPassphrase() {
+        val services = openOriginal()
+        val flow = newFlow(services)
+        // The card of the native blob has an ID that this database already uses.
+        flow.pickProtected(stagedBackupOf("long-upgraded.db", protectedPart = asset("native/confidential.enc")))
+
+        onMain { flow.checkPassphrase(passphrase()) }
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(RestoreCompletion.ProtectedCardsNotAdded, services.restoreResult.value)
+        assertEquals(FIXTURE_CARDS, services.cardTitles())
+        assertNoCopyIsKept()
+    }
+
+    @Test
+    fun anAppWithNoCardsAndNoPrayersRestoresABackupWithNone() {
+        createOriginalDatabase()
+        edit(file, "DELETE FROM PrayerCard")
+        val services = services().also { it.openIfNeeded().await() }
+        val flow = newFlow(services)
+
+        flow.pick(stagedBackupOf("fresh-install.db", "DELETE FROM PrayerCard"))
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(RestoreCompletion.Everything, services.restoreResult.value)
+        assertEquals(emptyList<Long>(), services.prayerIds())
+    }
+
+    @Test
+    fun aNewFlowDeletesACopyThatAnEndedProcessLeft() {
+        assertTrue(restoreFolder.mkdirs())
+        cachedCopy.writeText("left behind")
+
+        newFlow(services())
+
+        compose.waitUntil(TIMEOUT_MILLIS) { !cachedCopy.exists() }
+    }
+
+    @Test
+    fun aNewFlowLeavesTheCopyWhileARestoreRuns() {
+        val services = openOriginal()
+        val gate = gate()
+        nextOpen.set { gate.hold() }
+        val restore = newFlow(services).restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
+        gate.awaitArrival()
+        assertTrue(restoreFolder.mkdirs() || restoreFolder.isDirectory)
+        cachedCopy.writeText("in use")
+
+        newFlow(services)
+
+        // A deletion starts on another thread as the flow is made, so it is given time to happen.
+        Thread.sleep(500)
+        assertTrue(cachedCopy.exists())
+        gate.release()
+        restore!!.await()
+    }
+
+    @Test
+    fun aFilePickedAfterTheProcessEndedIsCheckedAndRestoredOnceTheDatabaseOpens() {
+        createOriginalDatabase()
+        val services = services()
+        val savedState = SavedStateHandle()
+        newFlow(services, savedState).openPicker()
+
+        val flow = newFlow(services, savedState)
+        assertEquals(RestoreStep.Picking, flow.step.value)
+        onMain { flow.onPickerResult(Uri.fromFile(picked("maui-made.pcrd"))) }
+        flow.awaitStep(RestoreStep.Restoring)
+
+        assertEquals(AppServices.Phase.Opening, services.phase.value)
+        assertNull(services.restoreResult.value)
+        assertTrue(cachedCopy.exists())
+
+        services.openIfNeeded().await()
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(RestoreCompletion.Everything, services.restoreResult.value)
+        assertEquals(FIXTURE_CARDS, services.cardTitles())
+        assertNoCopyIsKept()
+    }
+
+    @Test
+    fun aDatabaseThatFailsToOpenEndsTheRestoreAndDeletesTheCopy() {
+        file.writeBytes(ByteArray(4096) { 0x41 })
+        val services = services()
+        val flow = newFlow(services)
+        flow.pick(picked("maui-made.pcrd"))
+        flow.awaitStep(RestoreStep.Restoring)
+
+        services.open().await()
+        flow.awaitStep(RestoreStep.Idle)
+
+        assertEquals(AppServices.Phase.Failed, services.phase.value)
+        assertNull(services.restoreResult.value)
+        assertNoCopyIsKept()
+    }
+
+    @Test
+    fun aProcessThatEndedAtThePassphraseResumesNothing() {
+        val services = openOriginal()
+        val original = services.database
+        val savedState = SavedStateHandle()
+        newFlow(services, savedState).pickProtected()
+
+        val flow = newFlow(services, savedState)
+
+        compose.waitUntil(TIMEOUT_MILLIS) { !cachedCopy.exists() }
+        assertStopped(flow, services, original)
     }
 
     @Test
@@ -428,7 +942,7 @@ class RestoreFlowTests {
             services.closeRestoreResult()
             center.rebuilds.clear()
 
-            restore(services, staged("maui-made.pcrd"), flow = RestoreFlow(services, availableBytes = space))
+            restore(services, staged("maui-made.pcrd"), flow = newFlow(services, availableBytes = space))
 
             assertEquals(RestoreFailure.InsufficientStorage, services.restoreResult.value)
             assertNothingWasReplaced(services, original)
@@ -441,7 +955,7 @@ class RestoreFlowTests {
     fun aFailedCloseKeepsTheDatabaseOpenAndResetsNothing() {
         val services = openOriginal()
         val original = services.database
-        val flow = RestoreFlow(services, closeDatabase = { error("Heal") })
+        val flow = newFlow(services, closeDatabase = { error("Heal") })
 
         restore(services, staged("maui-made.pcrd"), flow = flow)
 
@@ -453,7 +967,7 @@ class RestoreFlowTests {
     fun aFailedSwapPutsTheOldDataBack() {
         val services = openOriginal()
         // The move of the copy into place, after the live database moved aside.
-        val flow = RestoreFlow(services, rename = failingTheMoveOf { preparedCopy })
+        val flow = newFlow(services, rename = failingTheMoveOf { preparedCopy })
 
         restore(services, staged("maui-made.pcrd"), flow = flow)
 
@@ -497,7 +1011,7 @@ class RestoreFlowTests {
         restore(
             services,
             staged("maui-made.pcrd"),
-            flow = RestoreFlow(services, rename = failingTheMoveOf { leftover }),
+            flow = newFlow(services, rename = failingTheMoveOf { leftover }),
         )
 
         assertEquals(AppServices.Phase.Failed, services.phase.value)
@@ -528,7 +1042,7 @@ class RestoreFlowTests {
         restore(
             services,
             staged("maui-made.pcrd"),
-            flow = RestoreFlow(services, rename = failingTheMoveOf { preparedCopy }),
+            flow = newFlow(services, rename = failingTheMoveOf { preparedCopy }),
         )
 
         assertEquals(AppServices.Phase.Failed, services.phase.value)
@@ -548,14 +1062,14 @@ class RestoreFlowTests {
     fun aSecondRestoreDoesNothingWhileOneRuns() {
         val services = openOriginal()
         val gate = gate()
-        val flow = RestoreFlow(services, availableBytes = { gate.hold(); Long.MAX_VALUE })
+        val flow = newFlow(services, availableBytes = { gate.hold(); Long.MAX_VALUE })
 
         val first = flow.restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
 
         assertEquals(AppServices.Phase.Restoring, services.phase.value)
         gate.awaitArrival()
         val second = directory.resolve("second.pcrd").also { copyAsset("maui-made.pcrd", it) }
-        assertNull(RestoreFlow(services).restore(second, null, hasProtectedPart = false))
+        assertNull(newFlow(services).restore(second, null, hasProtectedPart = false))
         assertTrue(second.exists())
         gate.release()
         first!!.await()
@@ -568,9 +1082,9 @@ class RestoreFlowTests {
         val services = services()
         val archive = staged("maui-made.pcrd")
 
-        assertNull(RestoreFlow(services).restore(archive, null, hasProtectedPart = false))
+        assertNull(newFlow(services).restore(archive, null, hasProtectedPart = false))
         services.open().await()
-        assertNull(RestoreFlow(services).restore(archive, null, hasProtectedPart = false))
+        assertNull(newFlow(services).restore(archive, null, hasProtectedPart = false))
 
         assertEquals(AppServices.Phase.Failed, services.phase.value)
         assertNull(services.restoreResult.value)
@@ -586,7 +1100,7 @@ class RestoreFlowTests {
         services.reconcileReminders()
         assertTrue(center.removals.tryAcquire(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS))
         val closed = CountDownLatch(1)
-        val flow = RestoreFlow(services, closeDatabase = { closed.countDown(); it.close() })
+        val flow = newFlow(services, closeDatabase = { closed.countDown(); it.close() })
 
         val restore = flow.restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
 
@@ -603,7 +1117,7 @@ class RestoreFlowTests {
         val gate = gate()
         // Held here, the database is closed and the copy is in its place.
         nextOpen.set { gate.hold() }
-        val restore = RestoreFlow(services).restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
+        val restore = newFlow(services).restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
         gate.awaitArrival()
         val opensBefore = opens.get()
         val alarm = CountDownLatch(1)
@@ -659,7 +1173,7 @@ class RestoreFlowTests {
         val gate = gate()
         // Held here, the database is closed, so that a screen that read it would fail.
         nextOpen.set { gate.hold() }
-        val restore = RestoreFlow(services).restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
+        val restore = newFlow(services).restore(staged("maui-made.pcrd"), null, hasProtectedPart = false)
         gate.awaitArrival()
         val restoring = inDialog(R.string.restoring_ellipsis)
         awaitInDialog(R.string.restoring_ellipsis)
@@ -766,7 +1280,7 @@ class RestoreFlowTests {
         restore(
             services,
             staged("maui-made.pcrd"),
-            flow = RestoreFlow(services, rename = failingTheMoveOf { leftover }),
+            flow = newFlow(services, rename = failingTheMoveOf { leftover }),
         )
 
         awaitInDialog(R.string.restart_and_try_again)

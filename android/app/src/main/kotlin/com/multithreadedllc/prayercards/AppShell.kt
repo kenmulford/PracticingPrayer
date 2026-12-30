@@ -75,6 +75,8 @@ import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
 import com.multithreadedllc.prayercards.backup.BackupPresentation
+import com.multithreadedllc.prayercards.backup.RestoreFlow
+import com.multithreadedllc.prayercards.backup.RestorePresentation
 import com.multithreadedllc.prayercards.backup.RestoreResultDialog
 import com.multithreadedllc.prayercards.backup.backupEntry
 import com.multithreadedllc.prayercards.cards.cardDetailEntries
@@ -131,6 +133,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     // Made here, because a tapped reminder's question waits for the editor that it holds.
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
+    val restore = rememberRestoreFlow(services)
     AppShell(
         phase = phase,
         databaseGeneration = databaseGeneration,
@@ -140,11 +143,12 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
         onGetStarted = { services.onboarding.getStarted() },
         onSkipTour = { services.onboarding.skip() },
         navigator = navigator,
-        entries = { current -> screenEntries(services, backup, current) },
+        entries = { current -> screenEntries(services, backup, restore, current) },
     )
     // Outside the launch states, so that what it saves is kept while the database opens again.
     PrayerTime(services, phase, onboarding.showsWelcome, restoreResult != null, navigator.showsEditor)
     BackupPresentation(backup)
+    RestorePresentation(restore)
     // Outside the launch states too, so that a failed restore's message is over "Can't Open Your Prayers".
     restoreResult?.let {
         // The result is set just before the restore ends.
@@ -161,6 +165,22 @@ private fun rememberBackupExportFlow(services: AppServices): BackupExportFlow {
         BackupExportFlow(
             database = { checkNotNull(services.database) },
             directory = context.cacheDir.resolve("Backups"),
+            resolver = context.contentResolver,
+            savedState = createSavedStateHandle(),
+        )
+    }
+}
+
+// Owned by the activity, so that the picker, which locks the app, and a rotation leave the restore where
+// it was.
+@Composable
+private fun rememberRestoreFlow(services: AppServices): RestoreFlow {
+    val context = LocalContext.current.applicationContext
+    return viewModel {
+        RestoreFlow(
+            services = services,
+            // A folder of its own, because a backup clears its own folder.
+            directory = context.cacheDir.resolve("Restore"),
             resolver = context.contentResolver,
             savedState = createSavedStateHandle(),
         )
@@ -357,6 +377,7 @@ fun AppShell(
 private fun EntryProviderScope<NavKey>.screenEntries(
     services: AppServices,
     backup: BackupExportFlow,
+    restore: RestoreFlow,
     navigator: Navigator,
 ) {
     homeEntry(services, navigator)
@@ -365,7 +386,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     tagsEntry(services, navigator)
     collectionsEntry(services, navigator)
     settingsEntry(navigator)
-    backupEntry(backup, navigator)
+    backupEntry(backup, restore, navigator)
     appSettingsEntry(
         services.preferences,
         navigator,

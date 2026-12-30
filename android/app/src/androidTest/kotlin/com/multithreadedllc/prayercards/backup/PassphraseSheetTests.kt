@@ -1,14 +1,17 @@
 package com.multithreadedllc.prayercards.backup
 
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -19,6 +22,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,6 +35,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -73,6 +79,10 @@ private const val RULE = "At least 12 characters. You'll need this passphrase to
 private const val TOO_SHORT = "At least 12 characters."
 private const val RESTORE_NOTE =
     "This backup includes protected cards. Enter its passphrase to restore everything."
+private const val WRONG = "That passphrase isn't right. Nothing was replaced. Try again."
+private const val WITHOUT = "Restore Without Protected Cards"
+private const val WITHOUT_NOTE =
+    "Replaces all your current data, including protected cards, with everything else in this backup."
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -183,6 +193,174 @@ class PassphraseSheetTests {
                 onClose = {},
             )
         }
+    }
+
+    private var isChecking by mutableStateOf(false)
+    private var isWrong by mutableStateOf(false)
+    private var refusals by mutableIntStateOf(0)
+    private var withoutProtected = 0
+
+    /** Enter Passphrase as a restore shows it, with the states that a test sets. */
+    private fun showRestore(withKeyboard: Boolean = false) = compose.setContent {
+        val sheet: @Composable () -> Unit = {
+            PracticingPrayerTheme {
+                PassphraseSheet(
+                    Use.EnterPassphrase,
+                    passphrase,
+                    onConfirm = { confirmed += it },
+                    onClose = { closes++ },
+                    isChecking = isChecking,
+                    isWrongPassphrase = isWrong,
+                    refusals = refusals,
+                    onRestoreWithoutProtected = { withoutProtected++ },
+                )
+            }
+        }
+        if (withKeyboard) sheet() else WithoutKeyboard(sheet)
+    }
+
+    // By its label, so that a disabled field is found too.
+    private fun passphraseField() = compose.onNode(
+        hasText("Passphrase") and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText),
+    )
+
+    private fun progress() = compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+
+    /** As the flow does when a check finds the passphrase wrong. */
+    private fun refuse() {
+        compose.runOnIdle { isChecking = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            passphrase.clearText()
+            isChecking = false
+            isWrong = true
+            refusals++
+        }
+    }
+
+    private fun assertRefused() {
+        message(WRONG)
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        message(RESTORE_NOTE).assertDoesNotExist()
+        passphraseField().assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, WRONG))
+    }
+
+    @Test
+    fun restoreWithoutProtectedCardsSitsUnderTheFieldAndOverItsNoteAndTakesAnyEntry() {
+        showRestore()
+        awaitFocus()
+
+        val field = passphraseField().fetchSemanticsNode().boundsInRoot
+        val without = button(WITHOUT).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        val top = without.fetchSemanticsNode().boundsInRoot
+        val note = message(WITHOUT_NOTE).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(top.top >= field.bottom - 1f)
+        assertTrue(note.top >= top.bottom - 1f)
+
+        without.performClick()
+        field().performTextInput("abc")
+        without.performClick()
+
+        compose.runOnIdle {
+            assertEquals(2, withoutProtected)
+            assertTrue(confirmed.isEmpty())
+        }
+    }
+
+    @Test
+    fun protectBackupOffersNoRestoreWithoutProtectedCards() {
+        show(Use.ProtectBackup, withKeyboard = false)
+
+        compose.onNodeWithText(WITHOUT).assertDoesNotExist()
+        compose.onNodeWithText(WITHOUT_NOTE).assertDoesNotExist()
+        progress().assertDoesNotExist()
+    }
+
+    @Test
+    fun whileThePassphraseIsCheckedOnlyCloseWorks() {
+        showRestore()
+        awaitFocus()
+        field().performTextInput("abc")
+
+        compose.runOnIdle { isChecking = true }
+
+        progress().assertIsDisplayed()
+        button("Restore").assertDoesNotExist()
+        passphraseField().assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Show passphrase").assertIsNotEnabled()
+        button(WITHOUT).assertIsNotEnabled()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.pressSystemBack()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { closes == 2 }
+        compose.runOnIdle {
+            assertTrue(confirmed.isEmpty())
+            assertEquals(0, withoutProtected)
+        }
+    }
+
+    @Test
+    fun aWrongPassphraseSaysSoUnderTheFieldUntilTheNextCheck() {
+        showRestore()
+        awaitFocus()
+
+        refuse()
+
+        assertRefused()
+        field().performTextInput("again")
+        assertRefused()
+
+        compose.runOnIdle {
+            isChecking = true
+            isWrong = false
+        }
+
+        message(WRONG).assertDoesNotExist()
+        message(RESTORE_NOTE).assertIsDisplayed()
+
+        refuse()
+
+        assertRefused()
+    }
+
+    @Test
+    fun afterEveryRefusalTheEmptyFieldHasTheFocusAndTheKeyboardAgain() {
+        showRestore(withKeyboard = true)
+        awaitKeyboard()
+
+        repeat(2) {
+            type("not it")
+
+            refuse()
+
+            awaitKeyboard()
+            assertKeyboardStays()
+            field().assertIsFocused()
+            assertEquals("", text())
+            assertRefused()
+        }
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesRestoreWithoutProtectedCardsScrollsAboveTheKeyboard() {
+        showRestore(withKeyboard = true)
+        awaitKeyboard()
+
+        val column = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+            hasAnyDescendant(hasSetTextAction())
+        compose.onNode(column).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+        compose.waitForIdle()
+
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val note = message(WITHOUT_NOTE).fetchSemanticsNode()
+        val bottom = note.positionInRoot.y + note.size.height
+        assertTrue("$bottom", bottom <= screen.height() - imeHeight(view()))
+        val layouts = mutableListOf<TextLayoutResult>()
+        message(WITHOUT_NOTE).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        assertUncut(WITHOUT_NOTE, layouts.single())
     }
 
     @Test

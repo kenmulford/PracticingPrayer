@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
@@ -69,6 +71,23 @@ import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
 private const val PASSPHRASE = "Protect backup ui test passphrase"
+
+/** Everything that the activity would write when the system asks it to save its state. */
+internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>.savedState(): String {
+    val bundle = Bundle()
+    activityRule.scenario.onActivity { instrumentation.callActivityOnSaveInstanceState(it, bundle) }
+    return flattened(bundle)
+}
+
+@Suppress("DEPRECATION")
+private fun flattened(value: Any?): String = when (value) {
+    is Bundle -> value.keySet().joinToString { "$it=${flattened(value.get(it))}" }
+    is Map<*, *> -> value.entries.joinToString { "${flattened(it.key)}=${flattened(it.value)}" }
+    is Iterable<*> -> value.joinToString { flattened(it) }
+    is Array<*> -> value.joinToString { flattened(it) }
+    is SparseArray<*> -> (0 until value.size()).joinToString { flattened(value.valueAt(it)) }
+    else -> value.toString()
+}
 
 /**
  * Protect with a Passphrase through the app, over a database of the test's own whose protected card carries
@@ -180,23 +199,6 @@ class ProtectBackupUiTests {
         button(R.string.save).assertIsNotEnabled()
     }
 
-    /** Everything that the activity would write when the system asks it to save its state. */
-    private fun savedState(): String {
-        val bundle = Bundle()
-        compose.activityRule.scenario.onActivity { instrumentation.callActivityOnSaveInstanceState(it, bundle) }
-        return flattened(bundle)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun flattened(value: Any?): String = when (value) {
-        is Bundle -> value.keySet().joinToString { "$it=${flattened(value.get(it))}" }
-        is Map<*, *> -> value.entries.joinToString { "${flattened(it.key)}=${flattened(it.value)}" }
-        is Iterable<*> -> value.joinToString { flattened(it) }
-        is Array<*> -> value.joinToString { flattened(it) }
-        is SparseArray<*> -> (0 until value.size()).joinToString { flattened(value.valueAt(it)) }
-        else -> value.toString()
-    }
-
     @Test
     fun protectingABackupSavesNoProtectedCardInTheDatabaseAndEncryptsThemBesideIt() {
         openPageFromHome()
@@ -273,7 +275,7 @@ class ProtectBackupUiTests {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertKept()
 
-        val saved = savedState()
+        val saved = compose.savedState()
         // The shown choice is saved, so the search reaches the values of the screen.
         assertTrue(saved, "MutableState" in saved)
         assertFalse(PASSPHRASE in saved)

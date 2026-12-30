@@ -1,15 +1,21 @@
 package com.multithreadedllc.prayercards.backup
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -32,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
@@ -68,7 +76,9 @@ internal enum class Use(
 
 /**
  * The full-screen passphrase dialog. The caller owns [passphrase], and does not make it with
- * `rememberTextFieldState`, which writes the text with the screen's saved state.
+ * `rememberTextFieldState`, which writes the text with the screen's saved state. While [isChecking], only
+ * Close works. [refusals] counts the wrong passphrases, after each of which the field takes the focus back.
+ * [onRestoreWithoutProtected] is offered under the field where it is given.
  */
 @Composable
 internal fun PassphraseSheet(
@@ -77,6 +87,10 @@ internal fun PassphraseSheet(
     onConfirm: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isChecking: Boolean = false,
+    isWrongPassphrase: Boolean = false,
+    refusals: Int = 0,
+    onRestoreWithoutProtected: (() -> Unit)? = null,
 ) {
     var isShown by rememberSaveable { mutableStateOf(false) }
     var isRefused by rememberSaveable { mutableStateOf(false) }
@@ -93,14 +107,18 @@ internal fun PassphraseSheet(
                 onToggleShown = { isShown = !isShown },
                 onConfirm = {
                     val entered = passphrase.text.toString()
-                    if (use.canConfirm(entered)) {
-                        onConfirm(entered)
-                    } else {
-                        isRefused = use.refusalMessage(entered) != null
+                    when {
+                        isChecking -> Unit
+                        use.canConfirm(entered) -> onConfirm(entered)
+                        else -> isRefused = use.refusalMessage(entered) != null
                     }
                 },
                 onClose = onClose,
                 modifier = modifier,
+                isChecking = isChecking,
+                isWrongPassphrase = isWrongPassphrase,
+                refusals = refusals,
+                onRestoreWithoutProtected = onRestoreWithoutProtected,
             )
         }
     }
@@ -117,10 +135,18 @@ internal fun PassphraseForm(
     onConfirm: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isChecking: Boolean = false,
+    isWrongPassphrase: Boolean = false,
+    refusals: Int = 0,
+    onRestoreWithoutProtected: (() -> Unit)? = null,
 ) {
     val focus = remember { FocusRequester() }
     val entered = passphrase.text.toString()
-    val refusal = if (isRefused) use.refusalMessage(entered)?.let { stringResource(it) } else null
+    val refusal = when {
+        isWrongPassphrase -> stringResource(R.string.wrong_passphrase)
+        isRefused -> use.refusalMessage(entered, isChecking)?.let { stringResource(it) }
+        else -> null
+    }
     EditorScaffold(
         title = stringResource(use.title),
         isChanged = false,
@@ -130,23 +156,29 @@ internal fun PassphraseForm(
         onClose = onClose,
         modifier = modifier,
         saveLabel = stringResource(use.confirmLabel),
+        showsProgress = isChecking,
     ) {
         // Here, where the field is composed, which the scaffold does later than this function.
         val window = LocalWindowInfo.current
-        LaunchedEffect(Unit) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        // Again after a check, because the field loses the focus while it is disabled.
+        LaunchedEffect(isChecking, refusals) {
+            if (isChecking) return@LaunchedEffect
             // A dialog that just opened has no focus, and a keyboard asked for before it has one never shows.
             snapshotFlow { window.isWindowFocused }.first { it }
             focus.requestFocus()
+            keyboard?.show()
         }
         OutlinedSecureTextField(
             state = passphrase,
+            enabled = !isChecking,
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
                 // The error text takes the place of the supporting text, so the field carries it too.
                 .semantics { refusal?.let { error(it) } },
             label = { Text(stringResource(R.string.passphrase)) },
-            trailingIcon = { ShowButton(isShown, onToggleShown) },
+            trailingIcon = { ShowButton(isShown, enabled = !isChecking, onToggleShown) },
             supportingText = {
                 Text(
                     refusal ?: stringResource(use.supportingText),
@@ -165,12 +197,36 @@ internal fun PassphraseForm(
             onKeyboardAction = { onConfirm() },
             colors = editorFieldColors(),
         )
+        if (onRestoreWithoutProtected != null) {
+            RestoreWithoutProtected(enabled = !isChecking, onClick = onRestoreWithoutProtected)
+        }
     }
 }
 
 @Composable
-private fun ShowButton(isShown: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
+    Column {
+        TextButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.heightIn(min = 56.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            Text(stringResource(R.string.restore_without_protected_cards))
+        }
+        Text(
+            stringResource(R.string.restore_without_passphrase_warning),
+            // In line with the button's label.
+            modifier = Modifier.padding(horizontal = 12.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun ShowButton(isShown: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
         Icon(
             painterResource(if (isShown) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
             contentDescription = stringResource(if (isShown) R.string.hide_passphrase else R.string.show_passphrase),
@@ -179,13 +235,35 @@ private fun ShowButton(isShown: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PassphraseFormPreview(use: Use, typed: String = "", isShown: Boolean = false, isRefused: Boolean = false) {
+private fun PassphraseFormPreview(
+    use: Use,
+    typed: String = "",
+    isShown: Boolean = false,
+    isRefused: Boolean = false,
+    isChecking: Boolean = false,
+    isWrongPassphrase: Boolean = false,
+) {
     // A preview has no window that hands out back events.
     CompositionLocalProvider(
         LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(parent = null),
     ) {
         PracticingPrayerTheme {
-            PassphraseForm(use, rememberTextFieldState(typed), isShown, isRefused, {}, {}, {})
+            PassphraseForm(
+                use = use,
+                passphrase = rememberTextFieldState(typed),
+                isShown = isShown,
+                isRefused = isRefused,
+                onToggleShown = {},
+                onConfirm = {},
+                onClose = {},
+                isChecking = isChecking,
+                isWrongPassphrase = isWrongPassphrase,
+                onRestoreWithoutProtected = if (use == Use.EnterPassphrase) {
+                    {}
+                } else {
+                    null
+                },
+            )
         }
     }
 }
@@ -210,3 +288,13 @@ private fun ProtectBackupRefusedPreview() = PassphraseFormPreview(Use.ProtectBac
 @FormFactorPreviews
 @Composable
 private fun EnterPassphraseEmptyPreview() = PassphraseFormPreview(Use.EnterPassphrase)
+
+@FormFactorPreviews
+@Composable
+private fun EnterPassphraseCheckingPreview() =
+    PassphraseFormPreview(Use.EnterPassphrase, "Morning by the lake", isChecking = true)
+
+@FormFactorPreviews
+@Composable
+private fun EnterPassphraseRefusedPreview() =
+    PassphraseFormPreview(Use.EnterPassphrase, isWrongPassphrase = true)

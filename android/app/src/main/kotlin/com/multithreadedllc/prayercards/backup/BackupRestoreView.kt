@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.backup
 
 import android.content.ActivityNotFoundException
+import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -59,14 +60,23 @@ import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
-internal fun EntryProviderScope<NavKey>.backupEntry(flow: BackupExportFlow, navigator: Navigator) {
+internal fun EntryProviderScope<NavKey>.backupEntry(
+    flow: BackupExportFlow,
+    restore: RestoreFlow,
+    navigator: Navigator,
+) {
     entry<SettingsRoute.Backup> { key ->
-        BackupRestoreView(flow, onNavigateUp = { navigator.goBack(key) })
+        BackupRestoreView(flow, restore, onNavigateUp = { navigator.goBack(key) })
     }
 }
 
 @Composable
-internal fun BackupRestoreView(flow: BackupExportFlow, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+internal fun BackupRestoreView(
+    flow: BackupExportFlow,
+    restore: RestoreFlow,
+    onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val phase by flow.phase.collectAsStateWithLifecycle()
     BackupRestoreContent(
         isBusy = phase != BackupPhase.Idle,
@@ -74,9 +84,11 @@ internal fun BackupRestoreView(flow: BackupExportFlow, onNavigateUp: () -> Unit,
         onBackUpNow = flow::backUpNow,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
+        restoreGroup = { RestoreSection(restore) },
     )
 }
 
+/** [restoreGroup] stands under the Backup group. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupRestoreContent(
@@ -85,6 +97,7 @@ internal fun BackupRestoreContent(
     onBackUpNow: () -> Unit,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
+    restoreGroup: @Composable () -> Unit = {},
 ) {
     val isLarge = isLargeText()
     Scaffold(
@@ -118,23 +131,35 @@ internal fun BackupRestoreContent(
                 .padding(innerPadding)
                 .indexCardWidth(),
         ) {
-            Text(
-                stringResource(R.string.backup),
-                modifier = Modifier
-                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)
-                    .semantics { heading() },
-                color = PracticingPrayerTheme.colors.accentText,
-                style = MaterialTheme.typography.titleSmall,
-            )
+            GroupHeading(R.string.backup)
             BackUpButton(isBusy, isRunning, onBackUpNow)
-            Text(
-                stringResource(R.string.export_data_description),
-                modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            GroupNote(R.string.export_data_description)
+            restoreGroup()
         }
     }
+}
+
+@Composable
+internal fun GroupHeading(@StringRes label: Int) {
+    Text(
+        stringResource(label),
+        modifier = Modifier
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)
+            .semantics { heading() },
+        color = PracticingPrayerTheme.colors.accentText,
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
+/** The words under a group, which say what its button does. */
+@Composable
+internal fun GroupNote(@StringRes text: Int) {
+    Text(
+        stringResource(text),
+        modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable
@@ -251,21 +276,30 @@ private fun SheetRow(label: Int, onClick: () -> Unit) {
     )
 }
 
-@FormFactorPreviews
 @Composable
-private fun BackupRestorePreview() {
+private fun PagePreview(isBackingUp: Boolean = false, isChecking: Boolean = false) {
     PracticingPrayerTheme {
-        BackupRestoreContent(isBusy = false, isRunning = false, onBackUpNow = {}, onNavigateUp = {})
+        BackupRestoreContent(
+            isBusy = isBackingUp,
+            isRunning = isBackingUp,
+            onBackUpNow = {},
+            onNavigateUp = {},
+            restoreGroup = { RestoreGroup(isBusy = isChecking, isChecking = isChecking, onRestore = {}) },
+        )
     }
 }
 
 @FormFactorPreviews
 @Composable
-private fun BackupRestoreRunningPreview() {
-    PracticingPrayerTheme {
-        BackupRestoreContent(isBusy = true, isRunning = true, onBackUpNow = {}, onNavigateUp = {})
-    }
-}
+private fun BackupRestorePreview() = PagePreview()
+
+@FormFactorPreviews
+@Composable
+private fun BackupRestoreRunningPreview() = PagePreview(isBackingUp = true)
+
+@FormFactorPreviews
+@Composable
+private fun BackupRestoreCheckingPreview() = PagePreview(isChecking = true)
 
 @FormFactorPreviews
 @Composable
