@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import android.graphics.Rect as FoldBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -60,11 +61,7 @@ class OnePaneColumnTests {
 
     private val compose get() = app.compose
 
-    private val database: PrayerDatabase
-        get() {
-            val application = instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication
-            return checkNotNull(application.replacement?.database)
-        }
+    private val database: PrayerDatabase get() = app.database
 
     private val title get() = words(R.string.home) and !isSelectable()
 
@@ -82,6 +79,12 @@ class OnePaneColumnTests {
     private fun button(id: Int) = words(id) and hasClickAction()
 
     private fun px(dp: Int): Float = dp * compose.activity.resources.displayMetrics.density
+
+    /**
+     * Where the upper half of a level fold ends. A row scrolled into view can stop there, because the screen's
+     * 16 dp margin, which makes 20 dp from the middle at rest, scrolls with the list.
+     */
+    private fun upperHalfEnd(fold: FoldBounds): Float = fold.exactCenterY() - px(4)
 
     private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
 
@@ -188,7 +191,7 @@ class OnePaneColumnTests {
         awaitHome()
 
         val fold = checkNotNull(foldable.hold(Posture.Level).fold).bounds
-        val limit = fold.exactCenterY() - px(20)
+        val limit = upperHalfEnd(fold)
         await(line)
         compose.waitUntil(TIMEOUT_MILLIS) { bounds(quickAdd).bottom <= fold.top - px(16) + 1f }
 
@@ -203,7 +206,7 @@ class OnePaneColumnTests {
         try {
             shell("settings put system font_scale 2.0")
             val fold = checkNotNull(foldable.hold(Posture.Level).fold).bounds
-            val limit = fold.exactCenterY() - px(20)
+            val limit = upperHalfEnd(fold)
             compose.waitUntil(TIMEOUT_MILLIS) { compose.activity.resources.configuration.fontScale == 2f }
             await(line)
             compose.waitUntil(TIMEOUT_MILLIS) { bounds(quickAdd).bottom <= fold.top - px(16) + 1f }

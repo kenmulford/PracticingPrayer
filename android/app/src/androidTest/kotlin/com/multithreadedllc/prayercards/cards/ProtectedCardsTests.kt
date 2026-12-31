@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -171,7 +172,10 @@ class ProtectedCardsTests {
 
         compose.onNodeWithContentDescription(UP).performClick()
         await(hasContentDescription("${named("Locked card")}, No prayers yet"))
-        compose.onNodeWithContentDescription(UP).performClick()
+        // Two panes have Collections beside the collection already, which then shows no Navigate up.
+        if (compose.onAllNodes(hasContentDescription(UP)).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription(UP).performClick()
+        }
         await(hasContentDescription(HIDE))
         compose.onNodeWithContentDescription(HIDE).performClick()
 
@@ -228,7 +232,8 @@ class ProtectedCardsTests {
         compose.onNode(hasContentDescription("${named("Locked box")}, locked")).performClick()
 
         await(hasContentDescription("${named("Boxed card")}, No prayers yet"))
-        compose.onNodeWithText(named("Locked box")).assertIsDisplayed()
+        // Two panes name it twice, on its row and over its cards.
+        compose.onAllNodes(hasText(named("Locked box"))).onFirst().assertIsDisplayed()
         assertEquals(listOf(R.string.open_protected_collection), prompts)
 
         relock()

@@ -265,7 +265,7 @@ internal fun QuickAddContent(
                 }
                 itemsIndexed(state.entries, key = { _, entry -> entry.id }) { index, entry ->
                     Column(
-                        rows.row(entry.id).testTag(prayerTestTag(entry.id)),
+                        rows.row(entry.id, keepsFocus = false).testTag(prayerTestTag(entry.id)),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         PrayerFields(

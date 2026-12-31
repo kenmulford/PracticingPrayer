@@ -24,8 +24,6 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
-import com.multithreadedllc.prayercards.TestPracticingPrayerApplication
-import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -41,9 +39,6 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
-
-/** The width from which a window with no fold shows two panes. */
-private const val TWO_PANE_DP = 840
 
 /**
  * Prayers beside the open prayer, in the app's own activity over a database of one test's own. A test is
@@ -72,10 +67,7 @@ class PrayersPanesTests {
 
     // On another card than the first prayer's, so that the first one's card page does not list it.
     private fun addSecondPrayer() {
-        val services = checkNotNull(
-            (instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication).replacement,
-        )
-        val database = checkNotNull(services.database)
+        val database = app.database
         val now = LocalDateTime.now()
         val card = CardMutations(database, AppPreferences(MemoryStore()))
             .create(CardDraft("Other ${testName.methodName}"), now).id
@@ -114,9 +106,7 @@ class PrayersPanesTests {
     }
 
     private fun startWithTwoPanes() {
-        app.awaitHome()
-        // A foldable's cover screen is opened. A phone has no fold states, so this skips the test there.
-        if (compose.activity.resources.configuration.screenWidthDp < TWO_PANE_DP) foldable.hold(Posture.Flat)
+        app.awaitTwoPaneHome(foldable)
         addSecondPrayer()
         openPrayers()
     }

@@ -16,24 +16,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.FoldHelper
-import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
-import com.multithreadedllc.prayercards.TestPracticingPrayerApplication
-import com.multithreadedllc.prayercards.instrumentation
-import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
-import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
-import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
-import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
-import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,12 +60,7 @@ class PrayerTimeBookTests {
 
     private val compose get() = app.compose
 
-    private val services
-        get() = checkNotNull(
-            (instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication).replacement,
-        )
-
-    private val session get() = checkNotNull(services.prayerSession.value).state.value
+    private val session get() = app.session
 
     private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
@@ -83,32 +68,17 @@ class PrayerTimeBookTests {
 
     private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
 
-    private fun awaitPrayerTime() {
-        await(hasContentDescription(string(R.string.close_prayer_time)))
-        compose.waitForIdle()
-    }
-
-    private fun startPrayerTime() {
-        button(R.string.prayer_time).performClick()
-        await(hasText(string(R.string.all_prayers)) and hasClickAction())
-        button(R.string.all_prayers).performScrollTo().performClick()
-        awaitPrayerTime()
-    }
-
     /** A second card, of this test's own, which runs after the one the rule seeds. */
     private fun addSecondCard(): String {
-        val database = checkNotNull(services.database)
-        val now = LocalDateTime.now()
         val title = "Z second ${testName.methodName}"
-        val card = CardMutations(database, AppPreferences(MemoryStore())).create(CardDraft(title), now).id
-        PrayerStore(database).create(PrayerDraft(card, "Pray $title"), now)
-        return "Pray $title"
+        app.addCard(title)
+        return "Pray 0 $title"
     }
 
     /** The middle of the fold in pixels, after holding it upright and half-folded. */
     private fun holdUpright(): Float {
         val fold = checkNotNull(foldable.hold(Posture.Upright).fold)
-        awaitPrayerTime()
+        app.awaitPrayerTime()
         await(hasTestTag("prayer-time-card"))
         return fold.bounds.exactCenterX()
     }
@@ -127,7 +97,7 @@ class PrayerTimeBookTests {
         app.awaitHome()
         foldable.hold(Posture.Flat)
         addSecondCard()
-        startPrayerTime()
+        app.startPrayerTime()
 
         val middle = holdUpright()
 
@@ -157,7 +127,7 @@ class PrayerTimeBookTests {
         app.awaitHome()
         foldable.hold(Posture.Flat)
         addSecondCard()
-        startPrayerTime()
+        app.startPrayerTime()
         holdUpright()
 
         compose.onNodeWithTag("prayer-time-faces").performTouchInput {
@@ -172,7 +142,7 @@ class PrayerTimeBookTests {
         app.awaitHome()
         foldable.hold(Posture.Flat)
         val last = addSecondCard()
-        startPrayerTime()
+        app.startPrayerTime()
         val middle = holdUpright()
 
         button(R.string.next).performClick()
@@ -196,7 +166,7 @@ class PrayerTimeBookTests {
     fun aMarkedPrayerAndAutoAdvanceAreKeptThroughFoldingAndOpeningFlat() {
         app.awaitHome()
         foldable.hold(Posture.Flat)
-        startPrayerTime()
+        app.startPrayerTime()
         val checkbox = hasContentDescription(string(R.string.i_prayed_for, app.prayer))
         val answered = hasText(string(R.string.answered)) and hasAnyAncestor(hasTestTag("prayer-time-card"))
         compose.onNode(checkbox).performClick()
@@ -212,7 +182,7 @@ class PrayerTimeBookTests {
 
         listOf(Posture.Upright, Posture.Flat).forEach { posture ->
             foldable.hold(posture)
-            awaitPrayerTime()
+            app.awaitPrayerTime()
             await(checkbox)
 
             compose.onNode(checkbox).assertIsOn()

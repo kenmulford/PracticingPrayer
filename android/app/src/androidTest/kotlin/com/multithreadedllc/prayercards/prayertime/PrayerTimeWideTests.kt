@@ -15,25 +15,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.FoldHelper
-import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
-import com.multithreadedllc.prayercards.TestPracticingPrayerApplication
 import com.multithreadedllc.prayercards.instrumentation
-import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
-import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
-import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
-import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
-import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.shell
-import java.time.LocalDateTime
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -74,14 +65,9 @@ class PrayerTimeWideTests {
 
     private val compose get() = app.compose
 
-    private val services
-        get() = checkNotNull(
-            (instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication).replacement,
-        )
+    private val database: PrayerDatabase get() = app.database
 
-    private val database: PrayerDatabase get() = checkNotNull(services.database)
-
-    private val session get() = checkNotNull(services.prayerSession.value).state.value
+    private val session get() = app.session
 
     @After
     fun releaseRotation() {
@@ -95,26 +81,6 @@ class PrayerTimeWideTests {
     private fun button(label: Int) = compose.onNode(hasText(string(label)) and hasClickAction())
 
     private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
-    private fun awaitPrayerTime() {
-        await(hasContentDescription(string(R.string.close_prayer_time)))
-        compose.waitForIdle()
-    }
-
-    private fun startPrayerTime() {
-        button(R.string.prayer_time).performClick()
-        await(hasText(string(R.string.all_prayers)) and hasClickAction())
-        button(R.string.all_prayers).performScrollTo().performClick()
-        awaitPrayerTime()
-    }
-
-    /** A card of this test's own with [count] prayers, each with [details]. */
-    private fun addCard(title: String, count: Int = 1, details: String? = null) {
-        val now = LocalDateTime.now()
-        val card = CardMutations(database, AppPreferences(MemoryStore())).create(CardDraft(title), now).id
-        val store = PrayerStore(database)
-        repeat(count) { store.create(PrayerDraft(card, "Pray $it $title", details), now) }
-    }
 
     /** Turns a tablet until its window has the Material large width, or has less. */
     private fun turnTablet(isLarge: Boolean) {
@@ -164,7 +130,7 @@ class PrayerTimeWideTests {
         app.awaitHome()
         turnTablet(isLarge = true)
 
-        startPrayerTime()
+        app.startPrayerTime()
 
         assertCardMargins(24)
         assertButtonsWide(928)
@@ -175,7 +141,7 @@ class PrayerTimeWideTests {
         app.awaitHome()
         turnTablet(isLarge = false)
 
-        startPrayerTime()
+        app.startPrayerTime()
 
         assertCardMargins(24)
         assertButtonsWide(688)
@@ -185,13 +151,13 @@ class PrayerTimeWideTests {
     fun aFlatFoldableHas24DpCardMarginsAndAClosedOne16Dp() {
         app.awaitHome()
         foldable.hold(Posture.Flat)
-        startPrayerTime()
+        app.startPrayerTime()
         assertCardMargins(24)
         assertButtonsWide(688)
 
         foldable.hold(Posture.Closed)
         compose.waitUntil(TIMEOUT_MILLIS) { compose.activity.resources.configuration.screenWidthDp < 600 }
-        awaitPrayerTime()
+        app.awaitPrayerTime()
 
         assertCardMargins(16)
         val place = bounds(hasTestTag("prayer-time-faces"))
@@ -202,7 +168,7 @@ class PrayerTimeWideTests {
 
     private fun awaitFaces(isExpected: (Int) -> Boolean): Int {
         compose.waitUntil(TIMEOUT_MILLIS) { isExpected(session.faces.size) }
-        awaitPrayerTime()
+        app.awaitPrayerTime()
         val face = checkNotNull(session.face)
         if (face.count > 1) await(hasText(string(R.string.position_of_total, face.number, face.count)))
         return session.faces.size
@@ -212,9 +178,10 @@ class PrayerTimeWideTests {
     fun aLongCardThroughClosedFlatAndClosedAgainKeepsItsPlaceAndRecordsNothing() {
         app.awaitHome()
         foldable.hold(Posture.Flat)
-        // Named to run first, and with details that take more lines on a narrow card.
-        addCard("A long ${testName.methodName}", count = 30, details = "Pray for patience and rest. ".repeat(6))
-        startPrayerTime()
+        // Named to run first, and with details long enough that a narrow card holds fewer prayers than a wide
+        // one, although the cover screen's card is the taller of the two.
+        app.addCard("A long ${testName.methodName}", count = 30, details = "Pray for patience and rest. ".repeat(12))
+        app.startPrayerTime()
         val flat = awaitFaces { it > 2 }
 
         foldable.hold(Posture.Closed)
@@ -249,10 +216,10 @@ class PrayerTimeWideTests {
         app.awaitHome()
         foldable.hold(Posture.Flat)
         val last = "Z last ${testName.methodName}"
-        addCard(last)
-        startPrayerTime()
+        app.addCard(last)
+        app.startPrayerTime()
         foldable.hold(Posture.Closed)
-        awaitPrayerTime()
+        app.awaitPrayerTime()
         button(R.string.next).performClick()
         compose.waitUntil(TIMEOUT_MILLIS) { session.faceIndex == 1 }
         await(hasText("Pray 0 $last"))
@@ -261,7 +228,7 @@ class PrayerTimeWideTests {
         val recorded = session.recordedIds
 
         foldable.hold(Posture.Flat)
-        awaitPrayerTime()
+        app.awaitPrayerTime()
 
         compose.onNodeWithText(string(R.string.prayed_through_all_cards)).assertIsDisplayed()
         compose.onNodeWithTag("prayer-time-card").assertDoesNotExist()
@@ -278,7 +245,7 @@ class PrayerTimeWideTests {
     fun autoAdvanceAndAMarkedPrayerAreKeptThroughAFold() {
         app.awaitHome()
         foldable.hold(Posture.Flat)
-        startPrayerTime()
+        app.startPrayerTime()
         val checkbox = hasContentDescription(string(R.string.i_prayed_for, app.prayer))
         val answered = hasText(string(R.string.answered)) and hasAnyAncestor(hasTestTag("prayer-time-card"))
         compose.onNode(checkbox).performClick()
@@ -294,7 +261,7 @@ class PrayerTimeWideTests {
 
         listOf(Posture.Closed, Posture.Flat).forEach { posture ->
             foldable.hold(posture)
-            awaitPrayerTime()
+            app.awaitPrayerTime()
 
             compose.onNode(checkbox).assertIsOn()
             compose.onNode(answered).assertIsDisplayed()

@@ -9,10 +9,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -24,6 +26,7 @@ import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -103,9 +106,11 @@ abstract class HardwareInputTest {
         throw AssertionError("Tab never reached ${matcher.description}")
     }
 
-    /** The order in which one round of Tab reaches [targets], by their places in that list. */
+    /** The order in which one round of Tab from the first of [targets] reaches them, by their places in that list. */
     protected fun orderOf(vararg targets: SemanticsMatcher): List<Int> {
-        val reached = mutableListOf<Int>()
+        // Focus can be anywhere as the round begins.
+        tabTo(targets[0])
+        val reached = mutableListOf(0)
         repeat(MOST_PRESSES) {
             tab()
             val at = targets.indexOfFirst { has(it and isFocused()) }
@@ -188,12 +193,27 @@ class KeyboardAndMouseTests : HardwareInputTest() {
         val behind = SemanticsMatcher("is behind the dialog") {
             app.destination(R.string.home).matches(it) || addPrayer.matches(it) || row.matches(it)
         }
+        // Keys go to the window behind until the dialog's own has the focus.
+        compose.waitUntil(WAIT_MILLIS) { !compose.activity.hasWindowFocus() }
+        getInstrumentation().uiAutomation.waitForIdle(300, WAIT_MILLIS)
 
+        val reached = mutableListOf<String>()
         repeat(MOST_PRESSES / 2) {
             tab()
             assertFalse(has(behind and isFocused()))
-            assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+            // The window behind can still mark a control that no key reaches.
+            val inDialog = compose.onAllNodes(isFocused() and hasAnyAncestor(isDialog())).fetchSemanticsNodes()
+            reached += inDialog.joinToString { node ->
+                listOfNotNull(
+                    node.config.getOrNull(SemanticsProperties.ContentDescription),
+                    node.config.getOrNull(SemanticsProperties.Text),
+                ).toString()
+            }
+            // The card field clears its children's semantics, so a Tab that lands on it marks no node.
+            assertTrue("Focused in the dialog after each Tab: $reached", inDialog.size <= 1)
         }
+        assertTrue("Tab did not wrap: $reached", reached.count { "Close" in it } > 1)
+        assertFalse("Tab left the dialog: $reached", reached.zipWithNext().any { (one, next) -> one + next == "" })
     }
 
     @Test

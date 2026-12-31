@@ -19,11 +19,14 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -145,6 +148,7 @@ class AdaptiveWindowTests {
         ).forEach { rotation ->
             instrumentation.uiAutomation.setRotation(rotation)
             compose.waitUntil(TIMEOUT_MILLIS) { displays.getDisplay(Display.DEFAULT_DISPLAY).rotation == rotation }
+            awaitSettledActivity()
             compose.waitForIdle()
             app.awaitHome()
 
@@ -313,6 +317,13 @@ class AdaptiveWindowTests {
         val interaction = compose.onNode(matcher)
         // Not every node has a parent that scrolls.
         runCatching { interaction.performScrollTo() }
+        // A lazy list also holds a node for a row that it fetched ahead and has not placed, which
+        // performScrollTo cannot scroll to.
+        if (!interaction.isDisplayed()) {
+            val lists = compose.onAllNodes(hasScrollToNodeAction())
+            repeat(lists.fetchSemanticsNodes().size) { lists[it].performTouchInput { swipeUp() } }
+            runCatching { interaction.performScrollTo() }
+        }
         interaction.assertIsDisplayed()
         val node = interaction.fetchSemanticsNode()
         val name = "${node.config}"
@@ -390,8 +401,7 @@ class AdaptiveWindowTests {
     // So that a split puts the two windows side by side.
     private fun turnToLandscape() {
         listOf(UiAutomation.ROTATION_FREEZE_0, UiAutomation.ROTATION_FREEZE_90).forEach { rotation ->
-            instrumentation.uiAutomation.setRotation(rotation)
-            instrumentation.uiAutomation.waitForIdle(500, TIMEOUT_MILLIS)
+            turnTo(rotation)
             compose.waitForIdle()
             if (displayBounds().run { width() > height() }) return
         }
@@ -436,15 +446,14 @@ class AdaptiveWindowTests {
         reach(switchRow(R.string.allow_notifications))
         compose.onNodeWithText(string(R.string.prayer_time)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.landscape_mode)).assertDoesNotExist()
-        up()
 
         openCardPage()
         pray()
         assertEquals(SCREEN_ORIENTATION_UNSPECIFIED, requested())
         assertEquals(false, session().holdsLandscape)
         tap(icon(R.string.close_prayer_time))
-        up()
-        up()
+        // Back to Collections from the tab, because two panes have fewer ways up than one.
+        openTab(R.string.cards)
 
         assertEquals(allowsLandscape, services.preferences.prayerTimeLandscape)
     }

@@ -170,7 +170,7 @@ data class KeptQuickAdd(
     val matchedCardId: Long? = null,
 )
 
-/** Where the form keeps what has to survive process death. */
+/** A form's own place for what has to survive process death, instead of the saved state. */
 interface QuickAddDraftStore {
     fun read(): KeptQuickAdd?
 
@@ -180,20 +180,12 @@ interface QuickAddDraftStore {
 
 private const val KEPT_KEY = "quickAdd"
 
-private class SavedStateDraftStore(private val savedState: SavedStateHandle) : QuickAddDraftStore {
-    override fun read(): KeptQuickAdd? =
-        (savedState.savedValues()?.get(KEPT_KEY) as String?)?.let { Json.decodeFromString(it) }
-
-    // Never called: the form hands the saved state its values as the system asks, so none is written before.
-    override fun write(kept: KeptQuickAdd) = Unit
-}
-
 /**
  * The Quick Add form. It opens on "New Card" with [startingPrayers] and [startingCardTitle], or with
  * [preselectsSystemCard] on the Quick Add card. [saver] writes every save that does not go to that card.
  * The calls of [store] and [saver] block, so they run on [ioDispatcher]. [announce] shows the result.
- * Names and collections are shown as [session] allows. What [draftStore] holds takes the place of the
- * starting values.
+ * Names and collections are shown as [session] allows. What the saved state holds, or [draftStore] when the
+ * form has one, takes the place of the starting values.
  */
 class QuickAddModel(
     private val store: QuickAddStore,
@@ -205,12 +197,16 @@ class QuickAddModel(
     private val preselectsSystemCard: Boolean = false,
     private val saver: (QuickAddRequest, LocalDateTime) -> Int = store::save,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val draftStore: QuickAddDraftStore = SavedStateDraftStore(savedState),
+    private val draftStore: QuickAddDraftStore? = null,
 ) : ViewModel() {
     /** The ended process saved only that this form closes. */
-    private val wasClosed = draftStore is SavedStateDraftStore && savedState.savedValues() == CloseMarker
+    private val wasClosed = draftStore == null && savedState.savedValues() == CloseMarker
 
-    private val restored: KeptQuickAdd? = draftStore.read()
+    private val restored: KeptQuickAdd? = if (draftStore != null) {
+        draftStore.read()
+    } else {
+        (savedState.savedValues()?.get(KEPT_KEY) as String?)?.let { Json.decodeFromString(it) }
+    }
 
     private val starting: List<QuickAddText> = restored?.startingEntries
         ?: startingPrayers.mapIndexed { index, prayer ->
@@ -255,7 +251,7 @@ class QuickAddModel(
 
     init {
         // A form with a draft file, as Confirm Import's, keeps nothing in the saved state.
-        if (draftStore is SavedStateDraftStore) {
+        if (draftStore == null) {
             if (wasClosed) savedState.remove<Any>(SavedValuesKey)
             savedState.provideSavedValues(::savedValues)
         } else {

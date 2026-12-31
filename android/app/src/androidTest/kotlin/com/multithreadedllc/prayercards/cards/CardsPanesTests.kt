@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.FoldHelper
 import com.multithreadedllc.prayercards.LargestSizes
@@ -27,7 +26,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
-import com.multithreadedllc.prayercards.TestPracticingPrayerApplication
+import com.multithreadedllc.prayercards.TWO_PANE_DP
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
@@ -52,9 +51,6 @@ import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
 
-/** The width from which a window with no fold shows two panes. */
-private const val TWO_PANE_DP = 840
-
 /**
  * What each pane of Cards shows when nothing was tapped, a filter matches nothing, the open collection or card
  * goes, or the device folds, in the app's own activity over a database of one test's own. A test is skipped on
@@ -75,23 +71,20 @@ class CardsPanesTests {
 
     private val compose get() = app.compose
 
-    private val services: AppServices
-        get() = checkNotNull(
-            (instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication).replacement,
-        )
+    private val services get() = app.services
 
-    private val database: PrayerDatabase get() = checkNotNull(services.database)
+    private val database: PrayerDatabase get() = app.database
 
     private val mutations get() = CardMutations(database, AppPreferences(MemoryStore()))
 
     // The seeded rule's own card, which Loose Cards lists.
     private val looseCard get() = "Card ${testName.methodName}"
 
-    private val church get() = "Church ${testName.methodName}"
+    private val church get() = "Church"
 
-    private val vault get() = "Vault ${testName.methodName}"
+    private val vault get() = "Vault"
 
-    private val work get() = "Work ${testName.methodName}"
+    private val work get() = "Work"
 
     // A collection lists its cards by title, so this one is first in Church.
     private val david get() = "David ${testName.methodName}"
@@ -130,13 +123,6 @@ class CardsPanesTests {
     private fun row(name: String) = hasText(name) and hasClickAction()
 
     private fun markedRow(name: String) = hasText(name) and isSelected()
-
-    private fun card(title: String) = hasContentDescription(title, substring = true) and hasClickAction()
-
-    private fun markedCard(title: String) = hasContentDescription(title, substring = true) and isSelected()
-
-    private fun header(title: String) = hasContentDescription(title, substring = true) and
-        SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
     private fun button(label: Int) = hasText(string(label)) and hasClickAction()
 
@@ -193,21 +179,7 @@ class CardsPanesTests {
     }
 
     private fun startWithTwoPanes() {
-        app.awaitHome()
-        // A foldable's cover screen is opened. A phone has no fold states, so this skips the test there.
-        if (compose.activity.resources.configuration.screenWidthDp < TWO_PANE_DP) foldable.hold(Posture.Flat)
-    }
-
-    private fun openCollection(name: String, firstCard: String) {
-        click(row(name))
-        await(card(firstCard))
-        compose.waitForIdle()
-    }
-
-    private fun openCard(title: String) {
-        click(card(title))
-        await(header(title))
-        compose.waitForIdle()
+        app.awaitTwoPaneHome(foldable)
     }
 
     private fun chooseUnusedTag() {
@@ -231,7 +203,7 @@ class CardsPanesTests {
         openCards()
         val loose = string(R.string.loose_cards)
 
-        assertShown(card(looseCard))
+        assertShown(paneCard(looseCard))
         assertShown(markedRow(loose))
         val first = bounds(markedRow(loose))
         val next = bounds(row(church))
@@ -240,15 +212,15 @@ class CardsPanesTests {
         compose.onNode(hasSetTextAction()).performTextInput("Sarah")
 
         assertShown(row(sarah))
-        compose.onNode(card(looseCard)).assertIsDisplayed()
+        compose.onNode(paneCard(looseCard)).assertIsDisplayed()
 
         compose.onNode(hasSetTextAction()).performTextReplacement("")
-        openCollection(church, sarah)
+        compose.openPaneCollection(church, sarah)
         compose.onNode(hasSetTextAction()).performTextInput("zz")
         compose.waitForIdle()
 
-        compose.onNode(card(sarah)).assertIsDisplayed()
-        compose.onNode(card(looseCard)).assertDoesNotExist()
+        compose.onNode(paneCard(sarah)).assertIsDisplayed()
+        compose.onNode(paneCard(looseCard)).assertDoesNotExist()
     }
 
     @Test
@@ -260,14 +232,14 @@ class CardsPanesTests {
         assertShown(none)
         compose.onNode(hasText(string(R.string.no_cards_with_selected_tags))).assertIsDisplayed()
         compose.onNode(button(R.string.clear_filter)).assertIsDisplayed()
-        compose.onNode(card(looseCard)).assertIsDisplayed()
+        compose.onNode(paneCard(looseCard)).assertIsDisplayed()
 
-        openCard(looseCard)
-        compose.onNode(markedCard(looseCard)).assertIsDisplayed()
+        compose.openPaneCard(looseCard)
+        compose.onNode(markedPaneCard(looseCard)).assertIsDisplayed()
         click(navigateUp)
 
         assertShown(none)
-        compose.onNode(card(looseCard)).assertIsDisplayed()
+        compose.onNode(paneCard(looseCard)).assertIsDisplayed()
     }
 
     @Test
@@ -275,16 +247,16 @@ class CardsPanesTests {
         startWithTwoPanes()
         addCollections()
         openCards()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
 
         last(more).performClick()
         click(button(R.string.delete_ellipsis))
         click(button(R.string.delete_card))
 
-        awaitGone(header(sarah))
-        awaitGone(card(sarah))
-        compose.onNode(card(david)).assertIsDisplayed()
+        awaitGone(paneCardHeader(sarah))
+        awaitGone(paneCard(sarah))
+        compose.onNode(paneCard(david)).assertIsDisplayed()
         assertShown(markedRow(church))
     }
 
@@ -293,16 +265,16 @@ class CardsPanesTests {
         startWithTwoPanes()
         addCollections()
         openCards()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
 
-        compose.onNode(card(david)).performTouchInput { longClick() }
+        compose.onNode(paneCard(david)).performTouchInput { longClick() }
         await(selected(1))
-        click(card(sarah))
+        click(paneCard(sarah))
         await(selected(2))
         click(hasContentDescription(string(R.string.archive)) and hasClickAction())
 
-        awaitGone(header(sarah))
+        awaitGone(paneCardHeader(sarah))
         assertShown(row(string(R.string.archived_cards)))
         assertShown(markedRow(church))
     }
@@ -311,13 +283,13 @@ class CardsPanesTests {
     fun deletingTheLastCardLeavesNoCollectionOpen() {
         startWithTwoPanes()
         openCards()
-        openCard(looseCard)
+        compose.openPaneCard(looseCard)
 
         last(more).performClick()
         click(button(R.string.delete_ellipsis))
         click(button(R.string.delete_card))
 
-        awaitGone(header(looseCard))
+        awaitGone(paneCardHeader(looseCard))
         assertShown(hasText(string(R.string.no_prayer_cards)))
         assertShown(placeholder)
         compose.onNode(markedRow(string(R.string.loose_cards))).assertDoesNotExist()
@@ -341,9 +313,10 @@ class CardsPanesTests {
         addVault()
         openCards()
 
-        assertShown(placeholder)
+        // Archived Cards is the one listed collection left that is not Locked.
+        assertShown(markedRow(string(R.string.archived_cards)))
         compose.onNode(hasContentDescription(string(R.string.name_locked, vault))).assertIsDisplayed()
-        compose.onNode(card(secret)).assertDoesNotExist()
+        compose.onNode(paneCard(secret)).assertDoesNotExist()
     }
 
     @Test
@@ -358,16 +331,16 @@ class CardsPanesTests {
         startWithTwoPanes()
         addCollections()
         openCards()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
 
         first(more).performClick()
         click(button(R.string.delete_collection_ellipsis))
         click(button(choice))
 
-        awaitGone(header(sarah))
+        awaitGone(paneCardHeader(sarah))
         assertShown(markedRow(work))
-        assertShown(card(ruth))
+        assertShown(paneCard(ruth))
     }
 
     @Test
@@ -380,9 +353,9 @@ class CardsPanesTests {
 
         compose.runOnUiThread { services.confidential.relock() }
 
-        awaitGone(header(secret))
+        awaitGone(paneCardHeader(secret))
         assertShown(markedRow(work))
-        assertShown(card(secret))
+        assertShown(paneCard(secret))
         compose.onNode(hasContentDescription(string(R.string.name_locked, vault))).assertIsDisplayed()
     }
 
@@ -397,15 +370,15 @@ class CardsPanesTests {
 
         compose.runOnUiThread { services.confidential.relock() }
 
-        awaitGone(header(secret))
+        awaitGone(paneCardHeader(secret))
         assertShown(row(work))
         compose.onNode(hasContentDescription(string(R.string.name_locked, vault))).assertIsDisplayed()
     }
 
     private fun moveOutOfTheVault() {
         click(hasContentDescription(string(R.string.name_locked, vault)))
-        await(card(secret))
-        openCard(secret)
+        await(paneCard(secret))
+        compose.openPaneCard(secret)
 
         last(more).performClick()
         click(button(R.string.move_to_ellipsis))
@@ -421,13 +394,13 @@ class CardsPanesTests {
         foldable.hold(Posture.Flat)
         addCollections()
         openCards()
-        await(card(looseCard))
+        await(paneCard(looseCard))
 
         foldable.hold(Posture.Closed)
 
         assertShown(row(church))
         compose.onNode(row(work)).assertIsDisplayed()
-        compose.onNode(card(looseCard)).assertDoesNotExist()
+        compose.onNode(paneCard(looseCard)).assertDoesNotExist()
         assertNavigateUps(0)
     }
 
@@ -437,11 +410,11 @@ class CardsPanesTests {
         foldable.hold(Posture.Flat)
         addCollections()
         openCards()
-        openCollection(church, sarah)
+        compose.openPaneCollection(church, sarah)
 
         foldable.hold(Posture.Closed)
 
-        assertShown(card(sarah))
+        assertShown(paneCard(sarah))
         compose.onNode(row(work)).assertDoesNotExist()
         assertNavigateUps(1)
 
@@ -456,15 +429,15 @@ class CardsPanesTests {
         foldable.hold(Posture.Flat)
         addCollections()
         openCards()
-        openCard(looseCard)
+        compose.openPaneCard(looseCard)
 
         foldable.hold(Posture.Closed)
 
-        assertShown(header(looseCard))
+        assertShown(paneCardHeader(looseCard))
         assertNavigateUps(1)
         click(navigateUp)
 
-        assertShown(card(looseCard))
+        assertShown(paneCard(looseCard))
         compose.onNode(row(work)).assertDoesNotExist()
         click(navigateUp)
 
@@ -479,15 +452,15 @@ class CardsPanesTests {
         openCards()
         compose.onNode(hasSetTextAction()).performTextInput("Sarah")
         click(row(sarah))
-        await(header(sarah))
+        await(paneCardHeader(sarah))
         assertNavigateUps(0)
 
         foldable.hold(Posture.Closed)
-        assertShown(header(sarah))
+        assertShown(paneCardHeader(sarah))
         assertNavigateUps(1)
 
         foldable.hold(Posture.Flat)
-        assertShown(header(sarah))
+        assertShown(paneCardHeader(sarah))
         compose.onNode(markedRow(sarah)).assertIsDisplayed()
         assertNavigateUps(0)
 
@@ -496,7 +469,7 @@ class CardsPanesTests {
 
         assertShown(row(sarah))
         compose.onNode(hasSetTextAction() and hasText("Sarah")).assertIsDisplayed()
-        compose.onNode(card(david)).assertDoesNotExist()
+        compose.onNode(paneCard(david)).assertDoesNotExist()
         compose.onNode(row(work)).assertDoesNotExist()
     }
 

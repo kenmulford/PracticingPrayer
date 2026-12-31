@@ -52,7 +52,7 @@ class EditorProcessDeathTests : AppProcess() {
         endStoppedApp()
         launch()
 
-        tab("Collections")
+        tab("Cards")
         assertNull(find(typed))
         assertNull(find(prayer))
         assertNull(device.findObject(By.text("Save")))
@@ -70,7 +70,7 @@ class EditorProcessDeathTests : AppProcess() {
         launch()
 
         await(By.desc("Close Prayer Time"))
-        await(By.text(prayer))
+        named(prayer)
         await(By.text("Resume"))
     }
 
@@ -78,7 +78,7 @@ class EditorProcessDeathTests : AppProcess() {
     fun aProtectedPrayerTimeDoesNotComeBack() {
         addAPrayer(isLocked = true)
         startPrayerTime()
-        await(By.text(prayer))
+        named(prayer)
 
         endStoppedApp()
         launch()
@@ -90,25 +90,23 @@ class EditorProcessDeathTests : AppProcess() {
 
     @Test
     fun aPinScreenDoesNotComeBack() {
-        tab("Collections")
-        named("Add a card or a collection").click()
-        await(By.text("New Collection")).click()
-        type(await(By.clazz(FIELD)), collection)
-        await(By.text("Protect All Cards")).click()
-        await(By.text("Locked")).click()
-        await(By.text("Save")).click()
+        tab("Cards")
+        newLooseCard()
+        newCollection(collection, isLocked = true)
+        named(collection).click()
         await(By.text("Set PIN"))
 
         endStoppedApp()
         launch()
 
-        tab("Collections")
+        tab("Cards")
         assertNull(device.findObject(By.text("Set PIN")))
     }
 
     /** Leaves the page of a new card that holds [prayer], in a collection of its own. */
     private fun addAPrayer(isLocked: Boolean) {
-        tab("Collections")
+        tab("Cards")
+        newLooseCard()
         newCollection(collection, isLocked)
         named(collection).click()
         if (isLocked) unlockIfAsked()
@@ -117,7 +115,7 @@ class EditorProcessDeathTests : AppProcess() {
         named("New Prayer").click()
         type(await(By.clazz(FIELD)), prayer)
         save()
-        await(By.text(prayer))
+        named(prayer)
     }
 
     /** A protected prayer joins only after the owner check, which asks for the PIN. */

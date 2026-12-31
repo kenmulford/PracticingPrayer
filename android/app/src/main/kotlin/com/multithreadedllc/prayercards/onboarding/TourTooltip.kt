@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,7 +39,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -79,6 +82,7 @@ internal fun TourTooltip(
     content: @Composable () -> Unit,
 ) {
     var isScrolledAway by remember { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     val shows = isShown && !isScrolledAway
     var isStopFocused by remember { mutableStateOf(false) }
     val control = remember { FocusRequester() }
@@ -97,28 +101,42 @@ internal fun TourTooltip(
 
     // A popup stays on screen after its anchor scrolls away. The caller's modifier goes here too, because
     // TooltipBox hands its own to an inner box.
-    Box(modifier.onGloballyPositioned { isScrolledAway = it.boundsInWindow().isEmpty }) {
+    val place = Modifier.onGloballyPositioned {
+        anchor = it
+        isScrolledAway = it.boundsInWindow().isEmpty
+    }
+    Box(modifier.then(place)) {
         TooltipBox(
             positionProvider = rememberInWindowPositionProvider(),
             tooltip = {
-                RichTooltip(
-                    title = { Text(title) },
-                    action = {
-                        TextButton(
-                            onClick = onClose,
-                            modifier = Modifier.ringWhile(showsStopRing, CircleShape, TouchTargetMargin),
-                            colors = accentTextButtonColors(),
-                        ) {
-                            Text(stringResource(R.string.close))
-                        }
+                // A pane that is off screen keeps the control and its tip's window, and Material draws the caret
+                // from the control's bounds, which crashes on a control that is not attached.
+                Box(
+                    Modifier.layout { measurable, constraints ->
+                        if (anchor?.isAttached == false) return@layout layout(0, 0) {}
+                        val tip = measurable.measure(constraints)
+                        layout(tip.width, tip.height) { tip.place(0, 0) }
                     },
-                    caretShape = TooltipDefaults.caretShape(),
-                    maxWidth = if (windowHeight < ShortWindowHeight) {
-                        ShortWindowTipWidth
-                    } else {
-                        TooltipDefaults.richTooltipMaxWidth
-                    },
-                ) { Text(message) }
+                ) {
+                    RichTooltip(
+                        title = { Text(title) },
+                        action = {
+                            TextButton(
+                                onClick = onClose,
+                                modifier = Modifier.ringWhile(showsStopRing, CircleShape, TouchTargetMargin),
+                                colors = accentTextButtonColors(),
+                            ) {
+                                Text(stringResource(R.string.close))
+                            }
+                        },
+                        caretShape = TooltipDefaults.caretShape(),
+                        maxWidth = if (windowHeight < ShortWindowHeight) {
+                            ShortWindowTipWidth
+                        } else {
+                            TooltipDefaults.richTooltipMaxWidth
+                        },
+                    ) { Text(message) }
+                }
             },
             state = state,
             // Stands in for the dismissal a tap outside would otherwise make.

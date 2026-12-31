@@ -2,7 +2,9 @@ package com.multithreadedllc.prayercards
 
 import android.app.Activity
 import android.app.UiAutomation
+import android.hardware.display.DisplayManager
 import android.os.SystemClock
+import android.view.Display
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.window.layout.FoldingFeature
@@ -72,9 +74,11 @@ internal class FoldHelper : TestRule {
 
         var last: FoldReport? = null
         for (rotation in posture.rotations) {
-            instrumentation.uiAutomation.setRotation(rotation)
+            turnTo(rotation, ::wake)
             val deadline = SystemClock.elapsedRealtime() + WAIT_MILLIS
             while (SystemClock.elapsedRealtime() < deadline) {
+                // Again, because the fold state's own rotation can arrive late and undo the one asked for.
+                if (displayRotation() != rotation) turnTo(rotation, ::wake)
                 last = report() ?: last
                 last?.takeIf { it.shows(posture) }?.let { return it }
                 SystemClock.sleep(POLL_MILLIS)
@@ -110,6 +114,8 @@ internal class FoldHelper : TestRule {
         shell("cmd device_state state reset")
         wake()
         if (autoRotated) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        // The next test launches into the change that this one started.
+        SystemClock.sleep(SETTLED_MILLIS)
     }
 
     private fun report(): FoldReport? {
@@ -144,4 +150,53 @@ internal class FoldHelper : TestRule {
         const val REPORT_MILLIS = 1_000L
         const val POLL_MILLIS = 200L
     }
+}
+
+private const val SETTLED_MILLIS = 1_500L
+private const val SETTLE_LIMIT_MILLIS = 20_000L
+
+private fun displayRotation(): Int = instrumentation.targetContext.getSystemService(DisplayManager::class.java)
+    .getDisplay(Display.DEFAULT_DISPLAY)
+    .rotation
+
+/**
+ * Freezes the display at [rotation] and waits until the app has settled there. A change of fold state applies
+ * that state's own rotation setting a moment later, which can undo a rotation asked for in between, so the
+ * request is made again until the display holds it or the time is up.
+ */
+internal fun turnTo(rotation: Int, onNoActivity: () -> Unit = {}) {
+    val deadline = SystemClock.elapsedRealtime() + SETTLE_LIMIT_MILLIS
+    do {
+        instrumentation.uiAutomation.setRotation(rotation)
+        awaitSettledActivity(onNoActivity)
+    } while (displayRotation() != rotation && SystemClock.elapsedRealtime() < deadline)
+}
+
+/**
+ * Waits until one activity stays resumed under one rotation. A change of fold state and one of rotation each
+ * recreate the activity, and a Compose test that reads the screen while its window goes away waits without a
+ * limit for a frame of that window. [onNoActivity] runs while nothing is resumed.
+ */
+internal fun awaitSettledActivity(onNoActivity: () -> Unit = {}) {
+    val deadline = SystemClock.elapsedRealtime() + SETTLE_LIMIT_MILLIS
+    var seen: Pair<Activity, Int>? = null
+    var since = 0L
+    while (SystemClock.elapsedRealtime() < deadline) {
+        var now: Pair<Activity, Int>? = null
+        instrumentation.runOnMainSync {
+            now = ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .firstOrNull()
+                ?.let { it to displayRotation() }
+        }
+        if (now == null) onNoActivity()
+        if (now != seen) {
+            seen = now
+            since = SystemClock.elapsedRealtime()
+        } else if (now != null && SystemClock.elapsedRealtime() - since >= SETTLED_MILLIS) {
+            return
+        }
+        SystemClock.sleep(100)
+    }
+    throw AssertionError("No activity stayed resumed under one rotation")
 }

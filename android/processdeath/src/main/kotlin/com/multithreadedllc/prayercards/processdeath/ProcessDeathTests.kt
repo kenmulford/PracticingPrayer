@@ -25,7 +25,8 @@ class ProcessDeathTests : AppProcess() {
         launch()
         clickIfShown(By.text("Skip Tour"))
 
-        tab("Collections")
+        tab("Cards")
+        newLooseCard()
         newCollection(open)
         named(open).click()
         newCard(card)
@@ -33,10 +34,10 @@ class ProcessDeathTests : AppProcess() {
         named("New Prayer").click()
         type(await(By.clazz(FIELD)), prayer)
         save()
-        await(By.text(prayer))
+        named(prayer)
 
         // The destination that shows goes back to its first page when chosen again.
-        tab("Collections")
+        tab("Cards")
         newCollection(shut, isLocked = true)
         named(shut).click()
         unlockIfAsked()
@@ -46,17 +47,18 @@ class ProcessDeathTests : AppProcess() {
 
         tab("Prayers")
         type(await(By.clazz(FIELD)), stamp)
-        await(By.text(prayer)).click()
-        await(By.desc("Navigate up"))
+        named(prayer).click()
+        await(By.desc("Edit Prayer"))
 
         endStoppedApp()
         launch()
 
-        await(By.text(prayer))
-        await(By.desc("Navigate up")).click()
+        await(By.desc("Edit Prayer"))
+        // One pane shows the prayer over the list, which two panes show beside it.
+        device.findObject(By.desc("Navigate up"))?.click()
         assertEquals(stamp, await(By.clazz(FIELD)).text)
 
-        tab("Collections")
+        tab("Cards")
         named(open)
         assertNull(find(secret))
         assertNull(device.findObject(By.desc("Navigate up")))

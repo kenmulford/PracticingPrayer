@@ -87,15 +87,7 @@ fun CountRow(
     val nameColor = if (isMarked) colors.onSecondaryContainer else colors.onSurface
     val secondaryColor = if (isMarked) colors.onSecondaryContainer else colors.onSurfaceVariant
     val secondaryStyle = MaterialTheme.typography.bodyMedium
-    val marked = if (isMarked) {
-        Modifier.markedRow(
-            fill = colors.secondaryContainer,
-            outline = colors.outline.takeIf { isContrastRaised() },
-            shape = markedShape,
-        )
-    } else {
-        Modifier
-    }
+    val marked = markedRow(isMarked, markedShape)
     val margin = if (isMarked) MarkedRowMargin else 0.dp
 
     // A row that cannot be tapped is still read as one item.

@@ -8,8 +8,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 
-private val FoldClearance = 20.dp
-
 /** What the system bars, the display cutout and the keyboard take from each edge of a window. */
 internal data class WindowEdges(val left: Dp = 0.dp, val top: Dp = 0.dp, val right: Dp = 0.dp, val bottom: Dp = 0.dp)
 
@@ -42,17 +40,15 @@ internal data class DialogRegion(val paint: DpRect, val content: DpRect) {
                 if (!fold.runsTopToBottom) {
                     if (fold.isSeparating) {
                         paintBottom = bounds.top
-                        bottom = min(bottom, min(bounds.top, (bounds.top + bounds.bottom) / 2 - FoldClearance))
+                        bottom = min(bottom, halfEndBefore(bounds.top, bounds.bottom))
                     }
                 } else if (isCentered || fold.isSeparating) {
-                    // A hinge wider than the clearance ends the half at its own edge.
-                    val middle = (bounds.left + bounds.right) / 2
                     if (isRightToLeft) {
                         paintRight = bounds.left
-                        right = min(right, min(bounds.left, middle - FoldClearance))
+                        right = min(right, halfEndBefore(bounds.left, bounds.right))
                     } else {
                         paintLeft = bounds.right
-                        left = max(left, max(bounds.right, middle + FoldClearance))
+                        left = max(left, halfStartAfter(bounds.left, bounds.right))
                     }
                 }
             }

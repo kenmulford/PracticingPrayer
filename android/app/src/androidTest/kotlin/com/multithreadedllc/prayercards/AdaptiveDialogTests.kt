@@ -6,12 +6,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.multithreadedllc.prayercards.prayers.prayerTestTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -174,6 +177,35 @@ class AdaptiveDialogTests {
         await(hasSetTextAction() and hasText(typed) and isFocused())
     }
 
+    @Test
+    fun theCursorInQuickAddsDetailsOutlivesARebuiltActivity() {
+        openQuickAdd()
+        val details = shownField(R.string.details)
+        compose.onNode(details).performClick()
+        compose.waitForIdle()
+
+        compose.activityRule.scenario.recreate()
+
+        await(details and isFocused())
+    }
+
+    @Test
+    fun addingAPrayerKeepsTheCursorInTheDetailsOfQuickAdd() {
+        openQuickAdd()
+        val details = shownField(R.string.details)
+        compose.onNode(details).performClick()
+        compose.waitForIdle()
+
+        val add = hasText(app.string(R.string.add_prayer)) and hasClickAction() and inDialog
+        compose.onNode(hasScrollToNodeAction() and inDialog).performScrollToNode(add)
+        // A tap that moves no focus, as a touch on the button does.
+        compose.onNode(add).performSemanticsAction(SemanticsActions.OnClick)
+        // The first prayer can be deleted only once a second one is there, which can be out of sight.
+        await(hasContentDescription(compose.activity.getString(R.string.delete_prayer_number, 1)))
+
+        compose.onNode(details and hasAnyAncestor(hasTestTag(prayerTestTag(0)))).assertIsFocused()
+    }
+
     private fun assumeWideWindow() {
         assumeTrue(compose.activity.resources.configuration.screenWidthDp >= 600)
     }
@@ -194,8 +226,11 @@ class AdaptiveDialogTests {
     private fun pane() = compose.onNode(paneTitle())
 
     /** The title field of the first prayer, scrolled into view. */
-    private fun titleField(): SemanticsMatcher {
-        val field = hasSetTextAction() and hasText(app.string(R.string.title)) and inDialog
+    private fun titleField() = shownField(R.string.title)
+
+    /** The field of the first prayer with [label], scrolled into view. */
+    private fun shownField(label: Int): SemanticsMatcher {
+        val field = hasSetTextAction() and hasText(app.string(label)) and inDialog
         val list = hasScrollToNodeAction() and inDialog
         await(list)
         compose.onNode(list).performScrollToNode(field)

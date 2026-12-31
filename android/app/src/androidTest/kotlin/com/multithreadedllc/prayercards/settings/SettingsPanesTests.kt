@@ -31,8 +31,6 @@ import com.multithreadedllc.prayercards.FoldHelper
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
-import com.multithreadedllc.prayercards.TestPracticingPrayerApplication
-import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -73,12 +71,9 @@ class SettingsPanesTests {
 
     private val compose get() = app.compose
 
-    private val services
-        get() = checkNotNull(
-            (instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication).replacement,
-        )
+    private val services get() = app.services
 
-    private val database get() = checkNotNull(services.database)
+    private val database get() = app.database
 
     private fun named(word: String) = "$word ${testName.methodName}"
 
@@ -245,6 +240,9 @@ class SettingsPanesTests {
         click(marked(R.string.app_settings))
         assertEquals(scrolled.top, bounds(note).top, 1f)
 
+        // The tap wrote the choice, so the first Back removes it and the next one leaves Settings.
+        compose.pressSystemBack()
+        compose.waitForIdle()
         compose.pressSystemBack()
         await(app.destination(R.string.home) and isSelected())
         openSettings()
@@ -280,8 +278,8 @@ class SettingsPanesTests {
 
     @Test
     fun theEditorAndTheDeleteQuestionGoThroughAFoldAndEachWritesOnce() {
-        val shelf = named("Shelf")
-        val renamed = named("Renamed")
+        val shelf = "Shelf"
+        val renamed = "Renamed"
         val id = CollectionStore(database).create(shelf, LocalDateTime.now()).id
         CardMutations(database, services.preferences).create(CardDraft(named("Shelved"), id), LocalDateTime.now())
         fun stored(name: String) = CollectionStore(database).collections().count { it.name == name }
@@ -345,7 +343,8 @@ class SettingsPanesTests {
         compose.onAllNodes(passphrase).assertCountEquals(1)
         compose.onNode(backUp).assertIsNotEnabled()
 
-        click(row(R.string.cancel) and hasAnyAncestor(isDialog()))
+        val close = hasContentDescription(string(R.string.close)) and hasClickAction()
+        click(close and hasAnyAncestor(isDialog()))
         await(backUp and isEnabled())
     }
 

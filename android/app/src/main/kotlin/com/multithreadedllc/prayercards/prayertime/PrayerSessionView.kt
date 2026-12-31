@@ -69,9 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -93,7 +91,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -107,6 +104,7 @@ import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalFoldLayout
+import com.multithreadedllc.prayercards.dialogFold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
@@ -211,25 +209,15 @@ internal fun PrayerSessionView(
         )
     }
     val window = LocalFoldLayout.current
-    // The fold is in the app window's coordinates, and Prayer Time is in a dialog with a window of its own.
-    var foldShift by remember { mutableStateOf(DpOffset.Zero) }
-    val appView = activity?.window?.decorView
-    val density = LocalDensity.current
+    val dialogFold = dialogFold()
     PrayerSessionContent(
         state = state,
         actions = actions,
-        modifier = modifier.onGloballyPositioned {
-            if (appView == null) return@onGloballyPositioned
-            val onScreen = IntArray(2).also(appView::getLocationOnScreen)
-            val own = it.positionOnScreen()
-            foldShift = with(density) { DpOffset((onScreen[0] - own.x).toDp(), (onScreen[1] - own.y).toDp()) }
-        },
+        modifier = modifier.then(dialogFold.placement),
         countDown = session::countDown,
         layout = PrayerTimeLayout.pick(window.fold),
         windowWidth = window.width,
-        fold = window.fold?.bounds?.let {
-            DpRect(it.left + foldShift.x, it.top + foldShift.y, it.right + foldShift.x, it.bottom + foldShift.y)
-        },
+        fold = dialogFold.fold?.bounds,
     )
 }
 

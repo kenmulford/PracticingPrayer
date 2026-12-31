@@ -48,5 +48,18 @@ data class FoldLayout(
     }
 }
 
+/** How near the middle of a separating fold content comes. */
+internal val FoldClearance = 20.dp
+
+/**
+ * Where the half before a fold from [near] to [far] ends: [clearance] short of its middle, or at [near] for a
+ * hinge wider than that.
+ */
+internal fun halfEndBefore(near: Dp, far: Dp, clearance: Dp = FoldClearance): Dp =
+    minOf(near, (near + far) / 2 - clearance)
+
+/** Where the half after that fold starts: [FoldClearance] past its middle, or at [far]. */
+internal fun halfStartAfter(near: Dp, far: Dp): Dp = maxOf(far, (near + far) / 2 + FoldClearance)
+
 /** Read once by the shell, so that every screen and dialog gets the same answer. */
 val LocalFoldLayout = compositionLocalOf { FoldLayout() }

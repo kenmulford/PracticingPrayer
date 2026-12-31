@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -21,8 +22,6 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
-import com.multithreadedllc.prayercards.TestPracticingPrayerApplication
-import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -40,8 +39,34 @@ import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
 
-/** The width from which a window with no fold shows two panes. */
-private const val TWO_PANE_DP = 840
+/** A card's row on a page of cards. */
+internal fun paneCard(title: String) = hasContentDescription(title, substring = true) and hasClickAction()
+
+/** The row of the card that the other pane shows. */
+internal fun markedPaneCard(title: String) = hasContentDescription(title, substring = true) and isSelected()
+
+/** The header of a card's own page. */
+internal fun paneCardHeader(title: String) = hasContentDescription(title, substring = true) and
+    SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+
+/** Opens the collection [name] from Cards, and waits for its pane to list [firstCard]. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.openPaneCollection(name: String, firstCard: String) {
+    val row = hasText(name) and hasClickAction()
+    waitUntilAtLeastOneExists(row, TIMEOUT_MILLIS)
+    onNode(row).performClick()
+    waitUntilAtLeastOneExists(paneCard(firstCard), TIMEOUT_MILLIS)
+    waitForIdle()
+}
+
+/** Opens the card [title] from its row, and waits for its page. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.openPaneCard(title: String) {
+    waitUntilAtLeastOneExists(paneCard(title), TIMEOUT_MILLIS)
+    onNode(paneCard(title)).performClick()
+    waitUntilAtLeastOneExists(paneCardHeader(title), TIMEOUT_MILLIS)
+    waitForIdle()
+}
 
 /**
  * Collections beside a collection, and a collection beside its card, in the app's own activity over a
@@ -63,9 +88,9 @@ class CardsTwoPaneTests {
 
     private val compose get() = app.compose
 
-    private val church get() = "Church ${testName.methodName}"
+    private val church get() = "Church"
 
-    private val work get() = "Work ${testName.methodName}"
+    private val work get() = "Work"
 
     // A collection lists its cards by title, so this one is first in Church.
     private val david get() = "David ${testName.methodName}"
@@ -82,10 +107,7 @@ class CardsTwoPaneTests {
     private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
     private fun addCollections() {
-        val services = checkNotNull(
-            (instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication).replacement,
-        )
-        val database = checkNotNull(services.database)
+        val database = app.database
         val now = LocalDateTime.now()
         val collections = CollectionStore(database)
         val cards = CardMutations(database, AppPreferences(MemoryStore()))
@@ -99,13 +121,6 @@ class CardsTwoPaneTests {
     private fun row(name: String) = hasText(name) and hasClickAction()
 
     private fun markedRow(name: String) = hasText(name) and isSelected()
-
-    private fun card(title: String) = hasContentDescription(title, substring = true) and hasClickAction()
-
-    private fun markedCard(title: String) = hasContentDescription(title, substring = true) and isSelected()
-
-    private fun header(title: String) = hasContentDescription(title, substring = true) and
-        SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
     private fun pageTitle(title: String) = hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
@@ -140,65 +155,51 @@ class CardsTwoPaneTests {
     }
 
     private fun startWithTwoPanes() {
-        app.awaitHome()
-        // A foldable's cover screen is opened. A phone has no fold states, so this skips the test there.
-        if (compose.activity.resources.configuration.screenWidthDp < TWO_PANE_DP) foldable.hold(Posture.Flat)
+        app.awaitTwoPaneHome(foldable)
         openCollections()
-    }
-
-    private fun openCollection(name: String, firstCard: String) {
-        click(row(name))
-        await(card(firstCard))
-        compose.waitForIdle()
-    }
-
-    private fun openCard(title: String) {
-        click(card(title))
-        await(header(title))
-        compose.waitForIdle()
     }
 
     @Test
     fun theFirstCollectionFillsThePaneAndTheOpenCollectionsRowIsMarked() {
         startWithTwoPanes()
-        await(card(looseCard))
+        await(paneCard(looseCard))
         compose.onNode(markedRow(string(R.string.loose_cards))).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
 
-        openCollection(church, sarah)
+        compose.openPaneCollection(church, sarah)
 
         compose.onNode(markedRow(church)).assertIsDisplayed()
         compose.onNode(row(work)).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
 
-        openCollection(work, ruth)
+        compose.openPaneCollection(work, ruth)
 
         compose.onNode(markedRow(work)).assertIsDisplayed()
         compose.onNode(markedRow(church)).assertDoesNotExist()
-        compose.onNode(card(sarah)).assertDoesNotExist()
+        compose.onNode(paneCard(sarah)).assertDoesNotExist()
     }
 
     @Test
     fun aCardOpensBesideItsCollectionAndNavigateUpBringsCollectionsBack() {
         startWithTwoPanes()
-        openCollection(church, sarah)
+        compose.openPaneCollection(church, sarah)
 
-        openCard(sarah)
+        compose.openPaneCard(sarah)
 
-        compose.onNode(markedCard(sarah)).assertIsDisplayed()
-        compose.onNode(card(david)).assertIsDisplayed()
+        compose.onNode(markedPaneCard(sarah)).assertIsDisplayed()
+        compose.onNode(paneCard(david)).assertIsDisplayed()
         compose.onNode(row(work)).assertDoesNotExist()
         assertNavigateUps(1)
         val up = bounds(navigateUp)
-        val page = bounds(header(sarah))
+        val page = bounds(paneCardHeader(sarah))
         assertTrue("Navigate up is not the collection's: $up, $page", up.right <= page.left + 1)
 
         compose.onNode(navigateUp).performClick()
 
         await(row(work))
-        compose.onNode(header(sarah)).assertDoesNotExist()
+        compose.onNode(paneCardHeader(sarah)).assertDoesNotExist()
         compose.onNode(markedRow(church)).assertIsDisplayed()
         assertNavigateUps(0)
     }
@@ -206,21 +207,21 @@ class CardsTwoPaneTests {
     @Test
     fun backRemovesTheTopPageFirstAndEndsOnHome() {
         startWithTwoPanes()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
         click(row(knee))
         await(pageTitle(knee))
 
         compose.pressSystemBack()
 
-        await(header(sarah))
+        await(paneCardHeader(sarah))
         awaitGone(pageTitle(knee))
         assertNavigateUps(1)
 
         compose.pressSystemBack()
 
         await(row(work))
-        compose.onNode(header(sarah)).assertDoesNotExist()
+        compose.onNode(paneCardHeader(sarah)).assertDoesNotExist()
         compose.onNode(markedRow(church)).assertIsDisplayed()
 
         compose.pressSystemBack()
@@ -230,31 +231,31 @@ class CardsTwoPaneTests {
         click(app.destination(R.string.cards))
 
         await(markedRow(church))
-        compose.onNode(card(sarah)).assertIsDisplayed()
+        compose.onNode(paneCard(sarah)).assertIsDisplayed()
     }
 
     @Test
     fun aPageFromTheCardStaysInItsPaneUntilAnotherCardsRow() {
         startWithTwoPanes()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
 
         click(row(knee))
         await(pageTitle(knee))
 
-        compose.onNode(markedCard(sarah)).assertIsDisplayed()
+        compose.onNode(markedPaneCard(sarah)).assertIsDisplayed()
         // The collection's, which closes the card, and the prayer's own.
         assertNavigateUps(2)
 
-        compose.onNode(card(sarah)).performClick()
+        compose.onNode(paneCard(sarah)).performClick()
         compose.waitForIdle()
         compose.onNode(pageTitle(knee)).assertIsDisplayed()
 
-        openCard(david)
+        compose.openPaneCard(david)
 
         awaitGone(pageTitle(knee))
-        compose.onNode(markedCard(david)).assertIsDisplayed()
-        compose.onNode(markedCard(sarah)).assertDoesNotExist()
+        compose.onNode(markedPaneCard(david)).assertIsDisplayed()
+        compose.onNode(markedPaneCard(sarah)).assertDoesNotExist()
         assertNavigateUps(1)
     }
 
@@ -264,7 +265,7 @@ class CardsTwoPaneTests {
         compose.onNode(hasSetTextAction()).performTextInput("Sarah")
 
         click(row(sarah))
-        await(header(sarah))
+        await(paneCardHeader(sarah))
 
         compose.onNode(markedRow(sarah)).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
@@ -274,26 +275,26 @@ class CardsTwoPaneTests {
     @Test
     fun selectingBesideACardLeavesItsPageAndBackEndsTheSelectionFirst() {
         startWithTwoPanes()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
 
-        compose.onNode(card(david)).performTouchInput { longClick() }
+        compose.onNode(paneCard(david)).performTouchInput { longClick() }
         await(selected(1))
-        click(card(sarah))
+        click(paneCard(sarah))
         await(selected(2))
 
-        compose.onNode(header(sarah)).assertIsDisplayed()
-        compose.onNode(header(david)).assertDoesNotExist()
+        compose.onNode(paneCardHeader(sarah)).assertIsDisplayed()
+        compose.onNode(paneCardHeader(david)).assertDoesNotExist()
 
         compose.pressSystemBack()
 
         awaitGone(selected(2))
-        compose.onNode(header(sarah)).assertIsDisplayed()
+        compose.onNode(paneCardHeader(sarah)).assertIsDisplayed()
 
         compose.pressSystemBack()
 
         await(row(work))
-        compose.onNode(header(sarah)).assertDoesNotExist()
+        compose.onNode(paneCardHeader(sarah)).assertDoesNotExist()
     }
 
     @Test
@@ -302,19 +303,19 @@ class CardsTwoPaneTests {
         val fold = checkNotNull(foldable.hold(Posture.Upright).fold)
         openCollections()
 
-        openCollection(church, sarah)
+        compose.openPaneCollection(church, sarah)
 
         val collectionRow = bounds(markedRow(church))
-        val beside = bounds(card(sarah))
+        val beside = bounds(paneCard(sarah))
         val left = fold.bounds.left + 1
         val right = fold.bounds.right - 1
         assertTrue("Collections are over the fold: $collectionRow, ${fold.bounds}", collectionRow.right <= left)
         assertTrue("The collection is over the fold: $beside, ${fold.bounds}", beside.left >= right)
 
-        openCard(sarah)
+        compose.openPaneCard(sarah)
 
-        val collectionCard = bounds(markedCard(sarah))
-        val page = bounds(header(sarah))
+        val collectionCard = bounds(markedPaneCard(sarah))
+        val page = bounds(paneCardHeader(sarah))
         assertTrue("The collection is over the fold: $collectionCard, ${fold.bounds}", collectionCard.right <= left)
         assertTrue("The card is over the fold: $page, ${fold.bounds}", page.left >= right)
     }
@@ -328,24 +329,24 @@ class CardsTwoPaneTests {
         val above = fold.bounds.exactCenterY() - margin + 1
         val below = fold.bounds.exactCenterY() + margin - 1
 
-        val filled = bounds(card(looseCard))
+        val filled = bounds(paneCard(looseCard))
         val collectionRow = bounds(row(church))
         assertTrue("The filled-in collection is at the fold: $filled, $above", filled.bottom <= above)
         assertTrue("Collections are at the fold: $collectionRow, $below", collectionRow.top >= below)
         assertNavigateUps(0)
 
-        openCollection(church, david)
+        compose.openPaneCollection(church, david)
 
-        val upper = bounds(card(david))
+        val upper = bounds(paneCard(david))
         val lower = bounds(markedRow(church))
         assertTrue("The collection is at the fold: $upper, $above", upper.bottom <= above)
         assertTrue("Collections are at the fold: $lower, $below", lower.top >= below)
         assertNavigateUps(0)
 
-        openCard(david)
+        compose.openPaneCard(david)
 
-        val kept = bounds(markedCard(david))
-        val page = bounds(header(david))
+        val kept = bounds(markedPaneCard(david))
+        val page = bounds(paneCardHeader(david))
         val up = bounds(navigateUp)
         assertTrue("The collection is at the fold: $kept, $above", kept.bottom <= above)
         assertTrue("The card is at the fold: $page, $below", page.top >= below)
@@ -354,7 +355,7 @@ class CardsTwoPaneTests {
         compose.onNode(navigateUp).performClick()
 
         await(row(church))
-        compose.onNode(header(david)).assertDoesNotExist()
+        compose.onNode(paneCardHeader(david)).assertDoesNotExist()
         assertNavigateUps(0)
     }
 
@@ -363,19 +364,19 @@ class CardsTwoPaneTests {
         app.awaitHome()
         foldable.hold(Posture.Flat)
         openCollections()
-        openCollection(church, sarah)
-        openCard(sarah)
+        compose.openPaneCollection(church, sarah)
+        compose.openPaneCard(sarah)
 
         foldable.hold(Posture.Closed)
 
-        await(header(sarah))
-        compose.onNode(card(david)).assertDoesNotExist()
+        await(paneCardHeader(sarah))
+        compose.onNode(paneCard(david)).assertDoesNotExist()
         assertNavigateUps(1)
 
         compose.onNode(navigateUp).performClick()
 
-        await(card(sarah))
-        compose.onNode(markedCard(sarah)).assertDoesNotExist()
+        await(paneCard(sarah))
+        compose.onNode(markedPaneCard(sarah)).assertDoesNotExist()
         compose.onNode(row(work)).assertDoesNotExist()
 
         compose.onNode(navigateUp).performClick()

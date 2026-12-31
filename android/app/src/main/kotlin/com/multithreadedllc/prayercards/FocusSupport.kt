@@ -119,6 +119,9 @@ internal fun Modifier.fieldKeys(onEnter: (() -> Unit)? = null): Modifier {
 internal class ListFocus {
     private val requesters = mutableMapOf<Any, FocusRequester>()
     private var focused: Any? = null
+
+    // The row that has focus now, which [focused] still names after a reload took that row's node.
+    private var present: Any? = null
     private var settled = emptyList<Any>()
 
     // Set during composition, so that a row on its way out can tell that it is leaving.
@@ -132,9 +135,15 @@ internal class ListFocus {
     fun onRowFocus(key: Any, hasFocus: Boolean) {
         if (hasFocus) {
             focused = key
-        } else if (focused == key && key in keys) {
-            focused = null
+            present = key
+        } else {
+            onRowGone(key)
+            if (focused == key && key in keys) focused = null
         }
+    }
+
+    fun onRowGone(key: Any) {
+        if (present == key) present = null
     }
 
     fun settle(rows: List<Any>, focusManager: FocusManager) {
@@ -142,7 +151,8 @@ internal class ListFocus {
         settled = rows
         val held = focused ?: return
         if (held in rows) {
-            requester(held).requestFocus(FocusDirection.Enter)
+            // Asking a row that has focus would move it to the row's first control, away from a later field.
+            if (held != present) requester(held).requestFocus(FocusDirection.Enter)
             return
         }
         focused = null
@@ -166,13 +176,16 @@ internal fun rememberListFocus(keys: List<Any>?): ListFocus {
     return list
 }
 
-/** For the outermost modifier of one row. */
+/**
+ * For the outermost modifier of one row. [keepsFocus] is false for a row whose fields keep their own focus
+ * through a rebuilt activity, which the row's name would replace.
+ */
 @Composable
-internal fun ListFocus.row(key: Any): Modifier =
-    Modifier
-        .focusRequester(requester(key))
-        .onFocusChanged { onRowFocus(key, it.hasFocus) }
-        .keepsFocus("row-$key")
+internal fun ListFocus.row(key: Any, keepsFocus: Boolean = true): Modifier {
+    DisposableEffect(this, key) { onDispose { onRowGone(key) } }
+    val row = Modifier.focusRequester(requester(key)).onFocusChanged { onRowFocus(key, it.hasFocus) }
+    return if (keepsFocus) row.keepsFocus("row-$key") else row
+}
 
 /**
  * The modifiers of a Previous and a Next button. Focus that is on Previous when the first step disables it

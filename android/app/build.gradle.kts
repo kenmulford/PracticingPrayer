@@ -37,6 +37,8 @@ android {
         versionCode = 2_000_000 + commitCount()
         versionName = "2.0.0"
         testInstrumentationRunner = "com.multithreadedllc.prayercards.PrayerTestRunner"
+        // A test stuck in a wait with no limit of its own fails with its stack instead of holding the run.
+        testInstrumentationRunnerArguments["timeout_msec"] = "300000"
     }
 
     compileOptions {

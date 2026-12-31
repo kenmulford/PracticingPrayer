@@ -122,6 +122,7 @@ class Navigator internal constructor(
 
     /** Shows the collection [id] in place of every page of Cards, or keeps them when it is open already. */
     internal fun openCollection(id: Long) {
+        if (isEditing(AppTab.Cards)) return
         hold(id)
         cardsTapped()
         if (openCollectionId == id) return
@@ -134,6 +135,7 @@ class Navigator internal constructor(
      * are that card's.
      */
     internal fun openCollectionCard(id: Long) {
+        if (isEditing(AppTab.Cards)) return
         cardsTapped()
         if (openCardId == id) return
         closeCardPages()
@@ -145,6 +147,7 @@ class Navigator internal constructor(
      * can be another card's.
      */
     internal fun openFoundCard(id: Long) {
+        if (isEditing(AppTab.Cards)) return
         if (openCollectionId == null && openCardId == id) return
         closeAllCardsPages()
         stacks.getValue(AppTab.Cards).add(CardsRoute.Card(id))
@@ -238,7 +241,10 @@ class Navigator internal constructor(
         val open = openCardId ?: return
         if (open !in replaced) return
         closeCardPages()
-        if (mergedId != null) stacks.getValue(AppTab.Cards).add(CardsRoute.Card(mergedId))
+        if (mergedId == null) return
+        val stack = stacks.getValue(AppTab.Cards)
+        val editor = stack.indexOfFirst { it is EditorRoute }
+        stack.add(if (editor < 0) stack.size else editor, CardsRoute.Card(mergedId))
     }
 
     private fun cardsPages(): List<CardsRoute> = stacks.getValue(AppTab.Cards).filterIsInstance<CardsRoute>()
@@ -263,13 +269,18 @@ class Navigator internal constructor(
     internal fun stack(destination: AppTab): List<NavKey> = stacks.getValue(destination)
 
     /** Whether an editor is on top of the destination that shows. */
-    internal val showsEditor: Boolean get() = stacks.getValue(tab).lastOrNull() is EditorRoute
+    internal val showsEditor: Boolean get() = isEditing(tab)
+
+    // A row's tap or an unlock can arrive after an editor opened, and a page put over it would hide what was
+    // typed, so no page opens over one.
+    private fun isEditing(destination: AppTab) = stacks.getValue(destination).lastOrNull() is EditorRoute
 
     /** Whether any destination holds a key that [matches]. */
     internal fun holds(matches: (NavKey) -> Boolean): Boolean = stacks.values.any { it.any(matches) }
 
     /** Opens a page or an editor over the screens of the destination that shows. */
     fun open(key: NavKey) {
+        if (key !is EditorRoute && showsEditor) return
         // A second tap can arrive before the screen that the first one opened covers its row.
         val stack = stacks.getValue(tab)
         if (stack.lastOrNull() != key) stack.add(key)
@@ -280,7 +291,7 @@ class Navigator internal constructor(
      * that prayer's.
      */
     internal fun openFromList(prayer: PrayersRoute.Prayer) {
-        if (openPrayerId == prayer.id) return
+        if (isEditing(AppTab.Prayers) || openPrayerId == prayer.id) return
         closePrayerPages()
         stacks.getValue(AppTab.Prayers).add(prayer)
     }
@@ -288,7 +299,7 @@ class Navigator internal constructor(
     /** Shows [page] over the Settings list in place of the pages there, or keeps them when it is among them. */
     internal fun openFromSettingsList(page: SettingsRoute) {
         val stack = stacks.getValue(AppTab.Settings)
-        if (page in stack) return
+        if (isEditing(AppTab.Settings) || page in stack) return
         cutToFirstScreen(AppTab.Settings)
         stack.add(page)
     }
@@ -311,7 +322,7 @@ class Navigator internal constructor(
      * are that tag's.
      */
     internal fun openTagFromList(id: Long) {
-        if (openTagId == id) return
+        if (isEditing(AppTab.Tags) || openTagId == id) return
         closeTagPages()
         stacks.getValue(AppTab.Tags).add(TagsRoute.TagPrayers(id))
     }

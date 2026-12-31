@@ -30,8 +30,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import com.multithreadedllc.prayercards.cards.IndexCardStack
+import com.multithreadedllc.prayercards.halfStartAfter
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /** The margin of the card, the buttons and the next card from the sides of their half. */
@@ -61,7 +61,7 @@ internal data class PrayerTimeBook(
             return PrayerTimeBook(
                 startWidth = startWidth,
                 otherWidth = windowWidth - startWidth,
-                foldMargin = max(BookMargin, (fold.right - fold.left) / 2),
+                foldMargin = halfStartAfter(fold.left, fold.right) - (fold.left + fold.right) / 2,
                 startInset = startInset,
                 endInset = endInset,
             )

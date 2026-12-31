@@ -43,7 +43,6 @@ import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.MarkedRowShape
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.focusRing
-import com.multithreadedllc.prayercards.isContrastRaised
 import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
@@ -94,14 +93,7 @@ fun PrayerRow(
         PrayerRowForm.OnCard -> PracticingPrayerTheme.colors.paper
     }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    val marked = if (isMarked) {
-        Modifier.markedRow(
-            fill = MaterialTheme.colorScheme.secondaryContainer,
-            outline = MaterialTheme.colorScheme.outline.takeIf { isContrastRaised() },
-        )
-    } else {
-        Modifier
-    }
+    val marked = markedRow(isMarked)
 
     val density = LocalDensity.current
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold

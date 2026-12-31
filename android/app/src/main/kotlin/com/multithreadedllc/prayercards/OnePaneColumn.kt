@@ -33,8 +33,8 @@ internal val OnePaneWidth = IndexCardMaxWidth + 32.dp
 /** The width limit of a screen of one pane, and none in a pane of two or outside such a screen. */
 internal val LocalColumnWidth = compositionLocalOf { Dp.Unspecified }
 
-// Screens have 16 dp of their own at their edges, which this makes 20 dp from the middle of a fold.
-private val FoldClearance = 4.dp
+// The margin a screen has at its own edges, which makes up the rest of the fold's clearance.
+private val ScreenMargin = 16.dp
 
 /** Where a screen of one pane goes. */
 internal sealed interface OnePanePlacement {
@@ -52,14 +52,13 @@ internal sealed interface OnePanePlacement {
             if (fold == null || !fold.isSeparating) return WholeWindow
             val bounds = fold.bounds
             return if (fold.runsTopToBottom) {
-                StartHalf(beyond = window.width - halfEnd(bounds.left, bounds.right))
+                StartHalf(beyond = window.width - halfEndBefore(bounds.left, bounds.right, Clearance))
             } else {
-                HalfAbove(height = halfEnd(bounds.top, bounds.bottom))
+                HalfAbove(height = halfEndBefore(bounds.top, bounds.bottom, Clearance))
             }
         }
 
-        // A hinge wider than the clearance ends the half at its own edge.
-        private fun halfEnd(near: Dp, far: Dp): Dp = minOf(near, (near + far) / 2 - FoldClearance)
+        private val Clearance = FoldClearance - ScreenMargin
     }
 }
 

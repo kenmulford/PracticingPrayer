@@ -8,16 +8,21 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 internal const val APP = "com.multithreadedllc.prayercards"
 
 // The alias that the launcher opens, which is the only exported way in.
 private const val LAUNCHER = "crc6425c6d21f3599989c.MainActivity"
 private const val PIN = "246810"
+private val PIN_SCREEN = Pattern.compile("Set PIN|Enter PIN")
 internal const val FIELD = "android.widget.EditText"
 internal const val TIMEOUT_MILLIS = 15_000L
 private const val ASK_MILLIS = 3_000L
 private const val POLL_MILLIS = 200L
+
+// By its label, because the editor of a large screen is a window over pages that hold fields of their own.
+private val TITLE_FIELD get() = By.clazz(FIELD).hasDescendant(By.text("Title"))
 
 /** Drives the app's own screens from a process of the test's own, and ends the app's process. */
 abstract class AppProcess {
@@ -54,30 +59,34 @@ abstract class AppProcess {
             await(By.text("Locked")).click()
         }
         await(By.text("Save")).click()
-        if (isLocked) setPin(name)
         check(device.wait(Until.gone(By.text("Save")), TIMEOUT_MILLIS)) { "The editor did not close" }
+    }
+
+    /** Cards lists no collection while there is no card at all, so a new one shows only beside a card. */
+    protected fun newLooseCard() {
+        named("Add a card or a collection").click()
+        await(By.text("New Card")).click()
+        type(await(TITLE_FIELD), "Loose")
+        save()
     }
 
     protected fun newCard(title: String) {
         named("New Card").click()
-        type(await(By.clazz(FIELD)), title)
+        type(await(TITLE_FIELD), title)
         save()
     }
 
-    protected fun setPin(collection: String) {
-        await(By.text("Set PIN"))
-        // The editor under the sheet keeps its name field.
-        val fields = device.findObjects(By.clazz(FIELD)).filterNot { it.text == collection }
-        check(fields.size == 2) { "Expected the two PIN fields, found ${fields.size}" }
-        fields.forEach { type(it, PIN) }
-        device.findObjects(By.text("Save")).last().click()
-    }
-
+    /** The first unlock of a device with no screen lock sets the app's PIN, and a later one asks for it. */
     protected fun unlockIfAsked() {
-        if (device.wait(Until.hasObject(By.text("Enter PIN")), ASK_MILLIS)) {
+        if (!device.wait(Until.hasObject(By.text(PIN_SCREEN)), ASK_MILLIS)) return
+        val title = if (device.hasObject(By.text("Set PIN"))) "Set PIN" else "Enter PIN"
+        if (title == "Set PIN") {
+            listOf("PIN", "Confirm PIN").forEach { type(await(By.clazz(FIELD).hasDescendant(By.text(it))), PIN) }
+            device.findObjects(By.text("Save")).last().click()
+        } else {
             type(await(By.clazz(FIELD)), PIN)
-            check(device.wait(Until.gone(By.text("Enter PIN")), TIMEOUT_MILLIS)) { "The PIN was not taken" }
         }
+        check(device.wait(Until.gone(By.text(title)), TIMEOUT_MILLIS)) { "The PIN was not taken" }
     }
 
     protected fun save() {
@@ -94,6 +103,8 @@ abstract class AppProcess {
         poll("No destination $label") {
             device.findObject(By.clickable(true).hasDescendant(By.text(label)))
                 ?: device.findObject(By.clickable(true).text(label))
+                // The destination that shows is selected and no longer clickable.
+                ?: device.findObject(By.selected(true).hasDescendant(By.text(label)))
         }.click()
         device.waitForIdle()
     }

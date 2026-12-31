@@ -53,11 +53,7 @@ class RecreationTests {
     // The name of the running test, which the rule's prayer carries.
     private val testName get() = app.prayer.substringAfter(' ')
 
-    private val database: PrayerDatabase
-        get() {
-            val application = instrumentation.targetContext.applicationContext as TestPracticingPrayerApplication
-            return checkNotNull(application.replacement?.database)
-        }
+    private val database: PrayerDatabase get() = app.database
 
     @Test
     fun aListItsSearchAndItsChoiceComeBackThroughRecreation() {
@@ -82,7 +78,7 @@ class RecreationTests {
 
     @Test
     fun aSelectionItsSheetAndItsDeleteQuestionComeBackThroughRecreation() {
-        val collection = "Turned $testName"
+        val collection = "Turned"
         val title = "Kept $testName"
         val now = LocalDateTime.now()
         val boxId = CollectionStore(database).create(collection, now).id
@@ -91,7 +87,7 @@ class RecreationTests {
         val moveTo = app.string(R.string.move_to)
 
         app.awaitHome()
-        compose.onNode(app.destination(R.string.collections)).performClick()
+        compose.onNode(app.destination(R.string.cards)).performClick()
         await(hasText(collection) and hasClickAction())
         compose.onNode(hasText(collection) and hasClickAction()).performClick()
         val card = hasContentDescription(title, substring = true)

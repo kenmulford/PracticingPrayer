@@ -340,4 +340,64 @@ class NavigatorTests {
 
         assertEquals(cards(CardsRoute.Collection(7)), navigator.stack(AppTab.Cards))
     }
+
+    @Test
+    fun aPageThatArrivesAfterAnEditorOpenedIsNotPutOverIt() {
+        val editor = EditorRoute.QuickAdd
+        navigator.open(editor)
+
+        navigator.open(HomeRoute.Card(1))
+
+        assertEquals(listOf<NavKey>(AppTab.Home, editor), navigator.stack(AppTab.Home))
+    }
+
+    @Test
+    fun aListRowTappedAsAnEditorOpensPutsNothingOverIt() {
+        val editor = EditorRoute.PrayerEditor(prayerId = null, cardId = null)
+        navigator.select(AppTab.Prayers)
+        navigator.open(editor)
+        navigator.openFromList(PrayersRoute.Prayer(1))
+        navigator.select(AppTab.Tags)
+        navigator.open(editor)
+        navigator.openTagFromList(2)
+        navigator.select(AppTab.Settings)
+        navigator.open(SettingsRoute.Collections)
+        navigator.open(editor)
+        navigator.openFromSettingsList(SettingsRoute.Help)
+
+        assertEquals(listOf<NavKey>(AppTab.Prayers, editor), navigator.stack(AppTab.Prayers))
+        assertEquals(listOf<NavKey>(AppTab.Tags, editor), navigator.stack(AppTab.Tags))
+        assertEquals(
+            listOf<NavKey>(AppTab.Settings, SettingsRoute.Collections, editor),
+            navigator.stack(AppTab.Settings),
+        )
+    }
+
+    @Test
+    fun aCardOrCollectionThatOpensAfterAnEditorChangesNothingUnderIt() {
+        val editor = EditorRoute.CardEditor(cardId = null, collectionId = null)
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(7)
+        navigator.open(editor)
+
+        navigator.openCollection(8)
+        navigator.openCollectionCard(3)
+        navigator.openFoundCard(4)
+
+        assertEquals(cards(CardsRoute.Collection(7), editor), navigator.stack(AppTab.Cards))
+        assertEquals(7L, navigator.heldCollectionId)
+    }
+
+    @Test
+    fun aMergeThatEndsUnderAnEditorPutsTheNewCardBelowIt() {
+        val editor = EditorRoute.CardEditor(cardId = null, collectionId = 7)
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(7)
+        navigator.openCollectionCard(3)
+        navigator.open(editor)
+
+        navigator.replaceMergedCard(replaced = setOf(3, 4), mergedId = 40)
+
+        assertEquals(cards(CardsRoute.Collection(7), CardsRoute.Card(40), editor), navigator.stack(AppTab.Cards))
+    }
 }

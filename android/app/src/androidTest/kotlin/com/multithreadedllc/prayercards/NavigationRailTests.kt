@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -73,10 +74,19 @@ class NavigationRailTests {
 
     private fun await(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MILLIS)
 
+    private val looseCards get() = hasText(app.string(R.string.loose_cards)) and hasClickAction()
+
+    private fun click(matcher: SemanticsMatcher) {
+        compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
+        compose.onNode(matcher).performClick()
+        compose.waitForIdle()
+    }
+
     private fun openTheCard() {
         choose(R.string.cards)
-        await(card)
-        compose.onNodeWithText(card).performClick()
+        // Two panes show Loose Cards beside Collections already, and one pane waits for the tap.
+        click(looseCards)
+        click(cardOnPage(card))
         await(app.prayer)
     }
 
@@ -128,7 +138,7 @@ class NavigationRailTests {
 
         choose(R.string.cards)
 
-        compose.onNodeWithText(card).assertIsDisplayed()
+        compose.onNode(looseCards).assertIsDisplayed()
         compose.onNodeWithText(app.prayer).assertDoesNotExist()
     }
 

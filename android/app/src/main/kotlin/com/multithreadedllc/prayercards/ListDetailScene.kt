@@ -59,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -139,6 +138,9 @@ private fun directive(
     defaultPanePreferredWidth = RestOfWidth,
     defaultPanePreferredHeight = lowerHeight,
     excludedBounds = excluded,
+    // The library focuses the pane a row opened, which in touch puts the cursor in its first field and raises
+    // the keyboard unasked.
+    shouldAutoFocusCurrentDestination = false,
 )
 
 // Where there is room for one column only, what the list opens goes under the list.
@@ -409,15 +411,20 @@ internal fun ReloadOnWrite(revision: Int, reload: () -> Unit) {
 }
 
 /**
- * The row whose page the other pane shows: filled with [fill], outlined in [outline] when there is one, and
- * read as selected. The row takes [MarkedRowMargin] off its own side padding.
+ * What marks the row whose page the other pane shows, when [isMarked]: a fill, an outline at raised contrast,
+ * and the selected state. The row takes [MarkedRowMargin] off its own side padding.
  */
-internal fun Modifier.markedRow(fill: Color, outline: Color?, shape: Shape = MarkedRowShape): Modifier =
-    padding(horizontal = MarkedRowMargin)
+@Composable
+internal fun markedRow(isMarked: Boolean, shape: Shape = MarkedRowShape): Modifier {
+    if (!isMarked) return Modifier
+    val colors = MaterialTheme.colorScheme
+    return Modifier
+        .padding(horizontal = MarkedRowMargin)
         .clip(shape)
-        .background(fill)
-        .then(if (outline == null) Modifier else Modifier.border(1.dp, outline, shape))
+        .background(colors.secondaryContainer)
+        .then(if (isContrastRaised()) Modifier.border(1.dp, colors.outline, shape) else Modifier)
         .semantics { selected = true }
+}
 
 /** Whether the system's contrast setting is raised, which Android 14 added. */
 @Composable

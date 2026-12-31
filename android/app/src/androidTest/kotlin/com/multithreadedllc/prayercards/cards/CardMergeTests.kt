@@ -277,7 +277,9 @@ class CardMergeTests {
         openCollection("Largest merge church")
         assertEquals(2f, compose.activity.resources.configuration.fontScale)
         // At this size the second card can be below the screen, where the list has not composed it.
-        val list = compose.onNode(hasScrollToNodeAction())
+        // The collection's list, which two panes show after that of Collections.
+        val lists = compose.onAllNodes(hasScrollToNodeAction())
+        val list = lists[lists.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.left }.index]
         list.performScrollToNode(plain(first))
         longPress(plain(first))
         list.performScrollToNode(plain(second))

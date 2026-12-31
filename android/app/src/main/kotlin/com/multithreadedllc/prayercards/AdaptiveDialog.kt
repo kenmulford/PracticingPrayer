@@ -109,18 +109,9 @@ internal fun AdaptiveDialog(
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     SideEffect { window?.setDimAmount(0f) }
 
-    // The fold is in the app window's coordinates, and a dialog has a window of its own.
-    var foldShift by remember { mutableStateOf(DpOffset.Zero) }
-    val appView = LocalActivity.current?.window?.decorView
+    val dialogFold = dialogFold()
     val density = LocalDensity.current
-    BoxWithConstraints(
-        modifier.fillMaxSize().onGloballyPositioned {
-            if (appView == null) return@onGloballyPositioned
-            val onScreen = IntArray(2).also(appView::getLocationOnScreen)
-            val own = it.positionOnScreen()
-            foldShift = with(density) { DpOffset((onScreen[0] - own.x).toDp(), (onScreen[1] - own.y).toDp()) }
-        },
-    ) {
+    BoxWithConstraints(modifier.fillMaxSize().then(dialogFold.placement)) {
         val insets = WindowInsets.safeDrawing
         val direction = LocalLayoutDirection.current
         val edges = with(density) {
@@ -135,7 +126,7 @@ internal fun AdaptiveDialog(
         val region = DialogRegion.pick(
             window = size,
             edges = edges,
-            fold = layout.fold?.shifted(foldShift),
+            fold = dialogFold.fold,
             isCentered = isCentered,
             isRightToLeft = direction == LayoutDirection.Rtl,
         )
@@ -189,6 +180,27 @@ internal fun AdaptiveDialog(
     }
 }
 
+/** The window's fold in the coordinates of content in a dialog. That content takes [placement]. */
+internal class DialogFold(val fold: FoldLayout.Fold?, val placement: Modifier)
+
+/**
+ * The fold of [LocalFoldLayout] as a dialog sees it. It is in the app window's coordinates, and a dialog has a
+ * window of its own, so the shift between the two is read where [DialogFold.placement] lands.
+ */
+@Composable
+internal fun dialogFold(): DialogFold {
+    var shift by remember { mutableStateOf(DpOffset.Zero) }
+    val appView = LocalActivity.current?.window?.decorView
+    val density = LocalDensity.current
+    val placement = Modifier.onGloballyPositioned {
+        if (appView == null) return@onGloballyPositioned
+        val onScreen = IntArray(2).also(appView::getLocationOnScreen)
+        val own = it.positionOnScreen()
+        shift = with(density) { DpOffset((onScreen[0] - own.x).toDp(), (onScreen[1] - own.y).toDp()) }
+    }
+    return DialogFold(LocalFoldLayout.current.fold?.shifted(shift), placement)
+}
+
 private fun Modifier.placed(rect: DpRect, window: DpSize): Modifier = fillMaxSize().absolutePadding(
     left = rect.left,
     top = rect.top,
@@ -208,6 +220,7 @@ internal fun Modifier.keepsFocus(name: String): Modifier = composed {
     val kept = LocalKeptFocus.current ?: return@composed Modifier
     val requester = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }
+    val activity = LocalActivity.current
     LaunchedEffect(Unit) {
         if (kept.value == name) requester.requestFocus()
     }
@@ -218,7 +231,8 @@ internal fun Modifier.keepsFocus(name: String): Modifier = composed {
             kept.value = name
         } else if (hadFocus) {
             hadFocus = false
-            if (kept.value == name) kept.value = null
+            // Nor may the old screen's takedown in a rebuild, because the new one reads this very state.
+            if (kept.value == name && activity?.isChangingConfigurations != true) kept.value = null
         }
     }
 }

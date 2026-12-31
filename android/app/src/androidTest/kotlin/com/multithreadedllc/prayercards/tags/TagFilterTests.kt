@@ -396,7 +396,7 @@ class TagFilterTests {
         val familyId = tag(family)
         val churchName = "Church"
         // Two panes open the first collection beside this list, and its cards would be read with the list's.
-        CollectionStore(database).create("Aaa $name", now)
+        CollectionStore(database).create("Aaa", now)
         val church = CollectionStore(database).create(churchName, now).id
         prayer(card("Tagged $name", church), "Praying $name", familyId)
         prayer(card("Untagged $name", church), "Waiting $name")
