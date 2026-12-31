@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards
 
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.prayers.prayerTestTag
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -194,7 +196,7 @@ class AdaptiveDialogTests {
         openQuickAdd()
         val details = shownField(R.string.details)
         compose.onNode(details).performClick()
-        compose.waitForIdle()
+        awaitDialogAboveKeyboard()
 
         val add = hasText(app.string(R.string.add_prayer)) and hasClickAction() and inDialog
         compose.onNode(hasScrollToNodeAction() and inDialog).performScrollToNode(add)
@@ -206,8 +208,27 @@ class AdaptiveDialogTests {
         compose.onNode(details and hasAnyAncestor(hasTestTag(prayerTestTag(0)))).assertIsFocused()
     }
 
+    private val isWide get() = compose.activity.resources.configuration.screenWidthDp >= 600
+
     private fun assumeWideWindow() {
-        assumeTrue(compose.activity.resources.configuration.screenWidthDp >= 600)
+        assumeTrue(isWide)
+    }
+
+    /**
+     * Waits until the dialog has made room for the keyboard. The keyboard rises on its own clock, which
+     * waitForIdle does not wait for, and shortens the dialog's list from below, so that a row scrolled to before
+     * then drops out of the tree.
+     */
+    private fun awaitDialogAboveKeyboard() {
+        val window = compose.onNode(isDialog()).fetchSemanticsNode()
+        val view = (window.root as ViewRootForTest).view
+        // A centered dialog keeps a margin to the keyboard, and a full-screen one reaches it.
+        val margin = if (isWide) (16 * compose.activity.resources.displayMetrics.density).roundToInt() else 0
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            val keyboard = imeHeight(view)
+            val dialog = pane().fetchSemanticsNode()
+            keyboard > 0 && dialog.positionOnScreen.y + dialog.size.height <= window.size.height - keyboard - margin
+        }
     }
 
     /** Returns where the fold lies, in the window of the app. */
