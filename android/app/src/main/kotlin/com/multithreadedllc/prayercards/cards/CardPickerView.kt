@@ -3,7 +3,6 @@ package com.multithreadedllc.prayercards.cards
 import android.util.Log
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -13,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,12 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.SavedStateHandle
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.ListContentState
-import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -63,6 +65,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import java.io.Serializable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -174,7 +177,7 @@ fun CardPickerView(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        EditorWindow {
+        ProtectedSavedState {
             CardPickerContent(
                 state = if (isPickFailed) CardPickerState.Failed else state,
                 searchText = searchText,
@@ -227,14 +230,16 @@ internal fun CardPickerContent(
             else -> ListContentState.NoResults(shown.searchText)
         }
     }
-    ListScaffold(
+    ListDialog(
+        title = stringResource(R.string.select_card),
         state = content,
+        onCloseRequest = onNavigateUp,
         modifier = modifier,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.select_card)) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
+                    IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(
                             painterResource(R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.navigate_up),
@@ -253,7 +258,7 @@ internal fun CardPickerContent(
         },
     ) { contentPadding ->
         val sections = (shown as? CardPickerState.Loaded)?.sections.orEmpty()
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
             sections.forEach { (section, isLocked) ->
                 item(key = CollectionKey(section.boxId), contentType = "header") {
                     val name = section.box?.name ?: stringResource(R.string.loose_cards)
@@ -303,6 +308,7 @@ private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) 
             Text(if (item.isMasked) stringResource(R.string.protected_label) else item.card.title)
         },
         modifier = Modifier
+            .focusRing(RectangleShape)
             .selectable(selected = isChosen, onClick = onClick)
             .semantics { if (item.isMasked) contentDescription = lockedDescription },
         leadingContent = if (item.isMasked) {

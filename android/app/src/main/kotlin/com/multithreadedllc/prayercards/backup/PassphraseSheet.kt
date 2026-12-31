@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -41,13 +42,16 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.EditorScaffold
-import com.multithreadedllc.prayercards.EditorWindow
-import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -74,8 +78,15 @@ internal enum class Use(
         R.string.passphrase_length_hint.takeIf { this == ProtectBackup && !isChecking && !canConfirm(passphrase) }
 }
 
+private val PassphraseWindowProperties = DialogProperties(
+    usePlatformDefaultWidth = false,
+    decorFitsSystemWindows = false,
+    securePolicy = SecureFlagPolicy.SecureOn,
+)
+
 /**
- * The full-screen passphrase dialog. The caller owns [passphrase], and does not make it with
+ * The full-screen passphrase dialog. Its window is always secure, whatever the app's window is, because
+ * the passphrase can be shown. The caller owns [passphrase], and does not make it with
  * `rememberTextFieldState`, which writes the text with the screen's saved state. While [isChecking], only
  * Close works. [refusals] counts the wrong passphrases, after each of which the field takes the focus back.
  * [onRestoreWithoutProtected] is offered under the field where it is given.
@@ -97,30 +108,28 @@ internal fun PassphraseSheet(
     LaunchedEffect(passphrase) {
         snapshotFlow { passphrase.text.toString() }.drop(1).collect { isRefused = false }
     }
-    Dialog(onDismissRequest = onClose, properties = EditorWindowProperties) {
-        EditorWindow {
-            PassphraseForm(
-                use = use,
-                passphrase = passphrase,
-                isShown = isShown,
-                isRefused = isRefused,
-                onToggleShown = { isShown = !isShown },
-                onConfirm = {
-                    val entered = passphrase.text.toString()
-                    when {
-                        isChecking -> Unit
-                        use.canConfirm(entered) -> onConfirm(entered)
-                        else -> isRefused = use.refusalMessage(entered) != null
-                    }
-                },
-                onClose = onClose,
-                modifier = modifier,
-                isChecking = isChecking,
-                isWrongPassphrase = isWrongPassphrase,
-                refusals = refusals,
-                onRestoreWithoutProtected = onRestoreWithoutProtected,
-            )
-        }
+    Dialog(onDismissRequest = onClose, properties = PassphraseWindowProperties) {
+        PassphraseForm(
+            use = use,
+            passphrase = passphrase,
+            isShown = isShown,
+            isRefused = isRefused,
+            onToggleShown = { isShown = !isShown },
+            onConfirm = {
+                val entered = passphrase.text.toString()
+                when {
+                    isChecking -> Unit
+                    use.canConfirm(entered) -> onConfirm(entered)
+                    else -> isRefused = use.refusalMessage(entered) != null
+                }
+            },
+            onClose = onClose,
+            modifier = modifier,
+            isChecking = isChecking,
+            isWrongPassphrase = isWrongPassphrase,
+            refusals = refusals,
+            onRestoreWithoutProtected = onRestoreWithoutProtected,
+        )
     }
 }
 
@@ -175,6 +184,8 @@ internal fun PassphraseForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
+                // Enter does what the confirm button does, and nothing while that button is disabled.
+                .fieldKeys(onEnter = { if (use.canConfirm(passphrase.text.toString())) onConfirm() })
                 // The error text takes the place of the supporting text, so the field carries it too.
                 .semantics { refusal?.let { error(it) } },
             label = { Text(stringResource(R.string.passphrase)) },
@@ -209,7 +220,7 @@ private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
         TextButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.heightIn(min = 56.dp),
+            modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
             Text(stringResource(R.string.restore_without_protected_cards))
@@ -226,7 +237,7 @@ private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ShowButton(isShown: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
         Icon(
             painterResource(if (isShown) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
             contentDescription = stringResource(if (isShown) R.string.hide_passphrase else R.string.show_passphrase),

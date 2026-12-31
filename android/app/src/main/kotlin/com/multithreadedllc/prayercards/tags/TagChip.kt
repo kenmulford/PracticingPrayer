@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -26,7 +27,7 @@ fun TagChip(
         // The padding keeps a wrapped name off the border.
         label = { Text(name, Modifier.padding(vertical = 4.dp)) },
         // A minimum, so that a name that wraps grows the chip.
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier.heightIn(min = 48.dp).focusRing(RoundedCornerShape(12.dp)),
         leadingIcon = { TagDot(colorHex, diameter = 12.dp) },
         shape = RoundedCornerShape(12.dp),
         colors = AssistChipDefaults.assistChipColors(labelColor = MaterialTheme.colorScheme.onSurface),

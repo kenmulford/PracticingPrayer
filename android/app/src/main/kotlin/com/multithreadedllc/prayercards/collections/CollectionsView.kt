@@ -7,11 +7,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,18 +25,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.ListContentState
@@ -44,16 +50,23 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.StateMessage
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.CollectionNameLabel
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.cardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -70,11 +83,18 @@ internal data class CollectionsActions(
 
 /** Registers the Collections page apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.collectionsEntry(services: AppServices, navigator: Navigator) {
-    entry<SettingsRoute.Collections> { CollectionsView(services, navigator) }
+    entry<SettingsRoute.Collections>(metadata = detailPaneMetadata(AppTab.Settings)) {
+        CollectionsView(services, navigator, showsNavigateUp = !isInTwoPanes())
+    }
 }
 
 @Composable
-internal fun CollectionsView(services: AppServices, navigator: Navigator, modifier: Modifier = Modifier) {
+internal fun CollectionsView(
+    services: AppServices,
+    navigator: Navigator,
+    modifier: Modifier = Modifier,
+    showsNavigateUp: Boolean = true,
+) {
     val viewModel = viewModel {
         // Asked for on each read, so that a database that replaced the open one is the one used.
         fun database() = checkNotNull(services.database)
@@ -110,6 +130,7 @@ internal fun CollectionsView(services: AppServices, navigator: Navigator, modifi
         modifier = modifier,
         menuId = menuId,
         list = list,
+        showsNavigateUp = showsNavigateUp,
     )
     CollectionDeleteFlow(
         services = services,
@@ -131,6 +152,7 @@ internal fun CollectionsContent(
     modifier: Modifier = Modifier,
     menuId: Long? = null,
     list: LazyListState = rememberLazyListState(),
+    showsNavigateUp: Boolean = true,
 ) {
     val content = when (state) {
         CollectionsState.Loading -> ListContentState.Loading
@@ -138,6 +160,8 @@ internal fun CollectionsContent(
             ListContentState.Error(stringResource(R.string.cant_load_collections), actions.onRetry)
         is CollectionsState.Loaded -> ListContentState.Content
     }
+    val rows = rememberListFocus((state as? CollectionsState.Loaded)?.collections?.map { it.id })
+
     ListScaffold(
         state = content,
         modifier = modifier,
@@ -145,17 +169,20 @@ internal fun CollectionsContent(
             TopAppBar(
                 title = { Text(stringResource(R.string.collections)) },
                 navigationIcon = {
-                    IconButton(onClick = actions.onNavigateUp) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_up),
-                        )
+                    if (showsNavigateUp) {
+                        IconButton(onClick = actions.onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_up),
+                            )
+                        }
                     }
                 },
             )
         },
         floatingActionButton = {
             FloatingActionButton(
+                modifier = Modifier.focusRequester(rows.fallback).keepsFocus("new-collection").focusRing(FloatingActionButtonDefaults.shape),
                 onClick = actions.onNewCollection,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -171,12 +198,14 @@ internal fun CollectionsContent(
             contentPadding = contentPadding,
         ) {
             items(loaded.collections, key = { it.id }) { collection ->
-                CollectionListRow(
-                    collection = collection,
-                    cardCount = loaded.counts[collection.id] ?: 0,
-                    isMenuOpen = menuId == collection.id,
-                    actions = actions,
-                )
+                Box(rows.row(collection.id), propagateMinConstraints = true) {
+                    CollectionListRow(
+                        collection = collection,
+                        cardCount = loaded.counts[collection.id] ?: 0,
+                        isMenuOpen = menuId == collection.id,
+                        actions = actions,
+                    )
+                }
             }
             // An item under the system rows, which stay, rather than the scaffold's empty state.
             if (loaded.collections.all { it.box.isSystem }) {
@@ -239,6 +268,7 @@ private fun CollectionListRow(
             ) {
                 SecureMenuWindow()
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(editLabel) },
                     onClick = {
                         actions.onCloseMenu()
@@ -247,6 +277,7 @@ private fun CollectionListRow(
                     leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
                 )
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(deleteLabel) },
                     onClick = {
                         actions.onCloseMenu()
@@ -262,7 +293,7 @@ private fun CollectionListRow(
 @Composable
 private fun NoCollectionsYet(onNewCollection: () -> Unit) {
     StateMessage(title = stringResource(R.string.no_collections_yet), modifier = Modifier.fillMaxWidth()) {
-        FilledTonalButton(onClick = onNewCollection) {
+        FilledTonalButton(onClick = onNewCollection, modifier = Modifier.keepsFocus("new-collection-empty").focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
             Text(stringResource(R.string.add_collection), textAlign = TextAlign.Center)
         }
     }

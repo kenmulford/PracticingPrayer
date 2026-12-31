@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -61,9 +63,13 @@ import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.openNotificationSettings
@@ -146,7 +152,6 @@ fun PrayerEditorScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val isPickingCard by model.picker.isOpen.collectAsStateWithLifecycle()
     val isPickFailed by model.picker.hasFailed.collectAsStateWithLifecycle()
-    var isPickingTags by rememberSaveable { mutableStateOf(false) }
     val authorization = remember(notifications) { notifications ?: SystemNotificationAuthorization() }
     val status = rememberNotificationStatus(authorization)
     val requestNotifications = rememberNotificationRequest(authorization) { granted ->
@@ -157,46 +162,49 @@ fun PrayerEditorScreen(
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isFinished) { if (state.isFinished) onClose() }
 
-    PrayerEditorContent(
-        state = state,
-        title = model.title,
-        details = model.details,
-        isNew = prayerId == null,
-        onPickCard = model.picker::open,
-        onPickTags = { isPickingTags = true },
-        onAnsweredChange = model::setAnswered,
-        onAnsweredOnChange = model::setAnsweredOn,
-        onReminderChange = model::setReminder,
-        onSave = model::save,
-        onSaveAndAddAnother = model::saveAndAddAnother,
-        onDelete = model::delete,
-        onDismissRefusal = model::dismissRefusal,
-        onDismissFailure = model::dismissFailure,
-        onClose = onClose,
-        areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
-        onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
-        onOpenSettings = { openNotificationSettings(screenContext) },
-    )
-    if (isPickingCard) {
-        CardPickerView(
+    ProtectedSavedState(isProtected = { model.isProtected }) {
+        var isPickingTags by rememberSaveable { mutableStateOf(false) }
+        PrayerEditorContent(
+            state = state,
+            title = model.title,
+            details = model.details,
+            isNew = prayerId == null,
+            onPickCard = model.picker::open,
+            onPickTags = { isPickingTags = true },
+            onAnsweredChange = model::setAnswered,
+            onAnsweredOnChange = model::setAnsweredOn,
+            onReminderChange = model::setReminder,
+            onSave = model::save,
+            onSaveAndAddAnother = model::saveAndAddAnother,
+            onDelete = model::delete,
+            onDismissRefusal = model::dismissRefusal,
+            onDismissFailure = model::dismissFailure,
+            onClose = onClose,
+            areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
+            onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
+            onOpenSettings = { openNotificationSettings(screenContext) },
+        )
+        if (isPickingCard) {
+            CardPickerView(
+                database = database,
+                session = session,
+                selectedCardId = state.cardId,
+                onSelect = model::selectCard,
+                onMaskedSelect = model.picker::pickMasked,
+                onDismiss = model.picker::close,
+                isPickFailed = isPickFailed,
+                onRetryPick = model.picker::retry,
+                ioDispatcher = ioDispatcher,
+            )
+        }
+        TagPicker(
+            isOpen = isPickingTags,
+            selection = state.tagIds,
+            onSelectionChange = model::selectTags,
+            onClose = { isPickingTags = false },
             database = database,
-            session = session,
-            selectedCardId = state.cardId,
-            onSelect = model::selectCard,
-            onMaskedSelect = model.picker::pickMasked,
-            onDismiss = model.picker::close,
-            isPickFailed = isPickFailed,
-            onRetryPick = model.picker::retry,
-            ioDispatcher = ioDispatcher,
         )
     }
-    TagPicker(
-        isOpen = isPickingTags,
-        selection = state.tagIds,
-        onSelectionChange = model::selectTags,
-        onClose = { isPickingTags = false },
-        database = database,
-    )
 }
 
 /** What [PrayerEditorScreen] shows. */
@@ -311,7 +319,7 @@ internal fun PrayerEditorContent(
 private fun DetailsField(details: TextFieldState) {
     OutlinedTextField(
         state = details,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.details)).fieldKeys(),
         label = { Text(stringResource(R.string.details)) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
@@ -325,6 +333,7 @@ private fun AnsweredRow(isAnswered: Boolean, onChange: (Boolean) -> Unit) {
         headlineContent = { Text(stringResource(R.string.answered)) },
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
+            .focusRing(RectangleShape)
             .toggleable(value = isAnswered, role = Role.Switch, onValueChange = onChange),
         leadingContent = { Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null) },
         trailingContent = { Switch(checked = isAnswered, onCheckedChange = null) },
@@ -355,6 +364,7 @@ private fun TagsRow(names: List<String>, onClick: () -> Unit) {
         },
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
+            .keepsFocus("tags").focusRing(RectangleShape)
             .clickable(role = Role.Button, onClick = onClick),
         supportingContent = if (under && chosen.isNotEmpty()) {
             { Text(chosen) }
@@ -369,7 +379,7 @@ private fun TagsRow(names: List<String>, onClick: () -> Unit) {
 private fun ColumnScope.SaveAndAddAnotherButton(enabled: Boolean, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
         enabled = enabled,
     ) {
         Text(stringResource(R.string.save_and_add_another), textAlign = TextAlign.Center)

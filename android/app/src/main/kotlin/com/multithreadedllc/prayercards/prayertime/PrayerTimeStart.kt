@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,9 +35,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -123,7 +127,7 @@ internal fun PrayerTimeStartDialog(model: PrayerTimeStartModel) {
 /** The praying hands of a top bar. */
 @Composable
 internal fun PrayIconButton(@StringRes description: Int, onClick: () -> Unit, enabled: Boolean) {
-    IconButton(onClick = onClick, enabled = enabled) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.keepsFocus("pray").focusRing(CircleShape, TouchTargetMargin)) {
         Icon(painterResource(R.drawable.ic_folded_hands), contentDescription = stringResource(description))
     }
 }
@@ -145,7 +149,7 @@ internal fun PrayBar(enabled: Boolean, onPray: () -> Unit) {
     ) {
         Button(
             onClick = onPray,
-            modifier = Modifier.indexCardWidth().heightIn(min = 56.dp),
+            modifier = Modifier.indexCardWidth().heightIn(min = 56.dp).keepsFocus("start").focusRing(CircleShape),
             enabled = enabled,
         ) {
             Icon(painterResource(R.drawable.ic_folded_hands), contentDescription = null, Modifier.size(22.dp))

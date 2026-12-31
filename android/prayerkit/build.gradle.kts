@@ -4,6 +4,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     `java-library`
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.android.lint)
+}
+
+// Prints every finding in the task's output, because a failed run otherwise shows only the first one.
+lint {
+    textReport = true
 }
 
 java {

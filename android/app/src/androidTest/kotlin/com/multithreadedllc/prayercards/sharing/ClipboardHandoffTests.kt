@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -201,7 +202,7 @@ class ClipboardHandoffTests {
     }
 
     private fun assertHomeBehind() {
-        compose.onNodeWithTag("navigation-bar").assertIsDisplayed()
+        compose.onNode(hasText(compose.activity.getString(R.string.home)) and isSelectable()).assertIsDisplayed()
         text(R.string.welcome).assertDoesNotExist()
     }
 

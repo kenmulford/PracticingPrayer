@@ -4,12 +4,14 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
-import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.FormCardPicker
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
 import com.multithreadedllc.prayercards.confidential.onEachLock
+import com.multithreadedllc.prayercards.confidential.provideSavedValues
+import com.multithreadedllc.prayercards.confidential.savedValues
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.listedCard
@@ -204,6 +206,8 @@ private data class Kept(
 )
 
 private const val KEPT_KEY = "editor"
+private const val TITLE_KEY = "title"
+private const val DETAILS_KEY = "details"
 
 private data class TagsAndPrayer(
     val tags: List<PrayerTagRecord>,
@@ -225,7 +229,6 @@ private fun <T> readable(read: () -> T): T? = try {
  * A new reminder starts at the default time of [preferences]. [reconcile] sets the alarms again after
  * a write, and its failure shows as the write's own would.
  */
-@OptIn(SavedStateHandleSaveableApi::class)
 class PrayerEditorModel(
     private val prayerId: Long?,
     private val cardId: Long?,
@@ -242,10 +245,22 @@ class PrayerEditorModel(
 ) : ViewModel() {
     private val today = LocalDate.now(clock)
 
-    val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
-    val details: TextFieldState = savedState.saveable("details", saver = TextFieldState.Saver) { TextFieldState() }
+    private val saved = savedState.savedValues()
 
-    private val restored: Kept? = savedState.get<String>(KEPT_KEY)?.let { Json.decodeFromString<Kept>(it) }
+    /** The ended process saved only that this editor closes. */
+    private val wasClosed = saved == CloseMarker
+
+    val title = TextFieldState(saved?.get(TITLE_KEY) as String? ?: "")
+    val details = TextFieldState(saved?.get(DETAILS_KEY) as String? ?: "")
+
+    private val restored: Kept? = (saved?.get(KEPT_KEY) as String?)?.let { Json.decodeFromString<Kept>(it) }
+
+    // What the lock judges this editor by. A restored one was saved as unprotected, until its read.
+    private var isPrayerProtected = prayerId != null && saved == null
+    private var isCardProtected = prayerId == null && cardId != null && saved == null
+
+    /** Whether the lock would close this editor, whose text must then stay out of the saved state. */
+    val isProtected: Boolean get() = isPrayerProtected || isCardProtected
 
     private var isLoaded = restored?.isLoaded ?: false
     private var isCardResolved = restored?.isCardResolved ?: false
@@ -284,6 +299,8 @@ class PrayerEditorModel(
     )
 
     init {
+        if (wasClosed) savedState.remove<Any>(SavedValuesKey)
+        savedState.provideSavedValues(::savedValues)
         onEachLock(session) {
             val picked = state.value.cardId
             val isHidden = withContext(ioDispatcher) {
@@ -299,12 +316,14 @@ class PrayerEditorModel(
      * no edit.
      */
     fun load() {
-        if (isStarted) return
+        if (isStarted || wasClosed) return
         isStarted = true
         val needsPrayer = prayerId != null && (!isLoaded || needsRecheck)
         val needsCard = prayerId == null && cardId != null && !isCardResolved
         val keptCardId = restored?.cardId
         reading = viewModelScope.launch {
+            // Before anything fills, so that no protected text is ever saved as open text.
+            judgeProtection(startCard = keptCardId ?: cardId.takeIf { needsCard })
             if (isDraftUnchecked) {
                 if (withContext(ioDispatcher) { hidesCard(checkNotNull(keptCardId)) }) {
                     dropDraft()
@@ -345,6 +364,15 @@ class PrayerEditorModel(
         }
     }
 
+    private suspend fun judgeProtection(startCard: Long?) {
+        val (isHiddenPrayer, isHiddenCard) = withContext(ioDispatcher) {
+            (prayerId?.let(hidesPrayer) == true) to (startCard?.let(hidesCard) == true)
+        }
+        isPrayerProtected = isHiddenPrayer
+        // A card picked while this ran is judged by its own read.
+        if (state.value.cardId.let { it == null || it == startCard }) isCardProtected = isHiddenCard
+    }
+
     // A read that a lock or unlock overtook is of the other session state, so it is made again.
     private suspend fun <T> readInSession(read: (isSessionUnlocked: Boolean) -> T): T {
         while (true) {
@@ -360,7 +388,15 @@ class PrayerEditorModel(
         }
     }
 
-    fun selectCard(id: Long, name: String) = change { it.copy(cardId = id, cardName = name) }
+    fun selectCard(id: Long, name: String) {
+        // Protected until the read answers.
+        isCardProtected = true
+        change { it.copy(cardId = id, cardName = name) }
+        viewModelScope.launch {
+            val isHidden = withContext(ioDispatcher) { hidesCard(id) }
+            if (state.value.cardId == id) isCardProtected = isHidden
+        }
+    }
 
     /** Takes the chosen set of the tag picker, and reads the tags again, because it can create one. */
     fun selectTags(ids: Set<Long>) {
@@ -489,7 +525,6 @@ class PrayerEditorModel(
         val isReminderChanged = current.reminder != current.opened.reminder
         // An unchanged reminder of a stored prayer is left out, so that its columns stay as stored.
         sentReminder = prayerId == null || sentReminder || isReminderChanged
-        keep()
         return Entry(
             draft = PrayerDraft(
                 prayerCardId = checkNotNull(current.cardId),
@@ -572,11 +607,8 @@ class PrayerEditorModel(
             withContext(ioDispatcher) { store.update(storedId, entry.draft, now) }
             storedId
         } else {
-            withContext(ioDispatcher) { store.create(entry.draft, now) }.also {
-                // Kept before any later step can fail, so that a retry never creates a second prayer.
-                createdId = it
-                keep()
-            }
+            // Kept before any later step can fail, so that a retry never creates a second prayer.
+            withContext(ioDispatcher) { store.create(entry.draft, now) }.also { createdId = it }
         }
         if (entry.answeredOn != null) {
             withContext(ioDispatcher) { store.markAnswered(id, entry.answeredOn, now) }
@@ -585,7 +617,6 @@ class PrayerEditorModel(
             withContext(ioDispatcher) { store.markActive(id, now) }
             originalAnswered = false
         }
-        keep()
         reconcile()
     }
 
@@ -684,7 +715,7 @@ class PrayerEditorModel(
 
     private fun initialState(): PrayerEditorState {
         val isUnread = isDraftUnchecked || prayerId != null && (!isLoaded || needsRecheck)
-        val phase = if (isUnread) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
+        val phase = if (isUnread || wasClosed) PrayerEditorPhase.Loading else PrayerEditorPhase.Ready
         val kept = restored
         if (kept == null) {
             val reminder = newReminder()
@@ -693,6 +724,7 @@ class PrayerEditorModel(
                 phase = phase,
                 reminder = reminder,
                 opened = PrayerEditorValues(answeredDay = today.toEpochDay(), reminder = reminder),
+                isFinished = wasClosed,
             )
         }
         return PrayerEditorState(
@@ -710,32 +742,32 @@ class PrayerEditorModel(
         )
     }
 
-    private fun change(change: (PrayerEditorState) -> PrayerEditorState) {
-        mutableState.update(change)
-        keep()
-    }
+    private fun change(change: (PrayerEditorState) -> PrayerEditorState) = mutableState.update(change)
 
-    private fun keep() {
+    /** What the saved state holds when the system asks for it, whether or not a lock has run by then. */
+    internal fun savedValues(): Map<String, Any?> {
         val current = state.value
-        savedState[KEPT_KEY] = Json.encodeToString(
-            Kept(
-                cardId = current.cardId,
-                isAnswered = current.isAnswered,
-                answeredDay = current.answeredOn.toEpochDay(),
-                tagIds = current.tagIds,
-                opened = current.opened,
-                clearings = current.clearings,
-                isLoaded = isLoaded,
-                isCardResolved = isCardResolved,
-                createdId = createdId,
-                originalAnswered = originalAnswered,
-                reminder = current.reminder,
-                isRefused = current.isRefused,
-                sentReminder = sentReminder,
-                isAuthorizing = current.isAuthorizing,
-            ),
+        if (isProtected || current.isBusy || current.isFinished) return CloseMarker
+        val kept = Kept(
+            cardId = current.cardId,
+            isAnswered = current.isAnswered,
+            answeredDay = current.answeredOn.toEpochDay(),
+            tagIds = current.tagIds,
+            opened = current.opened,
+            clearings = current.clearings,
+            isLoaded = isLoaded,
+            isCardResolved = isCardResolved,
+            createdId = createdId,
+            originalAnswered = originalAnswered,
+            reminder = current.reminder,
+            isRefused = current.isRefused,
+            sentReminder = sentReminder,
+            isAuthorizing = current.isAuthorizing,
+        )
+        return mapOf(
+            KEPT_KEY to Json.encodeToString(kept),
+            TITLE_KEY to title.text.toString(),
+            DETAILS_KEY to details.text.toString(),
         )
     }
-
-
 }

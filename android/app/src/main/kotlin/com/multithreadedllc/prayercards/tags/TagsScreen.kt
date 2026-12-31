@@ -13,6 +13,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +27,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,31 +42,46 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.CountRow
+import com.multithreadedllc.prayercards.DetailPaneContent
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListDetailPreview
+import com.multithreadedllc.prayercards.ListPaneContent
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.listPaneMetadata
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.prayers.ChangeFailure
+import com.multithreadedllc.prayercards.prayers.PrayerRows
+import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -81,7 +99,11 @@ internal data class TagsActions(
 )
 
 internal fun EntryProviderScope<NavKey>.tagsEntry(services: AppServices, navigator: Navigator) {
-    entry(AppTab.Tags) { TagsScreen(services, navigator) }
+    entry(AppTab.Tags, metadata = tagsPaneMetadata()) { TagsScreen(services, navigator) }
+}
+
+private fun tagsPaneMetadata() = listPaneMetadata(AppTab.Tags) {
+    PanePlaceholder(title = stringResource(R.string.select_a_tag), icon = R.drawable.ic_sell, isShown = true)
 }
 
 /** The first screen of the Tags destination. */
@@ -109,6 +131,12 @@ internal fun TagsScreen(services: AppServices, navigator: Navigator, modifier: M
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
+    val panes = navigator.tagsPanes
+    ReloadOnWrite(panes.revision, viewModel::reload)
+    // Null with one pane, which marks no row.
+    val openTagId = navigator.openTagId.takeIf { isInTwoPanes() }
+    // Keyed on the open tag too, which a restored stack can name before or after the read.
+    LaunchedEffect(state.rows, navigator.openTagId) { navigator.closeGoneTag(state.rows) }
     ScrollToTopEffect(navigator, AppTab.Tags) {
         list.scrollToItem(0)
         topBar.heightOffset = 0f
@@ -119,17 +147,21 @@ internal fun TagsScreen(services: AppServices, navigator: Navigator, modifier: M
         actions = TagsActions(
             onRetry = viewModel::reload,
             onNewTag = { navigator.open(EditorRoute.TagEditor(tagId = null)) },
-            onOpen = { navigator.open(TagsRoute.TagPrayers(it)) },
+            onOpen = navigator::openTagFromList,
             onEdit = { navigator.open(EditorRoute.TagEditor(tagId = it)) },
             onRequestDelete = viewModel::requestDelete,
             onConfirmDelete = viewModel::confirmDelete,
             onDismissDelete = viewModel::dismissDelete,
-            onResultShown = viewModel::resultShown,
+            onResultShown = {
+                panes.wrote()
+                viewModel.resultShown()
+            },
             onFailureShown = viewModel::failureShown,
         ),
         modifier = modifier,
         list = list,
         topBarState = topBar,
+        openTagId = openTagId,
     )
 }
 
@@ -141,6 +173,8 @@ internal fun TagsContent(
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
     topBarState: TopAppBarState = rememberTopAppBarState(),
+    /** The tag whose page the other pane shows, which its row is marked for. */
+    openTagId: Long? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     val snackbar = LocalAppSnackbar.current
@@ -164,6 +198,8 @@ internal fun TagsContent(
             )
         }
     }
+    val rows = rememberListFocus((state.rows as? TagRows.Loaded)?.tags?.map { it.tag.id })
+
     ListScaffold(
         state = content,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -172,6 +208,7 @@ internal fun TagsContent(
         },
         floatingActionButton = {
             FloatingActionButton(
+                modifier = Modifier.focusRequester(rows.fallback).keepsFocus("new-tag").focusRing(FloatingActionButtonDefaults.shape),
                 onClick = actions.onNewTag,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -184,12 +221,15 @@ internal fun TagsContent(
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
             items(tags, key = { it.tag.id }) { summary ->
                 val id = summary.tag.id
-                TagRow(
-                    summary = summary,
-                    onOpen = { actions.onOpen(id) },
-                    onEdit = { actions.onEdit(id) },
-                    onDelete = { actions.onRequestDelete(id) },
-                )
+                Box(rows.row(id), propagateMinConstraints = true) {
+                    TagRow(
+                        summary = summary,
+                        onOpen = { actions.onOpen(id) },
+                        onEdit = { actions.onEdit(id) },
+                        onDelete = { actions.onRequestDelete(id) },
+                        isMarked = id == openTagId,
+                    )
+                }
             }
         }
     }
@@ -217,7 +257,13 @@ internal fun DeleteTagDialog(name: String, onDelete: () -> Unit, onDismiss: () -
 
 /** A tag, with a menu to edit or delete it unless it is the system tag. */
 @Composable
-private fun TagRow(summary: TagSummary, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun TagRow(
+    summary: TagSummary,
+    onOpen: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    isMarked: Boolean,
+) {
     val tag = summary.tag
     val isSystem = tag.isSystem == true
     val editLabel = stringResource(R.string.edit_tag)
@@ -248,6 +294,7 @@ private fun TagRow(summary: TagSummary, onOpen: () -> Unit, onEdit: () -> Unit, 
             count = RowCount(summary.prayerCount, R.plurals.prayer_count),
             onLongClick = if (isSystem) null else ({ isMenuOpen = true }),
             leading = { TagDot(tag.color) },
+            isMarked = isMarked,
         )
         DropdownMenu(
             expanded = isMenuOpen,
@@ -256,6 +303,7 @@ private fun TagRow(summary: TagSummary, onOpen: () -> Unit, onEdit: () -> Unit, 
         ) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(editLabel) },
                 onClick = {
                     isMenuOpen = false
@@ -264,6 +312,7 @@ private fun TagRow(summary: TagSummary, onOpen: () -> Unit, onEdit: () -> Unit, 
                 leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
             )
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(deleteLabel) },
                 onClick = {
                     isMenuOpen = false
@@ -318,6 +367,52 @@ private fun TagsPreview(state: TagsUiState) {
 @FormFactorPreviews
 @Composable
 private fun TagsListPreview() = TagsPreview(TagsUiState(TagRows.Loaded(sampleTags)))
+
+/** Tags beside the pane of the tag [openTagId], where the window has the room. */
+@Composable
+private fun TagsPanes(openTagId: Long?) {
+    val list = NavEntry<NavKey>(AppTab.Tags, metadata = tagsPaneMetadata()) {
+        ListPaneContent {
+            TagsContent(
+                state = TagsUiState(TagRows.Loaded(sampleTags)),
+                actions = TagsActions(),
+                openTagId = openTagId.takeIf { isInTwoPanes() },
+            )
+        }
+    }
+    val detail = openTagId?.let { id ->
+        NavEntry<NavKey>(TagsRoute.TagPrayers(id), metadata = detailPaneMetadata(AppTab.Tags)) {
+            DetailPaneContent {
+                TagPrayersContent(
+                    state = TagPrayersUiState(
+                        tag = sampleTags.first { it.tag.id == id }.tag,
+                        rows = PrayerRows.Loaded(
+                            listOf(
+                                samplePrayer(1, "Peace for Eli", "Sarah Mitchell"),
+                                samplePrayer(2, "Healing after knee surgery", "Sarah Mitchell"),
+                                samplePrayer(3, "Mom’s move to the new apartment", "Aunt Rosa"),
+                                samplePrayer(4, "Patience with the kids this week", "Quick Add"),
+                            ),
+                        ),
+                    ),
+                    searchText = "",
+                    actions = TagPrayersActions(),
+                    // With one pane the page keeps its way up.
+                    showsNavigateUp = !isInTwoPanes(),
+                )
+            }
+        }
+    }
+    ListDetailPreview(AppTab.Tags, listOfNotNull(list, detail))
+}
+
+@FormFactorPreviews
+@Composable
+private fun TagsPanesPreview() = TagsPanes(openTagId = 2)
+
+@FormFactorPreviews
+@Composable
+private fun TagsPanesNoTagPreview() = TagsPanes(openTagId = null)
 
 @FormFactorPreviews
 @Composable

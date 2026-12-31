@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -67,12 +68,12 @@ fun WelcomeSheet(getStarted: () -> Unit, skip: () -> Unit, modifier: Modifier = 
             modifier = ColumnWidth.padding(top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Button(onClick = getStarted, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Button(onClick = getStarted, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape)) {
                 ButtonLabel(R.string.get_started)
             }
             TextButton(
                 onClick = skip,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
                 colors = accentTextButtonColors(),
             ) {
                 ButtonLabel(R.string.skip_tour)

@@ -5,6 +5,8 @@ import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -22,13 +24,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -40,8 +56,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
+import com.multithreadedllc.prayercards.ringWhile
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -64,7 +82,11 @@ internal fun TourTooltip(
     content: @Composable () -> Unit,
 ) {
     var isScrolledAway by remember { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     val shows = isShown && !isScrolledAway
+    var isStopFocused by remember { mutableStateOf(false) }
+    val control = remember { FocusRequester() }
+    val showsStopRing = isStopFocused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
     // Each tip has its own lock, because under the shared one a tip that opens closes every other.
     val lock = remember { MutatorMutex() }
     val state = rememberTooltipState(
@@ -79,24 +101,42 @@ internal fun TourTooltip(
 
     // A popup stays on screen after its anchor scrolls away. The caller's modifier goes here too, because
     // TooltipBox hands its own to an inner box.
-    Box(modifier.onGloballyPositioned { isScrolledAway = it.boundsInWindow().isEmpty }) {
+    val place = Modifier.onGloballyPositioned {
+        anchor = it
+        isScrolledAway = it.boundsInWindow().isEmpty
+    }
+    Box(modifier.then(place)) {
         TooltipBox(
             positionProvider = rememberInWindowPositionProvider(),
             tooltip = {
-                RichTooltip(
-                    title = { Text(title) },
-                    action = {
-                        TextButton(onClick = onClose, colors = accentTextButtonColors()) {
-                            Text(stringResource(R.string.close))
-                        }
+                // A pane that is off screen keeps the control and its tip's window, and Material draws the caret
+                // from the control's bounds, which crashes on a control that is not attached.
+                Box(
+                    Modifier.layout { measurable, constraints ->
+                        if (anchor?.isAttached == false) return@layout layout(0, 0) {}
+                        val tip = measurable.measure(constraints)
+                        layout(tip.width, tip.height) { tip.place(0, 0) }
                     },
-                    caretShape = TooltipDefaults.caretShape(),
-                    maxWidth = if (windowHeight < ShortWindowHeight) {
-                        ShortWindowTipWidth
-                    } else {
-                        TooltipDefaults.richTooltipMaxWidth
-                    },
-                ) { Text(message) }
+                ) {
+                    RichTooltip(
+                        title = { Text(title) },
+                        action = {
+                            TextButton(
+                                onClick = onClose,
+                                modifier = Modifier.ringWhile(showsStopRing, CircleShape, TouchTargetMargin),
+                                colors = accentTextButtonColors(),
+                            ) {
+                                Text(stringResource(R.string.close))
+                            }
+                        },
+                        caretShape = TooltipDefaults.caretShape(),
+                        maxWidth = if (windowHeight < ShortWindowHeight) {
+                            ShortWindowTipWidth
+                        } else {
+                            TooltipDefaults.richTooltipMaxWidth
+                        },
+                    ) { Text(message) }
+                }
             },
             state = state,
             // Stands in for the dismissal a tap outside would otherwise make.
@@ -104,8 +144,28 @@ internal fun TourTooltip(
             focusable = false,
             enableUserInput = false,
             hasAction = true,
-            content = content,
-        )
+        ) {
+            Box(Modifier.focusRequester(control), propagateMinConstraints = true) { content() }
+        }
+        // The tip's window takes no keys, or the control under it could not be used, so this stands for "Close"
+        // next to that control in the focus order. A bare focus target says nothing to TalkBack.
+        if (shows) {
+            Box(
+                Modifier
+                    .size(0.dp)
+                    .onFocusChanged { isStopFocused = it.isFocused }
+                    .onKeyEvent { event ->
+                        val isPress = event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                            event.key == Key.Spacebar || event.key == Key.DirectionCenter
+                        if (isPress && event.type == KeyEventType.KeyUp) {
+                            control.requestFocus()
+                            onClose()
+                        }
+                        isPress
+                    }
+                    .focusTarget(),
+            )
+        }
     }
 }
 

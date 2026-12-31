@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
+import com.multithreadedllc.prayercards.collections.endedProcess
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.UserColorRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagError
@@ -480,14 +482,14 @@ class TagEditorModelTests {
 
     @Test
     fun aRestoredEditorKeepsItsEditsAndWhatItOpenedWith() {
-        val savedState = SavedStateHandle()
-        opened(7, FakeTagCalls(stored(7, "Family", BLUE)), savedState).apply {
+        val model = opened(7, FakeTagCalls(stored(7, "Family", BLUE))).apply {
             changeName("Kin")
             select(RED)
         }
         val calls = FakeTagCalls(stored(7, "Read later", RED))
 
-        val restored = editor(7, calls, savedState)
+        val restored = editor(7, calls, endedProcess(model.savedValues()))
+        assertEquals("Kin", restored.nameField.text.toString())
         // Before the read returns, so that leaving already asks.
         assertTrue(restored.state.value.isChanged)
         restored.load()
@@ -503,10 +505,9 @@ class TagEditorModelTests {
 
     @Test
     fun aRestoredEditorWithNoColorChosenStaysSo() {
-        val savedState = SavedStateHandle()
-        opened(7, FakeTagCalls(stored(7, "Family", null)), savedState)
+        val saved = opened(7, FakeTagCalls(stored(7, "Family", null))).savedValues()
 
-        val restored = opened(7, FakeTagCalls(stored(7, "Family", BLUE)), savedState)
+        val restored = opened(7, FakeTagCalls(stored(7, "Family", BLUE)), endedProcess(saved))
 
         assertNull(restored.state.value.selectedHex)
         assertFalse(restored.state.value.isChanged)
@@ -514,17 +515,37 @@ class TagEditorModelTests {
 
     @Test
     fun aRestoredNewEditorKeepsItsNameAndColor() {
-        val savedState = SavedStateHandle()
-        opened(null, FakeTagCalls(), savedState).apply {
+        val model = opened(null, FakeTagCalls()).apply {
             changeName("Ministry")
             select(BLUE)
         }
 
-        val restored = opened(null, FakeTagCalls(), savedState)
+        val restored = opened(null, FakeTagCalls(), endedProcess(model.savedValues()))
 
         assertEquals("Ministry", restored.state.value.name)
+        assertEquals("Ministry", restored.nameField.text.toString())
         assertEquals(BLUE, restored.state.value.selectedHex)
         assertTrue(restored.state.value.isChanged)
+    }
+
+    @Test
+    fun aSaveInFlightSavesOnlyTheCloseMarkerAndSoDoesTheSavedEditor() {
+        val model = opened(null, FakeTagCalls())
+        model.changeName("Ministry")
+
+        model.save()
+        assertEquals(CloseMarker, model.savedValues())
+        main.idle()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun anEditorRestoredFromTheCloseMarkerCloses() {
+        val restored = editor(7, FakeTagCalls(stored(7, "Family", BLUE)), endedProcess(CloseMarker))
+
+        assertTrue(restored.state.value.isClosed)
+        assertEquals("", restored.state.value.name)
     }
 
     private fun withCustomColor(vararg tags: PrayerTagRecord) =
@@ -800,10 +821,10 @@ class TagEditorModelTests {
 
     @Test
     fun aRestoredEditorKeepsAnOpenColorDialog() {
-        val savedState = SavedStateHandle()
-        opened(7, FakeTagCalls(stored(7, "Family", BLUE)), savedState).openColorDialog()
+        val model = opened(7, FakeTagCalls(stored(7, "Family", BLUE)))
+        model.openColorDialog()
 
-        val restored = opened(7, FakeTagCalls(stored(7, "Family", BLUE)), savedState)
+        val restored = opened(7, FakeTagCalls(stored(7, "Family", BLUE)), endedProcess(model.savedValues()))
 
         assertTrue(restored.state.value.isColorDialogOpen)
     }
@@ -811,10 +832,10 @@ class TagEditorModelTests {
     @Test
     fun aRestoredEditorAsksTheOpenQuestionAgain() {
         for (color in listOf(BLUE, CUSTOM)) {
-            val savedState = SavedStateHandle()
-            opened(7, withCustomColor(stored(7, "Family", color)), savedState).askAndIdle()
+            val model = opened(7, withCustomColor(stored(7, "Family", color)))
+            model.askAndIdle()
 
-            val restored = opened(7, withCustomColor(stored(7, "Family", color)), savedState)
+            val restored = opened(7, withCustomColor(stored(7, "Family", color)), endedProcess(model.savedValues()))
 
             assertEquals(color, color == CUSTOM, restored.state.value.colorDelete?.isUsed)
         }

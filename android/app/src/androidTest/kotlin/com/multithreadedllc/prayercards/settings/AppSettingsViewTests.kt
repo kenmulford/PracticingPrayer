@@ -2,7 +2,6 @@ package com.multithreadedllc.prayercards.settings
 
 import android.Manifest
 import android.content.Context
-import android.content.res.Configuration
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -13,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -22,9 +20,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
-import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -151,12 +149,9 @@ class AppSettingsViewTests {
     @Composable
     private fun Shell() {
         density = LocalDensity.current.density
-        // The phone rule reads this, so that it is the same on every destination.
-        val configuration = Configuration(LocalConfiguration.current).apply { smallestScreenWidthDp = smallestWidth }
         // The app's own queue outlives a test, and one an earlier test left a message in shows no other.
         val snackbar = remember { AppSnackbar() }
         CompositionLocalProvider(
-            LocalConfiguration provides configuration,
             LocalActivityResultRegistryOwner provides requests,
             LocalAppSnackbar provides snackbar,
         ) {
@@ -177,6 +172,8 @@ class AppSettingsViewTests {
                                 preferences.allowNotifications = false
                                 notificationRebuilds += preferences.allowNotifications
                             },
+                            // So that the phone rule is the same on every destination.
+                            displayWidthDp = { smallestWidth },
                         )
                     },
                 )
@@ -189,7 +186,7 @@ class AppSettingsViewTests {
     }
 
     private fun setPhone(height: Int = 800) =
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, height.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, height.dp)))
 
     private fun string(id: Int) = compose.activity.getString(id)
 
@@ -414,11 +411,46 @@ class AppSettingsViewTests {
     }
 
     @Test
+    fun theRefusalOfTheDialogIsSaidByThePageThatAskedAndNotByTheShellAroundIt() {
+        showAskingPermission()
+        compose.setContent {
+            // Only the page's queue has a host here.
+            val page = remember { AppSnackbar() }
+            val shell = remember { AppSnackbar() }
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides requests,
+                LocalAppSnackbar provides shell,
+            ) {
+                PracticingPrayerTheme {
+                    val held = rememberAppSettingsHeld()
+                    AppSettingsPresentation(held, preferences, notifications, rebuildReminders = {})
+                    CompositionLocalProvider(LocalAppSnackbar provides page) {
+                        AppSettingsView(
+                            preferences,
+                            notifications,
+                            onNavigateUp = {},
+                            rebuildReminders = {},
+                            turnNotificationsOff = {},
+                            held = held,
+                        )
+                    }
+                }
+            }
+        }
+        toggle(R.string.allow_notifications)
+
+        answer(granted = false)
+
+        // The note on the page and the page's message.
+        compose.onAllNodes(hasText(string(R.string.notifications_turned_off))).assertCountEquals(2)
+    }
+
+    @Test
     fun theAnswerReachesAPageBuiltAgain() {
         showAskingPermission()
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, 800.dp))) { Shell() }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, 800.dp))) { Shell() }
         }
         openFromHome()
         toggle(R.string.allow_notifications)
@@ -436,7 +468,7 @@ class AppSettingsViewTests {
     fun atTheLargestTextTheRefusedNoteAndOpenSettingsShowInFull() {
         notifications.current = NotificationPermissionStatus.Denied
         setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 640.dp)) then
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openFromHome()
@@ -615,7 +647,7 @@ class AppSettingsViewTests {
         var size by mutableStateOf(DpSize(360.dp, 480.dp))
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) { Shell() }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(size)) { Shell() }
         }
         openFromHome()
         compose.onNodeWithText(string(R.string.been_a_while_days_note)).performScrollTo()
@@ -655,11 +687,11 @@ class AppSettingsViewTests {
     fun atTheLargestTextEveryLabelWrapsAndEveryControlKeepsItsSizeOnScreen() {
         seed(mapOf("OverdueDayThreshold" to 365))
         setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 640.dp)) then
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openFromHome()
-        val page = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode().boundsInRoot
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
 
         listOf(
             string(R.string.notifications),
@@ -697,18 +729,17 @@ class AppSettingsViewTests {
         val last = compose.onNodeWithText(string(R.string.landscape_mode_description))
             .assertIsDisplayed()
             .fetchSemanticsNode()
-        val bar = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode()
-        assertTrue(last.positionInRoot.y + last.size.height <= bar.positionInRoot.y + 1f)
+        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
     }
 
     @Test
     fun aWideWindowCentersThePageAt600() {
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 800.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(900.dp, 800.dp)))
         openFromHome()
 
         // The forced size can be a few pixels off the device window, so the page is measured by the
-        // shell's bar, which is as wide as the page.
-        val page = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode().boundsInRoot
+        // shell's content, which is the page's place.
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
         val row = switchRow(R.string.allow_notifications).fetchSemanticsNode()
         assertEquals(600 * density, row.size.width.toFloat(), 2f)
         assertEquals(page.center.x, row.boundsInRoot.center.x, 2f)

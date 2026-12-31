@@ -54,6 +54,17 @@ object CollectionProtection {
         return CollectionRootSections(user = user, system = system)
     }
 
+    /**
+     * The collection that two panes show of [among], the listed rows in their order: [current] while it opens
+     * without a lock, else the first that does after its former place in [shownBefore], else the first that does.
+     */
+    fun selection(among: List<CardSection>, shownBefore: List<Long>, current: Long?, isSessionUnlocked: Boolean): Long? {
+        val open = among.filter { rootState(it.box, isSessionUnlocked) == CollectionRootState.Normal }.map { it.boxId }
+        if (current == null) return open.firstOrNull()
+        if (current in open) return current
+        return shownBefore.dropWhile { it != current }.firstOrNull { it in open } ?: open.firstOrNull()
+    }
+
     /** The person's own collections that a card can move to, by name. Loose Cards is offered apart. */
     fun moveTargets(boxes: List<CardBoxRecord>, isSessionUnlocked: Boolean): List<ListedCollection> {
         val byName = TextOrder.localizedCaseInsensitive()

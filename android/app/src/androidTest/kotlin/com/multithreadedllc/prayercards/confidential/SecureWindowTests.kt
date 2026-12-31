@@ -6,11 +6,18 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -22,8 +29,10 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,6 +42,8 @@ import com.multithreadedllc.prayercards.MainActivity
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
+import com.multithreadedllc.prayercards.backup.PassphraseSheet
+import com.multithreadedllc.prayercards.backup.Use
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -54,6 +65,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +82,10 @@ private val editor = hasText("Save") and hasClickAction()
 private val editorTitle = hasSetTextAction() and hasText("Title")
 private val collectionItem = hasText("Loose Cards") and hasClickAction() and hasAnyAncestor(isPopup())
 private val discardQuestion = hasText("Keep Editing")
+
+// By its label, so that a disabled field is found too.
+private val passphraseField =
+    hasText("Passphrase") and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
 
 /**
  * The secure flag of the app's windows. Each test but the last has a database of its own, because
@@ -102,6 +119,12 @@ class SecureWindowTests {
     private val tagName get() = "Tag ${testName.methodName}"
 
     private val sheet get() = hasText(tagName)
+
+    private val passphrase = TextFieldState()
+    private var isSheetShown by mutableStateOf(false)
+    private var isChecking by mutableStateOf(false)
+    private var isWrong by mutableStateOf(false)
+    private var refusals by mutableIntStateOf(0)
 
     @Before
     fun createServices() {
@@ -260,6 +283,64 @@ class SecureWindowTests {
         awaitSecure(false)
     }
 
+    @Test
+    fun withNoProtectedCardOnlyTheProtectBackupDialogIsSecure() {
+        showPassphraseSheet(Use.ProtectBackup)
+        assertOnlyThePassphraseDialogIsSecure()
+
+        compose.onNode(passphraseField).performTextInput("abc")
+        assertOnlyThePassphraseDialogIsSecure()
+        compose.onNode(hasContentDescription("Show passphrase")).performClick()
+        assertOnlyThePassphraseDialogIsSecure()
+
+        compose.onNode(passphraseField).performImeAction()
+        compose.onNode(passphraseField)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "At least 12 characters."))
+        assertOnlyThePassphraseDialogIsSecure()
+
+        compose.runOnUiThread { isChecking = true }
+        assertOnlyThePassphraseDialogIsSecure()
+
+        closePassphraseSheet()
+    }
+
+    @Test
+    fun withNoProtectedCardOnlyTheEnterPassphraseDialogIsSecure() {
+        showPassphraseSheet(Use.EnterPassphrase)
+        assertOnlyThePassphraseDialogIsSecure()
+
+        compose.onNode(passphraseField).performTextInput("abc")
+        assertOnlyThePassphraseDialogIsSecure()
+        compose.onNode(hasContentDescription("Show passphrase")).performClick()
+        assertOnlyThePassphraseDialogIsSecure()
+
+        compose.runOnUiThread { isChecking = true }
+        assertOnlyThePassphraseDialogIsSecure()
+
+        compose.runOnUiThread {
+            passphrase.clearText()
+            isChecking = false
+            isWrong = true
+            refusals++
+        }
+        compose.onNode(passphraseField).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        assertOnlyThePassphraseDialogIsSecure()
+
+        closePassphraseSheet()
+    }
+
+    @Test
+    fun thePassphraseDialogStaysSecureWhenTheAppsWindowStopsBeingSecure() {
+        showPassphraseSheet(Use.EnterPassphrase)
+
+        val id = card(database, "Locked", mode = CardProtectionMode.LockedVisible)
+        awaitSecure(true, passphraseField)
+
+        CardMutations(database, preferences).delete(id)
+        awaitSecure(false)
+        assertOnlyThePassphraseDialogIsSecure()
+    }
+
     /** On the app's own database, so the card is removed again. */
     @Test
     fun theAppsOwnWindowIsSecureFromTheStartOfEachBuild() {
@@ -306,6 +387,50 @@ class SecureWindowTests {
     }
 
     private fun open() = runBlocking { withTimeout(TIMEOUT) { services.open().join() } }
+
+    /**
+     * Composed here, because the app offers Protect Backup only when the phone holds protected cards. The
+     * sheet opens after the app's window stopped being secure, so that the dialog gets no flag from it.
+     */
+    private fun showPassphraseSheet(use: Use) {
+        open()
+        card(database, "Unprotected")
+        scenario = ActivityScenario.launch(ComponentActivity::class.java).also { launched ->
+            launched.onActivity {
+                activity = it
+                it.setSecureContent(services.secureWindow) {
+                    PracticingPrayerTheme {
+                        if (isSheetShown) {
+                            PassphraseSheet(
+                                use,
+                                passphrase,
+                                onConfirm = {},
+                                onClose = { isSheetShown = false },
+                                isChecking = isChecking,
+                                isWrongPassphrase = isWrong,
+                                refusals = refusals,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        awaitSecure(false)
+        compose.runOnUiThread { isSheetShown = true }
+        compose.waitUntilAtLeastOneExists(passphraseField, TIMEOUT)
+    }
+
+    private fun assertOnlyThePassphraseDialogIsSecure() {
+        compose.waitForIdle()
+        assertTrue("the passphrase dialog is not secure", windowIsSecure(passphraseField))
+        assertFalse("the app's window is secure", compose.runOnUiThread { activity.window.decorView.isSecure() })
+    }
+
+    private fun closePassphraseSheet() {
+        compose.onNode(hasContentDescription("Close")).performClick()
+        compose.waitUntilDoesNotExist(passphraseField, TIMEOUT)
+        assertFalse("the app's window is secure", compose.runOnUiThread { activity.window.decorView.isSecure() })
+    }
 
     private fun show() {
         scenario = ActivityScenario.launch(ComponentActivity::class.java).also { launched ->

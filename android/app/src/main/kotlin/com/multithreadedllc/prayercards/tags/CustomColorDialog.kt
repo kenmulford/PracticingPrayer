@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -35,8 +37,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -61,7 +68,9 @@ internal fun CustomColorDialog(
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(
+                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 onClick = { onConfirm(color.shownHex) },
                 enabled = color.isValid && !isSaving,
                 colors = accentTextButtonColors(),
@@ -71,7 +80,7 @@ internal fun CustomColorDialog(
         },
         modifier = modifier,
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving, colors = accentTextButtonColors()) {
+            TextButton(onClick = onDismiss, enabled = !isSaving, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -100,10 +109,11 @@ private fun CustomColorFields(color: CustomColor, onColorChange: (CustomColor) -
         ColorSlider(stringResource(R.string.brightness), color.brightness, 0f..1f) {
             onColorChange(color.slid(brightness = it))
         }
+        val focusManager = LocalFocusManager.current
         OutlinedTextField(
             value = color.hex,
             onValueChange = { onColorChange(color.typed(it)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.hex)).fieldKeys(onEnter = { focusManager.clearFocus() }),
             label = { Text(stringResource(R.string.hex)) },
             prefix = { Text("#") },
             isError = !color.isValid,

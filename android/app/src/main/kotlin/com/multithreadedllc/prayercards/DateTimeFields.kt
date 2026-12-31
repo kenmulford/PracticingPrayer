@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.Instant
@@ -82,7 +86,10 @@ fun DateField(
     }
 }
 
-/** A time in the device's 12 or 24 hour format, chosen on a clock or typed. */
+/**
+ * A time in the device's 12 or 24 hour format, chosen on a clock or typed. A caller that shows its own
+ * [TimeDialog] passes [onOpen], which a tap calls in place of [onTimeChange]'s dialog.
+ */
 @Composable
 fun TimeField(
     label: String,
@@ -90,13 +97,14 @@ fun TimeField(
     onTimeChange: (LocalTime) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onOpen: (() -> Unit)? = null,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     PickerField(
         label = label,
         value = deviceFormatted(value) { context -> formatTime(context, value) },
         enabled = enabled,
-        onClick = { picking = true },
+        onClick = onOpen ?: { picking = true },
         modifier = modifier,
     )
     if (picking) {
@@ -123,6 +131,7 @@ internal fun PickerField(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = labelOverhang)
+            .keepsFocus(label)
             .clickable(
                 interactionSource = interactions,
                 indication = LocalIndication.current,
@@ -210,6 +219,7 @@ private fun DayPickerDialog(
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val region = overlayRegion()
     // The picker throws on a chosen day outside its years.
     val years = listOfNotNull(day, firstDay, lastDay).map { it.year }
     val state = rememberDatePickerState(
@@ -217,11 +227,18 @@ private fun DayPickerDialog(
         yearRange = minOf(DatePickerDefaults.YearRange.first, years.min())..
             maxOf(DatePickerDefaults.YearRange.last, years.max()),
         selectableDates = DaysAllowed(firstDay, lastDay),
+        initialDisplayMode = if (region != null && region.height < DatePickerHeight) {
+            DisplayMode.Input
+        } else {
+            DisplayMode.Picker
+        },
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(
+                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 onClick = {
                     state.selectedDateMillis?.let { onPick(pickerDay(it)) }
                     onDismiss()
@@ -237,29 +254,35 @@ private fun DayPickerDialog(
             scaleY = scale
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors()) {
+            TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
             }
         },
     ) {
-        DatePicker(state, Modifier.verticalScroll(rememberScrollState()))
+        ProtectedSavedState { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) }
     }
 }
 
 private val DatePickerWidth = 360.dp
 
+// The height of the dialog with its calendar.
+private val DatePickerHeight = 568.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(LocalContext.current))
     // Read out here, because inside the dialog the window is the dialog's own.
-    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val windowHeight = overlayRegion()?.height
+        ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     var typing by rememberSaveable { mutableStateOf(windowHeight < TimePickerDialogDefaults.MinHeightForTimePicker) }
     val mode = if (typing) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
     TimePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
+            BoundOverlayWindow()
             TextButton(
+                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 onClick = {
                     onPick(LocalTime.of(state.hour, state.minute))
                     onDismiss()
@@ -272,14 +295,14 @@ private fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: 
             TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typing = !typing }, displayMode = mode)
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors()) {
+            TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
             }
         },
     ) {
         // Scrolls, so that large text in a short window never pushes the buttons out.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            if (typing) TimeInput(state) else TimePicker(state)
+            ProtectedSavedState { if (typing) TimeInput(state) else TimePicker(state) }
         }
     }
 }

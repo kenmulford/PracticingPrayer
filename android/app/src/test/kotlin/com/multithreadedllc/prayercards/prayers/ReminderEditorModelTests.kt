@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.MemoryKeyValueStore
+import com.multithreadedllc.prayercards.collections.endedProcess
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -496,16 +497,14 @@ class ReminderEditorModelTests {
     @Test
     fun aRetryAfterProcessDeathStillSendsTheReminder() {
         store.stored = record(weekday = 2)
-        val savedState = SavedStateHandle()
-        val model = editor(prayerId = PRAYER, savedState = savedState)
+        val model = editor(prayerId = PRAYER)
         model.setAnswered(true)
         model.change { it.copy(weekday = 3) }
         store.markFailure = IOException()
         model.saveAndSettle()
 
         store.markFailure = null
-        val restored = editor(prayerId = PRAYER, savedState = savedState)
-        restored.title.setTextAndPlaceCursorAtEnd("Stored")
+        val restored = editor(prayerId = PRAYER, savedState = endedProcess(model.savedValues()))
         restored.change { it.copy(weekday = 2) }
         restored.saveAndSettle()
 
@@ -514,14 +513,13 @@ class ReminderEditorModelTests {
 
     @Test
     fun theReminderItsOpenedValuesAndTheRefusalSurviveProcessDeath() {
-        val savedState = SavedStateHandle()
-        val model = editor(savedState = savedState)
+        val model = editor()
         val opening = model.reminder
         model.change { it.copy(isOn = true, dayOfMonth = 20) }
         model.saveAndSettle()
         assertTrue(model.state.value.isRefused)
 
-        val restored = editor(savedState = savedState)
+        val restored = editor(savedState = endedProcess(model.savedValues()))
 
         assertEquals(opening.copy(isOn = true, dayOfMonth = 20), restored.reminder)
         assertEquals(opening, restored.state.value.opened.reminder)
@@ -607,10 +605,10 @@ class ReminderEditorModelTests {
 
     @Test
     fun aPendingRequestSurvivesProcessDeathAndItsAnswerAppliesOnce() {
-        val savedState = SavedStateHandle()
-        editor(savedState = savedState).setRemindMe(true, NotificationPermissionStatus.NotDetermined)
+        val model = editor()
+        model.setRemindMe(true, NotificationPermissionStatus.NotDetermined)
 
-        val restored = editor(savedState = savedState)
+        val restored = editor(savedState = endedProcess(model.savedValues()))
         assertTrue(restored.isAuthorizing)
         restored.answerNotificationRequest(granted = false)
         restored.answerNotificationRequest(granted = true)

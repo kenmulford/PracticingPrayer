@@ -265,6 +265,25 @@ internal class PrayerSessionTests {
     }
 
     @Test
+    fun theFaceNextBringsUpIsReadWithNoWriteAndTheLastFaceHasNone() {
+        val session = session()!!
+        val before = session.now
+
+        assertEquals(session.now.faces[1], session.now.nextFace)
+        assertEquals(before, session.now)
+
+        repeat(2) { session.settle { next() } }
+        assertNull(session.now.nextFace)
+
+        session.settle { next() }
+        assertNull(session.now.nextFace)
+        assertEquals(3, writes)
+
+        assertNull(session(listOf(prayer(11, 1)))!!.now.nextFace)
+        assertEquals(3, writes)
+    }
+
+    @Test
     fun goingForwardRecordsTheCardLeftAndNoneOfThosePassedOver() {
         val session = session()!!
 

@@ -23,8 +23,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isContrastRaised
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
+import com.multithreadedllc.prayercards.secondaryClick
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 private val SymbolSize = 20.dp
@@ -109,7 +112,7 @@ internal data class CollectionCardContent(
 /**
  * One card of a collection's page, which a screen reader takes as one item. A null [onClick] is for a
  * card that takes no tap or long press and shows no press effect. [isSelected] is null outside selection
- * and for a card that cannot be selected.
+ * and for a card that cannot be selected. [isMarked] marks the card that the other pane shows.
  */
 @Composable
 internal fun CollectionCard(
@@ -119,6 +122,7 @@ internal fun CollectionCard(
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
     isSelected: Boolean? = null,
+    isMarked: Boolean = false,
 ) {
     val outline = MaterialTheme.colorScheme.primary
     Box(
@@ -128,11 +132,15 @@ internal fun CollectionCard(
             .clip(IndexCardShape)
             .then(
                 if (onClick != null) {
-                    Modifier.combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onLongClick,
-                        onLongClickLabel = onLongClickLabel,
-                    )
+                    Modifier
+                        .secondaryClick(onLongClick)
+                        // Inside a selected card's outline, so that both show.
+                        .focusRing(IndexCardShape, if (isSelected == true) SelectedOutlineWidth else 0.dp)
+                        .combinedClickable(
+                            onClick = onClick,
+                            onLongClick = onLongClick,
+                            onLongClickLabel = onLongClickLabel,
+                        )
                 } else {
                     Modifier
                 },
@@ -141,18 +149,31 @@ internal fun CollectionCard(
             .then(if (isSelected == true) Modifier.border(SelectedOutlineWidth, outline, IndexCardShape) else Modifier)
             .semantics(mergeDescendants = true) {
                 contentDescription = content.voiceOverLabel
-                if (isSelected != null) selected = isSelected
+                // While cards are being selected, "selected" speaks of the selection.
+                if (isSelected != null) selected = isSelected else if (isMarked) selected = true
             },
     ) {
         // Cleared, or a screen reader would read every line again after the label.
-        CollectionCardFace(content, Modifier.clearAndSetSemantics {})
+        CollectionCardFace(content, Modifier.clearAndSetSemantics {}, isMarked)
     }
 }
 
 /** The drawing of a [CollectionCard]. */
 @Composable
-internal fun CollectionCardFace(content: CollectionCardContent, modifier: Modifier = Modifier) {
-    IndexCard(header = { CardHeader(content) }, modifier = modifier) {
+internal fun CollectionCardFace(
+    content: CollectionCardContent,
+    modifier: Modifier = Modifier,
+    isMarked: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val outlinesMark = isMarked && isContrastRaised()
+    IndexCard(
+        header = { CardHeader(content) },
+        modifier = modifier,
+        containerColor = if (isMarked) colors.secondaryContainer else PracticingPrayerTheme.colors.paper,
+        contentColor = if (isMarked) colors.onSecondaryContainer else colors.onSurface,
+        borderColor = if (outlinesMark) colors.outline else colors.outlineVariant,
+    ) {
         content.lines.forEach { words -> line { CardLine(words) } }
     }
 }

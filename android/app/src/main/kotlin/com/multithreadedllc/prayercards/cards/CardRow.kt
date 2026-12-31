@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.CollectionsMarkedRowShape
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.RowCount
@@ -16,7 +17,7 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 /**
  * A search result: the card's name, the hidden mark on a Hidden card, a star on a favorite and the
- * number of its active prayers.
+ * number of its active prayers. [isMarked] marks the row of the card that the other pane shows.
  */
 @Composable
 internal fun CardRow(
@@ -24,11 +25,14 @@ internal fun CardRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isHidden: Boolean = false,
+    isMarked: Boolean = false,
 ) {
     CountRow(
         name = item.card.title,
         onClick = onClick,
         modifier = modifier,
+        isMarked = isMarked,
+        markedShape = CollectionsMarkedRowShape,
         count = item.activePrayerCount?.takeIf { it > 0 }?.let { RowCount(it, R.plurals.prayer_count) },
         trailing = if (isHidden || item.card.isFavorite) {
             {

@@ -172,6 +172,23 @@ class PrayersViewModelTests {
         assertEquals(emptyList<PrayerListItem>(), (model.state.value.rows as PrayerRows.Loaded).items)
     }
 
+    @Test
+    fun aReadThatNoLongerFindsTheOpenPrayerSaysThatItIsGone() = runTest(main) {
+        val model = loaded()
+        model.openPrayerId = 1
+
+        model.reload()
+        advanceUntilIdle()
+        assertNull(model.state.value.goneId)
+        assertTrue(Read(PrayerSegment.All, "", isSessionUnlocked = false, includesArchived = true) in store.reads)
+
+        store.items = listOf(prayer(2))
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(1L, model.state.value.goneId)
+    }
+
     private fun TestScope.unlock() {
         session.toggle()
         advanceUntilIdle()

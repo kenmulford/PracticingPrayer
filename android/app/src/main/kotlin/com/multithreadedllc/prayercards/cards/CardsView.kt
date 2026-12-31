@@ -2,9 +2,12 @@ package com.multithreadedllc.prayercards.cards
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -13,6 +16,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,13 +25,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,21 +48,31 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
-import com.multithreadedllc.prayercards.CardsRoute
+import com.multithreadedllc.prayercards.CollectionsMarkedRowShape
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PageScaffold
+import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.onboarding.AddCardButton
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
+import com.multithreadedllc.prayercards.onboarding.addCardTipButton
 import com.multithreadedllc.prayercards.onboarding.showsCollectionsTip
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -71,6 +88,8 @@ import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingState
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -131,7 +150,10 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         topBar.heightOffset = 0f
         topBar.contentOffset = 0f
     }
-    OpenWhenUnlocked(viewModel.protectedOpen) { navigator.open(CardsRoute.Collection(it)) }
+    ReloadOnWrite(navigator.cardsPanes.revision, viewModel::reload)
+    val isInPanes = isInTwoPanes()
+    if (isInPanes) FillCollectionPane(viewModel, navigator, state.rows)
+    OpenWhenUnlocked(viewModel.protectedOpen, navigator::openCollection)
     CardsContent(
         state = state,
         searchText = viewModel.searchText,
@@ -139,9 +161,10 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
             onSearchTextChange = viewModel::search,
             onSelectTags = viewModel::selectTags,
             onRetry = viewModel::reload,
-            onOpenCollection = { navigator.open(CardsRoute.Collection(it)) },
-            onOpenCard = { navigator.open(CardsRoute.Card(it)) },
+            onOpenCollection = navigator::openCollection,
+            onOpenCard = navigator::openFoundCard,
             onNewCard = {
+                navigator.cardsTapped()
                 services.onboarding.advance(OnboardingStage.AddCard)
                 navigator.open(EditorRoute.CardEditor(cardId = null, collectionId = null))
             },
@@ -156,7 +179,42 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         results = results,
         topBarState = topBar,
         onboarding = onboarding,
+        openCollectionId = navigator.openCollectionId.takeIf { isInPanes },
+        openCardId = navigator.openCardId.takeIf { isInPanes },
     )
+}
+
+/**
+ * Picks the collection of the second pane again after each read of Collections, each write and each change to
+ * Cards' stack. It reads for itself, because the rows can predate a delete in the other pane.
+ */
+@Composable
+private fun FillCollectionPane(viewModel: CardsViewModel, navigator: Navigator, rows: CardsState) {
+    val revision = navigator.cardsPanes.revision
+    val pages = navigator.stack(AppTab.Cards).size
+    val held = navigator.heldCollectionId
+    LaunchedEffect(rows, revision, pages, held) {
+        navigator.fillCollectionPane(if (rows is CardsState.Loaded) viewModel.readEveryCard() else rows)
+    }
+}
+
+/** The pane of the open collection while none is open, blank until [isShown]. */
+@Composable
+internal fun CardsPlaceholder(isShown: Boolean) {
+    PanePlaceholder(stringResource(R.string.select_a_collection), R.drawable.ic_folder, isShown)
+}
+
+/** [CardsPlaceholder] above a level fold, where it takes the collection page's place and the messages of both halves. */
+@Composable
+internal fun UpperCardsPlaceholder(isShown: Boolean) {
+    PageScaffold(
+        snackbarHost = { AppSnackbarHost() },
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { innerPadding ->
+        Box(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding), propagateMinConstraints = true) {
+            CardsPlaceholder(isShown)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -170,6 +228,10 @@ internal fun CardsContent(
     results: LazyListState = rememberLazyListState(),
     topBarState: TopAppBarState = rememberTopAppBarState(),
     onboarding: OnboardingState = OnboardingState(OnboardingStage.Complete, isDeepLinkSession = false),
+    /** The collection that the other pane shows, whose row is marked. */
+    openCollectionId: Long? = null,
+    /** The card that the other pane shows, whose search result is marked. */
+    openCardId: Long? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     // Restored tag choices wait for the tag read, so that the line naming them is there with the first
@@ -206,6 +268,8 @@ internal fun CardsContent(
             action = StateAction(stringResource(R.string.add_card), actions.onNewCard),
         )
     }
+    val rows = rememberListFocus(loaded?.let(::rowKeys))
+
     ListScaffold(
         state = content,
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -223,24 +287,28 @@ internal fun CardsContent(
             )
         },
         floatingActionButton = {
-            AddMenu(actions.onNewCard, actions.onNewCollection) { button ->
-                TourTooltip(
-                    isShown = onboarding.activeTip == OnboardingStage.AddCard,
-                    title = stringResource(R.string.create_first_prayer_card),
-                    message = stringResource(R.string.give_it_a_name),
-                    onClose = actions.onCloseAddCardTip,
-                ) {
+            Box(Modifier.focusRequester(rows.fallback)) {
+                AddMenu(actions.onNewCard, actions.onNewCollection) { button ->
                     TourTooltip(
-                        isShown = showsCollectionsTip(
-                            isDismissed = state.isCollectionsTipDismissed,
-                            onboarding = onboarding,
-                            showsRows = content == ListContentState.Content,
-                        ),
-                        title = stringResource(R.string.collections),
-                        message = stringResource(R.string.collections_help),
-                        onClose = actions.onCloseCollectionsTip,
-                        content = button,
-                    )
+                        // Composed only while Collections is on screen.
+                        isShown = addCardTipButton(onboarding, isCollectionsHidden = false, isSelecting = false) ==
+                            AddCardButton.Collections,
+                        title = stringResource(R.string.create_first_prayer_card),
+                        message = stringResource(R.string.give_it_a_name),
+                        onClose = actions.onCloseAddCardTip,
+                    ) {
+                        TourTooltip(
+                            isShown = showsCollectionsTip(
+                                isDismissed = state.isCollectionsTipDismissed,
+                                onboarding = onboarding,
+                                showsRows = content == ListContentState.Content,
+                            ),
+                            title = stringResource(R.string.collections),
+                            message = stringResource(R.string.collections_help),
+                            onClose = actions.onCloseCollectionsTip,
+                            content = button,
+                        )
+                    }
                 }
             }
         },
@@ -253,9 +321,11 @@ internal fun CardsContent(
                     listState = results,
                     contentPadding = contentPadding,
                     onOpen = actions.onOpenCard,
+                    openCardId = openCardId,
+                    rows = rows,
                 )
             } else {
-                CollectionRows(loaded, collections, contentPadding, actions)
+                CollectionRows(loaded, collections, contentPadding, actions, openCollectionId, rows)
             }
         }
     }
@@ -267,6 +337,8 @@ private fun CollectionRows(
     listState: LazyListState,
     contentPadding: PaddingValues,
     actions: CardsActions,
+    openCollectionId: Long?,
+    focus: ListFocus,
 ) {
     // The session the rows were read for, and not the one the lock button already shows.
     val isSessionUnlocked = loaded.isSessionUnlocked
@@ -285,16 +357,33 @@ private fun CollectionRows(
                 }
             }
             item(key = section.boxId, contentType = "row") {
-                CollectionRow(section, isSessionUnlocked, actions)
+                Box(focus.row(collectionKey(section)), propagateMinConstraints = true) {
+                    CollectionRow(section, isSessionUnlocked, actions, isMarked = section.boxId == openCollectionId)
+                }
             }
         }
     }
 }
 
+private fun collectionKey(section: CardSection): String = "collection ${section.boxId}"
+
+// The rows that take focus, in the order that they are listed.
+private fun rowKeys(loaded: CardsState.Loaded): List<Any> = if (loaded.isNarrowed) {
+    loaded.list.sections.flatMap { section -> section.cards.map { it.card.id } }
+} else {
+    val groups = CollectionProtection.rootSections(loaded.list.sections, loaded.isSessionUnlocked)
+    (groups.user + groups.system).map(::collectionKey)
+}
+
 private val CardSection.isArchived: Boolean get() = box?.systemKey == "archived"
 
 @Composable
-private fun CollectionRow(section: CardSection, isSessionUnlocked: Boolean, actions: CardsActions) {
+private fun CollectionRow(
+    section: CardSection,
+    isSessionUnlocked: Boolean,
+    actions: CardsActions,
+    isMarked: Boolean,
+) {
     val name = if (section.isArchived) {
         stringResource(R.string.archived_cards)
     } else {
@@ -315,6 +404,8 @@ private fun CollectionRow(section: CardSection, isSessionUnlocked: Boolean, acti
             onClick = { actions.onOpenCollection(section.boxId) },
             count = RowCount(section.cards.size, R.plurals.card_count),
             leading = { Icon(painterResource(icon), contentDescription = null) },
+            isMarked = isMarked,
+            markedShape = CollectionsMarkedRowShape,
         )
     }
 }
@@ -326,6 +417,8 @@ private fun ResultRows(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onOpen: (cardId: Long) -> Unit,
+    openCardId: Long?,
+    rows: ListFocus,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         if (filteredBy.isNotEmpty()) {
@@ -349,11 +442,14 @@ private fun ResultRows(
                 )
             }
             items(section.cards, key = { it.card.id }, contentType = { "card" }) { item ->
-                CardRow(
-                    item,
-                    onClick = { onOpen(item.card.id) },
-                    isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
-                )
+                Box(rows.row(item.card.id), propagateMinConstraints = true) {
+                    CardRow(
+                        item,
+                        onClick = { onOpen(item.card.id) },
+                        isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
+                        isMarked = item.card.id == openCardId,
+                    )
+                }
             }
         }
     }
@@ -369,6 +465,7 @@ private fun AddMenu(
     Box {
         tips {
             FloatingActionButton(
+                modifier = Modifier.keepsFocus("add").focusRing(FloatingActionButtonDefaults.shape),
                 onClick = { isOpen = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -383,6 +480,7 @@ private fun AddMenu(
         ) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.new_card)) },
                 onClick = {
                     isOpen = false
@@ -390,6 +488,7 @@ private fun AddMenu(
                 },
             )
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.new_collection)) },
                 onClick = {
                     isOpen = false
@@ -449,7 +548,7 @@ private fun sampleSection(
 
 private fun sampleList(vararg sections: CardSection) = CardList(sections.toList(), sections.sumOf { it.cards.size })
 
-private val sampleCollections = sampleList(
+internal val sampleCollections = sampleList(
     sampleSection(0, name = null, cards = 1),
     sampleSection(1, "Church", cards = 5),
     sampleSection(2, "Family", cards = 2),
@@ -469,6 +568,23 @@ private fun CardsPreview(state: CardsUiState, searchText: String = "") {
 @FormFactorPreviews
 @Composable
 private fun CollectionsPreview() = CardsPreview(CardsState.Loaded(sampleCollections))
+
+@FormFactorPreviews
+@Composable
+private fun MarkedCollectionPreview() = PracticingPrayerTheme {
+    CardsContent(
+        state = CardsUiState(CardsState.Loaded(sampleCollections)),
+        searchText = "",
+        actions = CardsActions(),
+        openCollectionId = 1,
+    )
+}
+
+@FormFactorPreviews
+@Composable
+private fun UpperCardsPlaceholderPreview() = PracticingPrayerTheme {
+    UpperCardsPlaceholder(isShown = true)
+}
 
 @FormFactorPreviews
 @Composable

@@ -1,18 +1,19 @@
 package com.multithreadedllc.prayercards.`import`
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -43,9 +44,11 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.defaultAppSnackbar
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayers.QuickAddContent
 import com.multithreadedllc.prayercards.prayers.QuickAddEntry
@@ -198,7 +201,7 @@ private fun DuplicateRow(title: String, enabled: Boolean, onAdd: () -> Unit) {
         }
         TextButton(
             onClick = onAdd,
-            modifier = Modifier.semantics { contentDescription = spoken },
+            modifier = Modifier.semantics { contentDescription = spoken }.focusRing(CircleShape, 0.dp, TouchTargetMargin),
             enabled = enabled,
             colors = accentTextButtonColors(),
         ) {
@@ -211,17 +214,16 @@ private fun DuplicateRow(title: String, enabled: Boolean, onAdd: () -> Unit) {
 @Composable
 internal fun ConfirmImportLoading(onClose: () -> Unit) {
     BackCloses(enabled = true, onClose = onClose)
-    Box {
-        EditorScaffold(
-            title = stringResource(R.string.confirm_import),
-            isChanged = false,
-            saveEnabled = false,
-            isSaving = false,
-            onSave = {},
-            onClose = onClose,
-            scrolls = false,
-        ) {}
-        CircularProgressIndicator(Modifier.align(Alignment.Center))
+    EditorScaffold(
+        title = stringResource(R.string.confirm_import),
+        isChanged = false,
+        saveEnabled = false,
+        isSaving = false,
+        onSave = {},
+        onClose = onClose,
+        scrolls = false,
+    ) {
+        CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
     }
 }
 

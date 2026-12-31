@@ -10,8 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
-import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -106,7 +106,7 @@ class SettingsViewTests {
     }
 
     private fun setPhone(height: Int = 700) =
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, height.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, height.dp)))
 
     private fun string(id: Int) = compose.activity.getString(id)
 
@@ -180,7 +180,7 @@ class SettingsViewTests {
             tap(title)
 
             assertEquals(route, shownKey())
-            compose.onNodeWithTag("navigation-bar").assertIsDisplayed()
+            compose.onNode(hasText(string(R.string.home)) and isSelectable()).assertIsDisplayed()
             if (route != SettingsRoute.AppSettings && route != SettingsRoute.Help) {
                 ROWS.forEach { row(it.first).assertDoesNotExist() }
             }
@@ -235,7 +235,7 @@ class SettingsViewTests {
     @Test
     fun atTheLargestTextEveryRowWrapsInFullAndTheLastScrollsIntoView() {
         setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 480.dp)) then
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 480.dp)) then
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openSettingsFromHome()
@@ -248,18 +248,18 @@ class SettingsViewTests {
         list().performTouchInput { swipeUp() }
         compose.waitForIdle()
         val last = row(R.string.about).assertIsDisplayed().fetchSemanticsNode()
-        val bar = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode()
-        assertTrue(last.positionInRoot.y + last.size.height <= bar.positionInRoot.y + 1f)
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
     }
 
     @Test
     fun aWideWindowCentersTheRowsAt600() {
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 700.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(900.dp, 700.dp)))
         openSettingsFromHome()
 
         // The forced size can be a few pixels off the device window, so the page is measured by the
-        // shell's bar, which is as wide as the page.
-        val page = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode().boundsInRoot
+        // shell's content, which is the page's place.
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
         ROWS.forEach { (title, _) ->
             val row = row(title).fetchSemanticsNode()
             assertEquals(600 * density, row.size.width.toFloat(), 2f)

@@ -3,6 +3,7 @@ package com.multithreadedllc.prayercards
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,13 +39,14 @@ fun SearchBar(
                 onSearch = { focusManager.clearFocus() },
                 expanded = false,
                 onExpandedChange = {},
+                modifier = Modifier.keepsFocus(placeholder).fieldKeys(onEnter = { focusManager.clearFocus() }),
                 placeholder = { Text(placeholder) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 trailingIcon = if (text.isEmpty()) {
                     null
                 } else {
                     {
-                        IconButton(onClick = { onTextChange("") }) {
+                        IconButton(onClick = { onTextChange("") }, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(
                                 painterResource(R.drawable.ic_close),
                                 contentDescription = stringResource(R.string.clear_text),

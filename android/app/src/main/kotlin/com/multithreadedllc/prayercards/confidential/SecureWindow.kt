@@ -65,7 +65,8 @@ internal val LocalSecureWindow = staticCompositionLocalOf { false }
 
 /**
  * Sets [content] in a window that is secure while [secureWindow] is true, from its first frame. Every
- * dialog, sheet and menu of [content] follows that window.
+ * dialog, sheet and menu of [content] follows that window, but for the passphrase dialog, whose window
+ * is always secure.
  */
 internal fun ComponentActivity.setSecureContent(secureWindow: StateFlow<Boolean>, content: @Composable () -> Unit) {
     var isSecure by mutableStateOf(secureWindow.value)

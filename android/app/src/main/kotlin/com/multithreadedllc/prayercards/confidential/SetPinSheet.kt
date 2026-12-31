@@ -20,6 +20,8 @@ import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -77,7 +79,7 @@ internal fun SetPinForm(
 private fun PinField(state: TextFieldState, @StringRes label: Int, imeAction: ImeAction) {
     OutlinedSecureTextField(
         state = state,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(label)).fieldKeys(),
         label = { Text(stringResource(label)) },
         inputTransformation = PinDigits,
         keyboardOptions = pinKeyboardOptions(imeAction),

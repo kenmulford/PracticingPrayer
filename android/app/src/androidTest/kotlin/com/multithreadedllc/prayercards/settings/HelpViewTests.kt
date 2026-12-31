@@ -15,10 +15,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
-import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -107,7 +107,7 @@ class HelpViewTests {
         DeviceConfigurationOverride(override) { Shell() }
     }
 
-    private fun setPhone() = setShell(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, 700.dp)))
+    private fun setPhone() = setShell(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, 700.dp)))
 
     private fun string(id: Int) = compose.activity.getString(id)
 
@@ -179,7 +179,7 @@ class HelpViewTests {
 
     @Test
     fun theHelpKeyOpensFourteenCollapsedQuestionsInOrder() {
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(400.dp, 1600.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(400.dp, 1600.dp)))
         openHelpFromHome()
 
         compose.onNodeWithText(string(R.string.help)).assertIsDisplayed()
@@ -274,7 +274,7 @@ class HelpViewTests {
         var size by mutableStateOf(DpSize(360.dp, 640.dp))
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) { Shell() }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(size)) { Shell() }
         }
         openHelpFromHome()
         val (early, earlyAnswer) = FAQ[2]
@@ -307,7 +307,7 @@ class HelpViewTests {
     fun atTheLargestTextEveryQuestionAndAnswerWrapsInFullAndTheLastScrollsClear() {
         val navigationArea = with(compose.density) { 48.dp.roundToPx() }
         setShell(
-            DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 640.dp)) then
                 DeviceConfigurationOverride.FontScale(2f) then
                 DeviceConfigurationOverride.WindowInsets(
                     WindowInsetsCompat.Builder()
@@ -337,19 +337,19 @@ class HelpViewTests {
         compose.waitForIdle()
 
         val last = answer(FAQ.last().second).fetchSemanticsNode()
-        val bar = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode()
-        assertTrue(last.positionInRoot.y + last.size.height <= bar.positionInRoot.y + 1f)
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
     }
 
     @Test
     fun aWideWindowCentersTheQuestionsAndAnswersAt600() {
-        setShell(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 700.dp)))
+        setShell(DeviceConfigurationOverride.WindowSize(DpSize(900.dp, 700.dp)))
         openHelpFromHome()
         toggle(FAQ[0].first)
 
         // The forced size can be a few pixels off the device window, so the page is measured by the
-        // shell's bar, which is as wide as the page.
-        val page = compose.onNodeWithTag("navigation-bar").fetchSemanticsNode().boundsInRoot
+        // shell's content, which is the page's place.
+        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
         val row = rowNow(FAQ[0].first).fetchSemanticsNode()
         assertEquals(600 * density, row.size.width.toFloat(), 2f)
         assertEquals(page.center.x, row.boundsInRoot.center.x, 2f)

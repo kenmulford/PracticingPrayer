@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,17 +82,17 @@ class IndexCardScope internal constructor(private val side: Dp) {
 fun IndexCard(
     header: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = PracticingPrayerTheme.colors.paper,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     lines: IndexCardScope.() -> Unit = {},
 ) {
     val side = indexCardSidePadding()
     OutlinedCard(
         modifier = modifier.indexCardWidth(),
         shape = IndexCardShape,
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = PracticingPrayerTheme.colors.paper,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = BorderStroke(IndexCardBorderWidth, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.outlinedCardColors(containerColor = containerColor, contentColor = contentColor),
+        border = BorderStroke(IndexCardBorderWidth, borderColor),
     ) {
         // The border is drawn over the content, so without this it would cover the red rule of a
         // card with no lines.

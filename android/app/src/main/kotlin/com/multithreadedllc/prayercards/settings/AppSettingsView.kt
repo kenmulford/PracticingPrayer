@@ -1,7 +1,10 @@
 package com.multithreadedllc.prayercards.settings
 
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -18,21 +21,26 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -46,14 +54,21 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
+import com.multithreadedllc.prayercards.TimeDialog
 import com.multithreadedllc.prayercards.TimeField
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.backup.GroupHeading
 import com.multithreadedllc.prayercards.backup.GroupNote
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
 import com.multithreadedllc.prayercards.notifications.openNotificationSettings
@@ -61,9 +76,13 @@ import com.multithreadedllc.prayercards.notifications.rememberNotificationReques
 import com.multithreadedllc.prayercards.notifications.rememberNotificationStatus
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
+import com.multithreadedllc.prayercards.prayertime.OrientationPolicy
+import com.multithreadedllc.prayercards.prayertime.displaySmallestWidthDp
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Registers App Settings apart from the other screens, so that a UI test can show it over its own settings. */
 internal fun EntryProviderScope<NavKey>.appSettingsEntry(
@@ -72,14 +91,91 @@ internal fun EntryProviderScope<NavKey>.appSettingsEntry(
     notifications: NotificationAuthorization,
     rebuildReminders: () -> Unit,
     turnNotificationsOff: (clearShown: () -> Unit) -> Unit,
+    displayWidthDp: (Activity) -> Int = ::displaySmallestWidthDp,
+    held: AppSettingsHeld? = null,
 ) {
-    entry<SettingsRoute.AppSettings> { key ->
+    entry<SettingsRoute.AppSettings>(metadata = detailPaneMetadata(AppTab.Settings)) { key ->
         AppSettingsView(
             preferences,
             notifications,
             onNavigateUp = { navigator.goBack(key) },
             rebuildReminders = rebuildReminders,
             turnNotificationsOff = turnNotificationsOff,
+            displayWidthDp = displayWidthDp,
+            held = held,
+            showsNavigateUp = !isInTwoPanes(),
+        )
+    }
+}
+
+/**
+ * What App Settings keeps above its page, so that the page beside the list and the one a row opened are the
+ * same to the person: its scroll position, an open time picker and the notification request.
+ */
+@Stable
+internal class AppSettingsHeld(
+    val scroll: ScrollState,
+    private val scope: CoroutineScope,
+    pickingTime: MutableState<Boolean>,
+    asking: MutableState<Boolean>,
+) {
+    var isPickingTime by pickingTime
+    var isAsking by asking
+
+    /** Rises as the time picker or the permission request writes, so that the page reads what is stored. */
+    var writes by mutableIntStateOf(0)
+        private set
+
+    /** Launches the permission request, which [AppSettingsPresentation] sets. */
+    var request: () -> Unit = {}
+
+    /** Sends a message as the page on screen does, so that it shows in that page's pane. The page sets it. */
+    var announce: ((Int) -> Unit)? = null
+
+    fun wrote() {
+        writes++
+    }
+
+    fun showFromTop() {
+        scope.launch { scroll.scrollTo(0) }
+    }
+}
+
+@Composable
+internal fun rememberAppSettingsHeld(): AppSettingsHeld {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val pickingTime = rememberSaveable { mutableStateOf(false) }
+    // Saved, because the dialog's answer can reach an app built again.
+    val asking = rememberSaveable { mutableStateOf(false) }
+    return remember(scroll, scope, pickingTime, asking) { AppSettingsHeld(scroll, scope, pickingTime, asking) }
+}
+
+/** The permission request and the time picker of App Settings, for a caller to place where its pages change. */
+@Composable
+internal fun AppSettingsPresentation(
+    held: AppSettingsHeld,
+    preferences: AppPreferences,
+    notifications: NotificationAuthorization,
+    rebuildReminders: () -> Unit,
+) {
+    val status = rememberNotificationStatus(notifications)
+    val announce = rememberAnnouncer()
+    val request = rememberNotificationRequest(notifications) { granted ->
+        val say = held.announce ?: announce
+        notificationsAnswered(granted, status.refresh(), held.isAsking, preferences, rebuildReminders, say)
+        held.isAsking = false
+        held.wrote()
+    }
+    SideEffect { held.request = request }
+    if (held.isPickingTime) {
+        TimeDialog(
+            preferences.defaultReminderTime,
+            onPick = {
+                preferences.defaultReminderTime = it
+                held.wrote()
+            },
+            onDismiss = { held.isPickingTime = false },
         )
     }
 }
@@ -110,7 +206,7 @@ internal fun AppPreferences.appSettings() =
 internal data class AppSettingsActions(
     val onNavigateUp: () -> Unit = {},
     val onAllowNotifications: (Boolean) -> Unit = {},
-    val onReminderTime: (LocalTime) -> Unit = {},
+    val onPickReminderTime: () -> Unit = {},
     val onStepDays: (Int) -> Unit = {},
     val onLandscapeMode: (Boolean) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
@@ -152,7 +248,9 @@ internal fun notificationsAnswered(
 
 /**
  * [rebuildReminders] runs once Allow Notifications is stored on. [turnNotificationsOff] stores it off and
- * calls what it is given to take down the shown notifications.
+ * calls what it is given to take down the shown notifications. A test passes its own [displayWidthDp], so
+ * that it has a phone's display on any device. A caller that passes [held] shows its
+ * [AppSettingsPresentation] too.
  */
 @Composable
 internal fun AppSettingsView(
@@ -162,19 +260,20 @@ internal fun AppSettingsView(
     rebuildReminders: () -> Unit,
     turnNotificationsOff: (clearShown: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    displayWidthDp: (Activity) -> Int = ::displaySmallestWidthDp,
+    held: AppSettingsHeld? = null,
+    showsNavigateUp: Boolean = true,
 ) {
+    val page = held ?: rememberAppSettingsHeld()
+    if (held == null) AppSettingsPresentation(page, preferences, notifications, rebuildReminders)
     // Not saved, so that a page built again shows what is stored by then.
-    var settings by remember(preferences) { mutableStateOf(preferences.appSettings()) }
-    // Saved, because the dialog's answer can reach a page built again.
-    var isAsking by rememberSaveable { mutableStateOf(false) }
+    var settings by remember(preferences, page.writes) { mutableStateOf(preferences.appSettings()) }
     val status = rememberNotificationStatus(notifications)
     val announce = rememberAnnouncer()
+    SideEffect { page.announce = announce }
     val context = LocalContext.current
-    val request = rememberNotificationRequest(notifications) { granted ->
-        notificationsAnswered(granted, status.refresh(), isAsking, preferences, rebuildReminders, announce)
-        isAsking = false
-        settings = preferences.appSettings()
-    }
+    val activity = checkNotNull(LocalActivity.current)
+    LaunchedEffect(status, page.writes) { status.refresh() }
 
     // One key for each change, so that no tap rewrites a value that the person did not touch.
     fun store(write: AppPreferences.() -> Unit) {
@@ -183,35 +282,33 @@ internal fun AppSettingsView(
     }
 
     AppSettingsContent(
-        settings = if (isAsking) settings.copy(allowNotifications = true) else settings,
+        settings = if (page.isAsking) settings.copy(allowNotifications = true) else settings,
         actions = AppSettingsActions(
             onNavigateUp = onNavigateUp,
             onAllowNotifications = { isOn ->
                 if (!isOn) {
-                    isAsking = false
+                    page.isAsking = false
                     // The application's, because the removal can outlive the activity.
                     val app = context.applicationContext
                     turnNotificationsOff { NotificationManagerCompat.from(app).cancelAll() }
                 } else if (notificationsTurnedOn(status.refresh(), preferences, rebuildReminders, announce)) {
-                    isAsking = true
-                    request()
+                    page.isAsking = true
+                    page.request()
                 }
                 settings = preferences.appSettings()
             },
-            onReminderTime = { time -> store { defaultReminderTime = time } },
+            onPickReminderTime = { page.isPickingTime = true },
             onStepDays = { step -> store { overdueDayThreshold = steppedDays(overdueDayThreshold, step) } },
             onLandscapeMode = { isOn -> store { prayerTimeLandscape = isOn } },
             onOpenSettings = { openNotificationSettings(context) },
         ),
-        showPrayerTime = isPhoneSized(),
-        isRefused = !isAsking && status.current == NotificationPermissionStatus.Denied,
+        showPrayerTime = OrientationPolicy.isPhone(displayWidthDp(activity)),
+        isRefused = !page.isAsking && status.current == NotificationPermissionStatus.Denied,
         modifier = modifier,
+        scroll = page.scroll,
+        showsNavigateUp = showsNavigateUp,
     )
 }
-
-// Landscape Mode is offered to the windows that the app otherwise holds in portrait.
-@Composable
-private fun isPhoneSized(): Boolean = LocalConfiguration.current.smallestScreenWidthDp < 600
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -221,19 +318,23 @@ internal fun AppSettingsContent(
     showPrayerTime: Boolean,
     modifier: Modifier = Modifier,
     isRefused: Boolean = false,
+    scroll: ScrollState = rememberScrollState(),
+    showsNavigateUp: Boolean = true,
 ) {
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_settings)) },
                 navigationIcon = {
-                    IconButton(onClick = actions.onNavigateUp) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_up),
-                        )
+                    if (showsNavigateUp) {
+                        IconButton(onClick = actions.onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_up),
+                            )
+                        }
                     }
                 },
             )
@@ -243,7 +344,7 @@ internal fun AppSettingsContent(
             Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(innerPadding)
                 .indexCardWidth(),
         ) {
@@ -253,8 +354,9 @@ internal fun AppSettingsContent(
                 TimeField(
                     label = stringResource(R.string.default_reminder_time),
                     value = settings.reminderTime,
-                    onTimeChange = actions.onReminderTime,
+                    onTimeChange = {},
                     modifier = Modifier.padding(horizontal = 16.dp),
+                    onOpen = actions.onPickReminderTime,
                 )
             }
             if (isRefused) {
@@ -281,7 +383,7 @@ internal fun AppSettingsContent(
 private fun SwitchRow(@StringRes label: Int, isOn: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(label)) },
-        modifier = Modifier.toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
+        modifier = Modifier.focusRing(RectangleShape).toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
         trailingContent = { Switch(checked = isOn, onCheckedChange = null) },
     )
 }
@@ -329,18 +431,23 @@ private fun StepButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp), enabled = enabled) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).focusRing(CircleShape), enabled = enabled) {
         Icon(painterResource(icon), contentDescription = stringResource(description))
     }
 }
 
 @Composable
-private fun AppSettingsPreview(allowNotifications: Boolean, overdueDays: Int, isRefused: Boolean = false) {
+private fun AppSettingsPreview(
+    allowNotifications: Boolean,
+    overdueDays: Int,
+    isRefused: Boolean = false,
+    showPrayerTime: Boolean = true,
+) {
     PracticingPrayerTheme {
         AppSettingsContent(
             settings = AppSettings(allowNotifications, LocalTime.of(9, 0), overdueDays, landscapeMode = true),
             actions = AppSettingsActions(),
-            showPrayerTime = isPhoneSized(),
+            showPrayerTime = showPrayerTime,
             isRefused = isRefused,
         )
     }
@@ -354,6 +461,11 @@ private fun AppSettingsRefusedPreview() =
 @FormFactorPreviews
 @Composable
 private fun AppSettingsDefaultPreview() = AppSettingsPreview(allowNotifications = true, overdueDays = 30)
+
+@FormFactorPreviews
+@Composable
+private fun AppSettingsLargeDisplayPreview() =
+    AppSettingsPreview(allowNotifications = true, overdueDays = 30, showPrayerTime = false)
 
 @FormFactorPreviews
 @Composable

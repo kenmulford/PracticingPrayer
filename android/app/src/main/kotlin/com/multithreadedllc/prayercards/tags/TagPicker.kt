@@ -1,7 +1,6 @@
 package com.multithreadedllc.prayercards.tags
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -39,17 +40,19 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.ListContentState
-import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
+import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 
 private const val CREATE_ROW_KEY = "create"
 private const val CREATE_ERROR_KEY = "create-error"
@@ -97,8 +100,7 @@ fun TagPicker(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        // The full-screen window of the editors, with its page and system bar icons.
-        EditorWindow {
+        ProtectedSavedState {
             TagPickerContent(
                 state = state,
                 searchText = searchText,
@@ -146,14 +148,16 @@ internal fun TagPickerContent(
         else -> ListContentState.NoResults(searchText)
     }
 
-    ListScaffold(
+    ListDialog(
+        title = stringResource(R.string.tags),
         state = content,
+        onCloseRequest = onClose,
         modifier = modifier,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.tags)) },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = onClose, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(
                             painterResource(R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.navigate_up),
@@ -174,7 +178,7 @@ internal fun TagPickerContent(
             )
         },
     ) { contentPadding ->
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
             if (candidate != null) {
                 item(key = CREATE_ROW_KEY) {
                     CreateRow(candidate, enabled = !state.isCreating, onClick = { onCreate(candidate) })
@@ -198,6 +202,7 @@ private fun CreateRow(name: String, enabled: Boolean, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(R.string.create_quoted_name, name)) },
         modifier = Modifier
+            .focusRing(RectangleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             // Spoken without the quote marks.
             .semantics { contentDescription = description },
@@ -232,7 +237,7 @@ internal fun TagCheckRow(
 ) {
     ListItem(
         headlineContent = { Text(tag.name) },
-        modifier = Modifier.toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
+        modifier = Modifier.focusRing(RectangleShape).toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
         leadingContent = { TagDot(tag.color) },
         trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
         colors = colors,

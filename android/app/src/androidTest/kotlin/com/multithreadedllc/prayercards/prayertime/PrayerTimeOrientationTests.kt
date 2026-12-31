@@ -36,6 +36,7 @@ import com.multithreadedllc.prayercards.shell
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -49,8 +50,9 @@ private const val AUTO_ROTATE = "accelerometer_rotation"
 private const val LOCKED_ROTATION = "user_rotation"
 
 /**
- * The orientation the app's own activity asks for around a Prayer Time, on a phone. No emulator is turned
- * by hand, so a test gives the sensor's reading itself and turns the window with the system's rotation lock.
+ * The orientation the app's own activity asks for around a Prayer Time, on a phone, and so skipped on a large
+ * display. No emulator is turned by hand, so a test gives the sensor's reading itself and turns the window
+ * with the system's rotation lock.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -70,6 +72,7 @@ class PrayerTimeOrientationTests {
         private var lockedRotation = ""
 
         override fun before() {
+            assumeTrue(instrumentation.targetContext.resources.configuration.smallestScreenWidthDp < 600)
             landscapeMode = if (LANDSCAPE_MODE in settings) settings.getBoolean(LANDSCAPE_MODE, true) else null
             autoRotate = shell("settings get system $AUTO_ROTATE").trim()
             lockedRotation = shell("settings get system $LOCKED_ROTATION").trim()

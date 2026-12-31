@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -44,12 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardHeaderTopPadding
 import com.multithreadedllc.prayercards.cards.IndexCardShape
 import com.multithreadedllc.prayercards.cards.indexCardSidePadding
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -61,7 +68,8 @@ internal val PrayerCardBlueRuleThickness = 1.dp
 /**
  * A face of a card of Prayer Time, which fills the space it is given, so `IndexCard` with its largest
  * width does not serve. [title] stays in place over [prayers], which scroll, unless [scrollsName].
- * A face of several prayers keeps room at its bottom for [CheckedLine].
+ * A face of several prayers keeps room at its bottom for [CheckedLine]. With [isPreview] the face is to
+ * read and not to act on: it draws no control, and what does not fit is cut off at its bottom.
  */
 @Composable
 internal fun IndexCardFace(
@@ -75,6 +83,7 @@ internal fun IndexCardFace(
     answeredIds: Set<Long> = emptySet(),
     onCheckedChange: (prayerId: Long, checked: Boolean) -> Unit = { _, _ -> },
     onToggleAnswered: (PrayerListItem) -> Unit = {},
+    isPreview: Boolean = false,
 ) {
     OutlinedCard(
         modifier = modifier.testTag("prayer-time-card"),
@@ -86,9 +95,15 @@ internal fun IndexCardFace(
         border = BorderStroke(IndexCardBorderWidth, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.fillMaxSize().padding(bottom = IndexCardBorderWidth)) {
-            if (!scrollsName) FaceName(title, number, count)
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                if (scrollsName) FaceName(title, number, count)
+            val isNameInside = scrollsName || isPreview
+            if (!isNameInside) FaceName(title, number, count)
+            val overflow = if (isPreview) {
+                Modifier.clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true)
+            } else {
+                Modifier.verticalScroll(rememberScrollState())
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().then(overflow)) {
+                if (isNameInside) FaceName(title, number, count)
                 prayers.forEachIndexed { index, item ->
                     val id = item.record.id
                     key(id) {
@@ -104,12 +119,13 @@ internal fun IndexCardFace(
                             isAnswered = id in answeredIds,
                             onCheckedChange = { onCheckedChange(id, it) },
                             onToggleAnswered = { onToggleAnswered(item) },
+                            isPreview = isPreview,
                         )
                     }
                 }
             }
             // One prayer can't be partly checked, so its face keeps the whole height.
-            if (prayers.size > 1) {
+            if (prayers.size > 1 && !isPreview) {
                 val checked = prayers.count { it.record.id in checkedIds }
                 CheckedLine(isShown = checked in 1 until prayers.size)
             }
@@ -190,14 +206,16 @@ internal fun FacePrayer(
     onCheckedChange: (Boolean) -> Unit,
     onToggleAnswered: () -> Unit,
     modifier: Modifier = Modifier,
+    isPreview: Boolean = false,
 ) {
     val side = indexCardSidePadding()
     val title = item.record.title
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         // The button's own space around its icon reaches into the card's side padding.
-        Row(Modifier.padding(start = side, end = (side - 12.dp).coerceAtLeast(0.dp))) {
+        val end = if (isPreview) side else (side - 12.dp).coerceAtLeast(0.dp)
+        Row(Modifier.padding(start = side, end = end)) {
             // As far down as centers one line of the title on the button.
-            Column(Modifier.weight(1f).padding(top = 12.dp)) {
+            Column(Modifier.weight(1f).padding(top = 12.dp, bottom = if (isPreview) 8.dp else 0.dp)) {
                 Text(
                     title,
                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -216,9 +234,9 @@ internal fun FacePrayer(
                     )
                 }
             }
-            MoreButton(title, isAnswered, onToggleAnswered)
+            if (!isPreview) MoreButton(title, isAnswered, onToggleAnswered)
         }
-        PrayedCheckbox(title, isChecked, onCheckedChange, Modifier.padding(horizontal = side))
+        if (!isPreview) PrayedCheckbox(title, isChecked, onCheckedChange, Modifier.padding(horizontal = side))
     }
 }
 
@@ -234,6 +252,7 @@ private fun PrayedCheckbox(
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
+            .focusRing(RoundedCornerShape(8.dp))
             .toggleable(value = isChecked, role = Role.Checkbox, onValueChange = onCheckedChange)
             .semantics { contentDescription = name }
             .heightIn(min = 48.dp),
@@ -291,12 +310,13 @@ private fun MoreButton(
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
-        IconButton(onClick = { isOpen = true }) {
+        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("more").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options_for, title))
         }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+        EndAlignedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)) },
                 onClick = {
                     isOpen = false

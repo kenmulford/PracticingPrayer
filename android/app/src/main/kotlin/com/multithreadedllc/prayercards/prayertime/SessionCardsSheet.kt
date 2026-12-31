@@ -19,12 +19,15 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -44,6 +47,7 @@ internal fun SessionCardsSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
+        BoundOverlayWindow()
         SessionCardsContent(state, onSelect)
     }
 }
@@ -78,7 +82,7 @@ private fun SessionCardsContent(state: PrayerSessionState, onSelect: (Int) -> Un
                     val isCurrent = index == currentIndex
                     ListItem(
                         headlineContent = { Text(card.title) },
-                        modifier = Modifier.selectable(selected = isCurrent, onClick = { onSelect(index) }),
+                        modifier = Modifier.focusRing(RectangleShape).selectable(selected = isCurrent, onClick = { onSelect(index) }),
                         supportingContent = if (state.isPrayed(card)) {
                             { Text(prayed) }
                         } else {

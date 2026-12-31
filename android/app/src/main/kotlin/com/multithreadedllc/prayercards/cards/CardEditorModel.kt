@@ -4,11 +4,13 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
-import androidx.lifecycle.viewmodel.compose.saveable
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
 import com.multithreadedllc.prayercards.confidential.onEachLock
+import com.multithreadedllc.prayercards.confidential.provideSavedValues
+import com.multithreadedllc.prayercards.confidential.savedValues
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -181,13 +183,13 @@ private data class KeptCard(
 )
 
 private const val KEPT_KEY = "editor"
+private const val TITLE_KEY = "title"
 
 /**
  * The editor of a new card, or of the card [cardId]. A new card starts in [collectionId] when that is one
  * of the person's collections. The calls of [store] block, so they run on [ioDispatcher]. [announce]
  * shows a result message. [session] names the collections and asks the owner check.
  */
-@OptIn(SavedStateHandleSaveableApi::class)
 class CardEditorModel(
     private val cardId: Long?,
     collectionId: Long?,
@@ -199,9 +201,21 @@ class CardEditorModel(
     private val hidesCard: (id: Long) -> Boolean,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
-    val title: TextFieldState = savedState.saveable("title", saver = TextFieldState.Saver) { TextFieldState() }
+    private val saved = savedState.savedValues()
 
-    private val restored: KeptCard? = savedState.get<String>(KEPT_KEY)?.let { Json.decodeFromString<KeptCard>(it) }
+    /** The ended process saved only that this editor closes. */
+    private val wasClosed = saved == CloseMarker
+
+    val title = TextFieldState(saved?.get(TITLE_KEY) as String? ?: "")
+
+    private val restored: KeptCard? = (saved?.get(KEPT_KEY) as String?)?.let { Json.decodeFromString<KeptCard>(it) }
+
+    /**
+     * Whether the lock would close this editor, which it judges by the stored card, so never a new one.
+     * A restored editor was saved as unprotected, until its read.
+     */
+    var isProtected = cardId != null && saved == null
+        private set
 
     /** Whether the stored card has filled the fields, which no later read may do again. */
     private var isFilled = restored?.isFilled ?: false
@@ -218,6 +232,8 @@ class CardEditorModel(
     private var ownBoxes: List<CardBoxRecord> = emptyList()
 
     init {
+        if (wasClosed) savedState.remove<Any>(SavedValuesKey)
+        savedState.provideSavedValues(::savedValues)
         viewModelScope.launch {
             session.isUnlocked.collect { unlocked ->
                 mutableState.update { it.copy(collections = CollectionProtection.listed(ownBoxes, unlocked)) }
@@ -234,7 +250,7 @@ class CardEditorModel(
 
     /** Reads the card and the collections, once. It never writes over an edit. */
     fun load() {
-        if (isStarted) return
+        if (isStarted || wasClosed) return
         isStarted = true
         viewModelScope.launch {
             var card: PrayerCardRecord? = null
@@ -250,6 +266,8 @@ class CardEditorModel(
                 unreadable(error)
                 return@launch
             }
+            // Before the fields fill, so that no protected title is ever saved as an open one.
+            if (cardId != null) isProtected = withContext(ioDispatcher) { hidesCard(cardId) }
 
             var boxes: List<CardBoxRecord>? = null
             var prayerCount: Int? = null
@@ -389,6 +407,8 @@ class CardEditorModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    // The write may have protected the card before it failed.
+                    if (cardId != null) isProtected = withContext(ioDispatcher) { hidesCard(cardId) }
                     mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
                 }
                 mutableState.update { it.copy(isBusy = false) }
@@ -451,6 +471,8 @@ class CardEditorModel(
     }
 
     private fun unreadable(error: Exception) {
+        // An unread card counts as protected.
+        isProtected = cardId != null
         title.empty()
         mutableState.update {
             it.copy(
@@ -463,7 +485,8 @@ class CardEditorModel(
 
     private fun initialState(start: Long): CardEditorState = CardEditorState(
         isNew = cardId == null,
-        phase = if (cardId == null) CardEditorPhase.Ready else CardEditorPhase.Loading,
+        phase = if (cardId == null && !wasClosed) CardEditorPhase.Ready else CardEditorPhase.Loading,
+        end = CardEditorEnd.Saved.takeIf { wasClosed },
         boxId = restored?.boxId ?: start,
         protection = restored?.protection ?: CardProtectionMode.Unprotected,
         openedTitle = restored?.openedTitle.orEmpty(),
@@ -472,22 +495,22 @@ class CardEditorModel(
         clearings = restored?.clearings ?: 0,
     )
 
-    private fun change(change: (CardEditorState) -> CardEditorState) {
-        mutableState.update(change)
+    private fun change(change: (CardEditorState) -> CardEditorState) = mutableState.update(change)
+
+    /** What the saved state holds when the system asks for it, whether or not a lock has run by then. */
+    internal fun savedValues(): Map<String, Any?> {
         val current = state.value
-        savedState[KEPT_KEY] = Json.encodeToString(
-            KeptCard(
-                boxId = current.boxId,
-                protection = current.protection,
-                openedTitle = current.openedTitle,
-                openedBoxId = current.openedBoxId,
-                openedProtection = current.openedProtection,
-                isFilled = isFilled,
-                isStartSettled = isStartSettled,
-                clearings = current.clearings,
-            ),
+        if (isProtected || current.isBusy || current.end != null) return CloseMarker
+        val kept = KeptCard(
+            boxId = current.boxId,
+            protection = current.protection,
+            openedTitle = current.openedTitle,
+            openedBoxId = current.openedBoxId,
+            openedProtection = current.openedProtection,
+            isFilled = isFilled,
+            isStartSettled = isStartSettled,
+            clearings = current.clearings,
         )
+        return mapOf(KEPT_KEY to Json.encodeToString(kept), TITLE_KEY to title.text.toString())
     }
-
-
 }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -32,6 +33,8 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TimeField
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
@@ -94,6 +97,7 @@ private fun RemindMeRow(isOn: Boolean, enabled: Boolean, onChange: (Boolean) -> 
         headlineContent = { Text(stringResource(R.string.remind_me)) },
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
+            .focusRing(RectangleShape)
             .toggleable(value = isOn, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         leadingContent = { Icon(painterResource(R.drawable.ic_notifications), contentDescription = null) },
         trailingContent = { Switch(checked = isOn, onCheckedChange = null, enabled = enabled) },
@@ -198,6 +202,7 @@ private fun <T> ChoiceField(
             onValueChange = {},
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
+                .fieldKeys()
                 .fillMaxWidth(),
             enabled = enabled,
             readOnly = true,
@@ -213,6 +218,7 @@ private fun <T> ChoiceField(
             SecureMenuWindow()
             choices.forEach { choice ->
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(name(choice)) },
                     onClick = {
                         expanded = false

@@ -53,8 +53,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.DeviceSettingsRule
+import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
@@ -419,8 +421,27 @@ class PassphraseSheetTests {
         assertEquals(RULE, compose.activity.getString(Use.ProtectBackup.supportingText))
     }
 
+    // The form in a window of an editor's kind, because the sheet's own window is secure, which a screenshot
+    // leaves out.
+    private fun showFormInAnEditorWindow(dark: Boolean) = compose.setContent {
+        PracticingPrayerTheme(darkTheme = dark) {
+            Dialog(onDismissRequest = {}, properties = EditorWindowProperties) {
+                PassphraseForm(
+                    use = Use.ProtectBackup,
+                    passphrase = passphrase,
+                    isShown = false,
+                    isRefused = false,
+                    onToggleShown = {},
+                    onConfirm = {},
+                    onClose = {},
+                    modifier = Modifier.testTag(SHEET),
+                )
+            }
+        }
+    }
+
     private fun assertThePageColorReachesTheKeyboard(dark: Boolean, page: Color) {
-        show(dark = dark)
+        showFormInAnEditorWindow(dark)
         awaitKeyboard()
         instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
 

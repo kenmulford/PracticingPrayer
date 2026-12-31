@@ -2,7 +2,7 @@ package com.multithreadedllc.prayercards.prayertime
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -29,12 +30,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.cards.CollectionHeader
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -46,13 +47,23 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
-/** What one read of "Choose Cards" found. The field can be ahead of [searchText], which it was read with. */
-internal data class ChooseCards(val sections: List<PrayerTimeSection>, val searchText: String = "")
+/**
+ * What one read of "Choose Cards" found. The field can be ahead of [searchText], which it was read with.
+ * [listed] holds every card the screen lists with no search.
+ */
+internal data class ChooseCards(
+    val sections: List<PrayerTimeSection>,
+    val searchText: String = "",
+    val listed: Set<Long> = sections.cardIds(),
+)
+
+private fun List<PrayerTimeSection>.cardIds(): Set<Long> =
+    flatMapTo(mutableSetOf()) { section -> section.cards.map { it.card.id } }
 
 /**
- * "Choose Cards", in a full-screen dialog over its caller. "Start" calls [onStart] with every checked ID,
- * also those the search hides. [eligibleCards] blocks, so it runs on [ioDispatcher]. The caller holds
- * whether the screen shows, in saveable state.
+ * "Choose Cards", in a full-screen dialog over its caller. "Start" calls [onStart] with every checked ID
+ * that is still listed, also those the search hides. [eligibleCards] blocks, so it runs on [ioDispatcher].
+ * The caller holds whether the screen shows, in saveable state.
  */
 @Composable
 internal fun ChooseCardsSheet(
@@ -71,30 +82,34 @@ internal fun ChooseCardsSheet(
     LaunchedEffect(searchText, attempt) {
         val query = searchText
         val shown = (loader.state as? ScopeLoad.Loaded)?.value
-        loader.load(ioDispatcher) { ChooseCards(eligibleCards(query), query) }
+        loader.load(ioDispatcher) {
+            val listed = if (query.isEmpty()) null else eligibleCards("").cardIds()
+            val found = eligibleCards(query)
+            ChooseCards(found, query, listed ?: found.cardIds())
+        }
         // The list would otherwise hold on to its first row, with the rows of a wider search above it.
         if (shown != null && shown.searchText != query) listState.requestScrollToItem(0)
     }
 
     Dialog(onDismissRequest = onDismiss, properties = EditorWindowProperties) {
-        EditorWindow {
-            val checkedIds = checked.toSet()
-            ChooseCardsContent(
-                load = loader.state,
-                searchText = searchText,
-                checkedIds = checkedIds,
-                onSearchTextChange = { searchText = it },
-                onCheckedChange = { id, isChecked ->
-                    // From the saved array, because two rows can be tapped before the next frame.
-                    val ids = checked.toSet()
-                    checked = (if (isChecked) ids + id else ids - id).toLongArray()
-                },
-                onStart = { onStart(checked.toSet()) },
-                onRetry = { attempt++ },
-                onClose = onDismiss,
-                listState = listState,
-            )
-        }
+        // A card deleted or protected since it was checked is neither counted nor started.
+        val listed = (loader.state as? ScopeLoad.Loaded)?.value?.listed
+        val checkedIds = checked.filterTo(mutableSetOf()) { listed == null || it in listed }
+        ChooseCardsContent(
+            load = loader.state,
+            searchText = searchText,
+            checkedIds = checkedIds,
+            onSearchTextChange = { searchText = it },
+            onCheckedChange = { id, isChecked ->
+                // From the saved array, because two rows can be tapped before the next frame.
+                val ids = checked.toSet()
+                checked = (if (isChecked) ids + id else ids - id).toLongArray()
+            },
+            onStart = { onStart(checkedIds) },
+            onRetry = { attempt++ },
+            onClose = onDismiss,
+            listState = listState,
+        )
     }
 }
 
@@ -136,7 +151,7 @@ internal fun ChooseCardsContent(
         },
     ) { contentPadding ->
         val sections = (load as? ScopeLoad.Loaded)?.value?.sections.orEmpty()
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
             sections.forEach { section ->
                 // A string, so that a collection's key never meets a card's.
                 item(key = "collection-${section.boxId}", contentType = "header") {
@@ -167,7 +182,7 @@ private fun ChooseCardRow(item: CardListItem, isChecked: Boolean, onCheckedChang
     val countWithUnit = pluralStringResource(R.plurals.prayer_count, count, count)
     ListItem(
         headlineContent = { Text(item.card.title) },
-        modifier = Modifier.toggleable(value = isChecked, role = Role.Checkbox, onValueChange = onCheckedChange),
+        modifier = Modifier.focusRing(RectangleShape).toggleable(value = isChecked, role = Role.Checkbox, onValueChange = onCheckedChange),
         supportingContent = if (large) {
             { Text(countWithUnit) }
         } else {

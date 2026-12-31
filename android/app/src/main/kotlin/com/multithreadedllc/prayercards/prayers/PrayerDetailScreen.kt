@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -55,6 +57,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
@@ -64,10 +67,16 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.deviceFormatted
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -104,8 +113,12 @@ internal fun EntryProviderScope<NavKey>.prayerDetailEntries(
 
     entry<HomeRoute.Prayer> { Page(it.id, it, HomeRoute::Card, HomeRoute::TagPrayers) }
     entry<CardsRoute.Prayer> { Page(it.id, it, CardsRoute::Card, CardsRoute::TagPrayers) }
-    entry<PrayersRoute.Prayer> { Page(it.id, it, PrayersRoute::Card, PrayersRoute::TagPrayers) }
-    entry<TagsRoute.Prayer> { Page(it.id, it, TagsRoute::Card, TagsRoute::OpenedTag) }
+    entry<PrayersRoute.Prayer>(metadata = detailPaneMetadata(AppTab.Prayers)) {
+        Page(it.id, it, PrayersRoute::Card, PrayersRoute::TagPrayers)
+    }
+    entry<TagsRoute.Prayer>(metadata = detailPaneMetadata(AppTab.Tags)) {
+        Page(it.id, it, TagsRoute::Card, TagsRoute::OpenedTag)
+    }
 }
 
 @Composable
@@ -120,6 +133,7 @@ private fun PrayerDetailEntry(
     cardKey: (Long) -> NavKey,
     tagKey: (Long) -> NavKey,
 ) {
+    val panes = navigator.panesOf(key)
     PrayerDetailScreen(
         prayerId = prayerId,
         database = database,
@@ -130,6 +144,9 @@ private fun PrayerDetailEntry(
         onEdit = { navigator.open(EditorRoute.PrayerEditor(prayerId, cardId = null)) },
         onOpenCard = { navigator.open(cardKey(it)) },
         onOpenTag = { navigator.open(tagKey(it)) },
+        isOnPaneList = isInTwoPanes() && navigator.isOverPrayersList(key),
+        revision = panes?.revision ?: 0,
+        onWrite = { panes?.wrote() },
     )
 }
 
@@ -145,6 +162,10 @@ fun PrayerDetailScreen(
     onOpenTag: (Long) -> Unit,
     modifier: Modifier = Modifier,
     afterPrayerTime: @Composable (reload: () -> Unit) -> Unit = {},
+    /** The page lies on the list of the pane beside it, so it has no way up and closes with its prayer. */
+    isOnPaneList: Boolean = false,
+    revision: Int = 0,
+    onWrite: () -> Unit = {},
 ) {
     val cacheDirectory = LocalContext.current.cacheDir
     val model = viewModel {
@@ -182,13 +203,16 @@ fun PrayerDetailScreen(
         onPauseOrDispose {}
     }
     afterPrayerTime(model::load)
+    ReloadOnWrite(revision, model::load)
     LaunchedEffect(model, state.result) {
         val result = state.result ?: return@LaunchedEffect
         snackbar.show(resources.getString(result.message))
         model.onResultShown()
+        onWrite()
         if (result == PrayerResult.Deleted) closePage()
     }
-    val isClosed = state.page == PrayerPage.Closed
+    // NotFound follows only a read that worked.
+    val isClosed = state.page == PrayerPage.Closed || (isOnPaneList && state.page == PrayerPage.NotFound)
     LaunchedEffect(isClosed) {
         if (isClosed) closePage()
     }
@@ -196,7 +220,8 @@ fun PrayerDetailScreen(
     ShareSheetEffect(state.share.pending, model::shareOpened)
 
     PrayerDetailContent(
-        state = state,
+        // So that a page on its way out of the pane never says "Prayer Not Found".
+        state = if (isClosed) state.copy(page = PrayerPage.Closed) else state,
         isAskingDelete = isAskingDelete,
         onAskingDeleteChange = { isAskingDelete = it },
         onNavigateUp = onNavigateUp,
@@ -214,6 +239,7 @@ fun PrayerDetailScreen(
         onRetry = model::retry,
         onShare = model::share,
         onShareFailureShown = model::shareFailureShown,
+        showsNavigateUp = !isOnPaneList,
     )
 }
 
@@ -237,6 +263,7 @@ internal fun PrayerDetailContent(
     onRetry: () -> Unit = {},
     onShare: () -> Unit = {},
     onShareFailureShown: () -> Unit = {},
+    showsNavigateUp: Boolean = true,
 ) {
     val loaded = state.page as? PrayerPage.Loaded
     ListScaffold(
@@ -252,17 +279,19 @@ internal fun PrayerDetailContent(
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_up),
-                        )
+                    if (showsNavigateUp) {
+                        IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_up),
+                            )
+                        }
                     }
                 },
                 actions = {
                     if (loaded != null) {
                         if (loaded.shareButton.isShown) ShareIconButton(onShare, loaded.shareButton.isEnabled)
-                        IconButton(onClick = onEdit, enabled = !state.isChanging) {
+                        IconButton(onClick = onEdit, enabled = !state.isChanging, modifier = Modifier.keepsFocus("edit").focusRing(CircleShape, TouchTargetMargin)) {
                             Icon(
                                 painterResource(R.drawable.ic_edit),
                                 contentDescription = stringResource(R.string.edit_prayer),
@@ -368,7 +397,7 @@ private fun PrayerRows(page: PrayerPage.Loaded, onOpenCard: (Long) -> Unit) {
     DetailRow(
         label = stringResource(R.string.card),
         value = page.cardTitle,
-        modifier = Modifier.clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
+        modifier = Modifier.focusRing(RectangleShape).clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
         valueColor = PracticingPrayerTheme.colors.accentText,
         valueWeight = FontWeight.Medium,
     )
@@ -470,7 +499,7 @@ private fun PrayerButtons(
         // One button for both states, so a tap never removes the element TalkBack is on.
         FilledTonalButton(
             onClick = if (isAnswered) onMarkActive else onMarkAnswered,
-            modifier = size,
+            modifier = size.focusRing(CircleShape),
             enabled = enabled,
         ) {
             Icon(
@@ -486,7 +515,7 @@ private fun PrayerButtons(
         }
         TextButton(
             onClick = onAskDelete,
-            modifier = size,
+            modifier = size.keepsFocus("delete").focusRing(CircleShape),
             enabled = enabled,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
@@ -495,7 +524,7 @@ private fun PrayerButtons(
     }
 }
 
-private val previewPage = PrayerPage.Loaded(
+internal val previewPage = PrayerPage.Loaded(
     prayer = PrayerRequestRecord(
         id = 1,
         prayerCardId = 1,

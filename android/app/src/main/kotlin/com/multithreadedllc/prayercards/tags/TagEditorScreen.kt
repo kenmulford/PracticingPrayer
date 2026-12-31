@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +38,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -51,6 +54,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
+import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
@@ -58,10 +62,13 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -106,6 +113,7 @@ internal fun TagEditorScreen(services: AppServices, tagId: Long?, onClose: () ->
 
     TagEditorContent(
         state = state,
+        name = model.nameField,
         onNameChange = model::changeName,
         onSelectColor = model::select,
         onSave = model::save,
@@ -145,6 +153,8 @@ internal fun TagEditorContent(
     modifier: Modifier = Modifier,
     isAskingToDelete: Boolean = false,
     colorActions: TagColorActions = TagColorActions(),
+    /** The model's own field, so that its text is saved only as the model saves it. */
+    name: TextFieldState = rememberTextFieldState(state.name),
 ) {
     EditorScaffold(
         title = stringResource(if (state.isNew) R.string.new_tag else R.string.edit_tag),
@@ -158,7 +168,7 @@ internal fun TagEditorContent(
     ) {
         when {
             state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            state.hasFields -> TagFields(state, onNameChange, onSelectColor, onDelete, colorActions)
+            state.hasFields -> TagFields(state, name, onNameChange, onSelectColor, onDelete, colorActions)
         }
     }
     // A restored question waits here until the tag is read again.
@@ -182,12 +192,12 @@ internal fun TagEditorContent(
 @Composable
 private fun ColumnScope.TagFields(
     state: TagEditorState,
+    name: TextFieldState,
     onNameChange: (String) -> Unit,
     onSelectColor: (String) -> Unit,
     onDelete: () -> Unit,
     colorActions: TagColorActions,
 ) {
-    val name = rememberTextFieldState(state.name)
     val report by rememberUpdatedState(onNameChange)
     LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { report(it) } }
     NameField(name, stringResource(R.string.name), enabled = !state.isSystem, imeAction = ImeAction.Done)
@@ -205,7 +215,7 @@ private fun ColumnScope.TagFields(
     if (state.canDelete) {
         TextButton(
             onClick = onDelete,
-            modifier = Modifier.align(Alignment.Start),
+            modifier = Modifier.align(Alignment.Start).keepsFocus("delete").focusRing(CircleShape, 0.dp, TouchTargetMargin),
             enabled = !state.isBusy,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
@@ -257,6 +267,7 @@ private fun ColorDeleteQuestion(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            BoundOverlayWindow()
             ReplacementColors(title, question.swatch, swatches, actions.onDelete, actions.onDismissDelete)
         }
     } else {
@@ -297,7 +308,7 @@ private fun ReplacementColors(
             key(swatch.id) {
                 ListItem(
                     headlineContent = { Text(spokenName(TagEditorModel.label(swatch, swatches))) },
-                    modifier = Modifier.clickable(role = Role.Button) { onSelect(swatch.hex) },
+                    modifier = Modifier.focusRing(RectangleShape).clickable(role = Role.Button) { onSelect(swatch.hex) },
                     // The sheet's own color shows through.
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
@@ -307,7 +318,7 @@ private fun ReplacementColors(
             onClick = onCancel,
             modifier = Modifier
                 .align(Alignment.End)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp).focusRing(CircleShape, 0.dp, TouchTargetMargin),
             colors = accentTextButtonColors(),
         ) {
             Text(stringResource(R.string.cancel))

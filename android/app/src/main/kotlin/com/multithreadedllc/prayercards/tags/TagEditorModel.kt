@@ -1,10 +1,16 @@
 package com.multithreadedllc.prayercards.tags
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.confidential.CloseMarker
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
+import com.multithreadedllc.prayercards.confidential.provideSavedValues
+import com.multithreadedllc.prayercards.confidential.savedValues
+import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.UserColorRecord
@@ -154,14 +160,32 @@ internal class TagEditorModel(
 ) : ViewModel() {
     data class Swatch(val id: Long, val hex: String, val isDefault: Boolean)
 
-    private val mutableState = MutableStateFlow(savedEntry())
+    private val saved = savedState.savedValues()
+
+    /** The ended process saved only that this editor closes. */
+    private val wasClosed = saved == CloseMarker
+
+    private var deletingColorId = saved?.get(DELETING_COLOR_ID) as Long?
+
+    /** A color delete moved the stored tag, so a save writes its color even when it is the opened one. */
+    private var isTagMoved = saved?.get(IS_TAG_MOVED) == true
+
+    private val mutableState = MutableStateFlow(entry())
     val state: StateFlow<TagEditorState> = mutableState.asStateFlow()
+
+    /** What the name field shows, which reports to [changeName]. */
+    val nameField = TextFieldState(mutableState.value.name)
 
     private var isReadStarted = false
 
+    init {
+        if (wasClosed) savedState.remove<Any>(SavedValuesKey)
+        savedState.provideSavedValues(::savedValues)
+    }
+
     /** Reads the swatches and the stored tag, once. */
     fun load() {
-        if (isReadStarted) return
+        if (isReadStarted || wasClosed) return
         isReadStarted = true
         viewModelScope.launch {
             try {
@@ -182,46 +206,60 @@ internal class TagEditorModel(
         }
     }
 
-    // What the saved state holds wins, so that a restored editor does not load over its edits.
+    // What an ended process saved wins, so that a restored editor does not load over its edits.
     private fun open(tag: PrayerTagRecord?, swatches: List<Swatch>) {
-        if (tag != null && !savedState.contains(OPENED_NAME)) {
+        if (tag != null && mutableState.value.openedName == null) {
             val chosen = swatches.firstOrNull { it.hex.equals(tag.color, ignoreCase = true) }?.hex ?: tag.color
-            savedState[TYPED_NAME] = tag.name
-            savedState[CHOSEN_HEX] = chosen
-            savedState[OPENED_HEX] = chosen
-            savedState[OPENED_NAME] = tag.name
+            nameField.fill(tag.name)
+            mutableState.update {
+                it.copy(name = tag.name, openedName = tag.name, selectedHex = chosen, openedHex = chosen)
+            }
         }
-        mutableState.value = savedEntry().copy(swatches = swatches, isSystem = tag?.isSystem == true, isRead = true)
+        mutableState.update { it.copy(swatches = swatches, isSystem = tag?.isSystem == true, isRead = true) }
         // A question that was open when the process ended is asked again.
-        savedState.get<Long>(DELETING_COLOR_ID)?.let { id ->
+        deletingColorId?.let { id ->
             val swatch = swatches.firstOrNull { it.id == id }
             if (swatch == null) dismissColorDelete() else readColorUse(swatch)
         }
     }
 
-    private fun savedEntry(): TagEditorState {
+    private fun entry(): TagEditorState {
         val isNew = tagId == null
         val firstColor = UserColorStore.defaultPaletteHexValues[0]
         return TagEditorState(
             isNew = isNew,
-            name = savedState[TYPED_NAME] ?: "",
-            openedName = if (isNew) "" else savedState[OPENED_NAME],
+            name = saved?.get(TYPED_NAME) as String? ?: "",
+            openedName = if (isNew) "" else saved?.get(OPENED_NAME) as String?,
             // A saved null is a choice of no color, which the default must not replace.
-            selectedHex = if (savedState.contains(CHOSEN_HEX)) savedState[CHOSEN_HEX] else firstColor.takeIf { isNew },
-            openedHex = if (isNew) firstColor else savedState[OPENED_HEX],
-            isColorDialogOpen = savedState[IS_COLOR_DIALOG_OPEN] ?: false,
+            selectedHex = if (saved?.containsKey(CHOSEN_HEX) == true) {
+                saved[CHOSEN_HEX] as String?
+            } else {
+                firstColor.takeIf { isNew }
+            },
+            openedHex = if (isNew) firstColor else saved?.get(OPENED_HEX) as String?,
+            isColorDialogOpen = saved?.get(IS_COLOR_DIALOG_OPEN) == true,
+            isClosed = wasClosed,
         )
     }
 
-    fun changeName(name: String) {
-        savedState[TYPED_NAME] = name
-        mutableState.update { it.copy(name = name) }
+    /** What the saved state holds when the system asks for it. No tag is protected. */
+    internal fun savedValues(): Map<String, Any?> {
+        val current = mutableState.value
+        if (current.isSaving || current.isDeleting || current.isClosed) return CloseMarker
+        return mapOf(
+            TYPED_NAME to current.name,
+            OPENED_NAME to current.openedName,
+            CHOSEN_HEX to current.selectedHex,
+            OPENED_HEX to current.openedHex,
+            IS_COLOR_DIALOG_OPEN to current.isColorDialogOpen,
+            DELETING_COLOR_ID to deletingColorId,
+            IS_TAG_MOVED to isTagMoved,
+        )
     }
 
-    fun select(hex: String) {
-        savedState[CHOSEN_HEX] = hex
-        mutableState.update { it.copy(selectedHex = hex) }
-    }
+    fun changeName(name: String) = mutableState.update { it.copy(name = name) }
+
+    fun select(hex: String) = mutableState.update { it.copy(selectedHex = hex) }
 
     fun save() {
         val current = mutableState.value
@@ -293,13 +331,13 @@ internal class TagEditorModel(
 
     /** "Delete Color" on [swatch]. The stored tags are read first, which tells which question to ask. */
     fun askToDeleteColor(swatch: Swatch) {
-        if (swatch.isDefault || mutableState.value.isBusy || savedState.contains(DELETING_COLOR_ID)) return
-        savedState[DELETING_COLOR_ID] = swatch.id
+        if (swatch.isDefault || mutableState.value.isBusy || deletingColorId != null) return
+        deletingColorId = swatch.id
         readColorUse(swatch)
     }
 
     fun dismissColorDelete() {
-        savedState.remove<Long>(DELETING_COLOR_ID)
+        deletingColorId = null
         mutableState.update { it.copy(colorDelete = null) }
     }
 
@@ -316,9 +354,7 @@ internal class TagEditorModel(
                 swatchesAfterWrite(current.swatches - deleted)
             }
             // The stored tag moved too, so a later save writes its color even when it is the opened one.
-            if (deleted.hex.equals(mutableState.value.openedHex, ignoreCase = true)) {
-                savedState[IS_TAG_MOVED] = true
-            }
+            if (deleted.hex.equals(mutableState.value.openedHex, ignoreCase = true)) isTagMoved = true
             if (deleted.hex.equals(mutableState.value.selectedHex, ignoreCase = true)) {
                 val replacement = swatches.firstOrNull { it.hex.equals(replacementHex, ignoreCase = true) }
                 select(replacement?.hex ?: replacementHex)
@@ -340,14 +376,10 @@ internal class TagEditorModel(
             return
         }
         if (!edited.isSystem && name != edited.openedName) calls.rename(tagId, name, now)
-        val isTagMoved = savedState.get<Boolean>(IS_TAG_MOVED) == true
         if (color != null && (color != edited.openedHex || isTagMoved)) calls.recolor(tagId, color, now)
     }
 
-    private fun showColorDialog(isOpen: Boolean) {
-        savedState[IS_COLOR_DIALOG_OPEN] = isOpen
-        mutableState.update { it.copy(isColorDialogOpen = isOpen) }
-    }
+    private fun showColorDialog(isOpen: Boolean) = mutableState.update { it.copy(isColorDialogOpen = isOpen) }
 
     private fun readColorUse(swatch: Swatch) {
         viewModelScope.launch {

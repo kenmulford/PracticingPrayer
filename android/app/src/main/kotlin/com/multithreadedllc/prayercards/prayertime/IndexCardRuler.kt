@@ -11,15 +11,16 @@ import com.multithreadedllc.prayercards.isLargeText
 
 /**
  * Measures every card's name, with and without its number, every prayer and the line about checked
- * prayers as the faces draw them at [cardSideMargin] from each side, and draws none. [faceHeight] is the height inside the card's border.
- * It takes no room, and it must be the first child of the space the card and the buttons share, whose
- * height it reports.
+ * prayers as the faces draw them in a card [cardStartMargin] and [cardEndMargin] from the sides of this,
+ * and draws none. [faceHeight] is the height inside the card's border. It takes no room, and it must be
+ * the first child of the space the card and the buttons share, whose height it reports.
  */
 @Composable
 internal fun IndexCardRuler(
     cards: List<SessionCard>,
     faceHeight: Int,
-    cardSideMargin: Dp,
+    cardStartMargin: Dp,
+    cardEndMargin: Dp,
     onMeasured: (PrayerSession.FaceMeasurements) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -46,7 +47,7 @@ internal fun IndexCardRuler(
         ),
         modifier = modifier.clearAndSetSemantics {},
     ) { (names, numberedNames, prayers, checkedLine), constraints ->
-        val width = (constraints.maxWidth - 2 * cardSideMargin.roundToPx()).coerceAtLeast(0)
+        val width = (constraints.maxWidth - cardStartMargin.roundToPx() - cardEndMargin.roundToPx()).coerceAtLeast(0)
         val inner = Constraints.fixedWidth(width)
         val items = cards.flatMap { it.prayers }
         onMeasured(

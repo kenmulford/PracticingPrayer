@@ -64,6 +64,9 @@ internal data class CardMergePage(
     val addedProtection: CardProtectionMode? get() = plan?.addedProtection
 }
 
+/** A merge that took [replaced]. [cardId] is the card it made, or null when that card may not be opened. */
+internal data class MergedCards(val replaced: Set<Long>, val cardId: Long?)
+
 /** The selection on the page of one collection. */
 internal data class CardSelectionState(
     val isSelecting: Boolean = false,
@@ -78,6 +81,12 @@ internal data class CardSelectionState(
     val isWorking: Boolean = false,
     val failure: ChangeFailure? = null,
     val mergeFailure: ChangeFailure? = null,
+    /** The last merge, until the page has acted on it. */
+    val merged: MergedCards? = null,
+    /** The cards of the last archive, until the page has acted on it. */
+    val archived: Set<Long> = emptySet(),
+    /** Rises after each action on the selection, so that the other pane reads again. */
+    val writes: Int = 0,
 ) {
     private val selected: List<CardListItem> get() = cards.filter { !it.isMasked && it.card.id in selectedIds }
 
@@ -127,6 +136,8 @@ internal class CardSelectionModel(
     val state: StateFlow<CardSelectionState> = mutableState.asStateFlow()
 
     private val current: CardSelectionState get() = state.value
+
+    private var hasRead = false
 
     /** The new card's name on the merge page. */
     val mergeName = TextFieldState()
@@ -179,6 +190,7 @@ internal class CardSelectionModel(
 
     /** Takes what a good read of the page found, and drops a selected card that is gone or masked. */
     fun cardsRead(cards: List<CardListItem>) {
+        hasRead = true
         mutableState.update { it.copy(cards = cards) }
         select(current.selectedIds.filterTo(mutableSetOf(), ::isSelectable))
         if (current.movableIds.isEmpty()) dismissMoveTo()
@@ -195,11 +207,16 @@ internal class CardSelectionModel(
         if (!current.isWorking) readMergePlan()
     }
 
-    /** Keeps the selection, with nothing to act on until a read succeeds. */
+    /**
+     * Keeps the selection, with nothing to act on until a read succeeds. A question or a sheet that was
+     * restored waits for the first read that succeeds.
+     */
     fun readFailed() {
         droppedByLock()
-        dismissMoveTo()
-        dismissDelete()
+        if (hasRead) {
+            dismissMoveTo()
+            dismissDelete()
+        }
         dismissMerge()
     }
 
@@ -233,7 +250,11 @@ internal class CardSelectionModel(
         perform(
             announcement = { CardBulkAnnouncement.Archived(it) },
             lowers = { actions.archiveRequiresOwnerVerification(ids) },
-        ) { verified -> actions.archive(ids, verified) }
+        ) { verified ->
+            actions.archive(ids, verified).also { result ->
+                mutableState.update { it.copy(archived = result.succeeded) }
+            }
+        }
     }
 
     fun requestDelete() {
@@ -287,7 +308,22 @@ internal class CardSelectionModel(
         perform(
             announcement = { CardBulkAnnouncement.Merged(it, name, namesHidden) },
             failed = { copy(mergeFailure = it) },
+            succeeded = { result -> result.mergedId?.let { reportMerge(ids, it) } },
         ) { actions.merge(ids, name) }
+    }
+
+    fun mergedShown() {
+        mutableState.update { it.copy(merged = null) }
+    }
+
+    fun archivedShown() {
+        mutableState.update { it.copy(archived = emptySet()) }
+    }
+
+    // A locked session opens no protected card.
+    private suspend fun reportMerge(replaced: List<Long>, mergedId: Long) {
+        val opens = session.isUnlocked.value || !withContext(ioDispatcher) { hidesCard(mergedId) }
+        mutableState.update { it.copy(merged = MergedCards(replaced.toSet(), mergedId.takeIf { opens })) }
     }
 
     fun failureShown() {
@@ -386,6 +422,7 @@ internal class CardSelectionModel(
         announcement: suspend (count: Int) -> CardBulkAnnouncement,
         failed: CardSelectionState.(ChangeFailure) -> CardSelectionState = { copy(failure = it) },
         lowers: (() -> Boolean)? = null,
+        succeeded: suspend (CardBulkResult) -> Unit = {},
         work: (ownerVerified: Boolean) -> CardBulkResult,
     ) {
         mutableState.update { it.copy(isWorking = true) }
@@ -402,11 +439,13 @@ internal class CardSelectionModel(
                 if (error == null) {
                     end()
                     announce(announcement(result.succeeded.size))
+                    succeeded(result)
                 } else {
                     select(current.selectedIds - result.succeeded)
                     mutableState.update { it.failed(ChangeFailure(error.localizedMessage)) }
                 }
                 reload()
+                mutableState.update { it.copy(writes = it.writes + 1) }
             }
         }
     }

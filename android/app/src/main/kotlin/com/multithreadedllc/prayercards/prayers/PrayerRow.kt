@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -39,9 +40,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
+import com.multithreadedllc.prayercards.MarkedRowShape
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.secondaryClick
 import com.multithreadedllc.prayercards.sharing.ShareMenuItem
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -59,7 +64,7 @@ import kotlinx.coroutines.launch
  * "Pray" first, which an answered prayer cannot take, and a screen reader offers it on an active one.
  * With [onShare] both offer "Share" before the mark.
  * [form] says where the row sits. [secondLine] takes the card name's place under the title of a row in
- * a list.
+ * a list. [isMarked] marks the row whose page the other pane shows.
  */
 @Composable
 fun PrayerRow(
@@ -73,6 +78,7 @@ fun PrayerRow(
     secondLine: String? = null,
     onPray: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    isMarked: Boolean = false,
 ) {
     val isAnswered = item.record.isAnswered
     val prayLabel = stringResource(R.string.pray)
@@ -87,6 +93,7 @@ fun PrayerRow(
         PrayerRowForm.OnCard -> PracticingPrayerTheme.colors.paper
     }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val marked = markedRow(isMarked)
 
     val density = LocalDensity.current
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
@@ -116,8 +123,12 @@ fun PrayerRow(
                 item,
                 form = form,
                 secondLine = secondLine,
+                isMarked = isMarked,
                 modifier = Modifier
                     .background(background)
+                    .then(marked)
+                    .secondaryClick { menuOpen = true }
+                    .focusRing(if (isMarked) MarkedRowShape else RectangleShape)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = listOfNotNull(
@@ -181,6 +192,7 @@ fun DeletePrayerDialog(title: String, onDelete: () -> Unit, onDismiss: () -> Uni
 @Composable
 private fun MenuItem(label: String, @DrawableRes icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
     DropdownMenuItem(
+        modifier = Modifier.focusRing(RectangleShape),
         text = { Text(label) },
         onClick = onClick,
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },

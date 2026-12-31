@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -38,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
@@ -47,13 +50,19 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -67,6 +76,8 @@ import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
+import com.multithreadedllc.prayercards.rememberListFocus
+import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
@@ -106,13 +117,13 @@ internal fun EntryProviderScope<NavKey>.tagPrayersEntries(services: AppServices,
     entry<CardsRoute.TagPrayers> {
         TagPrayersScreen(services, navigator, it.id, it, CardsRoute::Prayer)
     }
-    entry<PrayersRoute.TagPrayers> {
+    entry<PrayersRoute.TagPrayers>(metadata = detailPaneMetadata(AppTab.Prayers)) {
         TagPrayersScreen(services, navigator, it.id, it, PrayersRoute::Prayer)
     }
-    entry<TagsRoute.TagPrayers> {
+    entry<TagsRoute.TagPrayers>(metadata = detailPaneMetadata(AppTab.Tags)) {
         TagPrayersScreen(services, navigator, it.id, it, TagsRoute::Prayer)
     }
-    entry<TagsRoute.OpenedTag> {
+    entry<TagsRoute.OpenedTag>(metadata = detailPaneMetadata(AppTab.Tags)) {
         TagPrayersScreen(services, navigator, it.id, it, TagsRoute::Prayer)
     }
 }
@@ -140,6 +151,9 @@ internal fun TagPrayersScreen(
         onPauseOrDispose {}
     }
     AfterPrayerTime(services, viewModel::reload)
+    val panes = navigator.panesOf(key)
+    ReloadOnWrite(panes?.revision ?: 0, viewModel::reload)
+    val isOnPaneList = isInTwoPanes() && navigator.isOverTagsList(key)
     ShareSheetEffect(state.share.pending, viewModel::shareOpened)
     TagPrayersContent(
         state = state,
@@ -159,7 +173,10 @@ internal fun TagPrayersScreen(
             onRequestDelete = viewModel::requestDelete,
             onConfirmDelete = viewModel::confirmDelete,
             onDismissDelete = viewModel::dismissDelete,
-            onResultShown = viewModel::resultShown,
+            onResultShown = {
+                panes?.wrote()
+                viewModel.resultShown()
+            },
             onFailureShown = viewModel::failureShown,
             onPray = { prayerTime.start(PrayerTimeScope.Prayers(listOf(it))) },
             onShare = viewModel::share,
@@ -167,6 +184,7 @@ internal fun TagPrayersScreen(
         ),
         modifier = modifier,
         list = list,
+        showsNavigateUp = !isOnPaneList,
     )
     PrayerTimeStartDialog(prayerTime)
     // After the content, so that the result is queued before the page goes.
@@ -209,6 +227,7 @@ internal fun TagPrayersContent(
     actions: TagPrayersActions,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
+    showsNavigateUp: Boolean = true,
 ) {
     val snackbar = LocalAppSnackbar.current
     val result = state.result?.let { stringResource(it) }
@@ -219,10 +238,12 @@ internal fun TagPrayersContent(
         }
     }
 
+    val rows = rememberListFocus((state.rows as? PrayerRows.Loaded)?.items?.map { it.record.id })
+
     ListScaffold(
         state = contentState(state.rows, actions.onRetry),
         modifier = modifier,
-        topBar = { TagTopBar(state.tag, state.canDelete, actions) },
+        topBar = { TagTopBar(state.tag, state.canDelete, actions, showsNavigateUp) },
         header = {
             SearchBar(
                 text = searchText,
@@ -243,6 +264,7 @@ internal fun TagPrayersContent(
             items(items, key = { it.record.id }) { item ->
                 val id = item.record.id
                 PrayerRow(
+                    modifier = rows.row(id),
                     item = item,
                     onOpen = { actions.onOpen(id) },
                     onSetAnswered = { actions.onSetAnswered(id, it) },
@@ -274,7 +296,12 @@ internal fun TagPrayersContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TagTopBar(tag: PrayerTagRecord?, canDelete: Boolean, actions: TagPrayersActions) {
+private fun TagTopBar(
+    tag: PrayerTagRecord?,
+    canDelete: Boolean,
+    actions: TagPrayersActions,
+    showsNavigateUp: Boolean,
+) {
     val large = isLargeText()
     val height = topBarHeight(large)
     TopAppBar(
@@ -290,12 +317,14 @@ private fun TagTopBar(tag: PrayerTagRecord?, canDelete: Boolean, actions: TagPra
             }
         },
         navigationIcon = {
-            IconButton(onClick = actions.onNavigateUp) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+            if (showsNavigateUp) {
+                IconButton(onClick = actions.onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
+                }
             }
         },
         actions = {
-            IconButton(onClick = actions.onEditTag) {
+            IconButton(onClick = actions.onEditTag, modifier = Modifier.keepsFocus("edit-tag").focusRing(CircleShape, TouchTargetMargin)) {
                 Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.edit_tag))
             }
             if (canDelete) TagMenu(actions.onRequestTagDelete)
@@ -308,7 +337,7 @@ private fun TagTopBar(tag: PrayerTagRecord?, canDelete: Boolean, actions: TagPra
 private fun TagMenu(onDeleteTag: () -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { isOpen = true }) {
+        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("tag-menu").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
         }
         DropdownMenu(
@@ -318,6 +347,7 @@ private fun TagMenu(onDeleteTag: () -> Unit) {
         ) {
             SecureMenuWindow()
             DropdownMenuItem(
+                modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.delete_tag)) },
                 onClick = {
                     isOpen = false

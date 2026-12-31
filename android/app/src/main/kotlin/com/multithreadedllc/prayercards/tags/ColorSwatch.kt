@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -33,7 +34,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
+import com.multithreadedllc.prayercards.secondaryClick
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -54,9 +58,11 @@ internal fun ColorSwatch(
     val deleteLabel = stringResource(R.string.delete_color)
     Box(modifier) {
         val press = if (onDelete == null) {
-            Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            Modifier.secondaryClick(null).focusRing(CircleShape).selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
         } else {
             Modifier
+                .secondaryClick { isMenuOpen = true }
+                .focusRing(CircleShape)
                 .combinedClickable(
                     role = Role.RadioButton,
                     onLongClickLabel = deleteLabel,
@@ -92,6 +98,7 @@ internal fun ColorSwatch(
             ) {
                 SecureMenuWindow()
                 DropdownMenuItem(
+                    modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(deleteLabel) },
                     onClick = {
                         isMenuOpen = false
@@ -115,6 +122,7 @@ internal fun CustomColorSwatch(colorHex: String?, onClick: () -> Unit, modifier:
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
+            .keepsFocus("custom-color").focusRing(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = name

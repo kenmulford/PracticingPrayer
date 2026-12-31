@@ -18,16 +18,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumTopAppBar
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -85,7 +87,8 @@ private val FloatingButtonSpacing = 16.dp
 
 /**
  * A list screen. [topBar], [header], [floatingActionButton] and [bottomBar] stay in place in every
- * [state].
+ * [state]. [header] and what shows under it keep to [LocalColumnWidth], and the bars and the floating button
+ * stay at the screen's edges.
  *
  * [list] shows for [ListContentState.Content] and scrolls behind the floating button, the bottom bar
  * and the keyboard, so it passes its argument to its lazy list as the content padding.
@@ -94,7 +97,7 @@ private val FloatingButtonSpacing = 16.dp
 fun ListScaffold(
     state: ListContentState,
     modifier: Modifier = Modifier,
-    topBar: @Composable () -> Unit = {},
+    topBar: (@Composable () -> Unit)? = null,
     header: @Composable ColumnScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
@@ -106,7 +109,7 @@ fun ListScaffold(
     // message stays low and moves the button up.
     val lift by animateIntAsState(snackbarHeight, label = "snackbarLift")
 
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
         topBar = topBar,
         bottomBar = bottomBar,
@@ -142,9 +145,14 @@ fun ListScaffold(
             0.dp
         }
         val bottomPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + buttonRoom)
-
-        Column(
-            Modifier
+        ListBody(
+            state = state,
+            bottomPadding = bottomPadding,
+            spinnerBottom = innerPadding.calculateBottomPadding(),
+            fills = true,
+            header = header,
+            list = list,
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(
                     start = innerPadding.calculateStartPadding(direction),
@@ -152,41 +160,84 @@ fun ListScaffold(
                     end = innerPadding.calculateEndPadding(direction),
                 )
                 .consumeWindowInsets(innerPadding),
-        ) {
-            Column(Modifier.fillMaxWidth(), content = header)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (state) {
-                    ListContentState.Loading -> CircularProgressIndicator(
-                        Modifier
-                            .align(Alignment.Center)
-                            .padding(bottom = innerPadding.calculateBottomPadding()),
-                    )
-                    ListContentState.Content -> list(bottomPadding)
-                    is ListContentState.Empty -> StateWords(
-                        title = state.title,
-                        description = state.description,
-                        contentPadding = bottomPadding,
-                    ) {
-                        state.action?.let {
-                            FilledTonalButton(onClick = it.onClick) { ButtonLabel(it.label) }
-                        }
+        )
+    }
+}
+
+/** A [ListScaffold]'s screen in an [AdaptiveDialog], which as a centered dialog is only as tall as what it holds. */
+@Composable
+internal fun ListDialog(
+    title: String,
+    state: ListContentState,
+    onCloseRequest: () -> Unit,
+    topBar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    header: @Composable ColumnScope.() -> Unit = {},
+    list: @Composable (contentPadding: PaddingValues) -> Unit,
+) {
+    val fills = !LocalFoldLayout.current.hasRail
+    AdaptiveDialog(title = title, onCloseRequest = onCloseRequest, modifier = modifier, topBar = topBar) {
+        ListBody(
+            state = state,
+            bottomPadding = PaddingValues(),
+            spinnerBottom = 0.dp,
+            fills = fills,
+            header = header,
+            list = list,
+        )
+    }
+}
+
+/** [header] over the state's words or the list, which [fills] the height it is given or keeps its own. */
+@Composable
+private fun ListBody(
+    state: ListContentState,
+    bottomPadding: PaddingValues,
+    spinnerBottom: Dp,
+    fills: Boolean,
+    header: @Composable ColumnScope.() -> Unit,
+    list: @Composable (contentPadding: PaddingValues) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val columnWidth = LocalColumnWidth.current
+    Column(modifier) {
+        Column(Modifier.indexCardWidth(columnWidth), content = header)
+        Box(Modifier.weight(1f, fill = fills).indexCardWidth(columnWidth)) {
+            when (state) {
+                ListContentState.Loading -> CircularProgressIndicator(
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = spinnerBottom)
+                        .padding(if (fills) 0.dp else 32.dp),
+                )
+                ListContentState.Content -> list(bottomPadding)
+                is ListContentState.Empty -> StateWords(
+                    title = state.title,
+                    description = state.description,
+                    contentPadding = bottomPadding,
+                    fills = fills,
+                ) {
+                    state.action?.let {
+                        FilledTonalButton(onClick = it.onClick, modifier = Modifier.keepsFocus("empty-action").focusRing(CircleShape, 0.dp, TouchTargetMargin)) { ButtonLabel(it.label) }
                     }
-                    is ListContentState.NoResults -> StateWords(
-                        title = if (state.searchText.isBlank()) {
-                            stringResource(R.string.no_results)
-                        } else {
-                            stringResource(R.string.no_results_for, state.searchText)
-                        },
-                        description = stringResource(R.string.check_spelling),
-                        contentPadding = bottomPadding,
-                    )
-                    is ListContentState.Error -> StateWords(
-                        title = state.message,
-                        description = state.description,
-                        contentPadding = bottomPadding,
-                    ) {
-                        Button(onClick = state.onRetry) { ButtonLabel(stringResource(R.string.retry)) }
-                    }
+                }
+                is ListContentState.NoResults -> StateWords(
+                    title = if (state.searchText.isBlank()) {
+                        stringResource(R.string.no_results)
+                    } else {
+                        stringResource(R.string.no_results_for, state.searchText)
+                    },
+                    description = stringResource(R.string.check_spelling),
+                    contentPadding = bottomPadding,
+                    fills = fills,
+                )
+                is ListContentState.Error -> StateWords(
+                    title = state.message,
+                    description = state.description,
+                    contentPadding = bottomPadding,
+                    fills = fills,
+                ) {
+                    Button(onClick = state.onRetry, modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) { ButtonLabel(stringResource(R.string.retry)) }
                 }
             }
         }
@@ -230,13 +281,13 @@ private fun ButtonLabel(text: String) {
 private fun StateWords(
     title: String,
     contentPadding: PaddingValues,
+    fills: Boolean,
     description: String? = null,
     button: @Composable () -> Unit = {},
 ) {
     StateMessage(
         title = title,
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = (if (fills) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
             .verticalScroll(rememberScrollState())
             .padding(contentPadding),
         description = description,
@@ -289,6 +340,7 @@ private fun ListScaffoldPreview(state: ListContentState) {
             },
             floatingActionButton = {
                 FloatingActionButton(
+                    modifier = Modifier.keepsFocus("dialog-add").focusRing(FloatingActionButtonDefaults.shape),
                     onClick = {},
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

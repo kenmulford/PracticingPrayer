@@ -15,8 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -26,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.editorFieldColors
+import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -48,7 +52,7 @@ fun CollectionField(
     enabled: Boolean = true,
     labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
 ) {
-    var isOpen by remember { mutableStateOf(false) }
+    var isOpen by rememberSaveable { mutableStateOf(false) }
     val selected = choices.firstOrNull { it.id == selectedId }
     val name = selected?.name.orEmpty()
     // Only text state takes a label position, and a choice is no edit of the text, so each name gets its own.
@@ -63,6 +67,7 @@ fun CollectionField(
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
+                .fieldKeys()
                 .testTag("collection-field")
                 .semantics { spokenWhenLocked?.let { contentDescription = it } },
             enabled = enabled,
@@ -97,6 +102,7 @@ fun CollectionField(
 private fun ChoiceItem(choice: CollectionChoice, onClick: () -> Unit) {
     val spoken = stringResource(R.string.name_locked, choice.name)
     DropdownMenuItem(
+        modifier = Modifier.focusRing(RectangleShape),
         text = {
             Text(
                 text = choice.name,

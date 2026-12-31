@@ -62,7 +62,7 @@ This Mac keeps exactly five iOS simulators, shared with the ios-budget-app repo.
 
 - The MAUI E2E suite needs an iPad: the iPhone keyboard has no dismiss button, so `DismissKeyboardIfPresent` fails.
 - Shut down any simulator you booted for hand checks when you finish.
-- The Android emulator `pp_api36` is outside this set.
+- The Android emulators `pp_api36`, `pp_tablet_api36` and `pp_fold_api36` are outside this set.
 
 ## Building issues (milestone-driver)
 
@@ -73,4 +73,4 @@ This repo uses [milestone-suite](https://github.com/kenmulford/milestone-suite).
 - Only the `milestone-driver:implementer` agent edits `PrayerApp/**`, `PrayerApp.Tests/**`, `PrayerApp.UITests/**`, `ios/**` and `android/**`. The plugin's hook blocks the main session, so dispatch the implementer.
 - An issue the driver can't build is parked with a question. Decisions listed in `.project/design-philosophy.md#One-way doors` stop and ask.
 
-Non-negotiables: the Android app is native Kotlin and Jetpack Compose under `android/` on Android API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.
+Non-negotiables: the Android app is native Kotlin and Jetpack Compose under `android/`, compiled with API 37 and targeting API 36. The iOS app is native Swift 6 under `ios/`, built with Xcode 27 and the iOS 27 SDK, minimum iOS 26.0.

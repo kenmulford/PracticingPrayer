@@ -12,9 +12,10 @@ import kotlinx.coroutines.withContext
 
 /**
  * What a run over several cards did. [error] is what stopped it, or null when nothing did, and it is
- * the exception because its message can be null and a failure must not read as success.
+ * the exception because its message can be null and a failure must not read as success. [mergedId] is
+ * the card that a merge made.
  */
-internal data class CardBulkResult(val succeeded: Set<Long>, val error: Exception?)
+internal data class CardBulkResult(val succeeded: Set<Long>, val error: Exception?, val mergedId: Long? = null)
 
 /**
  * Changes several cards. A move, archive or delete goes one card at a time in ascending ID order, and
@@ -25,7 +26,7 @@ internal class CardBulkActions(
     private val moveCard: (id: Long, boxId: Long, ownerVerified: Boolean) -> Unit,
     private val archiveCard: (id: Long, ownerVerified: Boolean) -> Unit,
     private val deleteCard: (id: Long) -> Unit,
-    private val mergeCards: (ids: List<Long>, title: String) -> Unit,
+    private val mergeCards: (ids: List<Long>, title: String) -> Long,
     private val planMerge: (ids: List<Long>) -> CardMergePlan,
     private val reconcileReminders: () -> Unit,
     private val moveLowers: (id: Long, boxId: Long) -> Boolean,
@@ -48,9 +49,9 @@ internal class CardBulkActions(
 
     /** [ids] are in the order they were selected. */
     fun merge(ids: List<Long>, title: String): CardBulkResult = try {
-        mergeCards(ids, title)
+        val mergedId = mergeCards(ids, title)
         reconcileReminders()
-        CardBulkResult(ids.toSet(), error = null)
+        CardBulkResult(ids.toSet(), error = null, mergedId = mergedId)
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {

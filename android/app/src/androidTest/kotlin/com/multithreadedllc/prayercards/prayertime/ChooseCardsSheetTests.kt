@@ -51,7 +51,6 @@ import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.EditorHost
-import com.multithreadedllc.prayercards.EditorWindow
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
@@ -124,7 +123,7 @@ private fun loose(cards: List<CardListItem>) =
     if (cards.isEmpty()) emptyList() else listOf(PrayerTimeSection(boxId = 0, box = null, cards = cards))
 
 /** Stands for the read of the cards, and records the search text of each call. */
-private class FakeCards(private var cards: List<CardListItem>) {
+private class FakeCards(var cards: List<CardListItem>) {
     val searches = CopyOnWriteArrayList<String>()
 
     @Volatile
@@ -407,6 +406,26 @@ class ChooseCardsSheetTests {
     }
 
     @Test
+    fun aCheckedCardThatIsNoLongerListedIsNeitherCountedNorStarted() {
+        val cards = FakeCards(two)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Themed { WithoutKeyboard { TestSheet(cards) } } }
+        await("Alpha card")
+        row("Alpha card").performClick()
+        row("Bravo card").performClick()
+
+        cards.cards = two.take(1)
+        restoration.emulateSavedInstanceStateRestore()
+        await("Alpha card")
+        awaitGone("Bravo card")
+
+        start().performClick()
+        compose.runOnIdle { assertEquals(listOf(setOf(1L)), started) }
+        row("Alpha card").performClick()
+        start().assertIsNotEnabled()
+    }
+
+    @Test
     @LargestSizes
     fun atTheLargestSizesTheBarStaysWholeNamesWrapAndEveryRowClearsTheKeyboard() {
         val long = "Healing for a neighbor who is waiting on the results of a long test"
@@ -419,18 +438,16 @@ class ChooseCardsSheetTests {
                 EditorHost(open = true, dark = false, onDismiss = {}) {
                     val view = LocalView.current
                     SideEffect { dialogView = view }
-                    EditorWindow {
-                        ChooseCardsContent(
-                            load = ScopeLoad.Loaded(ChooseCards(sections)),
-                            searchText = "",
-                            checkedIds = setOf(1),
-                            onSearchTextChange = {},
-                            onCheckedChange = { _, _ -> },
-                            onStart = {},
-                            onRetry = {},
-                            onClose = {},
-                        )
-                    }
+                    ChooseCardsContent(
+                        load = ScopeLoad.Loaded(ChooseCards(sections)),
+                        searchText = "",
+                        checkedIds = setOf(1),
+                        onSearchTextChange = {},
+                        onCheckedChange = { _, _ -> },
+                        onStart = {},
+                        onRetry = {},
+                        onClose = {},
+                    )
                 }
             }
         }

@@ -1,6 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -10,9 +10,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -38,13 +40,13 @@ internal fun ChooseCollectionSheet(
         onClose = onClose,
         modifier = modifier,
     ) { options, contentPadding ->
-        LazyColumn(Modifier.fillMaxSize().selectableGroup(), state = list, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth().selectableGroup(), state = list, contentPadding = contentPadding) {
             items(options, key = { it.id }) { option ->
                 val chosen = option.id == selected
                 ScopeOptionRow(
                     name = option.name,
                     activeCount = option.activeCount,
-                    modifier = Modifier.selectable(
+                    modifier = Modifier.focusRing(RectangleShape).selectable(
                         selected = chosen,
                         role = Role.RadioButton,
                         onClick = { onChoose(option.id) },

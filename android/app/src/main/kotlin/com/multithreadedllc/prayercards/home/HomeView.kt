@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,9 +21,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +51,7 @@ import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ScrollToTopEffect
@@ -54,8 +59,10 @@ import com.multithreadedllc.prayercards.cards.IndexCard
 import com.multithreadedllc.prayercards.cards.IndexCardScope
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.cards.indexCardWidth
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -163,29 +170,32 @@ internal fun HomeView(services: AppServices, navigator: Navigator, modifier: Mod
             }
         },
     )
-    // Outside the list, so that scrolling or folding never drops an open sheet or screen.
-    PrayerTimeLauncherContent(
-        sheet = sheet,
-        failure = failure,
-        onStart = launcher::start,
-        onChooseCards = launcher::chooseCards,
-        eligibleCards = {
-            PrayerTimeLauncher(checkNotNull(services.database)).eligibleCards(it, isSessionUnlocked = false)
-        },
-        onDismissSheet = launcher::dismissSheet,
-        onDismissFailure = launcher::dismissFailure,
-        rows = rows,
-        onOpen = launcher::openScreen,
-        screens = PrayerTimeScreens(
-            tags = launcher.tags,
-            collections = launcher.collections,
-            selectedTagIds = selectedTagIds,
-            selectedCollectionId = selectedCollectionId,
-            onToggleTag = launcher::toggleTag,
-            onChooseCollection = launcher::chooseCollection,
-            onRetry = launcher::load,
-        ),
-    )
+    // Its sheets and pickers are not screens of one pane, so their lists take no width limit from Home.
+    CompositionLocalProvider(LocalColumnWidth provides Dp.Unspecified) {
+        // Outside the list, so that scrolling or folding never drops an open sheet or screen.
+        PrayerTimeLauncherContent(
+            sheet = sheet,
+            failure = failure,
+            onStart = launcher::start,
+            onChooseCards = launcher::chooseCards,
+            eligibleCards = {
+                PrayerTimeLauncher(checkNotNull(services.database)).eligibleCards(it, isSessionUnlocked = false)
+            },
+            onDismissSheet = launcher::dismissSheet,
+            onDismissFailure = launcher::dismissFailure,
+            rows = rows,
+            onOpen = launcher::openScreen,
+            screens = PrayerTimeScreens(
+                tags = launcher.tags,
+                collections = launcher.collections,
+                selectedTagIds = selectedTagIds,
+                selectedCollectionId = selectedCollectionId,
+                onToggleTag = launcher::toggleTag,
+                onChooseCollection = launcher::chooseCollection,
+                onRetry = launcher::load,
+            ),
+        )
+    }
 }
 
 /** [prayerTime] is the place above the "Last prayed" line, which takes no height while it is null. */
@@ -305,7 +315,7 @@ private fun IndexCardScope.countLine(
     @PluralsRes unit: Int,
     onClick: () -> Unit,
 ) {
-    line(Modifier.clickable(role = Role.Button, onClick = onClick)) {
+    line(Modifier.focusRing(RectangleShape).clickable(role = Role.Button, onClick = onClick)) {
         Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         if (count != null) {
             val countWithUnit = pluralStringResource(unit, count, count)
@@ -325,6 +335,7 @@ private fun IndexCardScope.countLine(
 private fun QuickAddButton(expanded: Boolean, onClick: () -> Unit) {
     val label = stringResource(R.string.quick_add)
     ExtendedFloatingActionButton(
+        modifier = Modifier.keepsFocus("quick-add").focusRing(FloatingActionButtonDefaults.extendedFabShape),
         text = { Text(label) },
         // Material hides the text from screen readers, so the icon names the button in both forms.
         icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = label) },

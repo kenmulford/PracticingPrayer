@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -57,7 +61,7 @@ internal fun RestoreGroup(isBusy: Boolean, isChecking: Boolean, onRestore: () ->
                 // On the button and not the indicator, so that a screen reader finds one node.
                 .semantics {
                     if (isChecking) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-                },
+                }.keepsFocus("restore").focusRing(CircleShape, 0.dp, TouchTargetMargin),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
             if (isChecking) {

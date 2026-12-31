@@ -1,6 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -9,9 +9,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.tags.TagDot
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -39,13 +41,13 @@ internal fun ChooseTagsSheet(
         onClose = onClose,
         modifier = modifier,
     ) { options, contentPadding ->
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
+        LazyColumn(Modifier.fillMaxWidth(), state = list, contentPadding = contentPadding) {
             items(options, key = { it.id }) { option ->
                 val checked = option.id in selected
                 ScopeOptionRow(
                     name = option.name,
                     activeCount = option.activeCount,
-                    modifier = Modifier.toggleable(
+                    modifier = Modifier.focusRing(RectangleShape).toggleable(
                         value = checked,
                         role = Role.Checkbox,
                         onValueChange = { onToggle(option.id) },

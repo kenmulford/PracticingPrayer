@@ -1,13 +1,19 @@
 package com.multithreadedllc.prayercards.collections
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.CollectionProtection
 import com.multithreadedllc.prayercards.cards.CollectionRootState
+import com.multithreadedllc.prayercards.confidential.CloseMarker
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.SavedValuesKey
 import com.multithreadedllc.prayercards.confidential.onEachLock
+import com.multithreadedllc.prayercards.confidential.provideSavedValues
+import com.multithreadedllc.prayercards.confidential.savedValues
+import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionDeleteOption
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionError
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -144,9 +150,6 @@ internal data class CollectionEditorState(
 private fun choiceFor(storedMode: CardProtectionMode): CardProtectionMode =
     if (storedMode == CardProtectionMode.Hidden) storedMode else CardProtectionMode.LockedVisible
 
-// What the saved state holds wins, so that a restored editor does not load over its edits.
-private fun <T : Any> SavedStateHandle.keep(key: String, read: T): T = get<T>(key) ?: read.also { set(key, it) }
-
 /** The editor of one collection, or of a new one when [collectionId] is null. */
 internal class CollectionEditorModel(
     private val collectionId: Long?,
@@ -158,26 +161,51 @@ internal class CollectionEditorModel(
     private val reconcileReminders: () -> Unit,
     private val announce: (messageId: Int) -> Unit,
 ) : ViewModel() {
+    private val saved = savedState.savedValues()
+
+    /** The ended process saved only that this editor closes. */
+    private val wasClosed = saved == CloseMarker
+
+    /** The collection a save created, which a retry writes to. */
+    private var createdId = saved?.get(CREATED_ID) as Long?
+    private var storedName = saved?.get(STORED_NAME) as String?
+
+    /**
+     * Whether the lock would close this editor, which it judges by the stored collection. A restored
+     * editor was saved as unprotected, until its read.
+     */
+    var isProtected = collectionId != null && saved == null
+        private set
+
     // An existing collection's saved values wait for the read, which decides whether its name may show.
     private val mutableState = MutableStateFlow(
-        if (collectionId != null) {
-            CollectionEditorState(isNew = false)
+        if (collectionId != null || wasClosed) {
+            CollectionEditorState(isNew = collectionId == null, isClosed = wasClosed)
         } else {
             CollectionEditorState(
                 isNew = true,
-                name = savedState[TYPED_NAME] ?: "",
+                name = kept(TYPED_NAME, ""),
                 openedName = "",
-                protectAllCards = savedState[PROTECT_ALL_CARDS] ?: false,
-                protectionMode = savedState[PROTECTION_MODE] ?: CardProtectionMode.LockedVisible,
+                protectAllCards = kept(PROTECT_ALL_CARDS, false),
+                protectionMode = kept(PROTECTION_MODE, CardProtectionMode.LockedVisible),
                 isRead = true,
             )
         },
     )
     val state: StateFlow<CollectionEditorState> = mutableState.asStateFlow()
 
+    /** What the name field shows, which reports to [changeName]. */
+    val nameField = TextFieldState(mutableState.value.name)
+
     private var isReadStarted = false
 
+    // What an ended process saved wins, so that a restored editor does not load over its edits.
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> kept(key: String, read: T): T = saved?.get(key) as T? ?: read
+
     init {
+        if (wasClosed) savedState.remove<Any>(SavedValuesKey)
+        savedState.provideSavedValues(::savedValues)
         onEachLock(session) {
             val id = collectionId ?: return@onEachLock
             if (withContext(ioDispatcher) { hidesCollection(id) }) {
@@ -189,7 +217,7 @@ internal class CollectionEditorModel(
     /** Reads the stored collection, once. */
     fun load() {
         val id = collectionId ?: return
-        if (isReadStarted) return
+        if (isReadStarted || wasClosed) return
         isReadStarted = true
         viewModelScope.launch {
             try {
@@ -197,11 +225,15 @@ internal class CollectionEditorModel(
                 if (stored == null || !stored.showsIn(session)) {
                     mutableState.update { it.copy(isClosed = true) }
                 } else {
+                    // Before the name fills, so that no protected name is ever saved as an open one.
+                    isProtected = withContext(ioDispatcher) { hidesCollection(id) }
                     open(stored)
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                // An unread collection counts as protected.
+                isProtected = true
                 val failure = CollectionEditorError.Failure(error.localizedMessage)
                 mutableState.update { it.copy(hasReadFailed = true, error = failure) }
             }
@@ -209,38 +241,44 @@ internal class CollectionEditorModel(
     }
 
     private fun open(stored: CardBoxRecord) {
-        val opened = savedState.keep(OPENED_NAME, stored.name)
-        val typed = savedState.keep(TYPED_NAME, stored.name)
-        val openedSwitch = savedState.keep(OPENED_PROTECT_ALL_CARDS, stored.protectAllCards)
-        val switch = savedState.keep(PROTECT_ALL_CARDS, stored.protectAllCards)
-        val storedMode = savedState.keep(STORED_MODE, stored.cardProtectionMode)
-        val mode = savedState.keep(PROTECTION_MODE, choiceFor(stored.cardProtectionMode))
+        val storedMode = kept(STORED_MODE, stored.cardProtectionMode)
+        val typed = kept(TYPED_NAME, stored.name)
+        nameField.fill(typed)
         mutableState.update {
             it.copy(
                 name = typed,
-                openedName = opened,
-                protectAllCards = switch,
-                protectionMode = mode,
-                openedProtectAllCards = openedSwitch,
+                openedName = kept(OPENED_NAME, stored.name),
+                protectAllCards = kept(PROTECT_ALL_CARDS, stored.protectAllCards),
+                protectionMode = kept(PROTECTION_MODE, choiceFor(stored.cardProtectionMode)),
+                openedProtectAllCards = kept(OPENED_PROTECT_ALL_CARDS, stored.protectAllCards),
                 storedMode = storedMode,
                 isRead = true,
             )
         }
     }
 
-    fun changeName(name: String) {
-        savedState[TYPED_NAME] = name
-        mutableState.update { it.copy(name = name) }
-    }
+    fun changeName(name: String) = mutableState.update { it.copy(name = name) }
 
-    fun changeProtectAllCards(isOn: Boolean) {
-        savedState[PROTECT_ALL_CARDS] = isOn
-        mutableState.update { it.copy(protectAllCards = isOn) }
-    }
+    fun changeProtectAllCards(isOn: Boolean) = mutableState.update { it.copy(protectAllCards = isOn) }
 
-    fun changeProtectionMode(mode: CardProtectionMode) {
-        savedState[PROTECTION_MODE] = mode
-        mutableState.update { it.copy(protectionMode = mode) }
+    fun changeProtectionMode(mode: CardProtectionMode) = mutableState.update { it.copy(protectionMode = mode) }
+
+    /** What the saved state holds when the system asks for it, whether or not a lock has run by then. */
+    internal fun savedValues(): Map<String, Any?> {
+        val current = mutableState.value
+        if (isProtected || current.isSaving || current.isClosed) return CloseMarker
+        // Not read yet, so what the ended process saved still stands.
+        if (!current.isRead) return saved.orEmpty()
+        return mapOf(
+            TYPED_NAME to current.name,
+            OPENED_NAME to current.openedName,
+            PROTECT_ALL_CARDS to current.protectAllCards,
+            PROTECTION_MODE to current.protectionMode,
+            OPENED_PROTECT_ALL_CARDS to current.openedProtectAllCards,
+            STORED_MODE to current.storedMode,
+            CREATED_ID to createdId,
+            STORED_NAME to storedName,
+        )
     }
 
     fun save() {
@@ -270,6 +308,10 @@ internal class CollectionEditorModel(
                 } catch (_: CollectionError.DuplicateName) {
                     fail(CollectionEditorError.DuplicateName(current.name.trimmed()))
                 } catch (error: Exception) {
+                    // The write may have hidden the collection before it failed.
+                    (collectionId ?: createdId)?.let { id ->
+                        isProtected = withContext(ioDispatcher) { hidesCollection(id) }
+                    }
                     fail(CollectionEditorError.Failure(error.localizedMessage))
                 }
             }
@@ -280,20 +322,20 @@ internal class CollectionEditorModel(
         mutableState.update { it.copy(error = null) }
     }
 
-    // Only the store's calls leave the main thread, which is where the saved state takes its writes.
+    // Only the store's calls leave the main thread, which is where the saved values are read.
     private suspend fun write(edited: CollectionEditorState, ownerVerified: Boolean) {
         val now = LocalDateTime.now()
         // Read here and not on open, because the session can lock during the owner check.
         val isUnlocked = session.isUnlocked.value
         // A new collection is kept when its protection fails to write, so the next save makes no second one.
-        var id = collectionId ?: savedState.get<Long>(CREATED_ID)
+        var id = collectionId ?: createdId
         if (id == null) {
             id = withContext(ioDispatcher) { calls.create(edited.name, now, isUnlocked) }
-            savedState[CREATED_ID] = id
-            savedState[STORED_NAME] = edited.name
-        } else if (edited.name != (savedState[STORED_NAME] ?: edited.openedName)) {
+            createdId = id
+            storedName = edited.name
+        } else if (edited.name != (storedName ?: edited.openedName)) {
             withContext(ioDispatcher) { calls.rename(id, edited.name, now, isUnlocked) }
-            savedState[STORED_NAME] = edited.name
+            storedName = edited.name
         }
         if (edited.writesProtection) {
             val mode = if (edited.protectAllCards) edited.protectionMode else edited.storedMode
