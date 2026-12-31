@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards.settings
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -31,6 +30,7 @@ import com.multithreadedllc.prayercards.FoldHelper
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
+import com.multithreadedllc.prayercards.SeededAppTest
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -58,9 +58,9 @@ private const val TIMEOUT_MILLIS = 10_000L
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class SettingsPanesTests {
+class SettingsPanesTests : SeededAppTest {
     private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+    override val app = SeededAppRule()
 
     // The helper is outside the app's rule, so that it flattens the device after the app has closed.
     @get:Rule
@@ -69,21 +69,15 @@ class SettingsPanesTests {
     @get:Rule
     val testName = TestName()
 
-    private val compose get() = app.compose
-
     private val services get() = app.services
 
     private val database get() = app.database
 
     private fun named(word: String) = "$word ${testName.methodName}"
 
-    private fun string(id: Int) = compose.activity.getString(id)
-
     private fun row(label: Int) = hasText(string(label)) and hasClickAction()
 
     private fun marked(label: Int) = hasText(string(label)) and isSelected()
-
-    private val navigateUp get() = hasContentDescription(string(R.string.navigate_up))
 
     // What only one page shows.
     private val appSettingsPage get() = hasText(string(R.string.allow_notifications))
@@ -98,19 +92,9 @@ class SettingsPanesTests {
 
     private fun state(id: Int) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, string(id))
 
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
-    private fun awaitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, TIMEOUT_MILLIS)
-
-    private fun click(matcher: SemanticsMatcher) {
-        await(matcher)
-        compose.onNode(matcher).performClick()
+    override fun click(matcher: SemanticsMatcher) {
+        super.click(matcher)
         compose.waitForIdle()
-    }
-
-    private fun bounds(matcher: SemanticsMatcher): Rect {
-        await(matcher)
-        return compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
     }
 
     private fun showsOnce(message: Int) {
@@ -403,8 +387,12 @@ class SettingsPanesTests {
 
         click(appSettingsPage)
 
-        showsOnce(R.string.notifications_turned_off)
-        val message = bounds(hasText(string(R.string.notifications_turned_off)))
+        // The page's own note says the same words, so only the node in the live region of a host is the message.
+        val said = hasText(string(R.string.notifications_turned_off)) and
+            hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        await(said)
+        compose.onAllNodes(said).assertCountEquals(1)
+        val message = bounds(said)
         assertTrue("The message is in the list's pane: $message", message.left >= fold.bounds.right - 1)
     }
 

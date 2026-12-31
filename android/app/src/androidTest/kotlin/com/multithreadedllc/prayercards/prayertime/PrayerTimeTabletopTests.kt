@@ -63,9 +63,9 @@ private const val CLEARANCE_DP = 20
 /** Prayer Time in the app's own activity on a foldable held on a table, over a database of one test's own. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class PrayerTimeTabletopTests {
+class PrayerTimeTabletopTests : PrayerTimeAppTest {
     private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+    override val app = SeededAppRule()
 
     // The helper is outside the app's rule, so that it flattens the device after the app has closed.
     @get:Rule
@@ -74,28 +74,17 @@ class PrayerTimeTabletopTests {
     @get:Rule
     val testName = TestName()
 
-    private val compose get() = app.compose
-
     private val database: PrayerDatabase get() = app.database
 
     private val session get() = app.session
 
-    private val density get() = compose.activity.resources.displayMetrics.density
-
-    private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
-
-    private fun button(label: Int) = compose.onNode(hasText(string(label)) and hasClickAction())
-
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
     /** Holds the device half-folded on a table, and returns where its fold lies in the window. */
     private fun holdOnATable(): FoldBounds = checkNotNull(foldable.hold(Posture.Level).fold).bounds
 
-    private fun bounds(matcher: SemanticsMatcher): Rect = compose.onNode(matcher).fetchSemanticsNode().boundsInWindow
+    // In the window, which the fold's bounds are in.
+    override fun bounds(matcher: SemanticsMatcher): Rect = compose.onNode(matcher).fetchSemanticsNode().boundsInWindow
 
     private fun buttonBounds(label: Int) = bounds(hasText(string(label)) and hasClickAction())
-
-    private fun assertDp(expected: Int, pixels: Float) = assertEquals(expected.toFloat(), pixels / density, 1f)
 
     private fun assertUnderTheFold(control: Rect, fold: FoldBounds) {
         val floor = maxOf(fold.exactCenterY() + CLEARANCE_DP * density, fold.bottom.toFloat())
@@ -106,13 +95,6 @@ class PrayerTimeTabletopTests {
         val ceiling = minOf(fold.exactCenterY() - CLEARANCE_DP * density, fold.top.toFloat())
         val card = bounds(hasTestTag("prayer-time-card"))
         assertTrue("$card ends under $ceiling", card.bottom <= ceiling + 1)
-    }
-
-    private fun chooseInAutoAdvanceMenu(row: Int) {
-        compose.onNodeWithContentDescription(string(R.string.auto_advance_description)).performClick()
-        await(hasText(string(R.string.thirty_seconds)))
-        button(row).performClick()
-        compose.waitUntilDoesNotExist(hasText(string(R.string.thirty_seconds)), TIMEOUT_MILLIS)
     }
 
     @Test

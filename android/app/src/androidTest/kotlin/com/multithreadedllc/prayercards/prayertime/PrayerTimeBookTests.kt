@@ -1,7 +1,6 @@
 package com.multithreadedllc.prayercards.prayertime
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -47,9 +46,9 @@ private val NextHalf = SemanticsMatcher("is the half of the next card") {
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class PrayerTimeBookTests {
+class PrayerTimeBookTests : PrayerTimeAppTest {
     private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+    override val app = SeededAppRule()
 
     // The helper is outside the app's rule, so that it flattens the device after the app has closed.
     @get:Rule
@@ -58,15 +57,7 @@ class PrayerTimeBookTests {
     @get:Rule
     val testName = TestName()
 
-    private val compose get() = app.compose
-
     private val session get() = app.session
-
-    private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
-
-    private fun button(label: Int) = compose.onNode(hasText(string(label)) and hasClickAction())
-
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
 
     /** A second card, of this test's own, which runs after the one the rule seeds. */
     private fun addSecondCard(): String {
@@ -82,10 +73,6 @@ class PrayerTimeBookTests {
         await(hasTestTag("prayer-time-card"))
         return fold.bounds.exactCenterX()
     }
-
-    private fun bounds(matcher: SemanticsMatcher): Rect = compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
-
-    private val density get() = compose.activity.resources.displayMetrics.density
 
     private fun awaitFace(index: Int) {
         compose.waitUntil(TIMEOUT_MILLIS) { session.faceIndex == index }
@@ -197,12 +184,5 @@ class PrayerTimeBookTests {
             assertEquals(60, session.interval)
             assertEquals(before.secondsRemaining, session.secondsRemaining)
         }
-    }
-
-    private fun chooseInAutoAdvanceMenu(row: Int) {
-        compose.onNodeWithContentDescription(string(R.string.auto_advance_description)).performClick()
-        await(hasText(string(R.string.thirty_seconds)))
-        button(row).performClick()
-        compose.waitUntilDoesNotExist(hasText(string(R.string.thirty_seconds)), TIMEOUT_MILLIS)
     }
 }

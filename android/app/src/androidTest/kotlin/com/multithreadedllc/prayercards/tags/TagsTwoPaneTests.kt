@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards.tags
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,7 +10,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -21,6 +19,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
+import com.multithreadedllc.prayercards.SeededAppTest
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -36,17 +35,15 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
-private const val TIMEOUT_MILLIS = 10_000L
-
 /**
  * Tags beside the chosen tag's prayers, in the app's own activity over a database of one test's own. A test is
  * skipped on a device with no room for two panes, and a test of the fold on a device that has no fold.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class TagsTwoPaneTests {
+class TagsTwoPaneTests : SeededAppTest {
     private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+    override val app = SeededAppRule()
 
     // The helper is outside the app's rule, so that it flattens the device after the app has closed.
     @get:Rule
@@ -55,8 +52,6 @@ class TagsTwoPaneTests {
     @get:Rule
     val testName = TestName()
 
-    private val compose get() = app.compose
-
     private val family get() = "Family ${testName.methodName}"
 
     private val work get() = "Work ${testName.methodName}"
@@ -64,8 +59,6 @@ class TagsTwoPaneTests {
     private val familyPrayer get() = "Peace ${testName.methodName}"
 
     private val workPrayer get() = "Focus ${testName.methodName}"
-
-    private fun string(id: Int) = compose.activity.getString(id)
 
     private fun addTags() {
         val database = app.database
@@ -80,14 +73,8 @@ class TagsTwoPaneTests {
         prayers.create(PrayerDraft(card, workPrayer, tagIds = listOf(workId)), now)
     }
 
-    private fun row(title: String) = hasText(title) and hasClickAction()
-
-    private fun marked(title: String) = hasText(title) and isSelected()
-
     private fun counted(tag: String, count: Int) = row(tag) and
         hasContentDescription(compose.activity.resources.getQuantityString(R.plurals.prayer_count, count, count))
-
-    private val navigateUp get() = hasContentDescription(string(R.string.navigate_up))
 
     private val editTag get() = hasContentDescription(string(R.string.edit_tag))
 
@@ -95,23 +82,9 @@ class TagsTwoPaneTests {
 
     private fun choice(id: Int) = hasText(string(id)) and isSelectable()
 
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
-    private fun awaitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, TIMEOUT_MILLIS)
-
-    private fun click(matcher: SemanticsMatcher) {
-        await(matcher)
-        compose.onNode(matcher).performClick()
-    }
-
     private fun longPress(matcher: SemanticsMatcher) {
         await(matcher)
         compose.onNode(matcher).performTouchInput { longClick() }
-    }
-
-    private fun bounds(matcher: SemanticsMatcher): Rect {
-        await(matcher)
-        return compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
     }
 
     private fun openTags() {

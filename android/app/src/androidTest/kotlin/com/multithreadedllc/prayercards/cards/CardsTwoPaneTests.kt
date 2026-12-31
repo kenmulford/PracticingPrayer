@@ -1,6 +1,5 @@
 package com.multithreadedllc.prayercards.cards
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,6 +21,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
+import com.multithreadedllc.prayercards.SeededAppTest
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
@@ -68,45 +68,35 @@ internal fun ComposeTestRule.openPaneCard(title: String) {
     waitForIdle()
 }
 
-/**
- * Collections beside a collection, and a collection beside its card, in the app's own activity over a
- * database of one test's own. A test is skipped on a device with no room for two panes, and a test of the
- * fold on a device that has no fold.
- */
+/** The collections, cards and matchers that the tests of the panes of Cards share. */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(AndroidJUnit4::class)
-class CardsTwoPaneTests {
-    private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+interface CardsPaneTest : SeededAppTest {
+    val testName: TestName
 
-    // The helper is outside the app's rule, so that it flattens the device after the app has closed.
-    @get:Rule
-    val rules: RuleChain = RuleChain.outerRule(foldable).around(app)
+    val church get() = "Church"
 
-    @get:Rule
-    val testName = TestName()
-
-    private val compose get() = app.compose
-
-    private val church get() = "Church"
-
-    private val work get() = "Work"
+    val work get() = "Work"
 
     // A collection lists its cards by title, so this one is first in Church.
-    private val david get() = "David ${testName.methodName}"
+    val david get() = "David ${testName.methodName}"
 
-    private val sarah get() = "Sarah ${testName.methodName}"
+    val sarah get() = "Sarah ${testName.methodName}"
 
-    private val ruth get() = "Ruth ${testName.methodName}"
+    val ruth get() = "Ruth ${testName.methodName}"
 
-    private val knee get() = "Knee ${testName.methodName}"
+    // The seeded rule's own card, which Loose Cards lists first of the collections.
+    val looseCard get() = "Card ${testName.methodName}"
 
-    // The seeded rule's own, which Loose Cards lists first of the collections.
-    private val looseCard get() = "Card ${testName.methodName}"
+    val placeholder get() = hasText(string(R.string.select_a_collection))
 
-    private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+    fun selected(count: Int) = hasText(string(R.string.selected_count, count))
 
-    private fun addCollections() {
+    fun assertNavigateUps(count: Int) {
+        compose.onAllNodes(navigateUp).assertCountEquals(count)
+    }
+
+    /** Church with the cards of David and of Sarah, who has a prayer, and Work with Ruth's. */
+    fun addCollections() {
         val database = app.database
         val now = LocalDateTime.now()
         val collections = CollectionStore(database)
@@ -114,39 +104,30 @@ class CardsTwoPaneTests {
         val churchId = collections.create(church, now).id
         cards.create(CardDraft(david, churchId), now)
         val sarahId = cards.create(CardDraft(sarah, churchId), now).id
-        PrayerStore(database).create(PrayerDraft(sarahId, knee), now)
+        PrayerStore(database).create(PrayerDraft(sarahId, "Knee ${testName.methodName}"), now)
         cards.create(CardDraft(ruth, collections.create(work, now).id), now)
     }
+}
 
-    private fun row(name: String) = hasText(name) and hasClickAction()
+/**
+ * Collections beside a collection, and a collection beside its card, in the app's own activity over a
+ * database of one test's own. A test is skipped on a device with no room for two panes, and a test of the
+ * fold on a device that has no fold.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class CardsTwoPaneTests : CardsPaneTest {
+    private val foldable = FoldHelper()
+    override val app = SeededAppRule()
 
-    private fun markedRow(name: String) = hasText(name) and isSelected()
+    // The helper is outside the app's rule, so that it flattens the device after the app has closed.
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(foldable).around(app)
 
-    private fun pageTitle(title: String) = hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+    @get:Rule
+    override val testName = TestName()
 
-    private val navigateUp get() = hasContentDescription(string(R.string.navigate_up))
-
-    private val placeholder get() = hasText(string(R.string.select_a_collection))
-
-    private fun selected(count: Int) = hasText(string(R.string.selected_count, count))
-
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
-    private fun awaitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, TIMEOUT_MILLIS)
-
-    private fun click(matcher: SemanticsMatcher) {
-        await(matcher)
-        compose.onNode(matcher).performClick()
-    }
-
-    private fun bounds(matcher: SemanticsMatcher): Rect {
-        await(matcher)
-        return compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
-    }
-
-    private fun assertNavigateUps(count: Int) {
-        compose.onAllNodes(navigateUp).assertCountEquals(count)
-    }
+    private val knee get() = "Knee ${testName.methodName}"
 
     private fun openCollections() {
         addCollections()
@@ -163,21 +144,21 @@ class CardsTwoPaneTests {
     fun theFirstCollectionFillsThePaneAndTheOpenCollectionsRowIsMarked() {
         startWithTwoPanes()
         await(paneCard(looseCard))
-        compose.onNode(markedRow(string(R.string.loose_cards))).assertIsDisplayed()
+        compose.onNode(marked(string(R.string.loose_cards))).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
 
         compose.openPaneCollection(church, sarah)
 
-        compose.onNode(markedRow(church)).assertIsDisplayed()
+        compose.onNode(marked(church)).assertIsDisplayed()
         compose.onNode(row(work)).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
 
         compose.openPaneCollection(work, ruth)
 
-        compose.onNode(markedRow(work)).assertIsDisplayed()
-        compose.onNode(markedRow(church)).assertDoesNotExist()
+        compose.onNode(marked(work)).assertIsDisplayed()
+        compose.onNode(marked(church)).assertDoesNotExist()
         compose.onNode(paneCard(sarah)).assertDoesNotExist()
     }
 
@@ -200,7 +181,7 @@ class CardsTwoPaneTests {
 
         await(row(work))
         compose.onNode(paneCardHeader(sarah)).assertDoesNotExist()
-        compose.onNode(markedRow(church)).assertIsDisplayed()
+        compose.onNode(marked(church)).assertIsDisplayed()
         assertNavigateUps(0)
     }
 
@@ -222,7 +203,7 @@ class CardsTwoPaneTests {
 
         await(row(work))
         compose.onNode(paneCardHeader(sarah)).assertDoesNotExist()
-        compose.onNode(markedRow(church)).assertIsDisplayed()
+        compose.onNode(marked(church)).assertIsDisplayed()
 
         compose.pressSystemBack()
 
@@ -230,7 +211,7 @@ class CardsTwoPaneTests {
 
         click(app.destination(R.string.cards))
 
-        await(markedRow(church))
+        await(marked(church))
         compose.onNode(paneCard(sarah)).assertIsDisplayed()
     }
 
@@ -267,7 +248,7 @@ class CardsTwoPaneTests {
         click(row(sarah))
         await(paneCardHeader(sarah))
 
-        compose.onNode(markedRow(sarah)).assertIsDisplayed()
+        compose.onNode(marked(sarah)).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
     }
@@ -305,7 +286,7 @@ class CardsTwoPaneTests {
 
         compose.openPaneCollection(church, sarah)
 
-        val collectionRow = bounds(markedRow(church))
+        val collectionRow = bounds(marked(church))
         val beside = bounds(paneCard(sarah))
         val left = fold.bounds.left + 1
         val right = fold.bounds.right - 1
@@ -338,7 +319,7 @@ class CardsTwoPaneTests {
         compose.openPaneCollection(church, david)
 
         val upper = bounds(paneCard(david))
-        val lower = bounds(markedRow(church))
+        val lower = bounds(marked(church))
         assertTrue("The collection is at the fold: $upper, $above", upper.bottom <= above)
         assertTrue("Collections are at the fold: $lower, $below", lower.top >= below)
         assertNavigateUps(0)
@@ -382,6 +363,6 @@ class CardsTwoPaneTests {
         compose.onNode(navigateUp).performClick()
 
         await(row(work))
-        compose.onNode(markedRow(church)).assertDoesNotExist()
+        compose.onNode(marked(church)).assertDoesNotExist()
     }
 }

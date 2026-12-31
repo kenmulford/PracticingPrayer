@@ -411,6 +411,41 @@ class AppSettingsViewTests {
     }
 
     @Test
+    fun theRefusalOfTheDialogIsSaidByThePageThatAskedAndNotByTheShellAroundIt() {
+        showAskingPermission()
+        compose.setContent {
+            // Only the page's queue has a host here.
+            val page = remember { AppSnackbar() }
+            val shell = remember { AppSnackbar() }
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides requests,
+                LocalAppSnackbar provides shell,
+            ) {
+                PracticingPrayerTheme {
+                    val held = rememberAppSettingsHeld()
+                    AppSettingsPresentation(held, preferences, notifications, rebuildReminders = {})
+                    CompositionLocalProvider(LocalAppSnackbar provides page) {
+                        AppSettingsView(
+                            preferences,
+                            notifications,
+                            onNavigateUp = {},
+                            rebuildReminders = {},
+                            turnNotificationsOff = {},
+                            held = held,
+                        )
+                    }
+                }
+            }
+        }
+        toggle(R.string.allow_notifications)
+
+        answer(granted = false)
+
+        // The note on the page and the page's message.
+        compose.onAllNodes(hasText(string(R.string.notifications_turned_off))).assertCountEquals(2)
+    }
+
+    @Test
     fun theAnswerReachesAPageBuiltAgain() {
         showAskingPermission()
         val restoration = StateRestorationTester(compose)

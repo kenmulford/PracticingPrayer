@@ -191,6 +191,14 @@ internal fun rememberSnackbarPageDecorator(pages: List<Any>): NavEntryDecorator<
     }
 }
 
+/** [content], which no entry holds, as the page [page], so that its own host shows what it sends. */
+@Composable
+internal fun SnackbarPage(page: Any, content: @Composable () -> Unit) {
+    val queue = LocalAppSnackbar.current
+    val sender = remember(queue, page) { queue.from(listOf(page)) }
+    CompositionLocalProvider(LocalAppSnackbar provides sender, LocalSnackbarPage provides page, content = content)
+}
+
 /** Where a screen draws the messages of [LocalAppSnackbar]: each message shows in one of these hosts. */
 @Composable
 fun AppSnackbarHost(modifier: Modifier = Modifier) {

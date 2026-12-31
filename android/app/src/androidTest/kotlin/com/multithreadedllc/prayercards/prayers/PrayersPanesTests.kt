@@ -1,9 +1,6 @@
 package com.multithreadedllc.prayercards.prayers
 
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -24,6 +21,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
+import com.multithreadedllc.prayercards.SeededAppTest
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -38,17 +36,15 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
-private const val TIMEOUT_MILLIS = 10_000L
-
 /**
  * Prayers beside the open prayer, in the app's own activity over a database of one test's own. A test is
  * skipped on a device with no room for two panes, and a test of the fold on a device that has no fold.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class PrayersPanesTests {
+class PrayersPanesTests : SeededAppTest {
     private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+    override val app = SeededAppRule()
 
     // The helper is outside the app's rule, so that it flattens the device after the app has closed.
     @get:Rule
@@ -57,13 +53,9 @@ class PrayersPanesTests {
     @get:Rule
     val testName = TestName()
 
-    private val compose get() = app.compose
-
     private val first get() = app.prayer
 
     private val second get() = "Second ${testName.methodName}"
-
-    private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
     // On another card than the first prayer's, so that the first one's card page does not list it.
     private fun addSecondPrayer() {
@@ -74,31 +66,9 @@ class PrayersPanesTests {
         PrayerStore(database).create(PrayerDraft(card, second), now)
     }
 
-    private fun row(title: String) = hasText(title) and hasClickAction()
-
-    private fun marked(title: String) = hasText(title) and isSelected()
-
-    private fun pageTitle(title: String) = hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
-
-    private val navigateUp get() = hasContentDescription(string(R.string.navigate_up))
-
     private val placeholder get() = hasText(string(R.string.select_a_prayer))
 
     private val cardLink get() = hasText(string(R.string.card)) and hasClickAction()
-
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
-    private fun awaitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, TIMEOUT_MILLIS)
-
-    private fun click(matcher: SemanticsMatcher) {
-        await(matcher)
-        compose.onNode(matcher).performClick()
-    }
-
-    private fun bounds(matcher: SemanticsMatcher): Rect {
-        await(matcher)
-        return compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
-    }
 
     private fun openPrayers() {
         click(app.destination(R.string.prayers))

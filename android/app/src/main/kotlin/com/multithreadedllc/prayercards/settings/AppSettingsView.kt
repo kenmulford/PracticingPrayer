@@ -129,6 +129,9 @@ internal class AppSettingsHeld(
     /** Launches the permission request, which [AppSettingsPresentation] sets. */
     var request: () -> Unit = {}
 
+    /** Sends a message as the page on screen does, so that it shows in that page's pane. The page sets it. */
+    var announce: ((Int) -> Unit)? = null
+
     fun wrote() {
         writes++
     }
@@ -159,7 +162,8 @@ internal fun AppSettingsPresentation(
     val status = rememberNotificationStatus(notifications)
     val announce = rememberAnnouncer()
     val request = rememberNotificationRequest(notifications) { granted ->
-        notificationsAnswered(granted, status.refresh(), held.isAsking, preferences, rebuildReminders, announce)
+        val say = held.announce ?: announce
+        notificationsAnswered(granted, status.refresh(), held.isAsking, preferences, rebuildReminders, say)
         held.isAsking = false
         held.wrote()
     }
@@ -266,6 +270,7 @@ internal fun AppSettingsView(
     var settings by remember(preferences, page.writes) { mutableStateOf(preferences.appSettings()) }
     val status = rememberNotificationStatus(notifications)
     val announce = rememberAnnouncer()
+    SideEffect { page.announce = announce }
     val context = LocalContext.current
     val activity = checkNotNull(LocalActivity.current)
     LaunchedEffect(status, page.writes) { status.refresh() }

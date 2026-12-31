@@ -33,6 +33,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SettingsRoute
+import com.multithreadedllc.prayercards.SnackbarPage
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.listPaneMetadata
@@ -50,10 +51,13 @@ internal fun EntryProviderScope<NavKey>.settingsEntry(
     defaultPage: @Composable () -> Unit = {},
 ) {
     val metadata = listPaneMetadata(AppTab.Settings) {
-        SettingsPane(isList = false, inPane = true, content = defaultPage)
+        SettingsPane(isList = false, inPane = true) { SnackbarPage(DefaultPage, defaultPage) }
     }
     entry(AppTab.Settings, metadata = metadata) { SettingsView(navigator, appSettings = appSettings) }
 }
+
+/** The key that the default page sends its messages under, because it is on no back stack. */
+private object DefaultPage
 
 private class SettingsRow(
     val route: SettingsRoute,

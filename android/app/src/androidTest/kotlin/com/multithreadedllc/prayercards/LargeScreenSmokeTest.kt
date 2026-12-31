@@ -1,6 +1,10 @@
 package com.multithreadedllc.prayercards
 
+import androidx.compose.material3.SnackbarData
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -8,6 +12,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,6 +96,7 @@ class SeededAppRule : TestRule {
                         .create(CardDraft("Card ${description.methodName}"), LocalDateTime.now())
                     prayer = "Prayer ${description.methodName}"
                     PrayerStore(database).create(PrayerDraft(card.id, prayer), LocalDateTime.now())
+                    emptySnackbarQueue()
                     // Before the activity's launch, which reads the application's services.
                     application.replacement = services
                     launched.evaluate()
@@ -105,6 +111,20 @@ class SeededAppRule : TestRule {
     }
 
     fun string(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
+
+    // The app's queue lives as long as the process. A message that one test leaves on screen stays the current
+    // one, and each message of a later test waits behind it on that test's clock.
+    private fun emptySnackbarQueue() {
+        do {
+            // A dismissal puts the next waiting message on in a later pass of the main looper.
+            instrumentation.waitForIdleSync()
+            var message: SnackbarData? = null
+            instrumentation.runOnMainSync {
+                message = defaultAppSnackbar.hostState.currentSnackbarData
+                message?.dismiss()
+            }
+        } while (message != null)
+    }
 
     fun destination(label: Int) = hasText(string(label)) and isSelectable()
 
@@ -141,6 +161,38 @@ class SeededAppRule : TestRule {
         val card = CardMutations(database, AppPreferences(MemoryStore())).create(CardDraft(title), now).id
         val store = PrayerStore(database)
         repeat(count) { store.create(PrayerDraft(card, "Pray $it $title", details), now) }
+    }
+}
+
+/** The waits, taps and matchers that the tests of [app]'s screens share. */
+@OptIn(ExperimentalTestApi::class)
+interface SeededAppTest {
+    val app: SeededAppRule
+
+    val compose get() = app.compose
+
+    val navigateUp get() = hasContentDescription(string(R.string.navigate_up))
+
+    fun string(id: Int, vararg args: Any): String = app.string(id, *args)
+
+    fun row(title: String) = hasText(title) and hasClickAction()
+
+    fun marked(title: String) = hasText(title) and isSelected()
+
+    fun pageTitle(title: String) = hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+
+    fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
+
+    fun awaitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, TIMEOUT_MILLIS)
+
+    fun click(matcher: SemanticsMatcher) {
+        await(matcher)
+        compose.onNode(matcher).performClick()
+    }
+
+    fun bounds(matcher: SemanticsMatcher): Rect {
+        await(matcher)
+        return compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
     }
 }
 

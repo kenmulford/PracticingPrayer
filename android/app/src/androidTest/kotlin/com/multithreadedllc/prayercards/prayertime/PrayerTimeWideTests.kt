@@ -3,7 +3,6 @@ package com.multithreadedllc.prayercards.prayertime
 import android.app.UiAutomation
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
@@ -22,6 +21,7 @@ import com.multithreadedllc.prayercards.FoldHelper
 import com.multithreadedllc.prayercards.Posture
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SeededAppRule
+import com.multithreadedllc.prayercards.SeededAppTest
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.shell
@@ -43,15 +43,32 @@ private const val LARGE_WIDTH_DP = 1200
 /** The room under the card inside its place: 12 dp, and 6 dp for each of the three sheets. */
 private const val UNDER_CARD_DP = 30
 
+/** What the tests of Prayer Time in the app's own activity share. */
+@OptIn(ExperimentalTestApi::class)
+interface PrayerTimeAppTest : SeededAppTest {
+    val density get() = compose.activity.resources.displayMetrics.density
+
+    fun button(label: Int) = compose.onNode(hasText(string(label)) and hasClickAction())
+
+    fun assertDp(expected: Int, pixels: Float) = assertEquals(expected.toFloat(), pixels / density, 1f)
+
+    fun chooseInAutoAdvanceMenu(row: Int) {
+        compose.onNodeWithContentDescription(string(R.string.auto_advance_description)).performClick()
+        await(hasText(string(R.string.thirty_seconds)))
+        button(row).performClick()
+        compose.waitUntilDoesNotExist(hasText(string(R.string.thirty_seconds)), TIMEOUT_MILLIS)
+    }
+}
+
 /**
  * Prayer Time on a tablet and on a foldable, in the app's own activity over a database of one test's own.
  * A test is skipped on a device that lacks the screen or the fold it needs.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class PrayerTimeWideTests {
+class PrayerTimeWideTests : PrayerTimeAppTest {
     private val foldable = FoldHelper()
-    private val app = SeededAppRule()
+    override val app = SeededAppRule()
 
     // The helper is outside the app's rule, so that it flattens the device after the app has closed.
     @get:Rule
@@ -62,8 +79,6 @@ class PrayerTimeWideTests {
 
     /** Whether the tablet turned on its own before a test turned it, and null until one does. */
     private var autoRotated: Boolean? = null
-
-    private val compose get() = app.compose
 
     private val database: PrayerDatabase get() = app.database
 
@@ -76,12 +91,6 @@ class PrayerTimeWideTests {
         if (wasAuto) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
 
-    private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
-
-    private fun button(label: Int) = compose.onNode(hasText(string(label)) and hasClickAction())
-
-    private fun await(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, TIMEOUT_MILLIS)
-
     /** Turns a tablet until its window has the Material large width, or has less. */
     private fun turnTablet(isLarge: Boolean) {
         val configuration = compose.activity.resources.configuration
@@ -93,13 +102,6 @@ class PrayerTimeWideTests {
         if (!isThere()) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
         compose.waitUntil(TIMEOUT_MILLIS) { isThere() }
         app.awaitHome()
-    }
-
-    private fun bounds(matcher: SemanticsMatcher): Rect = compose.onNode(matcher).fetchSemanticsNode().boundsInRoot
-
-    private fun assertDp(expected: Int, pixels: Float) {
-        val density = compose.activity.resources.displayMetrics.density
-        assertEquals(expected.toFloat(), pixels / density, 1f)
     }
 
     /** The card's margins and height, against its place between the top row and the buttons. */
@@ -273,12 +275,5 @@ class PrayerTimeWideTests {
             assertEquals(60, session.interval)
             assertEquals(before.secondsRemaining, session.secondsRemaining)
         }
-    }
-
-    private fun chooseInAutoAdvanceMenu(row: Int) {
-        compose.onNodeWithContentDescription(string(R.string.auto_advance_description)).performClick()
-        await(hasText(string(R.string.thirty_seconds)))
-        button(row).performClick()
-        compose.waitUntilDoesNotExist(hasText(string(R.string.thirty_seconds)), TIMEOUT_MILLIS)
     }
 }
