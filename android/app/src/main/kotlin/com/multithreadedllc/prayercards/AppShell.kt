@@ -509,6 +509,8 @@ private fun PrayerTime(
     )
     ReminderTapQuestion(
         services = services,
+        navigator = navigator,
+        isCutPending = isCutPending,
         isScreenClear = isClear(holdsReminderTap = false) && isUncovered(),
         hasPendingTap = tapState.hasPendingTap,
         tap = reminderTap,
@@ -621,17 +623,29 @@ private val InboundShareHandler.Failure.message: Int
         InboundShareHandler.Failure.PayloadTooLarge -> R.string.text_too_long_to_save
     }
 
-/** Asks about the prayers of a tapped reminder, once nothing covers the screen. */
+/** Opens a tapped reminder's unlocked page, or asks about its prayers, once nothing covers the screen. */
 @Composable
 private fun ReminderTapQuestion(
     services: AppServices,
+    navigator: Navigator,
+    isCutPending: Boolean,
     isScreenClear: Boolean,
     hasPendingTap: Boolean,
     tap: AppServices.ReminderTap,
     isImportIdle: Boolean,
 ) {
     // Again as the queue empties, which can change nothing else on the screen.
-    LaunchedEffect(isScreenClear, hasPendingTap, tap, isImportIdle) { services.advanceReminderTap(isScreenClear) }
+    LaunchedEffect(isScreenClear, isCutPending, hasPendingTap, tap, isImportIdle) {
+        services.advanceReminderTap(isScreenClear)
+        // A pending cut would take the protected page off again.
+        if (isScreenClear && !isCutPending && tap is AppServices.ReminderTap.Page) {
+            services.openTappedPage { prayerId ->
+                // Only from another destination, because choosing the one that shows cuts its stack.
+                if (navigator.tab != AppTab.Home) navigator.select(AppTab.Home)
+                navigator.open(HomeRoute.Prayer(prayerId))
+            }
+        }
+    }
     when (tap) {
         is AppServices.ReminderTap.Asking -> NotifiedPrayersDialog(
             onPrayNow = { services.prayForTappedReminder() },

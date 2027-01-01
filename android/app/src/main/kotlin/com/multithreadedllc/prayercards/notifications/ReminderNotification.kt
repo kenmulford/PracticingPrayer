@@ -17,7 +17,7 @@ internal fun postReminderNotification(context: Context, prayerId: Long, body: St
         // The priority and the sound count only below Android 8, where there is no channel.
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setDefaults(NotificationCompat.DEFAULT_SOUND)
-        .setContentIntent(reminderTapIntent(context))
+        .setContentIntent(reminderTapIntent(context, prayerId))
         .setAutoCancel(true)
         .build()
     context.getSystemService(NotificationManager::class.java).notify(prayerId.toInt(), notification)

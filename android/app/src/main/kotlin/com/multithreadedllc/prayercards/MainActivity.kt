@@ -11,6 +11,7 @@ import androidx.fragment.app.FragmentActivity
 import com.multithreadedllc.prayercards.confidential.ActivityPromptHost
 import com.multithreadedllc.prayercards.confidential.setSecureContent
 import com.multithreadedllc.prayercards.notifications.isReminderTap
+import com.multithreadedllc.prayercards.notifications.tappedPrayerId
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeOrientation
 import com.multithreadedllc.prayercards.sharing.displayName
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -61,7 +62,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun receive(intent: Intent) {
-        if (intent.isReminderTap) services.tapHandler.receiveTap()
+        if (intent.isReminderTap) services.tapHandler.receiveTap(intent.tappedPrayerId)
         receiveShare(intent)
         receiveText(intent)
     }

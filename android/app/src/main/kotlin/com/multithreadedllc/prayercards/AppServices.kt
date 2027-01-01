@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Fails every call, for an [AppServices] that was given no store, so that it never reads as no PIN. */
 private object UnavailableSecItemStore : SecItemStore {
@@ -167,10 +168,13 @@ class AppServices(
         data object Failed : Phase
     }
 
-    /** Where the question of a tapped reminder stands, once its tap is taken. */
+    /** Where the answer to a tapped reminder stands, once its tap is taken. */
     internal sealed interface ReminderTap {
         data object None : ReminderTap
         data object Reading : ReminderTap
+
+        /** A protected prayer's page, unlocked and not yet open. */
+        data class Page(val prayerId: Long) : ReminderTap
 
         /** Read, and not yet asked about. */
         data class Offered(val prayers: List<PrayerListItem>) : ReminderTap
@@ -270,6 +274,8 @@ class AppServices(
             tapHandler.receiveTap()
             mutableReminderTap.compareAndSet(tap, ReminderTap.None)
         }
+        // Its prayer is of the database that is going, and its unlock was asked once, so nothing waits.
+        if (tap is ReminderTap.Page) mutableReminderTap.compareAndSet(tap, ReminderTap.None)
         return true
     }
 
@@ -472,10 +478,10 @@ class AppServices(
     }
 
     /**
-     * Takes a waiting tap on a reminder while [isScreenClear] and reads what it offers, which becomes the
-     * question once the screen is clear. A read that ends under something that opened meanwhile is dropped,
-     * and read again after that closes. A tap waits behind the shared items, which show first. Call on the
-     * main thread.
+     * Takes a waiting tap on a reminder while [isScreenClear] and reads its answer, a protected prayer's
+     * page or an offer that becomes the question once the screen is clear. An offer read under something that
+     * opened meanwhile is dropped, and read again after that closes. A tap waits behind the shared items,
+     * which show first. Call on the main thread.
      */
     internal fun advanceReminderTap(isScreenClear: Boolean) {
         when (val tap = mutableReminderTap.value) {
@@ -496,15 +502,37 @@ class AppServices(
     private fun readTappedPrayers() {
         // Before the take, so that the tap never reads as gone.
         mutableReminderTap.value = ReminderTap.Reading
-        tapHandler.takeTap(isImportOnScreen = false)
+        val tappedId = tapHandler.takeTap(isImportOnScreen = false)
         // In the app's scope, so that a rotation cancels nothing.
         scope.launch(ioDispatcher) {
-            val prayers = tapHandler.prayersToOffer(
+            val answer = tapHandler.answerTap(
+                prayerId = tappedId,
                 rebuild = { reconcileReminders().join() },
                 openDatabase = { database.takeIf { phase.value is Phase.Open } },
+                unlock = {
+                    withContext(Dispatchers.Main.immediate) {
+                        confidential.authenticate(R.string.open_protected_prayer)
+                    }
+                },
+                mayOpen = ::mayOpenTappedPage,
             )
-            mutableReminderTap.value = if (prayers.isEmpty()) ReminderTap.None else ReminderTap.Offered(prayers)
+            mutableReminderTap.value = when (answer) {
+                is NotificationTapHandler.Answer.Page -> ReminderTap.Page(answer.prayerId)
+                is NotificationTapHandler.Answer.Offer ->
+                    if (answer.prayers.isEmpty()) ReminderTap.None else ReminderTap.Offered(answer.prayers)
+            }
         }
+    }
+
+    // Asked as the unlock ends and again as the page opens, because a lock or a restore can come in between.
+    private fun mayOpenTappedPage() =
+        phase.value is Phase.Open && restoreResult.value == null && confidential.isUnlocked.value
+
+    /** Hands a waiting page to [open] once, or drops it when it may no longer open. Call on the main thread. */
+    internal fun openTappedPage(open: (prayerId: Long) -> Unit) {
+        val tap = mutableReminderTap.value as? ReminderTap.Page ?: return
+        mutableReminderTap.value = ReminderTap.None
+        if (mayOpenTappedPage()) open(tap.prayerId)
     }
 
     /** "Pray Now": opens Prayer Time on the prayers that the question offered. */

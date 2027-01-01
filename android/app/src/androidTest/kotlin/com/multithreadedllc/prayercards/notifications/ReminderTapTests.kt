@@ -3,7 +3,9 @@ package com.multithreadedllc.prayercards.notifications
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.core.util.Consumer
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,12 +43,15 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import java.time.LocalDateTime
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -221,6 +227,59 @@ class ReminderTapTests {
         database.write { it.execSQL("DELETE FROM PrayerCard WHERE Id = $cardId") }
         services.reconcileReminders().await()
         services.notificationAuthorization = authorization
+    }
+
+    /** With the start mode that API 34 asks of whoever sends another's intent. */
+    private fun send(intent: PendingIntent) {
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                .toBundle()
+        } else {
+            null
+        }
+        intent.send(context, 0, null, null, null, null, options)
+    }
+
+    @Test
+    fun twoRemindersShownAtOnceEachSendTheirOwnPrayersId() {
+        val app = launch()
+        val delivered = LinkedBlockingQueue<Intent>()
+        instrumentation.runOnMainSync { app.addOnNewIntentListener(Consumer { delivered.add(it) }) }
+        val other = prayerId + 1_000
+        assertNotEquals(reminderTapIntent(context, prayerId), reminderTapIntent(context, other))
+        postReminderNotification(context, prayerId, body)
+        postReminderNotification(context, other, "$body other")
+        try {
+            listOf(prayerId, other).forEach { id ->
+                val shown = await("the notification of $id") {
+                    notifications.activeNotifications.firstOrNull { it.id == id.toInt() }
+                }
+
+                send(checkNotNull(shown.notification.contentIntent))
+
+                val intent = checkNotNull(delivered.poll(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS))
+                assertTrue(intent.isReminderTap)
+                assertEquals(id, intent.tappedPrayerId)
+                // The mark and the ID, and no word of the prayer.
+                assertEquals(2, intent.extras?.size())
+            }
+        } finally {
+            notifications.cancel(other.toInt())
+        }
+    }
+
+    @Test
+    fun aNotificationPostedWithNoPrayersIdStillAsksTheUsualQuestion() {
+        // By the stored name, which is what a notification of an earlier version holds.
+        val earlier = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("com.multithreadedllc.prayercards.extra.REMINDER_TAP", true)
+        assertNull(earlier.tappedPrayerId)
+
+        context.startActivity(earlier)
+
+        awaitQuestion()
     }
 
     @Test

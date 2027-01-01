@@ -10,11 +10,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.sqlite.execSQL
@@ -25,6 +27,9 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.backup.RestoreCompletion
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthenticating
+import com.multithreadedllc.prayercards.confidential.InMemoryPinStore
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -49,7 +54,9 @@ import java.time.LocalDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -96,8 +103,8 @@ private class GatedReminderCenter : ReminderCenter {
 }
 
 /**
- * A tapped reminder's offer through [AppServices], and the screen's rules for when it is asked, over a
- * database of each test's own.
+ * A tapped reminder's answer through [AppServices], and the screen's rules for when it is given, over a
+ * database of each test's own and a stub in place of the system's prompt.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -114,6 +121,21 @@ class NotificationTapOfferTests {
     private val requests = PermissionRequests()
     private var opened: PrayerDatabase? = null
 
+    private var outcome = DeviceOwnerAuthOutcome.Success
+    private val reasons = mutableListOf<Int>()
+
+    /** One permit for each prompt that was asked for. */
+    private val prompts = Semaphore(0)
+
+    /** While set, a prompt stays open until this completes. */
+    private var prompt: CompletableDeferred<DeviceOwnerAuthOutcome>? = null
+
+    private val authenticator = DeviceOwnerAuthenticating { reason ->
+        reasons += reason
+        prompts.release()
+        prompt?.await() ?: outcome
+    }
+
     private val directory: File
         get() = instrumentation.targetContext.cacheDir.resolve("NotificationTapOfferTests-${testName.methodName}")
 
@@ -128,6 +150,8 @@ class NotificationTapOfferTests {
         reminderCenter = { center },
         openDatabase = { path -> PrayerDatabase.openOrCreate(path).also { opened = it } },
         isOnboardingSuppressed = true,
+        authenticator = authenticator,
+        pinStore = InMemoryPinStore(),
     ).also { it.notificationAuthorization = FakeNotificationAuthorization() }
 
     private fun openServices() = services().also { services ->
@@ -153,10 +177,18 @@ class NotificationTapOfferTests {
         protection: CardProtectionMode = CardProtectionMode.Unprotected,
     ) = checkNotNull(database).addDuePrayer(title, protection)
 
+    private val secretTitle get() = "Secret ${testName.methodName}"
+
+    private fun AppServices.addProtectedPrayer(title: String = secretTitle) =
+        addDuePrayer(title, CardProtectionMode.LockedVisible)
+
     /** A database that is there before the app opens it, as at a launch. */
-    private fun createDatabaseWithADuePrayer(): Long = PrayerDatabase.openOrCreate(file.path).use {
+    private fun createDatabaseWithADuePrayer(
+        title: String = testName.methodName,
+        protection: CardProtectionMode = CardProtectionMode.Unprotected,
+    ): Long = PrayerDatabase.openOrCreate(file.path).use {
         SchemaUpkeep.runAtLaunch(it)
-        it.addDuePrayer(testName.methodName)
+        it.addDuePrayer(title, protection)
     }
 
     private fun AppServices.awaitTap(): AppServices.ReminderTap = runBlocking {
@@ -172,9 +204,16 @@ class NotificationTapOfferTests {
         return awaitTap()
     }
 
-    private fun AppServices.tapAndRead(): AppServices.ReminderTap {
-        tapHandler.receiveTap()
+    private fun AppServices.tapAndRead(prayerId: Long? = null): AppServices.ReminderTap {
+        tapHandler.receiveTap(prayerId)
         return takeAndRead()
+    }
+
+    /** What opening a waiting page gives, none when it may no longer open. */
+    private fun AppServices.openedPages(): List<Long> {
+        val pages = mutableListOf<Long>()
+        instrumentation.runOnMainSync { openTappedPage { pages += it } }
+        return pages
     }
 
     private fun AppServices.ask() {
@@ -201,7 +240,17 @@ class NotificationTapOfferTests {
 
     private fun awaitNoQuestion() = compose.waitUntilDoesNotExist(question, TIMEOUT_MILLIS)
 
-    private fun tapReminder(services: AppServices) = compose.runOnIdle { services.tapHandler.receiveTap() }
+    private fun tapReminder(services: AppServices, prayerId: Long? = null) =
+        compose.runOnIdle { services.tapHandler.receiveTap(prayerId) }
+
+    private val home get() = hasText(string(R.string.home)) and isSelectable()
+
+    private fun awaitPage(title: String = secretTitle) =
+        compose.waitUntilAtLeastOneExists(hasText(title), TIMEOUT_MILLIS)
+
+    private fun awaitNoPage() = compose.waitUntilDoesNotExist(hasText(secretTitle), TIMEOUT_MILLIS)
+
+    private fun awaitPrompt() = assertTrue(prompts.tryAcquire(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS))
 
     @Before
     fun createDirectory() {
@@ -211,6 +260,7 @@ class NotificationTapOfferTests {
 
     @After
     fun removeWhatTheTestMade() {
+        prompt?.complete(DeviceOwnerAuthOutcome.Failed)
         center.hold?.countDown()
         scope.cancel()
         opened?.close()
@@ -468,5 +518,236 @@ class NotificationTapOfferTests {
         compose.onNode(inDialog(R.string.cancel)).performClick()
 
         compose.waitUntil(TIMEOUT_MILLIS) { requests.launched == listOf(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    @Test
+    fun aTapOnAProtectedPrayersReminderUnlocksOpensItsPageAndBackGoesHome() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        show(services)
+        compose.onNode(hasText(secretTitle)).assertDoesNotExist()
+
+        tapReminder(services, secret)
+
+        awaitPage()
+        compose.onNode(question).assertDoesNotExist()
+        assertEquals(listOf(R.string.open_protected_prayer), reasons)
+        assertTrue(services.confidential.isUnlocked.value)
+        compose.pressSystemBack()
+        awaitNoPage()
+        compose.onNode(home).assertIsSelected()
+    }
+
+    @Test
+    fun aLaterLockClosesTheOpenedPage() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        show(services)
+        tapReminder(services, secret)
+        awaitPage()
+
+        compose.runOnIdle { services.confidential.relock() }
+
+        awaitNoPage()
+    }
+
+    @Test
+    fun aTapWhileUnlockedOpensThePageOnHomeWithNoPrompt() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        runBlocking(Dispatchers.Main) {
+            assertTrue(services.confidential.authenticate(R.string.show_confidential_cards))
+        }
+        reasons.clear()
+        show(services)
+        compose.onNode(hasText(string(R.string.tags)) and isSelectable()).performClick()
+
+        tapReminder(services, secret)
+
+        awaitPage()
+        compose.onNode(home).assertIsSelected()
+        assertEquals(emptyList<Int>(), reasons)
+    }
+
+    @Test
+    fun aTapThatStartsTheAppUnlocksAndThePageStays() {
+        val secret = createDatabaseWithADuePrayer(secretTitle, CardProtectionMode.LockedVisible)
+        val services = services()
+        services.tapHandler.receiveTap(secret)
+        show(services)
+
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
+
+        awaitPage()
+        compose.waitForIdle()
+        compose.waitUntil(TIMEOUT_MILLIS) { services.areSavedPagesChecked.value }
+        awaitPage()
+        assertEquals(listOf(R.string.open_protected_prayer), reasons)
+    }
+
+    @Test
+    fun aDatabaseThatDidNotOpenHoldsAProtectedTapUntilTryingAgain() {
+        file.writeBytes(ByteArray(4096) { 0x41 })
+        val services = openServices()
+        services.tapHandler.receiveTap(1)
+        show(services)
+        compose.waitUntilAtLeastOneExists(hasText(string(R.string.cant_open_title)), TIMEOUT_MILLIS)
+        assertEquals(emptyList<Int>(), reasons)
+        assertTrue(file.delete())
+        assertEquals(1L, createDatabaseWithADuePrayer(secretTitle, CardProtectionMode.LockedVisible))
+
+        compose.onNode(hasText(string(R.string.try_again))).performClick()
+
+        awaitPage()
+    }
+
+    @Test
+    fun aProtectedTapWaitsForARestoreResultToClose() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        services.showRestoreResult(RestoreCompletion.Everything)
+        services.tapHandler.receiveTap(secret)
+        show(services)
+        compose.waitUntilAtLeastOneExists(inDialog(R.string.everything_restored), TIMEOUT_MILLIS)
+        compose.waitForIdle()
+        assertEquals(emptyList<Int>(), reasons)
+
+        compose.onNode(inDialog(R.string.ok)).performClick()
+
+        awaitPage()
+    }
+
+    @Test
+    fun aRecreationDuringTheUnlockStillOpensThePage() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        val open = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        prompt = open
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides requests) {
+                WithoutKeyboard { PracticingPrayerTheme { AppShell(services) } }
+            }
+        }
+        tapReminder(services, secret)
+        compose.waitUntil(TIMEOUT_MILLIS) { prompts.tryAcquire() }
+
+        restoration.emulateSavedInstanceStateRestore()
+        open.complete(DeviceOwnerAuthOutcome.Success)
+
+        awaitPage()
+    }
+
+    @Test
+    fun aDeviceWithNoScreenLockAsksThroughTheAppsPinScreen() {
+        outcome = DeviceOwnerAuthOutcome.PasscodeNotSet
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        show(services)
+
+        tapReminder(services, secret)
+
+        compose.waitUntilAtLeastOneExists(hasText(string(R.string.set_pin)), TIMEOUT_MILLIS)
+        compose.onNode(hasText(secretTitle)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aCancelledUnlockOpensNoPageAndAsksTheUsualQuestion() {
+        outcome = DeviceOwnerAuthOutcome.Failed
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        services.addDuePrayer()
+        show(services)
+
+        tapReminder(services, secret)
+
+        awaitQuestion()
+        compose.onNode(hasText(secretTitle)).assertDoesNotExist()
+        assertFalse(services.confidential.isUnlocked.value)
+    }
+
+    @Test
+    fun aCancelledUnlockIsNotAskedAgainWhenTheScreenIsCovered() {
+        outcome = DeviceOwnerAuthOutcome.Failed
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        val open = services.addDuePrayer()
+        val first = offered(services.tapAndRead(secret))
+        assertTrue(open in first)
+        assertFalse(secret in first)
+
+        services.advanceReminderTap(isScreenClear = false)
+
+        assertTrue(open in offered(services.takeAndRead()))
+        assertEquals(1, reasons.size)
+    }
+
+    @Test
+    fun aTapForAPrayerThatIsNotProtectedOrIsGoneAsksNoUnlock() {
+        val services = openServices()
+        val open = services.addDuePrayer()
+        assertTrue(open in offered(services.tapAndRead(open)))
+        services.advanceReminderTap(isScreenClear = true)
+        services.closeReminderTap()
+
+        assertTrue(open in offered(services.tapAndRead(open + 1_000)))
+        assertEquals(emptyList<Int>(), reasons)
+    }
+
+    @Test
+    fun aLockBeforeThePageOpensDropsIt() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        assertEquals(AppServices.ReminderTap.Page(secret), services.tapAndRead(secret))
+
+        instrumentation.runOnMainSync { services.confidential.relock() }
+
+        assertEquals(emptyList<Long>(), services.openedPages())
+        assertEquals(AppServices.ReminderTap.None, services.reminderTap.value)
+        assertFalse(services.tapHandler.state.value.hasPendingTap)
+    }
+
+    @Test
+    fun aRestoreResultBeforeThePageOpensDropsIt() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        assertEquals(AppServices.ReminderTap.Page(secret), services.tapAndRead(secret))
+
+        services.showRestoreResult(RestoreCompletion.Everything)
+
+        assertEquals(emptyList<Long>(), services.openedPages())
+        assertEquals(AppServices.ReminderTap.None, services.reminderTap.value)
+    }
+
+    @Test
+    fun aRestoreThatStartsDropsAWaitingPage() {
+        val services = openServices()
+        val secret = services.addProtectedPrayer()
+        assertEquals(AppServices.ReminderTap.Page(secret), services.tapAndRead(secret))
+
+        services.beginRestore()
+
+        assertEquals(AppServices.ReminderTap.None, services.reminderTap.value)
+        assertFalse(services.tapHandler.state.value.hasPendingTap)
+    }
+
+    @Test
+    fun aLaterTapDoesNotChangeWhichPrayerAnEarlierOneOpensAndIsAnsweredAfterIt() {
+        val services = openServices()
+        val first = services.addProtectedPrayer()
+        val second = services.addProtectedPrayer("Later ${testName.methodName}")
+        val open = CompletableDeferred<DeviceOwnerAuthOutcome>()
+        prompt = open
+        services.tapHandler.receiveTap(first)
+        services.advanceReminderTap(isScreenClear = true)
+        awaitPrompt()
+
+        services.tapHandler.receiveTap(second)
+        open.complete(DeviceOwnerAuthOutcome.Success)
+
+        assertEquals(AppServices.ReminderTap.Page(first), services.awaitTap())
+        assertEquals(listOf(first), services.openedPages())
+        assertEquals(AppServices.ReminderTap.Page(second), services.takeAndRead())
+        assertEquals(1, reasons.size)
     }
 }
