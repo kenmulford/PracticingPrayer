@@ -218,6 +218,53 @@ class PrayerTimeLargeTextTests {
         assertTrue(bounds(button(R.string.previous)).bottom <= bounds(button(R.string.next)).top)
     }
 
+    @Test
+    fun inLandscapeAllThreeShareARowUnderThePrayerWhileEachWordFitsItsThird() {
+        size = LANDSCAPE_PHONE
+        state = sampleSessionState(faceIndex = 1).copy(isAuto = true)
+        showSession()
+        val prayer = "Safe travel for the retreat"
+
+        listOf(false to R.string.pause, true to R.string.resume).forEach { (isPaused, middle) ->
+            state = state.copy(isPaused = isPaused)
+            inLightAndDark {
+                val previous = bounds(button(R.string.previous).assertIsEnabled())
+                val pause = bounds(button(middle))
+                val next = bounds(button(R.string.next))
+                assertEquals(previous.top, pause.top, 1f)
+                assertEquals(previous.top, next.top, 1f)
+                assertTrue("$pause between $previous and $next", previous.right < pause.left && pause.right < next.left)
+                listOf(R.string.previous, middle, R.string.next).forEach { assertOneLine(it) }
+                text(prayer).assertIsDisplayed()
+                assertInFull(prayer)
+                assertTrue(bounds(text(prayer)).bottom <= previous.top)
+            }
+        }
+
+        state = sampleSessionState().copy(isAuto = true)
+        compose.waitForIdle()
+        button(R.string.previous).assertIsNotEnabled()
+        assertEquals(bounds(button(R.string.previous)).top, bounds(button(R.string.pause)).top, 1f)
+    }
+
+    @Test
+    fun inLandscapePauseTakesItsOwnRowWhereAWordCannotFitAThird() {
+        // Wider than tall, and "Previous" at 200% fits half of it and not a third.
+        size = DpSize(360.dp, 320.dp)
+        state = sampleSessionState(faceIndex = 1).copy(isAuto = true)
+        showSession()
+
+        inLightAndDark {
+            val pause = bounds(button(R.string.pause))
+            val previous = bounds(button(R.string.previous))
+            val next = bounds(button(R.string.next))
+            assertTrue("$pause above $previous", pause.bottom <= previous.top)
+            assertEquals(previous.top, next.top, 1f)
+            assertEquals(previous.left, pause.left, 1f)
+            assertEquals(next.right, pause.right, 1f)
+        }
+    }
+
     private fun session(title: String): PrayerSession {
         val items = (1L..3L).map { samplePrayer(it, "Large text prayer $it", title) }
         return checkNotNull(

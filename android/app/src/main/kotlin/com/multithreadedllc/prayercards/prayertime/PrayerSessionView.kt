@@ -385,6 +385,8 @@ internal fun PrayerSessionContent(
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         BoxWithConstraints {
+            // From the content's own shape, so that a wide tablet or a resized window counts as a turned phone.
+            val isLandscape = maxWidth > maxHeight
             val direction = LocalLayoutDirection.current
             val book = bookFold?.let {
                 PrayerTimeBook.of(
@@ -488,6 +490,7 @@ internal fun PrayerSessionContent(
                             state = state,
                             actions = spoken,
                             heldFocus = heldFocus,
+                            isLandscape = isLandscape,
                             maxWidth = layout.maxButtonsWidth(windowWidth),
                             startPadding = if (book == null) 16.dp else BookMargin,
                             endPadding = book?.foldMargin ?: 16.dp,
@@ -929,6 +932,7 @@ private fun MoveButtons(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
     heldFocus: () -> PrayerCardFocus?,
+    isLandscape: Boolean,
     maxWidth: Dp,
     startPadding: Dp,
     endPadding: Dp,
@@ -949,9 +953,10 @@ private fun MoveButtons(
             .widthIn(max = maxWidth)
             .fillMaxWidth(),
     ) {
-        // A row of its own at large text, or where a third of the width cannot hold a word whole.
+        // A row of its own where a third of the width cannot hold a word whole, and at large text too,
+        // except in landscape, where a second row would leave no height to read the prayer.
         val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
-        val isPauseAbove = !fits || isLargeText()
+        val isPauseAbove = !fits || (isLargeText() && !isLandscape)
         // By fit alone, because at the largest display size half the width can be too narrow for a word.
         val moveWords = listOf(words.first(), words.last())
         val isSideBySide = fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
@@ -1213,6 +1218,12 @@ private fun FirstCardPreview() = SessionPreview(sampleSessionState())
 @Preview(name = "Phone landscape largest text", device = "spec:width=891dp,height=411dp,dpi=420", fontScale = 2f)
 @Composable
 private fun LandscapeCardPreview() = SessionPreview(sampleSessionState())
+
+@Preview(name = "Phone landscape light", device = "spec:width=891dp,height=411dp,dpi=420")
+@Preview(name = "Phone landscape largest text", device = "spec:width=891dp,height=411dp,dpi=420", fontScale = 2f)
+@Composable
+private fun LandscapeAutoAdvancePreview() =
+    SessionPreview(sampleSessionState(faceIndex = 1).copy(isAuto = true))
 
 @FormFactorPreviews
 @Composable

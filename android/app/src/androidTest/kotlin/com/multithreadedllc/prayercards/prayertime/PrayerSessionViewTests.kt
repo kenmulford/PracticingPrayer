@@ -3,22 +3,28 @@ package com.multithreadedllc.prayercards.prayertime
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -57,6 +63,7 @@ import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -262,6 +269,46 @@ class PrayerSessionViewTests {
 
         awaitNoCardList()
         assertEquals(listOf("goTo 2"), calls)
+    }
+
+    @Test
+    fun theNameOverEachGroupInTheCardListIsAHeadingInTheAccentTextColor() {
+        var dark by mutableStateOf(false)
+        var accent = Color.Unspecified
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(PHONE)) {
+                val snackbar = remember { AppSnackbar() }
+                PracticingPrayerTheme(darkTheme = dark) {
+                    val color = PracticingPrayerTheme.colors.accentText
+                    SideEffect { accent = color }
+                    CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                        PrayerSessionContent(state, actions)
+                    }
+                }
+            }
+        }
+        openCardList()
+
+        listOf(false, true).forEach { isDark ->
+            dark = isDark
+            compose.waitForIdle()
+            listOf(string(R.string.loose_cards), "Church").forEach { name ->
+                // The top row has the first card's collection too, which is not a heading.
+                val heading = compose.onNode(
+                    hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+                )
+                heading.assertIsDisplayed()
+                val pixels = heading.captureToImage().toPixelMap()
+                val isDrawn = (0 until pixels.width).any { x ->
+                    (0 until pixels.height).any { y ->
+                        val pixel = pixels[x, y]
+                        listOf(pixel.red - accent.red, pixel.green - accent.green, pixel.blue - accent.blue)
+                            .all { abs(it) <= 2f / 255f }
+                    }
+                }
+                assertTrue("$name is not drawn in $accent, dark $isDark", isDrawn)
+            }
+        }
     }
 
     @Test

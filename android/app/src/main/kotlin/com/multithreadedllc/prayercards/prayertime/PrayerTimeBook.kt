@@ -3,8 +3,11 @@ package com.multithreadedllc.prayercards.prayertime
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -23,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.tooling.preview.Preview
@@ -30,9 +34,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.halfStartAfter
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlin.math.max
 
 /** The margin of the card, the buttons and the next card from the sides of their half. */
 internal val BookMargin = 20.dp
@@ -124,6 +130,13 @@ internal fun NextCard(state: PrayerSessionState, move: CardMove?, maxWidth: Dp, 
 }
 
 /**
+ * Material takes a place for a menu only where the menu ends inside the width it knows for the window. A
+ * clipping popup's width leaves out the bars and cutout at the sides, while the button's place counts them,
+ * so a button near the end would lose the place that [EndAlignedDropdownMenu]'s offset is for.
+ */
+private val UnclippedMenu = PopupProperties(focusable = true, clippingEnabled = false)
+
+/**
  * A menu whose end edge is at its button's, so that it opens toward the start and a button beside the fold
  * keeps it on its own half. The button must be as wide as the smallest touch target.
  */
@@ -137,12 +150,21 @@ internal fun EndAlignedDropdownMenu(
 ) {
     var width by remember { mutableIntStateOf(0) }
     val button = LocalMinimumInteractiveComponentSize.current
-    val x = button - with(LocalDensity.current) { width.toDp() }
+    val density = LocalDensity.current
+    val x = button - with(density) { width.toDp() }
+    // Nothing keeps an unclipped popup off the system bars, so a menu as tall as the window has to stop
+    // short of them, by the larger one at both ends because Material centers it.
+    val insets = WindowInsets.safeDrawing
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val maxHeight = with(density) {
+        (windowHeight - 2 * max(insets.getTop(this), insets.getBottom(this))).coerceAtLeast(0).toDp()
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier.onSizeChanged { width = it.width },
+        modifier = modifier.heightIn(max = maxHeight).onSizeChanged { width = it.width },
         offset = DpOffset(x, 0.dp),
+        properties = UnclippedMenu,
         containerColor = containerColor,
         content = content,
     )

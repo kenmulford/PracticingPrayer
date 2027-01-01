@@ -410,7 +410,7 @@ class AutoAdvanceTests {
 
     @Test
     @LargestSizes
-    fun atTheLargestSizesPauseHasItsOwnRowAndEveryControlCanBeReached() {
+    fun atTheLargestSizesPauseIsAboveOrInAWideWindowsRowAndEveryControlCanBeReached() {
         start()
         assertEquals(2f, compose.activity.resources.configuration.fontScale)
         choose(R.string.auto_advance)
@@ -418,9 +418,15 @@ class AutoAdvanceTests {
         val pause = bounds(button(R.string.pause))
         val previous = bounds(button(R.string.previous))
         val next = bounds(button(R.string.next))
-        assertTrue(pause.bottom <= previous.top)
-        assertEquals(previous.left, pause.left, 1f)
-        assertEquals(next.right, pause.right, 1f)
+        val window = compose.activity.window.decorView
+        if (window.width > window.height) {
+            assertEquals(previous.top, pause.top, 1f)
+            assertTrue(previous.right < pause.left && pause.right < next.left)
+        } else {
+            assertTrue(pause.bottom <= previous.top)
+            assertEquals(previous.left, pause.left, 1f)
+            assertEquals(next.right, pause.right, 1f)
+        }
         listOf(R.string.pause, R.string.previous, R.string.next).forEach {
             assertReachable(button(it))
             assertNoBrokenWord(it)
