@@ -56,7 +56,9 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -192,6 +194,8 @@ internal fun PassphraseForm(
         modifier = modifier,
         saveLabel = stringResource(use.confirmLabel),
         showsProgress = isChecking,
+        // Two lines cut "Passphrase" short at large text in a narrow window.
+        titleLines = if (isLargeText()) 3 else 2,
     ) {
         // Here, where the field is composed, which the scaffold does later than this function.
         val window = LocalWindowInfo.current
@@ -214,6 +218,7 @@ internal fun PassphraseForm(
                 .fieldKeys(onEnter = onConfirm)
                 // The error text takes the place of the supporting text, so the field carries it too.
                 .semantics { refusal?.let { error(it) } },
+            labelPosition = fieldLabelPosition(),
             label = { Text(stringResource(R.string.passphrase)) },
             trailingIcon = { ShowButton(isShown, enabled = !isChecking, onToggleShown) },
             supportingText = {

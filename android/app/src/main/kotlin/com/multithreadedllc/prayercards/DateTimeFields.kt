@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +32,10 @@ import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TimePickerDisplayMode
@@ -56,6 +59,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -141,9 +145,15 @@ internal fun PickerField(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val colors = editorFieldColors()
+    // `DecorationBox` takes no label position, so a label above the field is drawn here, as Material draws it.
+    val isLabelAbove = fieldLabelPosition() is TextFieldLabelPosition.Above
     // Half the small label sits above the outline, as `OutlinedTextField` leaves room for it.
-    val labelOverhang = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
-    Box(
+    val labelOverhang = if (isLabelAbove) {
+        0.dp
+    } else {
+        with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
+    }
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = labelOverhang)
@@ -154,28 +164,44 @@ internal fun PickerField(
                 enabled = enabled,
                 role = role,
                 onClick = onClick,
-            )
-            .heightIn(min = OutlinedTextFieldDefaults.MinHeight),
-        propagateMinConstraints = true,
+            ),
     ) {
-        OutlinedTextFieldDefaults.DecorationBox(
-            value = value,
-            innerTextField = {
-                Text(
-                    value,
-                    color = if (enabled) colors.unfocusedTextColor else colors.disabledTextColor,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            enabled = enabled,
-            singleLine = false,
-            visualTransformation = VisualTransformation.None,
-            // Draws the focused outline and label while the button has the focus.
-            interactionSource = interactions,
-            label = { Text(label) },
-            trailingIcon = trailingIcon,
-            colors = colors,
-        )
+        if (isLabelAbove) {
+            val isFocused by interactions.collectIsFocusedAsState()
+            Text(
+                label,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                color = when {
+                    !enabled -> colors.disabledLabelColor
+                    isFocused -> colors.focusedLabelColor
+                    else -> colors.unfocusedLabelColor
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = OutlinedTextFieldDefaults.MinHeight),
+            propagateMinConstraints = true,
+        ) {
+            OutlinedTextFieldDefaults.DecorationBox(
+                value = value,
+                innerTextField = {
+                    Text(
+                        value,
+                        color = if (enabled) colors.unfocusedTextColor else colors.disabledTextColor,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                },
+                enabled = enabled,
+                singleLine = false,
+                visualTransformation = VisualTransformation.None,
+                // Draws the focused outline and label while the button has the focus.
+                interactionSource = interactions,
+                label = if (isLabelAbove) null else { { Text(label) } },
+                trailingIcon = trailingIcon,
+                colors = colors,
+            )
+        }
     }
 }
 
@@ -354,30 +380,53 @@ internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss:
             displayMode = mode,
         )
     }
-    TimePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            BoundOverlayWindow()
-            TextButton(
-                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
-                onClick = {
-                    onPick(LocalTime.of(state.hour, state.minute))
-                    onDismiss()
-                },
-                colors = accentTextButtonColors(),
-            ) { Text(stringResource(R.string.ok)) }
-        },
-        title = { TimePickerDialogDefaults.Title(displayMode = mode) },
-        modeToggleButton = modeToggleButton.takeIf { showsClock },
-        dismissButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
-                Text(stringResource(R.string.cancel))
+    val colorScheme = MaterialTheme.colorScheme
+    val dialogColor = colorScheme.surfaceContainerHigh
+    // Material draws both in `surfaceContainerHighest`, which this palette sets to the dialog's color.
+    val pickerColors = TimePickerDefaults.colors(
+        clockDialColor = colorScheme.surface,
+        timeSelectorUnselectedContainerColor = colorScheme.surface,
+    )
+    // Material's dialog takes the whole window height when its content is wider than tall, as the clock across is.
+    val size = if (!typing && layout == TimePickerLayoutType.Horizontal) {
+        Modifier.heightIn(max = clockAcrossHeight())
+    } else {
+        Modifier
+    }
+    // Material paints this dialog in `surface` with a tint, over whatever container color it is given.
+    MaterialTheme(colorScheme = colorScheme.copy(surface = dialogColor, surfaceTint = dialogColor)) {
+        TimePickerDialog(
+            onDismissRequest = onDismiss,
+            modifier = size,
+            confirmButton = {
+                BoundOverlayWindow()
+                TextButton(
+                    modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
+                    onClick = {
+                        onPick(LocalTime.of(state.hour, state.minute))
+                        onDismiss()
+                    },
+                    colors = accentTextButtonColors(),
+                ) { Text(stringResource(R.string.ok)) }
+            },
+            title = { TimePickerDialogDefaults.Title(displayMode = mode) },
+            modeToggleButton = modeToggleButton.takeIf { showsClock },
+            dismissButton = {
+                TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        ) {
+            // Scrolls, so that large text in a short window never pushes the buttons out.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                ProtectedSavedState {
+                    if (typing) {
+                        TimeInput(state, colors = pickerColors)
+                    } else {
+                        TimePicker(state, colors = pickerColors, layoutType = layout)
+                    }
+                }
             }
-        },
-    ) {
-        // Scrolls, so that large text in a short window never pushes the buttons out.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            ProtectedSavedState { if (typing) TimeInput(state) else TimePicker(state, layoutType = layout) }
         }
     }
 }
@@ -389,20 +438,27 @@ internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun clockFits(window: DpSize, layout: TimePickerLayoutType): Boolean {
-    val typography = MaterialTheme.typography
-    val (title, buttons) = with(LocalDensity.current) {
-        // The title has 20 dp under it, and a button is its label with 8 dp above and below.
-        typography.labelMedium.lineHeight.toDp() + 20.dp to
-            maxOf(48.dp, typography.labelLarge.lineHeight.toDp() + 16.dp)
-    }
+    // The title has 20 dp under it.
+    val title = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() } + 20.dp
     return if (layout == TimePickerLayoutType.Horizontal) {
-        // Across, the hour and minute, a gap and the dial. Down, 28 dp of padding around the dial and buttons.
-        window.width >= 216.dp + 36.dp + ClockDial && window.height >= 28.dp + ClockDial + buttons
+        // Across, the hour and minute, a gap and the dial.
+        window.width >= 216.dp + 36.dp + ClockDial && window.height >= clockAcrossHeight()
     } else {
         // Across, the hour, minute and AM or PM. Down, the dialog's 48 dp of padding, and the hour and minute,
         // the dial and the gaps around it, which are 140 dp more than the dial.
-        window.width >= 280.dp && window.height >= 48.dp + title + 140.dp + ClockDial + buttons
+        window.width >= 280.dp && window.height >= 48.dp + title + 140.dp + ClockDial + dialogButtonHeight()
     }
+}
+
+/** The height of the dialog with the clock across: 28 dp of padding around the dial and the buttons. */
+@Composable
+private fun clockAcrossHeight(): Dp = 28.dp + ClockDial + dialogButtonHeight()
+
+/** A button is its label with 8 dp above and below. */
+@Composable
+private fun dialogButtonHeight(): Dp {
+    val label = MaterialTheme.typography.labelLarge.lineHeight
+    return maxOf(48.dp, with(LocalDensity.current) { label.toDp() } + 16.dp)
 }
 
 private val ClockDial = 256.dp

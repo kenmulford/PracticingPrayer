@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -436,9 +437,12 @@ private fun DetailRow(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    valueColor: Color = Color.Unspecified,
     valueWeight: FontWeight? = null,
 ) {
+    // At large text the label stands over its value, so size and color are what tell the two apart.
+    val isStacked = isLargeText()
+    val colors = MaterialTheme.colorScheme
     val row = modifier
         .semantics(mergeDescendants = true) {}
         .fillMaxWidth()
@@ -448,15 +452,15 @@ private fun DetailRow(
         Text(
             text = value,
             modifier = valueModifier,
-            color = valueColor,
+            color = valueColor.takeOrElse { if (isStacked) colors.onSurface else colors.onSurfaceVariant },
             fontWeight = valueWeight,
             textAlign = align,
             style = MaterialTheme.typography.bodyLarge,
         )
     }
-    if (isLargeText()) {
+    if (isStacked) {
         Column(row, verticalArrangement = Arrangement.Center) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             valueText(Modifier, TextAlign.Start)
         }
     } else {

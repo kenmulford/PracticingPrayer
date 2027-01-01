@@ -20,6 +20,7 @@ import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -88,6 +89,7 @@ private fun PinField(
     OutlinedSecureTextField(
         state = state,
         modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(label)).fieldKeys(),
+        labelPosition = fieldLabelPosition(),
         label = { Text(stringResource(label)) },
         // Part of the field, so that TalkBack reads the rule with its name.
         supportingText = rule?.let { { Text(stringResource(it)) } },

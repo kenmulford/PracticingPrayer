@@ -22,6 +22,7 @@ import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.EditorScaffold
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -57,7 +58,13 @@ internal fun MergeCardsContent(
         saveLabel = stringResource(R.string.merge),
         snackbarHost = { AppSnackbarHost() },
     ) {
-        NameField(name, stringResource(R.string.name), enabled = !isMerging, imeAction = ImeAction.Done)
+        NameField(
+            name,
+            stringResource(R.string.name),
+            enabled = !isMerging,
+            imeAction = ImeAction.Done,
+            labelPosition = fieldLabelPosition(),
+        )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             cardNames.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }

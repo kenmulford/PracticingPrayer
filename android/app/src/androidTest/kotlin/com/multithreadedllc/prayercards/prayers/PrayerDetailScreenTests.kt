@@ -45,6 +45,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -86,6 +87,10 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.shell
 import com.multithreadedllc.prayercards.tapOutside
+import com.multithreadedllc.prayercards.ui.theme.DarkColorScheme
+import com.multithreadedllc.prayercards.ui.theme.DarkIndexCardColors
+import com.multithreadedllc.prayercards.ui.theme.LightColorScheme
+import com.multithreadedllc.prayercards.ui.theme.LightIndexCardColors
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDateTime
 import java.util.Calendar
@@ -418,6 +423,43 @@ class PrayerDetailScreenTests {
             assertEquals(labelBounds.left, valueBounds.left, 1f)
         }
     }
+
+    @Test
+    fun fromTheLargeTextSwitchOnALabelIsSmallAndGrayAndItsValueLargerInTheTextColor() {
+        state = PrayerDetailState(page(sample(isImported = true)))
+        showContent(fontScale = 1.65f)
+        val colors = scheme()
+
+        listOf(R.string.card, R.string.started, R.string.reminder, R.string.source).forEach {
+            val label = style(string(it))
+            assertEquals(14f, label.fontSize.value)
+            assertEquals(colors.onSurfaceVariant, label.color)
+        }
+        listOf("Off", string(R.string.imported)).forEach {
+            val value = style(it)
+            assertEquals(16f, value.fontSize.value)
+            assertEquals(colors.onSurface, value.color)
+        }
+        val card = style("PrayerDetailScreenTests card")
+        assertEquals(16f, card.fontSize.value)
+        assertEquals(accentText(), card.color)
+        compose.onNodeWithText(string(R.string.prayed)).assertDoesNotExist()
+    }
+
+    private fun style(text: String): TextStyle {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        return layouts.single().layoutInput.style
+    }
+
+    // The theme of [Content] follows the system.
+    private fun isSystemDark() = context.resources.configuration.uiMode and
+        Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    private fun scheme() = if (isSystemDark()) DarkColorScheme else LightColorScheme
+
+    private fun accentText() = (if (isSystemDark()) DarkIndexCardColors else LightIndexCardColors).accentText
 
     @Test
     fun belowTheLargeTextSwitchAValueSitsBesideItsLabel() {

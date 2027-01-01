@@ -34,9 +34,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.collections.CollectionDeleteQuestion
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlin.math.abs
 import kotlinx.coroutines.awaitCancellation
@@ -216,6 +218,33 @@ class ConfirmDialogTests {
 
         compose.onNodeWithText(SECOND).performClick()
         compose.runOnIdle { assertEquals(listOf("second"), calls) }
+    }
+
+    @Test
+    fun atTwoHundredPercentTheDeleteCollectionChoicesStand16dpApartAndEachActs() {
+        val choices = listOf("Delete All Cards & Prayers", "Unassign Cards", "Cancel")
+        compose.enableAccessibilityChecks()
+        compose.setContent {
+            WithFontScale(2f) {
+                PracticingPrayerTheme(darkTheme = false) {
+                    CollectionDeleteQuestion(
+                        name = "Confirm Dialog Test",
+                        onUnassign = { calls += "unassign" },
+                        onDeleteAll = { calls += "delete all" },
+                        onCancel = { calls += "cancel" },
+                    )
+                }
+            }
+        }
+
+        val nodes = choices.map { compose.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode() }
+        nodes.zipWithNext().forEach { (higher, lower) ->
+            val gap = with(higher.layoutInfo.density) { 16.dp.toPx() }
+            assertEquals("$choices", gap, lower.boundsInRoot.top - higher.boundsInRoot.bottom, 1f)
+        }
+
+        choices.forEach { compose.onNodeWithText(it).performClick() }
+        compose.runOnIdle { assertEquals(listOf("delete all", "unassign", "cancel"), calls) }
     }
 
     @Test

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
@@ -299,6 +300,32 @@ class CardMergeTests {
             assertEquals(name, name.length, layout.getLineEnd(layout.lineCount - 1))
         }
         compose.assertOnScreen(compose.onNodeWithText(MERGE))
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestTextAndDisplaySizeTheNameLabelStandsAboveItsField() {
+        val box = collection("Label merge church")
+        card("Label merge Sarah", box)
+        card("Label merge Ruth", box)
+        show()
+        openCollection("Label merge church")
+        val lists = compose.onAllNodes(hasScrollToNodeAction())
+        val list = lists[lists.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInRoot.left }.index]
+        list.performScrollToNode(plain("Label merge Sarah"))
+        longPress(plain("Label merge Sarah"))
+        list.performScrollToNode(plain("Label merge Ruth"))
+        compose.onNode(plain("Label merge Ruth")).performClick()
+        openMergePage()
+
+        val field = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).fetchSemanticsNode()
+        val label = compose.onNode(
+            hasText("Name") and hasAnyAncestor(hasSetTextAction()),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        // A label above the field starts 4 dp in, and one on the field's own line 16 dp in.
+        val limit = with(field.layoutInfo.density) { 8.dp.toPx() }
+        assertTrue("Name is not above its field", label.positionInRoot.x - field.positionInRoot.x < limit)
     }
 
     private fun show() {

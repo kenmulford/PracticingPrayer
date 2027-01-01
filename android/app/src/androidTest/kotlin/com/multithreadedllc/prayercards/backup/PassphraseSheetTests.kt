@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -652,6 +653,47 @@ class PassphraseSheetTests {
 
         compose.waitUntil(TIMEOUT_MILLIS) { closes == 2 }
         compose.onNodeWithText("Discard Changes").assertDoesNotExist()
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesTheProtectBackupTitleShowsInFullAndTheLabelStaysAbove() {
+        show(withKeyboard = false)
+        assertTitleUncut("Protect Backup")
+        assertLabelAbove()
+
+        field().performTextInput("Morning")
+        assertLabelAbove()
+
+        field().performImeAction()
+        message(TOO_SHORT).assertExists()
+        assertLabelAbove()
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesTheEnterPassphraseTitleShowsInFull() {
+        show(Use.EnterPassphrase, withKeyboard = false)
+
+        assertTitleUncut("Enter Passphrase")
+        assertLabelAbove()
+    }
+
+    private fun assertTitleUncut(title: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        message(title).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        assertUncut(title, layouts.single())
+    }
+
+    private fun assertLabelAbove() {
+        val box = field().fetchSemanticsNode()
+        val label = compose.onNode(
+            hasText("Passphrase") and hasAnyAncestor(hasSetTextAction()),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        // A label above the field starts 4 dp in, and one on the field's own line 16 dp in.
+        val limit = with(box.layoutInfo.density) { 8.dp.toPx() }
+        assertTrue("the label is not above its field", label.positionInRoot.x - box.positionInRoot.x < limit)
     }
 
     @Test
