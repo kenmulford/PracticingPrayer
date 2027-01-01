@@ -66,8 +66,9 @@ private fun recentIds(
     now: LocalDateTime,
     defaultHour: Int = 9,
     lastPrayedTicks: Map<Long, Long> = emptyMap(),
+    reminderSetTicks: Map<Long, Long> = emptyMap(),
 ): List<Long> = ReminderTrigger.recentlyNotifiedIds(
-    records.toList(), defaultHour, 0, instant(now), zone, lastPrayedTicks,
+    records.toList(), defaultHour, 0, instant(now), zone, lastPrayedTicks, reminderSetTicks,
 )
 
 class ReminderTriggerTests {
@@ -438,16 +439,89 @@ class ReminderTriggerTests {
     }
 
     @Test
-    fun recentlyNotifiedStepsFromTheFirstFire() {
-        // The stored Friday is not read: the first fire was a Tuesday.
-        val weekly = record(frequency = PrayerFrequency.Weekly, dayOfWeek = 5)
-        assertEquals(listOf(1L), recentIds(weekly, now = date(2026, 10, 27, 10)))
-        assertEquals(emptyList<Long>(), recentIds(weekly, now = date(2026, 10, 30, 10)))
+    fun recentlyNotifiedReadsAStoredWeekdayOnThatDay() {
+        // 2026-10-11 is a Sunday, and 0 is Sunday. The prayer's first fire was on a Tuesday.
+        for (stored in 0..6) {
+            val r = record(frequency = PrayerFrequency.Weekly, dayOfWeek = stored.toLong())
+            val fire = date(2026, 10, 11, 9).plusDays(stored.toLong())
+            assertEquals("day $stored", listOf(1L), recentIds(r, now = fire))
+            assertEquals("day $stored", listOf(1L), recentIds(r, now = fire.plusDays(1)))
+            assertEquals("day $stored", emptyList<Long>(), recentIds(r, now = fire.plusDays(1).plusSeconds(1)))
+            assertEquals("day $stored", emptyList<Long>(), recentIds(r, now = fire.minusSeconds(1)))
+        }
+    }
 
-        // Nor the stored 20th: the first fire was on the 1st.
-        val monthly = record(frequency = PrayerFrequency.Monthly, dayOfMonth = 20)
-        assertEquals(listOf(1L), recentIds(monthly, now = date(2026, 11, 1, 10)))
-        assertEquals(emptyList<Long>(), recentIds(monthly, now = date(2026, 10, 20, 10)))
+    @Test
+    fun recentlyNotifiedReadsAStoredDayOfTheMonthOnThatDay() {
+        // The prayer's first fire was on the 1st.
+        val r = record(frequency = PrayerFrequency.Monthly, dayOfMonth = 20)
+        assertEquals(listOf(1L), recentIds(r, now = date(2026, 10, 20, 10)))
+        assertEquals(emptyList<Long>(), recentIds(r, now = date(2026, 10, 20, 8)))
+        assertEquals(emptyList<Long>(), recentIds(r, now = date(2026, 11, 1, 10)))
+    }
+
+    @Test
+    fun aStoredDayFireIsListedUntilItIsPrayed() {
+        val weekly = record(frequency = PrayerFrequency.Weekly, dayOfWeek = 3)
+        val fire = date(2026, 10, 28, 9)
+        val now = date(2026, 10, 28, 12)
+        assertEquals(listOf(1L), recentIds(weekly, now = now, lastPrayedTicks = mapOf(1L to fire.ticks - 1)))
+        assertEquals(emptyList<Long>(), recentIds(weekly, now = now, lastPrayedTicks = mapOf(1L to fire.ticks)))
+    }
+
+    @Test
+    fun aStoredDayFireFromBeforeThePrayerWasCreatedIsNotListed() {
+        val created = date(2026, 10, 28, 10)
+        val due = listOf(
+            record(frequency = PrayerFrequency.Weekly, dayOfWeek = 3, createdAt = created),
+            record(frequency = PrayerFrequency.Monthly, dayOfMonth = 28, createdAt = created),
+        )
+        for (r in due) {
+            assertEquals("$r", emptyList<Long>(), recentIds(r, now = date(2026, 10, 28, 11)))
+        }
+    }
+
+    @Test
+    fun aFireFromBeforeTheReminderWasSetIsNotListed() {
+        // Each fired on 2026-10-28 at 09:00, a Wednesday.
+        val created = date(2026, 10, 21, 8)
+        val due = listOf(
+            record(frequency = PrayerFrequency.Daily, createdAt = created),
+            record(frequency = PrayerFrequency.Weekly, createdAt = created),
+            record(frequency = PrayerFrequency.Weekly, dayOfWeek = 3, createdAt = created),
+            record(frequency = PrayerFrequency.Monthly, createdAt = date(2026, 9, 28, 8)),
+            record(frequency = PrayerFrequency.Monthly, dayOfMonth = 28, createdAt = created),
+            record(frequency = PrayerFrequency.Yearly, createdAt = date(2025, 10, 28, 8)),
+            record(frequency = PrayerFrequency.Yearly, notifyDate = date(2020, 10, 28), createdAt = created),
+            record(frequency = PrayerFrequency.OneTime, notifyDate = date(2026, 10, 28), createdAt = created),
+        )
+        val fire = date(2026, 10, 28, 9)
+        val now = date(2026, 10, 28, 11)
+        for (r in due) {
+            assertEquals("$r", listOf(1L), recentIds(r, now = now, reminderSetTicks = mapOf(1L to fire.ticks)))
+            assertEquals(
+                "$r",
+                emptyList<Long>(),
+                recentIds(r, now = now, reminderSetTicks = mapOf(1L to fire.ticks + 1)),
+            )
+        }
+    }
+
+    @Test
+    fun recentlyNotifiedStepsFromTheFirstFireWithNoStoredDayInRange() {
+        // The first fire was a Tuesday.
+        for (stored in listOf(null, -1L, 7L)) {
+            val weekly = record(frequency = PrayerFrequency.Weekly, dayOfWeek = stored)
+            assertEquals("day $stored", listOf(1L), recentIds(weekly, now = date(2026, 10, 27, 10)))
+            assertEquals("day $stored", emptyList<Long>(), recentIds(weekly, now = date(2026, 10, 30, 10)))
+        }
+
+        // The first fire was on the 1st.
+        for (stored in listOf(null, 0L, 32L)) {
+            val monthly = record(frequency = PrayerFrequency.Monthly, dayOfMonth = stored)
+            assertEquals("day $stored", listOf(1L), recentIds(monthly, now = date(2026, 11, 1, 10)))
+            assertEquals("day $stored", emptyList<Long>(), recentIds(monthly, now = date(2026, 10, 20, 10)))
+        }
 
         // 365 days after 2027-03-01 is 2028-02-29.
         val yearly = record(frequency = PrayerFrequency.Yearly, createdAt = date(2027, 3, 1, 8))

@@ -60,6 +60,19 @@ class AppPreferences(private val store: KeyValueStore) {
         get() = bool("NativeRemindersMigrated", false)
         set(value) = store.putBoolean("NativeRemindersMigrated", value)
 
+    /**
+     * When each reminder schedule was set, in ticks, by its schedule key. One string, as
+     * `key=ticks` entries joined by `;`, and an entry that cannot be read is dropped.
+     */
+    var reminderSetTicks: Map<String, Long>
+        get() = string("ReminderSetTicks", "").split(';').mapNotNull { entry ->
+            entry.substringAfter('=', "").toLongOrNull()?.let { entry.substringBefore('=') to it }
+        }.toMap()
+        set(value) = store.putString(
+            "ReminderSetTicks",
+            value.entries.joinToString(";") { "${it.key}=${it.value}" },
+        )
+
     // A value stored with another type reads as the default rather than throwing.
     private fun int(key: String, fallback: Int): Int = store.get(key) as? Int ?: fallback
 

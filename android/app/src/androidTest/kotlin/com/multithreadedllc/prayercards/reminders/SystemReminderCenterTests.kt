@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
+import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRepeat
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -161,5 +163,57 @@ class SystemReminderCenterTests {
         center().add(ReminderRequest(910_005, tomorrow))
 
         assertEquals(mapOf("910005" to tomorrow.toEpochMilli()), record.all)
+    }
+
+    private val repeating = listOf(
+        ReminderRequest(910_011, tomorrow, ReminderRepeat(PrayerFrequency.Daily, 9, 5)),
+        ReminderRequest(910_012, tomorrow, ReminderRepeat(PrayerFrequency.Weekly, 9, 0, day = 0)),
+        ReminderRequest(910_013, tomorrow, ReminderRepeat(PrayerFrequency.Monthly, 21, 30, day = 31)),
+        ReminderRequest(910_014, tomorrow, ReminderRepeat(PrayerFrequency.Yearly, 9, 0, day = 29, month = 2)),
+    )
+
+    @Test
+    fun aRepeatingAlarmIsRecordedAsNumbersAndReadBack() {
+        repeating.forEach { center().add(it) }
+
+        val fireAt = tomorrow.toEpochMilli()
+        assertEquals(
+            mapOf(
+                "910011" to "$fireAt,1,9,5",
+                "910012" to "$fireAt,2,9,0,0",
+                "910013" to "$fireAt,3,21,30,31",
+                "910014" to "$fireAt,4,9,0,2,29",
+            ),
+            record.all,
+        )
+        assertEquals(repeating.toSet(), center().recordedRequests().toSet())
+
+        center().removeAllPendingRequests()
+
+        assertEquals(emptyList<Long>(), fireTimes())
+        assertEquals(emptyMap<String, Any>(), record.all)
+    }
+
+    @Test
+    fun aRecordThatHoldsOnlyATimeIsReadWithNoRepeat() {
+        assertTrue(record.edit().putLong("910015", tomorrow.toEpochMilli()).commit())
+
+        assertEquals(listOf(ReminderRequest(910_015, tomorrow)), center().recordedRequests())
+    }
+
+    @Test
+    fun anEntryThatCannotBeReadIsLeftOut() {
+        val fireAt = tomorrow.toEpochMilli()
+        val unreadable = listOf(
+            "Heal", "", "$fireAt", "$fireAt,9,9,0", "$fireAt,0,9,0", "$fireAt,1,9", "$fireAt,1,9,0,1",
+            "$fireAt,2,9,0", "$fireAt,2,9,0,7", "$fireAt,3,9,0,32", "$fireAt,4,9,0,2,30",
+            "$fireAt,4,9,0,13,1",
+        )
+        val edit = record.edit()
+        unreadable.forEachIndexed { index, value -> edit.putString("${910_100 + index}", value) }
+        edit.putInt("910200", 1)
+        assertTrue(edit.putLong("910016", fireAt).commit())
+
+        assertEquals(listOf(ReminderRequest(910_016, tomorrow)), center().recordedRequests())
     }
 }

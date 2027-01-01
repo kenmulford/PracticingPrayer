@@ -896,7 +896,11 @@ class RestoreFlowTests {
         restore(services, staged("maui-made.pcrd"))
 
         assertNotEquals(0, preferences.archivedFolderId)
-        assertEquals(before - "ArchivedFolderId", store.values - "ArchivedFolderId")
+        // The rebuild after the swap keeps a set time for each reminder of the restored database.
+        assertEquals(
+            before - "ArchivedFolderId" - "ReminderSetTicks",
+            store.values - "ArchivedFolderId" - "ReminderSetTicks",
+        )
     }
 
     @Test

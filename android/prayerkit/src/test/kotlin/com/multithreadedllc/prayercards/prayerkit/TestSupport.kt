@@ -192,6 +192,8 @@ internal class FakeReminderCenter : ReminderCenter {
     override fun add(request: ReminderRequest) {
         calls += "add ${request.prayerId}"
         check(request.prayerId !in refusedIds) { "Refused the reminder for Heal" }
+        // One alarm for each prayer, as the device keeps them.
+        pending.removeAll { it.prayerId == request.prayerId }
         pending += request
     }
 

@@ -1,9 +1,26 @@
 package com.multithreadedllc.prayercards.prayerkit.reminders
 
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import java.time.Instant
 
-/** One planned alarm. It carries no text, so a card protected later cannot leak through an old one. */
-data class ReminderRequest(val prayerId: Long, val fireAt: Instant)
+/**
+ * A repeating schedule in numbers alone, which gives the next fire with no database. [day] is the
+ * weekday from 0 for Sunday when weekly, and the day of the month when monthly or yearly. [month]
+ * is for yearly. Each is 0 where the frequency has none.
+ */
+data class ReminderRepeat(
+    val frequency: PrayerFrequency,
+    val hour: Int,
+    val minute: Int,
+    val day: Int = 0,
+    val month: Int = 0,
+)
+
+/**
+ * One planned alarm, whose [repeat] is null when it fires once. It carries no text, so a card
+ * protected later cannot leak through an old one.
+ */
+data class ReminderRequest(val prayerId: Long, val fireAt: Instant, val repeat: ReminderRepeat? = null)
 
 /** The device's alarms. Every call blocks. */
 interface ReminderCenter {

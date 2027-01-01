@@ -6,9 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.multithreadedllc.prayercards.notifications.postReminderNotification
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
+import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRepeat
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import java.time.Instant
+import java.time.YearMonth
 
 private const val EXTRA_PRAYER_ID = "prayerId"
 
@@ -25,6 +28,39 @@ private fun exactAlarmsAllowed(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
+/** The fire time, frequency, hour and minute, and then the day that the frequency has, month first. */
+private fun repeatEntry(fireAt: Long, repeat: ReminderRepeat): String {
+    val day = when (repeat.frequency) {
+        PrayerFrequency.Weekly, PrayerFrequency.Monthly -> listOf(repeat.day)
+        PrayerFrequency.Yearly -> listOf(repeat.month, repeat.day)
+        PrayerFrequency.OneTime, PrayerFrequency.Daily -> emptyList()
+    }
+    return (listOf(fireAt, repeat.frequency.rawValue, repeat.hour, repeat.minute) + day).joinToString(",")
+}
+
+/** What [repeatEntry] wrote, or null for text that is not that. */
+private fun repeatingRequest(prayerId: Long, entry: String): ReminderRequest? {
+    val numbers = entry.split(',').map { it.toLongOrNull() ?: return null }
+    if (numbers.size < 4) return null
+    val (fireAt, rawFrequency, hour, minute) = numbers
+    val day = numbers.drop(4).map(Long::toInt)
+    val frequency = PrayerFrequency.entries.firstOrNull { it.rawValue == rawFrequency } ?: return null
+    val repeat = ReminderRepeat(frequency, hour.toInt(), minute.toInt())
+    val resolved = when {
+        frequency == PrayerFrequency.Daily && day.isEmpty() -> repeat
+        frequency == PrayerFrequency.Weekly && day.size == 1 && day[0] in 0..6 -> repeat.copy(day = day[0])
+        frequency == PrayerFrequency.Monthly && day.size == 1 && day[0] in 1..31 -> repeat.copy(day = day[0])
+        // 2000 was a leap year, so February 29 is a date of it.
+        frequency == PrayerFrequency.Yearly && day.size == 2 && isDate(2000, day[0], day[1]) ->
+            repeat.copy(day = day[1], month = day[0])
+        else -> return null
+    }
+    return ReminderRequest(prayerId, Instant.ofEpochMilli(fireAt), resolved)
+}
+
+private fun isDate(year: Int, month: Int, day: Int): Boolean =
+    month in 1..12 && day in 1..YearMonth.of(year, month).lengthOfMonth()
+
 /** One alarm for each prayer, which [AlarmManager] keys by the prayer's ID, and its notification. */
 class SystemReminderCenter(
     private val context: Context,
@@ -35,7 +71,8 @@ class SystemReminderCenter(
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val legacy = LegacyReminderCleanup(context, prayerIds)
 
-    // The fire time of each alarm that was set, by prayer ID, because AlarmManager lists no alarm.
+    // Each alarm that was set, by prayer ID, because AlarmManager lists none: a Long of its fire time
+    // when it fires once, which is also what an earlier version wrote for every alarm, and else text.
     private val record by lazy { context.getSharedPreferences(recordName, Context.MODE_PRIVATE) }
 
     override fun removeLegacyRequests() = legacy.run()
@@ -52,9 +89,12 @@ class SystemReminderCenter(
     override fun add(request: ReminderRequest) {
         // Committed before the alarm is set, so that a process killed between the two leaves no
         // alarm that a later rebuild cannot find.
-        check(record.edit().putLong(request.prayerId.toString(), request.fireAt.toEpochMilli()).commit()) {
-            "The alarm record was not written"
-        }
+        val key = request.prayerId.toString()
+        val fireAt = request.fireAt.toEpochMilli()
+        val edit = record.edit()
+        val repeat = request.repeat
+        if (repeat == null) edit.putLong(key, fireAt) else edit.putString(key, repeatEntry(fireAt, repeat))
+        check(edit.commit()) { "The alarm record was not written" }
         try {
             setAlarm(request)
         } catch (error: Exception) {
@@ -64,8 +104,12 @@ class SystemReminderCenter(
         }
     }
 
-    override fun recordedRequests(): List<ReminderRequest> = record.all.mapNotNull { (prayerId, fireAt) ->
-        (fireAt as? Long)?.let { ReminderRequest(prayerId.toLong(), Instant.ofEpochMilli(it)) }
+    override fun recordedRequests(): List<ReminderRequest> = record.all.mapNotNull { (prayerId, entry) ->
+        when (entry) {
+            is Long -> ReminderRequest(prayerId.toLong(), Instant.ofEpochMilli(entry))
+            is String -> repeatingRequest(prayerId.toLong(), entry)
+            else -> null
+        }
     }
 
     override fun post(prayerId: Long, body: String) {

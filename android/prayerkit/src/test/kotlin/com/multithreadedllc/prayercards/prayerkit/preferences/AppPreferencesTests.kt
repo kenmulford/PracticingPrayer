@@ -26,6 +26,7 @@ class AppPreferencesTests {
         assertEquals("", p.expandedCardIds)
         assertEquals(false, p.shareHandoffPrompted)
         assertEquals(false, p.nativeRemindersMigrated)
+        assertEquals(emptyMap<String, Long>(), p.reminderSetTicks)
     }
 
     @Test
@@ -106,6 +107,7 @@ class AppPreferencesTests {
         "ExpandedCardIds" to 7,
         "ShareHandoffPrompted" to 1,
         "NativeRemindersMigrated" to "true",
+        "ReminderSetTicks" to 5L,
     )
 
     @Test
@@ -134,8 +136,14 @@ class AppPreferencesTests {
             p.expandedCardIds = "3,7"
             p.shareHandoffPrompted = true
             p.nativeRemindersMigrated = true
+            // A key holds the commas and colons of a schedule, and a field with no value is empty.
+            val setTicks = mapOf("7:1:,,9,0" to 638712864000000000L, "8:0:,,,,638712864000000000" to 1L)
+            p.reminderSetTicks = setTicks
 
             val reread = AppPreferences(d)
+
+            assertEquals(setTicks, reread.reminderSetTicks)
+            assertEquals(String::class, d.values.getValue("ReminderSetTicks")::class)
 
             assertEquals(45, reread.autoModeIntervalSeconds)
             assertEquals(14, reread.overdueDayThreshold)
@@ -172,6 +180,7 @@ class AppPreferencesTests {
             Triple("ExpandedCardIds", "3,7") { it.expandedCardIds = "3,7" },
             Triple("ShareHandoffPrompted", true) { it.shareHandoffPrompted = true },
             Triple("NativeRemindersMigrated", true) { it.nativeRemindersMigrated = true },
+            Triple("ReminderSetTicks", "7:1:,,9,0=5") { it.reminderSetTicks = mapOf("7:1:,,9,0" to 5L) },
         )
         val stored = valuesOfAnotherType +
             mapOf("FirstRun" to false, "QuickAddTipDismissed" to true, "UnnamedKey" to 5L)
@@ -200,6 +209,7 @@ class AppPreferencesTests {
             p.expandedCardIds = ""
             p.shareHandoffPrompted = false
             p.nativeRemindersMigrated = false
+            p.reminderSetTicks = emptyMap()
 
             assertEquals(
                 mapOf<String, Any>(
@@ -216,6 +226,7 @@ class AppPreferencesTests {
                     "ExpandedCardIds" to "",
                     "ShareHandoffPrompted" to false,
                     "NativeRemindersMigrated" to false,
+                    "ReminderSetTicks" to "",
                 ),
                 d.values,
             )
@@ -224,6 +235,15 @@ class AppPreferencesTests {
             assertEquals(0, p.defaultNotifyHour)
             assertEquals(false, p.allowNotifications)
             assertEquals(false, p.prayerTimeLandscape)
+        }
+    }
+
+    @Test
+    fun anUnreadableSetTimeIsDroppedAndTheOthersAreRead() {
+        withStore { d, p ->
+            d.values["ReminderSetTicks"] = "7:1:,,9,0=5;Heal;8:1:,,9,0=later;;9:1:,,9,0=6"
+            assertEquals(mapOf("7:1:,,9,0" to 5L, "9:1:,,9,0" to 6L), p.reminderSetTicks)
+            assertEquals(emptyList<String>(), d.writtenKeys)
         }
     }
 
@@ -299,6 +319,7 @@ class AppPreferencesTests {
             p.expandedCardIds = "x"
             p.shareHandoffPrompted = true
             p.nativeRemindersMigrated = true
+            p.reminderSetTicks = mapOf("x" to 1L)
             assertFalse("FirstRun" in d.writtenKeys)
             assertFalse("QuickAddTipDismissed" in d.writtenKeys)
             assertFalse("FirstRun" in d.values)
@@ -384,5 +405,6 @@ class AppPreferencesTests {
         p.expandedCardIds
         p.shareHandoffPrompted
         p.nativeRemindersMigrated
+        p.reminderSetTicks
     }
 }
