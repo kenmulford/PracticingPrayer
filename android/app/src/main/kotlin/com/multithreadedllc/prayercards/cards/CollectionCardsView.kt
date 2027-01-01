@@ -749,6 +749,7 @@ private fun CardsPanesPreview(collections: CardsUiState, openCollectionId: Long?
                     actions = CardsActions(),
                     modifier = if (hasTwoPanes) Modifier.width(ListPaneWidth) else Modifier,
                     openCollectionId = openCollectionId.takeIf { hasTwoPanes },
+                    isInPanes = hasTwoPanes,
                 )
                 if (hasTwoPanes) pane()
             }

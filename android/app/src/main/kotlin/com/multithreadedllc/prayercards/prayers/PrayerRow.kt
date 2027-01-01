@@ -51,6 +51,7 @@ import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.secondaryClick
+import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -158,7 +159,11 @@ fun PrayerRow(
                         }
                     },
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = menuContainerColor,
+            ) {
                 SecureMenuWindow()
                 choices.forEach { choice ->
                     MenuItem(choice.label, choice.icon, choice.isEnabled) {

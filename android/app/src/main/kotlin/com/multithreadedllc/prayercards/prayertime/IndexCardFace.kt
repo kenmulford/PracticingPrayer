@@ -59,6 +59,7 @@ import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -358,7 +359,11 @@ private fun MoreButton(
         IconButton(onClick = { isOpen = true }, modifier = buttonModifier.keepsFocus("more").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options_for, title))
         }
-        EndAlignedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+        EndAlignedDropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            containerColor = menuContainerColor,
+        ) {
             SecureMenuWindow()
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),

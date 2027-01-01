@@ -51,6 +51,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
+import com.multithreadedllc.prayercards.assertDrawnIn
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.collections.collectionEditorEntry
 import com.multithreadedllc.prayercards.editorEntry
@@ -67,6 +68,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
+import com.multithreadedllc.prayercards.themedAccentText
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
@@ -182,6 +184,17 @@ class CardsViewTests {
         compose.onNodeWithText("Collections").assertIsDisplayed()
         compose.onNodeWithText(SEARCH).assertIsDisplayed()
         compose.onNodeWithContentDescription(ADD).assertHasClickAction()
+    }
+
+    @Test
+    fun inOnePaneTheFirstCollectionStartsRightUnderTheSearchBar() {
+        card("Flush card", LOOSE_CARDS_ID)
+
+        showCollections()
+
+        val field = bounds(hasSetTextAction())
+        val first = bounds(row("Loose Cards", "1 card"))
+        assertEquals(field.bottom.value, first.top.value, 1f)
     }
 
     @Test
@@ -339,6 +352,9 @@ class CardsViewTests {
         assertEquals(order.sortedBy { it.value }, order)
         compose.onNodeWithText("Find church · 2")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        listOf("Loose Cards · 1", "Find church · 2", "Archived · 1").forEach {
+            compose.onNodeWithText(it).assertDrawnIn(themedAccentText, it)
+        }
         compose.onNodeWithText("Find nobody", substring = true).assertDoesNotExist()
         compose.onNodeWithText("0").assertDoesNotExist()
 

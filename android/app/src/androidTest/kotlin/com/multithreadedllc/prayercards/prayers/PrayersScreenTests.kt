@@ -61,6 +61,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.assertOnMenu
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -466,6 +467,7 @@ class PrayersScreenTests {
 
         longPress(title)
         menuItem(R.string.mark_answered).assertIsDisplayed()
+        menuItem(R.string.mark_answered).assertOnMenu()
         menuItem(R.string.delete).assertIsDisplayed()
         menuItem(R.string.edit).performClick()
         compose.waitForIdle()

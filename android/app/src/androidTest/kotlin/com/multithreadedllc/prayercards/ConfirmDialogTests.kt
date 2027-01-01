@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -100,6 +101,39 @@ internal fun ComposeTestRule.tapOutside(heightFraction: Float = 0.9f, widthFract
         event.recycle()
     }
     waitForIdle()
+}
+
+/** The one of [light] and [dark] that the app's theme draws, which follows the device's setting. */
+private fun asThemed(light: Color, dark: Color): Color {
+    val mode = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.uiMode
+    return if (mode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) dark else light
+}
+
+internal val themedMenuColor: Color get() = asThemed(Color(0xFFF6F0DF), Color(0xFF27241A))
+
+internal val themedAccentText: Color get() = asThemed(Color(0xFF4A5D3D), Color(0xFF9DB58A))
+
+private fun Color.isNear(other: Color) =
+    listOf(red - other.red, green - other.green, blue - other.blue).all { abs(it) <= 2f / 255f }
+
+/** That some pixel of the node is [color]. */
+internal fun SemanticsNodeInteraction.assertDrawnIn(color: Color, label: String) {
+    val pixels = captureToImage().toPixelMap()
+    val drawn = (0 until pixels.width).any { x ->
+        (0 until pixels.height).any { y -> pixels[x, y].isNear(color) }
+    }
+    assertTrue("$label is not drawn in $color", drawn)
+}
+
+/**
+ * That the menu behind this item is [color]. It is read at one point of the item's start, where the item
+ * draws nothing, because the blended edges of light words on a dark menu pass close to its color.
+ */
+internal fun SemanticsNodeInteraction.assertOnMenu(color: Color = themedMenuColor) {
+    val density = fetchSemanticsNode().layoutInfo.density.density
+    val pixels = captureToImage().toPixelMap()
+    val pixel = pixels[(6 * density).toInt(), pixels.height / 2]
+    assertTrue("The menu is $pixel, not $color", pixel.isNear(color))
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -228,15 +262,7 @@ class ConfirmDialogTests {
     }
 
     private fun assertDrawnIn(color: Color, label: String) {
-        val pixels = compose.onNodeWithText(label).captureToImage().toPixelMap()
-        val drawn = (0 until pixels.width).any { x ->
-            (0 until pixels.height).any { y ->
-                val pixel = pixels[x, y]
-                listOf(pixel.red - color.red, pixel.green - color.green, pixel.blue - color.blue)
-                    .all { abs(it) <= 2f / 255f }
-            }
-        }
-        assertTrue("$label is not drawn in $color", drawn)
+        compose.onNodeWithText(label).assertDrawnIn(color, label)
     }
 
     private fun show(

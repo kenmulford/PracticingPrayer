@@ -87,7 +87,7 @@ class SegmentButtonsTests {
         compose.onNode(isMenuButton).assert(hasLabel("Active")).performClick()
 
         compose.onNode(isItem("Active")).assertIsSelected()
-        compose.onNode(isItem("Answered")).assertIsNotSelected()
+        compose.onNode(isItem("Answered")).assertIsNotSelected().assertOnMenu(MENU)
         compose.onNode(isItem("All")).assertIsNotSelected().performClick()
 
         compose.runOnIdle { assertEquals(listOf("All"), reported) }
@@ -232,5 +232,6 @@ class SegmentButtonsTests {
     private companion object {
         val PRIMARY = Color(0xFF5A6E4B)
         val SECONDARY_CONTAINER = Color(0xFFCBD9BD)
+        val MENU = Color(0xFFF6F0DF)
     }
 }

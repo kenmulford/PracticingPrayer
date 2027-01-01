@@ -49,6 +49,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.assertOnMenu
 import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -250,6 +251,7 @@ class PrayerCircleTests {
 
         more().performClick()
         compose.onNodeWithText(string(R.string.mark_active)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.mark_answered)).assertOnMenu()
         compose.onNodeWithText(string(R.string.mark_answered)).performClick()
         compose.onNodeWithText(string(R.string.mark_answered)).assertDoesNotExist()
         isAnswered = true

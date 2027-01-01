@@ -63,6 +63,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.assertDrawnIn
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -74,6 +75,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
+import com.multithreadedllc.prayercards.themedAccentText
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
@@ -264,7 +266,7 @@ class CardPickerViewTests {
         compose.onNodeWithContentDescription("Navigate up").assertIsDisplayed()
         compose.onNodeWithText(SEARCH_CARDS).assertIsDisplayed()
         listOf("Loose Cards", "beta order", "Gamma order", system.name, archived.name).forEach {
-            compose.onNodeWithText(it).assert(isHeading)
+            compose.onNodeWithText(it).assert(isHeading).assertDrawnIn(themedAccentText, it)
         }
         val order = listOf(
             "Loose Cards", "Order c loose favorite", "order A loose", "Order b loose",

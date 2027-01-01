@@ -57,6 +57,7 @@ import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
+import com.multithreadedllc.prayercards.assertOnMenu
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
@@ -257,6 +258,7 @@ class CardEditorScreenTests {
             listOf("Loose Cards", named("Alpha"), "${named("Men")}, locked", named("zeal")),
             menuItems(),
         )
+        menuItem(hasText("Loose Cards")).assertOnMenu()
         menuItem(hasContentDescription("${named("Men")}, locked")).performClick()
         compose.onNodeWithContentDescription("Collection, ${named("Men")}, locked").assertIsDisplayed()
         compose.onNodeWithText(named("Kept apart")).assertDoesNotExist()

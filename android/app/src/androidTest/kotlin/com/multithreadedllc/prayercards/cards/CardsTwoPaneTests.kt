@@ -30,6 +30,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.pressSystemBack
 import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -147,6 +148,10 @@ class CardsTwoPaneTests : CardsPaneTest {
         compose.onNode(marked(string(R.string.loose_cards))).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
+        val gap = 8 * compose.activity.resources.displayMetrics.density
+        val field = bounds(hasSetTextAction())
+        val first = bounds(marked(string(R.string.loose_cards)))
+        assertEquals("$first is not 8 dp under $field", gap, first.top - field.bottom, 1f)
 
         compose.openPaneCollection(church, sarah)
 
@@ -154,6 +159,7 @@ class CardsTwoPaneTests : CardsPaneTest {
         compose.onNode(row(work)).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
+        assertEquals("The rows moved", first.top, bounds(row(string(R.string.loose_cards))).top, 1f)
 
         compose.openPaneCollection(work, ruth)
 

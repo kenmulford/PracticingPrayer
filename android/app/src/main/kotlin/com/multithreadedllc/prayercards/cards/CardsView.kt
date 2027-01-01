@@ -191,6 +191,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         onboarding = onboarding,
         openCollectionId = navigator.openCollectionId.takeIf { isInPanes },
         openCardId = navigator.openCardId.takeIf { isInPanes },
+        isInPanes = isInPanes,
     )
 }
 
@@ -271,6 +272,8 @@ internal fun CardsContent(
     openCollectionId: Long? = null,
     /** The card that the other pane shows, whose search result is marked. */
     openCardId: Long? = null,
+    /** Whether another pane shows beside Collections, which can hold no open collection. */
+    isInPanes: Boolean = false,
     announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
@@ -375,7 +378,13 @@ internal fun CardsContent(
                     rows = rows,
                 )
             } else {
-                CollectionRows(loaded, collections, contentPadding, actions, openCollectionId, rows)
+                // A marked first row would otherwise touch the search bar.
+                val padding = if (isInPanes) {
+                    PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding())
+                } else {
+                    contentPadding
+                }
+                CollectionRows(loaded, collections, padding, actions, openCollectionId, rows)
             }
         }
     }
@@ -648,6 +657,7 @@ private fun MarkedCollectionPreview() = PracticingPrayerTheme {
         searchText = "",
         actions = CardsActions(),
         openCollectionId = 1,
+        isInPanes = true,
     )
 }
 

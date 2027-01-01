@@ -325,7 +325,7 @@ internal fun CardPickerContent(
 internal fun CollectionHeader(
     name: String,
     isLocked: Boolean,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    color: Color = PracticingPrayerTheme.colors.accentText,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
     CompositionLocalProvider(LocalContentColor provides color) {

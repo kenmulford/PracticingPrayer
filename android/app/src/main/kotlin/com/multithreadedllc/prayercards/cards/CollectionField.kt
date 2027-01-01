@@ -31,6 +31,7 @@ import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.talkBackStop
+import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -84,7 +85,11 @@ fun CollectionField(
             trailingIcon = { Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null) },
             colors = editorFieldColors(),
         )
-        ExposedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+        ExposedDropdownMenu(
+            expanded = isOpen,
+            onDismissRequest = { isOpen = false },
+            containerColor = menuContainerColor,
+        ) {
             SecureMenuWindow()
             choices.forEach { choice ->
                 ChoiceItem(
