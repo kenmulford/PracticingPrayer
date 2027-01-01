@@ -199,29 +199,35 @@ Release notes for Practicing Prayer, newest first.
 - #759 Merge several cards into one
 - #766 Draw the "I Prayed" checkbox as praying hands
 
-## v2.0.0 - Native iPhone and iPad app
+## v2.0.0 - Native iPhone, iPad and Android apps
 
-**Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over the previous version and keeps the person's data. Android stays on the .NET MAUI app.
+**Theme:** The app is rebuilt natively, in Swift and SwiftUI under `ios/` for iPhone and iPad (epic #441) and in Kotlin and Jetpack Compose under `android/` for Android. Each installs over the previous version and keeps the person's data.
 
 | Area | What |
 |---|---|
-| Home and Cards | Cards open by collection and are drawn as index cards. iPad and an open iPhone Duo show the list beside the open page |
+| Home and Cards | Cards open by collection and are drawn as index cards. iPad, an open iPhone Duo and wide Android screens show the list beside the open page |
 | Prayer Time | A session moves through a stack of index cards, by scope, tag or collection |
 | Prayers and Tags | Each tag has a ringed dot in its color and opens to its prayers |
-| Privacy | Locked and Hidden cards and collections ask for Face ID or the PIN on every screen |
+| Privacy | Locked and Hidden cards and collections stay protected on every screen. iPhone and iPad ask for Face ID or the PIN. Android asks for a fingerprint, face or screen lock, or for the PIN on a device with no screen lock |
 | Backup and restore | A backup is checked on a separate copy before the current data is replaced, and a failed restore puts the current data back |
-| Share and import | Links, `.prayercard` files, the share extension, Shortcuts and the clipboard open the same Confirm Import page |
+| Share and import | Links, `.prayercard` files and the clipboard open the same Confirm Import page. So do the share extension and Shortcuts on iPhone and iPad, and selected or shared text on Android |
 | Reminders | Monthly reminders for day 29, 30 or 31 fire on the last day of shorter months |
-| Accessibility | VoiceOver announcements, Voice Control names, layouts for the largest text sizes, and shapes beside color |
+| Accessibility | VoiceOver and Voice Control on iPhone and iPad, TalkBack on Android, layouts for the largest text sizes, and shapes beside color |
 
-### Consumer notes (upgrading from 1.7.2, or from 1.7.0 on the App Store)
+### iPhone and iPad consumer notes (upgrading from 1.7.2, or from 1.7.0 on the App Store)
 
 - The last App Store version is 1.7.0, so iPad rotation from 1.7.2 is also new to iPhone and iPad users.
 - On iPhone, Prayer Time still opens in landscape while Landscape Mode is on, and can now be turned to portrait.
 - The minimum is iOS 26.0 and iPadOS 26.0.
-- Android is unchanged.
 - **No schema changes** to the app database.
 - The update keeps the data, PIN, settings and finished onboarding.
+
+### Android consumer notes (upgrading from 1.7.2)
+
+- The update keeps the data, PIN, settings, reminders and finished onboarding.
+- **No schema changes** to the app database.
+- The minimum stays Android 7.0 (API 24).
+- The app no longer has the `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `VIBRATE` and `USE_FINGERPRINT` permissions.
 
 ## v1.7.2 - Android Play Console fixes and iPad rotation
 

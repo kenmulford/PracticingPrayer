@@ -1,0 +1,30 @@
+Practicing Prayer is a personal worship tool for organizing your prayer life. Create prayer cards, track prayers, set reminders and spend focused time in prayer.
+
+Cards and prayers
+- Make a card for a person, topic or place, and add prayers with a title and details.
+- Group cards into collections. Favorite, move, archive or merge cards.
+- Label prayers with colored tags and open a tag to see its prayers.
+- Mark a prayer answered and keep the date.
+- Use Quick Add to save a prayer without picking a card first.
+
+Prayer Time
+- Go through your prayers one index card at a time.
+- Pray all of them, or choose by card, tag or collection.
+- Move to the next card yourself, or automatically every 30 seconds, 1 minute or 2 minutes.
+
+Home
+- See your unanswered prayers, your active cards, the prayers answered on this day and the ones you haven't prayed in a while.
+
+Reminders
+- Set a reminder on a prayer: once, daily, weekly, monthly or yearly.
+
+Privacy and backups
+- There are no accounts or ads. The app has no internet permission, and your prayers are stored on your device.
+- Lock or hide cards and collections. Open them with your fingerprint, face or screen lock, or with a 6-digit PIN when the device has no screen lock.
+- Back up to a file you choose and restore from it. You can protect locked and hidden cards in a backup with a passphrase.
+
+Sharing
+- Share a prayer or a card as a link or a .prayercard file.
+- Import a shared link or file, selected text or text shared from another app. You review it before it is saved.
+
+Works on phones, tablets and foldables, with TalkBack and larger text.
