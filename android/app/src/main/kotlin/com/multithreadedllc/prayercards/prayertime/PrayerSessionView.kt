@@ -2,8 +2,6 @@ package com.multithreadedllc.prayercards.prayertime
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import android.view.accessibility.AccessibilityManager
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -80,7 +78,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -125,14 +122,15 @@ import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalFoldLayout
-import com.multithreadedllc.prayercards.dialogFold
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.SEEN_MILLIS
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.dialogFold
 import com.multithreadedllc.prayercards.fitOnOneLine
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
@@ -142,6 +140,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.screenReader
 import com.multithreadedllc.prayercards.stepFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -163,9 +162,6 @@ private val MoveButtonPadding = 8.dp
 
 /** The longest that a sheet, a menu or a dialog that closed takes to give the window its focus back. */
 private const val WINDOW_FOCUS_MILLIS = 1_000L
-
-/** Longer than the 100 ms that Compose can leave between its looks at what moved on screen. */
-private const val SEEN_MILLIS = 150L
 
 /** What a face that has been left adds to its elements. */
 private val NoPart: (PrayerCardFocus) -> Modifier = { Modifier }
@@ -653,21 +649,14 @@ private fun MoveResultEffect(
 /** The element of this window that TalkBack's focus is on, or null without TalkBack and on any other one. */
 @Composable
 private fun rememberHeldFocus(): () -> PrayerCardFocus? {
-    val view = LocalView.current
-    return remember(view) {
-        {
-            val node = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
-            PrayerCardFocus.of(node?.viewIdResourceName)
-        }
-    }
+    val reader = screenReader()
+    return remember(reader) { { PrayerCardFocus.of(reader.focusedName()) } }
 }
 
 @Composable
 private fun rememberTouchExploration(): () -> Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
-    }
+    val reader = screenReader()
+    return remember(reader) { { reader.isOn } }
 }
 
 /**

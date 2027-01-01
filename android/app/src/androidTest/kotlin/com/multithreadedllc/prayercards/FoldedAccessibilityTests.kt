@@ -3,14 +3,20 @@ package com.multithreadedllc.prayercards
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
 import android.os.Build
+import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -158,7 +164,10 @@ class FoldedAccessibilityTests : SeededAppTest {
     fun atTheLargestSizesNothingBesideAFoldCrossesItInLightAndDark() {
         app.awaitHome()
         foldable.hold(Posture.Upright)
-        compose.onNode(app.destination(R.string.prayers)).performScrollTo().performClick()
+        // The rail scrolls at these sizes and the bar does not, and which shows depends on the window's width.
+        val scrolled = app.destination(R.string.prayers) and hasAnyAncestor(hasScrollAction())
+        if (compose.onAllNodes(scrolled).fetchSemanticsNodes().isNotEmpty()) compose.onNode(scrolled).performScrollTo()
+        compose.onNode(app.destination(R.string.prayers)).performClick()
 
         inLightAndDark {
             listOf(Posture.Upright, Posture.Level).forEach { posture ->
@@ -271,12 +280,22 @@ class FoldedAccessibilityTests : SeededAppTest {
 
     private fun awaitScreenReaderFocus(words: String) {
         try {
-            compose.waitUntil(TIMEOUT_MILLIS) { words in focusedWords() }
+            compose.waitUntil(TIMEOUT_MILLIS) {
+                // Before each frame, because a fold builds windows that answer no service yet, as `screenNodes`
+                // says, and the app gives the focus back only once.
+                instrumentation.runOnMainSync { WindowInspector.getGlobalWindowViews().forEach(::answerScreenReader) }
+                words in focusedWords()
+            }
         } catch (_: ComposeTimeoutException) {
             // The assertion says where the focus is instead.
         }
         val focused = focusedWords()
         assertTrue("The focus is on $focused, not on $words", words in focused)
+    }
+
+    private fun answerScreenReader(view: View) {
+        (view as? RootForTest)?.forceAccessibilityForTesting(true)
+        if (view is ViewGroup) repeat(view.childCount) { answerScreenReader(view.getChildAt(it)) }
     }
 
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)

@@ -167,8 +167,8 @@ internal class ListFocus {
         focused = null
         val at = before.indexOf(held)
         if (at < 0) return
-        val neighbor = before.drop(at + 1).firstOrNull { it in rows } ?: before.take(at).lastOrNull { it in rows }
-        if (neighbor != null && requester(neighbor).requestFocus(FocusDirection.Enter)) return
+        val next = neighbor(before, at) { it in rows }
+        if (next != null && requester(next).requestFocus(FocusDirection.Enter)) return
         if (!fallback.requestFocus(FocusDirection.Enter)) focusManager.moveFocus(FocusDirection.Next)
     }
 }

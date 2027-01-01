@@ -44,8 +44,9 @@ internal fun collectionStop(id: Long): String = "collection-$id"
 
 internal fun tagStop(id: Long): String = "tag-$id"
 
-// Compose tells TalkBack of a focus change only on a node that it has already reported.
-private const val SEEN_MILLIS = 150L
+// Compose tells TalkBack of a focus change only on a node that it has already reported, and it can leave 100 ms
+// between its looks at what moved on screen.
+internal const val SEEN_MILLIS = 150L
 
 private const val LANDED_MILLIS = 2 * SEEN_MILLIS
 
@@ -62,8 +63,12 @@ internal fun replacementFocus(before: List<String>, after: List<String>, focused
     val at = before.indexOf(focused)
     if (at < 0) return null
     val kept = after.toSet()
-    return before.drop(at + 1).firstOrNull { it in kept } ?: before.take(at).lastOrNull { it in kept } ?: none
+    return neighbor(before, at) { it in kept } ?: none
 }
+
+/** What takes the place of the item at [at]: the first later one of [items] that [isLeft], else the last earlier one. */
+internal fun <T> neighbor(items: List<T>, at: Int, isLeft: (T) -> Boolean): T? =
+    items.drop(at + 1).firstOrNull(isLeft) ?: items.take(at).lastOrNull(isLeft)
 
 /**
  * A list as TalkBack's focus follows it. [items] has the name of each row in order, and null for each other item

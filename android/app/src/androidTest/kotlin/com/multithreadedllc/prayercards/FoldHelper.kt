@@ -1,9 +1,11 @@
 package com.multithreadedllc.prayercards
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.res.Resources
 import android.hardware.display.DisplayManager
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Display
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -93,14 +95,14 @@ internal class FoldHelper : TestRule {
 
     private fun change(state: Int) {
         shell("cmd device_state state $state")
-        wake()
+        awaitUnlocked()
     }
 
     private fun release() {
         states[Posture.Flat.deviceState]?.let(::change)
         instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
         shell("cmd device_state state reset")
-        wake()
+        awaitUnlocked()
         if (autoRotated) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         // The next test launches into the change that this one started.
         SystemClock.sleep(SETTLED_MILLIS)
@@ -160,6 +162,29 @@ private fun wake() {
     shell("wm dismiss-keyguard")
 }
 
+// The sleep and the lock screen of a fold can each land after the command that folded has ended, and a test
+// that starts behind either one sees no screen, so this returns once the device has stayed awake and unlocked.
+private fun awaitUnlocked() {
+    val context = instrumentation.targetContext
+    val power = context.getSystemService(PowerManager::class.java)
+    val keyguard = context.getSystemService(KeyguardManager::class.java)
+    val deadline = SystemClock.elapsedRealtime() + SETTLE_LIMIT_MILLIS
+    var since = SystemClock.elapsedRealtime()
+    var asked = since
+    wake()
+    while (SystemClock.elapsedRealtime() - since < SETTLED_MILLIS) {
+        SystemClock.sleep(100)
+        if (power.isInteractive && !keyguard.isKeyguardLocked) continue
+        since = SystemClock.elapsedRealtime()
+        check(since < deadline) { "The device did not stay awake and unlocked" }
+        // Not on each poll, because a dismissal takes a moment to run.
+        if (since - asked >= SETTLED_MILLIS) {
+            asked = since
+            wake()
+        }
+    }
+}
+
 /**
  * A phone's window for a class that tests the screens as one pane shows them, set before its first activity
  * launches: a foldable is closed to its cover screen, and another large display takes a phone's size.
@@ -172,7 +197,7 @@ class PhoneWindowRule : TestRule {
             try {
                 if (closed != null) {
                     shell("cmd device_state state $closed")
-                    wake()
+                    awaitUnlocked()
                 } else {
                     shell("wm size 1080x2424")
                     shell("wm density 420")
@@ -182,7 +207,7 @@ class PhoneWindowRule : TestRule {
             } finally {
                 if (closed != null) {
                     shell("cmd device_state state reset")
-                    wake()
+                    awaitUnlocked()
                 } else {
                     shell("wm density reset")
                     shell("wm size reset")

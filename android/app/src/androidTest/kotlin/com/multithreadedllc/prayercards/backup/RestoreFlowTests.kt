@@ -222,6 +222,8 @@ class RestoreFlowTests {
 
     private fun RestoreFlow.awaitStep(expected: RestoreStep) {
         runBlocking { withTimeout(TIMEOUT_MILLIS) { step.first { it == expected } } }
+        // The step changes a moment before what the same main thread task writes after it, such as a result.
+        onMain {}
     }
 
     private fun RestoreFlow.awaitRefusals(count: Int) {

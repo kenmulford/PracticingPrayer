@@ -83,7 +83,6 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -603,8 +602,7 @@ class CardAccessibilityTests {
         val layout = layout(node)
         val text = layout.layoutInput.text.text
         assertTrue("$text is on one line", layout.lineCount > 1)
-        (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
-        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        assertUncut(text, layout)
     }
 
     /** [owner] finds the field among a label's ancestors, where the field has no text of its own. */

@@ -80,6 +80,12 @@ class AppSnackbar private constructor(private val queue: SnackbarQueue, private 
     /** The same queue, for the page whose key comes first in [pages], before the keys under it. */
     internal fun from(pages: List<Any>) = AppSnackbar(queue, pages)
 
+    /** Shows [message] and speaks it at once through the announcer, which says it whether or not it shows yet. */
+    fun showAndSpeak(message: String) {
+        show(message, isSpoken = true)
+        HighPriorityAnnouncement.post(message)
+    }
+
     /**
      * Shows [message] after the ones already waiting, and returns at once. A message with [namesHidden]
      * says a name that the lock withholds, so a lock takes it down, or keeps it from ever showing. A message

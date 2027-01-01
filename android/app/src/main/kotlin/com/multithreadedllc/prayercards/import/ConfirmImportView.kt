@@ -41,7 +41,6 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
-import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
@@ -156,10 +155,7 @@ internal fun addBack(
     addedName: String,
     snackbar: AppSnackbar = defaultAppSnackbar,
     // The row leaves the list and TalkBack's focus moves, so the announcer speaks and the snackbar only shows.
-    announce: (String) -> Unit = { message ->
-        snackbar.show(message, isSpoken = true)
-        HighPriorityAnnouncement.post(message)
-    },
+    announce: (String) -> Unit = snackbar::showAndSpeak,
 ) {
     model.addBack(entry.id)
     announce(addedName.format(entry.title.text))

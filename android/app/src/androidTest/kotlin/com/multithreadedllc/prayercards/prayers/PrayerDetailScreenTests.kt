@@ -65,6 +65,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.editorEntry
@@ -94,7 +95,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -347,10 +347,7 @@ class PrayerDetailScreenTests {
         node.performScrollTo().assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
-        val layout = layouts.single()
-        assertFalse(text, layout.didOverflowHeight)
-        (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
-        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        assertUncut(text, layouts.single())
     }
 
     @Test

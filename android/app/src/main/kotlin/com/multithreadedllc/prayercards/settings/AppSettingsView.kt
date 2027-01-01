@@ -55,7 +55,6 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
-import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
@@ -192,9 +191,7 @@ private fun rememberRefusalAnnouncer(): (Int) -> Unit {
     val snackbar = LocalAppSnackbar.current
     return remember(context, snackbar) {
         { message ->
-            val words = context.getString(message)
-            snackbar.show(words, isSpoken = true)
-            HighPriorityAnnouncement.post(words)
+            snackbar.showAndSpeak(context.getString(message))
         }
     }
 }

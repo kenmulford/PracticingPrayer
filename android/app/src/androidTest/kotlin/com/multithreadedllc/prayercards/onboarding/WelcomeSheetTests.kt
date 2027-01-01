@@ -50,6 +50,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.pressSystemBack
@@ -384,14 +385,7 @@ class WelcomeSheetTests {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        val layout = layouts.single()
-        assertFalse(text, layout.didOverflowHeight)
-        (0 until layout.lineCount).forEach { line ->
-            assertFalse(text, layout.isLineEllipsized(line))
-            val width = layout.getLineRight(line) - layout.getLineLeft(line)
-            assertTrue("$text: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
-        }
-        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        assertUncut(text, layouts.single())
     }
 
     @Test

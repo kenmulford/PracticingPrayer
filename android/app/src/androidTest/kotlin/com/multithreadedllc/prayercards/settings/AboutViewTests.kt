@@ -58,6 +58,7 @@ import com.multithreadedllc.prayercards.BuildConfig
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -400,14 +401,7 @@ class AboutViewTests {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        val layout = layouts.single()
-        assertFalse(text, layout.didOverflowHeight)
-        (0 until layout.lineCount).forEach { line ->
-            assertFalse(text, layout.isLineEllipsized(line))
-            val width = layout.getLineRight(line) - layout.getLineLeft(line)
-            assertTrue("$text: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
-        }
-        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        assertUncut(text, layouts.single())
     }
 
     @Test

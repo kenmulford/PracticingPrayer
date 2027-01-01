@@ -53,6 +53,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.inReadingOrder
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.isNavigationItem
@@ -77,7 +78,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -217,17 +217,8 @@ class HomeAccessibilityTests {
         return layouts.single()
     }
 
-    private fun assertInFull(text: String, interaction: SemanticsNodeInteraction = unmerged(text)) {
-        val layout = layoutOf(interaction)
-        assertFalse(text, layout.didOverflowHeight)
-        // A line is measured, because `didOverflowWidth` is true for a short text narrower than its column.
-        (0 until layout.lineCount).forEach { line ->
-            val width = layout.getLineRight(line) - layout.getLineLeft(line)
-            assertTrue("$text: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
-        }
-        (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
-        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
-    }
+    private fun assertInFull(text: String, interaction: SemanticsNodeInteraction = unmerged(text)) =
+        assertUncut(text, layoutOf(interaction))
 
     @Test
     fun eachRowIsOneButtonThatSaysItsTitleAndItsCountWithTheUnit() {

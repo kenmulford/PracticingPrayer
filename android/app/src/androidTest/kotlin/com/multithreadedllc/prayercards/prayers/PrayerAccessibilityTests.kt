@@ -62,6 +62,7 @@ import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
@@ -705,13 +706,6 @@ class PrayerAccessibilityTests {
         val layouts = mutableListOf<TextLayoutResult>()
         interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
         val layout = layouts.single()
-        assertFalse(name, layout.didOverflowHeight)
-        // A line is measured, because `didOverflowWidth` is true for a short text narrower than its column.
-        (0 until layout.lineCount).forEach { line ->
-            val width = layout.getLineRight(line) - layout.getLineLeft(line)
-            assertTrue("$name: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
-            assertFalse(name, layout.isLineEllipsized(line))
-        }
-        assertEquals(name, layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
+        assertUncut(layout.layoutInput.text.text, layout)
     }
 }
