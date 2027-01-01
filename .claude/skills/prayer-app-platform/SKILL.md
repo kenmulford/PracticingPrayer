@@ -30,7 +30,7 @@ Platform code lives under `PrayerApp/Platforms/Android/` and `PrayerApp/Platform
 | `Platforms/Android/ColorPickerService.cs` | `IColorPickerService` — shows `ColorPickerPopup` via CT.Maui |
 | `Platforms/Android/Handlers/TextInputTimePickerHandler.cs` | Forces Material TimePicker to keyboard/text input mode |
 | `Platforms/Android/proguard.cfg` | R8 keep rules for public fields .NET bindings read over JNI. Release builds use R8 (`AndroidLinkTool=r8` in the csproj Release group); Debug stays on D8 because R8 in Debug fails with XA0119 (#343) |
-| `scripts/check-r8-jni-members.cs` | Release-lane gate (fastlane `android release`): fails when a `[Register]`-bound member is missing from the AAB's DEX. Run it after any proguard, binding-package or R8 change |
+| `scripts/check-r8-jni-members.cs` | Run by hand after any proguard, binding-package or R8 change of the MAUI app: fails when a `[Register]`-bound member is missing from the AAB's DEX. No release lane runs it |
 | `Platforms/Android/AndroidManifest.xml` | Permissions (notifications, network, boot, exact alarms, wake lock, vibrate, biometric/fingerprint) |
 | `Platforms/Android/Resources/values/colors.xml` | Material color tokens mapped from MAUI theme |
 | `Platforms/Android/Resources/values/styles.xml` | `Maui.SplashTheme` parented on `Maui.MainTheme.NoActionBar` with `maui_splash`, so Material dialogs resolve `colorSurface` in dark mode (#354) |

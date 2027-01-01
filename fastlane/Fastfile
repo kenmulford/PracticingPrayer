@@ -1,39 +1,86 @@
 # Practicing Prayer release automation.
 #
-# Each lane BUILDS with dotnet, then UPLOADS with fastlane. The same lanes run
-# locally (inputs from fastlane/.env) and in CI (inputs from GitHub secrets).
-# fastlane's `sh` runs from the fastlane/ directory, so repo paths are "../"-relative.
+# Each lane BUILDS the native Android app with Gradle and CHECKS the bundle, and `release` then UPLOADS it
+# with fastlane. The same lanes run locally (inputs from fastlane/.env) and in CI (inputs from GitHub secrets).
+# fastlane's `sh` runs from the fastlane/ directory, so repo paths start from ROOT.
 
 # Absolute repo root, so paths work no matter which directory fastlane is invoked from.
 # (git rev-parse, not __dir__/__FILE__ — those are broken in fastlane config files on Ruby 3.3+:
 #  https://github.com/fastlane/fastlane/issues/29918)
-ROOT    = `git rev-parse --show-toplevel`.strip
-PROJECT = "#{ROOT}/PrayerApp/PrayerApp.csproj"
-PACKAGE = "com.multithreadedllc.prayercards"
+ROOT            = `git rev-parse --show-toplevel`.strip
+ANDROID_PROJECT = "#{ROOT}/android"
+PACKAGE         = "com.multithreadedllc.prayercards"
+
+# Gradle reads the three ANDROID_ ones from the environment itself (android/app/build.gradle.kts),
+# so no password is on a command line.
+RELEASE_VARIABLES = %w[ANDROID_KEYSTORE_PATH ANDROID_SIGNING_STORE_PASS ANDROID_SIGNING_KEY_PASS PLAY_JSON_KEY_PATH]
+RELEASE_FILES     = %w[ANDROID_KEYSTORE_PATH PLAY_JSON_KEY_PATH]
+
+# Stops the lane before the build when an input is missing. Paths are made absolute, because Ruby and Gradle
+# resolve a relative one from different folders.
+def require_release_inputs
+  RELEASE_VARIABLES.each do |name|
+    UI.user_error!("#{name} is unset or empty") if ENV[name].to_s.empty?
+  end
+  RELEASE_FILES.each do |name|
+    ENV[name] = File.expand_path(ENV[name])
+    UI.user_error!("#{name} names no file") unless File.file?(ENV[name])
+  end
+end
+
+# The highest version code of every release on every Play track. google_play_track_version_codes reads one
+# named track, and a closed testing track has a name of its own.
+def highest_play_version_code(json_key)
+  require "supply"
+  require "supply/options"
+  Supply.config = FastlaneCore::Configuration.create(Supply::Options.available_options,
+                                                     { package_name: PACKAGE, json_key: json_key })
+  play = Supply::Client.make_from_config
+  play.begin_edit(package_name: PACKAGE)
+  begin
+    codes = play.tracks.flat_map do |track|
+      Array(track.releases).flat_map { |release| Array(release.version_codes) }
+    end
+  ensure
+    # The edit only serves the read, so it is dropped and nothing on Play changes.
+    play.abort_current_edit
+  end
+  UI.user_error!("Play returned no version code on any track, but 1.7.2 is live there") if codes.empty?
+  codes.map(&:to_i).max
+end
 
 platform :android do
-  desc "Build a signed AAB and upload to the Play internal track"
+  desc "Build the signed release bundle and check it against Play, without uploading"
+  lane :verify do
+    require_release_inputs
+    gradle(project_dir: ANDROID_PROJECT, task: ":app:bundle", build_type: "Release")
+
+    # The action names the newest bundle under android/, which is a debug one when that was built after an
+    # up-to-date release bundle.
+    aab = lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH]
+    UI.user_error!("the newest bundle is not the release one: #{aab.inspect}") unless aab.to_s.end_with?("/app-release.aab")
+
+    code = highest_play_version_code(ENV["PLAY_JSON_KEY_PATH"])
+    sh("bash", "#{ROOT}/android/scripts/release-check.sh", aab, code.to_s)
+    aab
+  end
+
+  desc "Verify, then upload the bundle to Play as a production draft"
   lane :release do
-    # The csproj reads ANDROID_SIGNING_STORE_PASS / ANDROID_SIGNING_KEY_PASS from ENV
-    # (PrayerApp.csproj, signing PropertyGroup); we only point it at the keystore file.
-    sh("dotnet", "publish", PROJECT, "-f", "net10.0-android", "-c", "Release",
-       "-p:AndroidSigningKeyStore=#{ENV.fetch('ANDROID_KEYSTORE_PATH')}")
-
-    aab = Dir["#{ROOT}/PrayerApp/bin/Release/net10.0-android/publish/*-Signed.aab"].first
-    UI.user_error!("no signed AAB produced") unless aab
-
-    # Fails the lane when R8 stripped a member the .NET bindings read over JNI.
-    sh("dotnet", "run", "#{ROOT}/scripts/check-r8-jni-members.cs", "--",
-       "#{ROOT}/PrayerApp/obj/Release/net10.0-android/android-arm64/linked",
-       aab)
+    aab = verify
 
     upload_to_play_store(
       package_name: PACKAGE,
       aab: aab,
-      json_key: ENV.fetch("PLAY_JSON_KEY_PATH"),
+      # The action also picks up any APK an earlier Gradle run left under android/, and refuses one beside a bundle.
+      skip_upload_apk: true,
+      json_key: ENV["PLAY_JSON_KEY_PATH"],
       track: "production",
       release_status: "draft", # full release created as a draft — you click "Send for review" in Play Console
       # Release notes come from fastlane/metadata/android/en-US/changelogs/default.txt (uploaded by default).
+      # The path is given because supply fixes its default at the first load of its options, which
+      # highest_play_version_code makes from inside fastlane/.
+      metadata_path: "#{ROOT}/fastlane/metadata/android",
       # Leave the rest of the store listing alone — we only manage the binary + changelog.
       skip_upload_metadata: true,
       skip_upload_images: true,

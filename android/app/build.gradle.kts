@@ -25,6 +25,19 @@ fun commitCount(): Int =
                 "Run 'git fetch --unshallow' in a full clone of the repository."
         )
 
+// The upload key comes from the environment, so no password is on a command line or in the repository.
+val uploadKey = listOf("ANDROID_KEYSTORE_PATH", "ANDROID_SIGNING_STORE_PASS", "ANDROID_SIGNING_KEY_PASS")
+    .associateWith { providers.environmentVariable(it).orNull.orEmpty() }
+val unsetKeyVariables = uploadKey.filterValues { it.isEmpty() }.keys
+
+// A partly set key is a mistake, which would otherwise build an unsigned bundle without a word.
+if (unsetKeyVariables.isNotEmpty() && unsetKeyVariables.size < uploadKey.size) {
+    throw GradleException(
+        "Cannot sign the release build: set ${unsetKeyVariables.joinToString()} too, " +
+            "or unset all of ${uploadKey.keys.joinToString()}."
+    )
+}
+
 android {
     namespace = "com.multithreadedllc.prayercards"
     compileSdk = 37
@@ -39,6 +52,24 @@ android {
         testInstrumentationRunner = "com.multithreadedllc.prayercards.PrayerTestRunner"
         // A test stuck in a wait with no limit of its own fails with its stack instead of holding the run.
         testInstrumentationRunnerArguments["timeout_msec"] = "300000"
+    }
+
+    // With none of the three set, the release build stays unsigned, as CI and a local check build it.
+    signingConfigs {
+        if (unsetKeyVariables.isEmpty()) {
+            create("upload") {
+                storeFile = file(uploadKey.getValue("ANDROID_KEYSTORE_PATH"))
+                storePassword = uploadKey.getValue("ANDROID_SIGNING_STORE_PASS")
+                keyAlias = "prayerapp"
+                keyPassword = uploadKey.getValue("ANDROID_SIGNING_KEY_PASS")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("upload")
+        }
     }
 
     compileOptions {
