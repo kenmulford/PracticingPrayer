@@ -75,6 +75,7 @@ import com.multithreadedllc.prayercards.cardStop
 import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -348,6 +349,8 @@ internal fun CollectionCardsContent(
         selectionEnd.isClosed = true
         selectionActions.onEnd()
     }
+    val name = if (state.isLooseCards) stringResource(R.string.loose_cards) else state.name
+    NamesPane(name.takeIf { state.cards != null && !state.hasFailed })
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = selection.isSelecting,

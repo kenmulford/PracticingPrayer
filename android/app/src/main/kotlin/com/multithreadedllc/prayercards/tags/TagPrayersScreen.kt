@@ -51,6 +51,7 @@ import com.multithreadedllc.prayercards.prayerStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
@@ -242,6 +243,7 @@ internal fun TagPrayersContent(
 
     val rows = rememberListFocus((state.rows as? PrayerRows.Loaded)?.items?.map { it.record.id })
 
+    NamesPane(state.tag?.name.takeIf { state.rows is PrayerRows.Loaded })
     ListScaffold(
         state = contentState(state.rows, actions.onRetry),
         talkBackRows = ListRows(

@@ -52,6 +52,7 @@ import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -117,6 +118,7 @@ internal fun BackupRestoreContent(
     restoreGroup: @Composable () -> Unit = {},
 ) {
     val isLarge = isLargeText()
+    NamesPane(stringResource(R.string.backup_and_restore))
     PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },

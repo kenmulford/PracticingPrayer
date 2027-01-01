@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -86,6 +87,9 @@ private val FloatingButtonClearance = 32.dp
 
 /** The space a Material scaffold puts under its floating button. */
 private val FloatingButtonSpacing = 16.dp
+
+/** The height a tall header leaves to the list under it. */
+private val ListRoom = 96.dp
 
 /**
  * A list screen. [topBar], [header], [floatingActionButton] and [bottomBar] stay in place in every
@@ -204,8 +208,12 @@ private fun ListBody(
     modifier: Modifier = Modifier,
 ) {
     val columnWidth = LocalColumnWidth.current
+    val headerScroll = rememberScrollState()
+    // Half of a window that a level fold parts can be shorter than the header at large text, which then
+    // scrolls, so that it is not cut off and the list keeps a height.
+    val headerBounds = if (isLargeText()) Modifier.leavesListRoom().verticalScroll(headerScroll) else Modifier
     Column(modifier) {
-        Column(Modifier.indexCardWidth(columnWidth), content = header)
+        Column(Modifier.indexCardWidth(columnWidth).then(headerBounds), content = header)
         Box(Modifier.weight(1f, fill = fills).indexCardWidth(columnWidth)) {
             when (state) {
                 ListContentState.Loading -> AppProgressIndicator(
@@ -246,6 +254,18 @@ private fun ListBody(
             }
         }
     }
+}
+
+// All but [ListRoom] of the height, and half of it where that is more.
+private fun Modifier.leavesListRoom(): Modifier = layout { measurable, constraints ->
+    val bounded = if (constraints.hasBoundedHeight) {
+        val max = maxOf(constraints.maxHeight / 2, constraints.maxHeight - ListRoom.roundToPx())
+        constraints.copy(minHeight = 0, maxHeight = max)
+    } else {
+        constraints
+    }
+    val placeable = measurable.measure(bounded)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** The medium top bar of a destination's first screen. */

@@ -95,6 +95,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -119,6 +120,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.DialogWords
+import com.multithreadedllc.prayercards.FoldFocusWindow
 import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -253,6 +255,7 @@ internal fun PrayerSessionView(
             onMoveShown = session::onMoveShown,
         )
     }
+    FoldFocusWindow()
     val window = LocalFoldLayout.current
     val dialogFold = dialogFold()
     PrayerSessionContent(
@@ -386,7 +389,6 @@ internal fun PrayerSessionContent(
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         BoxWithConstraints {
-            val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
             val direction = LocalLayoutDirection.current
             val book = bookFold?.let {
                 PrayerTimeBook.of(
@@ -417,6 +419,8 @@ internal fun PrayerSessionContent(
                 } else {
                     Modifier
                         .height(upperEnd)
+                        // Read whole before the controls under the fold.
+                        .semantics { isTraversalGroup = true }
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )
@@ -458,7 +462,9 @@ internal fun PrayerSessionContent(
                             )
                         }
                     }
-                    val isTight = isShort && isLargeText()
+                    // Half-folded on a table, the card has the upper half only.
+                    val isTight = (upperEnd ?: this@BoxWithConstraints.maxHeight) <
+                        WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp && isLargeText()
                     SessionFaces(
                         state = state,
                         actions = actions,
@@ -546,7 +552,7 @@ private fun UnderFold(
 ) {
     val side = if (windowWidth >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp) 32.dp else 16.dp
     val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-    Column(modifier) {
+    Column(modifier.semantics { isTraversalGroup = true }) {
         Spacer(Modifier.height(foldHeight))
         Column(
             modifier = Modifier

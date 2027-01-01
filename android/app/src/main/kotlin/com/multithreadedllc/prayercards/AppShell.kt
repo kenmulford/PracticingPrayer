@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -74,6 +75,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -170,8 +173,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** How long [CardsFold] waits to be told of a hinge. */
-private const val HINGE_WAIT_MILLIS = 500L
+/** How long [CardsFold] and [HoldFoldFocus] wait to be told of a hinge. */
+internal const val HINGE_WAIT_MILLIS = 500L
 
 /** Above this the labels of the navigation bar and rail no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
@@ -701,7 +704,16 @@ fun AppShell(
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
     LaunchedEffect(navigator, databaseGeneration) { navigator.onDatabaseGeneration(databaseGeneration) }
-    CompositionLocalProvider(LocalFoldLayout provides currentFoldLayout()) {
+    val foldFocus = viewModel { FoldFocusMemory() }
+    val layout = currentFoldLayout()
+    val isOnePane = layout.arrangement == FoldLayout.Arrangement.OneColumn
+    // Not while Restoring, so that no screen reads the closed database, as one does on resume. Not before the
+    // stacks are cleared, so that no screen of replaced data shows, nor before they are cut for a lock, so that
+    // no protected screen does. Nor, on Cards, between two panes and the stack that one pane shows.
+    val showsScreens = phase == AppServices.Phase.Open &&
+        navigator.isClearedFor(databaseGeneration) && !isCutPending &&
+        !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane))
+    CompositionLocalProvider(LocalFoldLayout provides layout, LocalFoldFocus provides foldFocus) {
         Surface(modifier.fillMaxSize()) {
             when (phase) {
                 AppServices.Phase.Opening -> OpeningState()
@@ -710,7 +722,6 @@ fun AppShell(
                     // Above the branch, so that each screen keeps its saved state and ViewModel while
                     // Welcome shows or a restore runs.
                     val shellEntries = rememberShellEntries(navigator, entries)
-                    val isOnePane = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.OneColumn
                     // A screen reader finds nothing under "Restoring…". The box is always there, so that what
                     // is in it keeps its state.
                     Box(
@@ -733,17 +744,7 @@ fun AppShell(
                         } else if (!areSavedPagesChecked) {
                             OpeningState()
                         } else {
-                            Destinations(
-                                navigator = navigator,
-                                entries = shellEntries,
-                                // Not while Restoring, so that no screen reads the closed database, as one does
-                                // on resume. Not before the stacks are cleared, so that no screen of replaced
-                                // data shows, nor before they are cut for a lock, so that no protected screen
-                                // does. Nor, on Cards, between two panes and the stack that one pane shows.
-                                showsScreens = phase == AppServices.Phase.Open &&
-                                    navigator.isClearedFor(databaseGeneration) && !isCutPending &&
-                                    !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane)),
-                            )
+                            Destinations(navigator, entries = shellEntries, showsScreens = showsScreens)
                         }
                     }
                     if (phase == AppServices.Phase.Restoring) RestoringOverlay()
@@ -752,6 +753,10 @@ fun AppShell(
             HighPriorityAnnouncementHost()
         }
         beside()
+        FoldFocusWindow()
+        // Where no destination shows, what is on screen is already there to take the focus.
+        val isReady = phase != AppServices.Phase.Open || showsWelcome || (areSavedPagesChecked && showsScreens)
+        HoldFoldFocus(foldFocus, layout, isReady)
     }
 }
 
@@ -919,7 +924,8 @@ internal fun DestinationSuite(selected: AppTab, onSelect: (AppTab) -> Unit, cont
             if (layout.hasRail) {
                 RailItems(layout.fold) { DestinationItems(selected, onSelect, type) }
             } else {
-                DestinationItems(selected, onSelect, type, Modifier.focusRequester(firstDestination))
+                val isParted = layout.fold?.let { it.runsTopToBottom && it.isSeparating } == true
+                DestinationItems(selected, onSelect, type, Modifier.focusRequester(firstDestination), isParted)
             }
         },
         modifier = Modifier
@@ -960,16 +966,21 @@ private fun DestinationItems(
     onSelect: (AppTab) -> Unit,
     type: NavigationSuiteType,
     first: Modifier = Modifier,
+    isParted: Boolean = false,
 ) {
-    AppTab.entries.forEach { destination ->
+    AppTab.entries.forEachIndexed { index, destination ->
+        // The bar gives each of its places one width, so an empty one after the third puts the fold at the
+        // middle between two of them, with no destination across it.
+        if (isParted && index == 3) Spacer(Modifier)
         NavigationSuiteItem(
             selected = destination == selected,
             onClick = { onSelect(destination) },
             icon = { Icon(painterResource(destination.icon), contentDescription = null) },
             label = { DestinationLabel(destination.label, destination == selected) },
-            modifier = (if (destination == AppTab.entries.first()) first else Modifier).testTag(
-                if (type == NavigationSuiteType.NavigationRail) "navigation-rail-item" else "navigation-bar-item",
-            ).focusRing(RoundedCornerShape(16.dp)),
+            // One name on the rail and the bar, so that the focus follows a destination from one to the other.
+            modifier = (if (destination == AppTab.entries.first()) first else Modifier)
+                .testTag("navigation-item-" + destination.name.lowercase())
+                .focusRing(RoundedCornerShape(16.dp)),
             navigationSuiteType = type,
             colors = ShortNavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
         )
@@ -990,6 +1001,8 @@ private fun RailItems(fold: FoldLayout.Fold?, items: @Composable () -> Unit) {
         modifier = Modifier
             .onGloballyPositioned { top = it.positionInWindow().y }
             .heightIn(max = maxHeight)
+            .testTag("navigation-rail")
+            .semantics { isTraversalGroup = true }
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1017,7 +1030,12 @@ private fun rememberShellEntries(
                 val panes = if (destination == AppTab.Cards) cardsPanes(keys, arrangement) else null
                 keys.map { navKey ->
                     val entry = provider(navKey).withPrefix(navKey, prefix)
-                    if (panes == null) entry else entry.inCardsPanes(navKey, keys, navigator, panes, arrangement)
+                    val paned = if (panes == null) {
+                        entry
+                    } else {
+                        entry.inCardsPanes(navKey, keys, navigator, panes, arrangement)
+                    }
+                    paned.asPage(navKey, navigator)
                 }
             }
             // Home's pages lie under every other destination's.
@@ -1051,6 +1069,16 @@ private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<N
             else -> Content()
         }
     }
+
+// An editor is a window of its own, which no pane holds.
+private fun NavEntry<NavKey>.asPage(key: NavKey, navigator: Navigator): NavEntry<NavKey> {
+    if (key is EditorRoute) return this
+    return NavEntry(key = key, contentKey = contentKey, metadata = metadata) {
+        // The top page above the destination's list, which is the one that a row opened.
+        val isOpened = key !is AppTab && key == navigator.stack(navigator.tab).lastOrNull { it !is EditorRoute }
+        Page(PAGE_TAG_PREFIX + key, isOpened) { Content() }
+    }
+}
 
 // The pane of a page of Cards changes with what is open, so its entry gets its pane here and not where it is
 // registered.

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
@@ -46,7 +47,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,6 +77,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private val DESTINATIONS = listOf("Home", "Cards", "Prayers", "Tags", "Settings")
+
+/** An item of the navigation rail with [onRail], or else of the bar, whose items have the same tags. */
+internal fun isNavigationItem(onRail: Boolean): SemanticsMatcher {
+    val isTagged = SemanticsMatcher("has a destination's test tag") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("navigation-item-") == true
+    }
+    val isInRail = hasAnyAncestor(hasTestTag("navigation-rail"))
+    return isTagged and if (onRail) isInRail else !isInRail
+}
 
 private val PHONE = DpSize(360.dp, 640.dp)
 
@@ -159,7 +168,8 @@ class AppShellTests {
     /** The shell's pixels in one dp of the window that [size] forces, at whatever density fits it. */
     private fun pixelsPerDp(size: DpSize) = bounds("shell").width / size.width.value
 
-    private fun assertItems(tag: String, count: Int) = compose.onAllNodesWithTag(tag).assertCountEquals(count)
+    private fun assertItems(onRail: Boolean, count: Int) =
+        compose.onAllNodes(isNavigationItem(onRail)).assertCountEquals(count)
 
     private fun pressBack() {
         compose.waitForIdle()
@@ -269,7 +279,7 @@ class AppShellTests {
         val lefts = destinationBounds().map { it.left }
 
         assertEquals(lefts.sorted(), lefts)
-        assertItems("navigation-bar-item", 5)
+        assertItems(onRail = false, count = 5)
         compose.onNode(destination("Home")).assertIsSelected()
         compose.onNode(destination("Cards")).assertIsNotSelected()
     }
@@ -281,8 +291,8 @@ class AppShellTests {
         val tops = destinationBounds().map { it.top }
 
         assertEquals(tops.sorted(), tops)
-        assertItems("navigation-rail-item", 5)
-        assertItems("navigation-bar-item", 0)
+        assertItems(onRail = true, count = 5)
+        assertItems(onRail = false, count = 0)
         compose.onNode(destination("Home")).assertIsSelected()
         compose.onNode(destination("Cards")).assertIsNotSelected()
     }
@@ -404,21 +414,21 @@ class AppShellTests {
 
     @Test
     fun theBarsLabelsStopGrowingAndStayOnOneLine() {
-        assertLabelsOnOneLine(DpSize(320.dp, 640.dp), "navigation-bar-item")
+        assertLabelsOnOneLine(DpSize(320.dp, 640.dp), onRail = false)
     }
 
     @Test
     fun theRailsLabelsStopGrowingAndStayOnOneLine() {
-        assertLabelsOnOneLine(TABLET, "navigation-rail-item")
+        assertLabelsOnOneLine(TABLET, onRail = true)
     }
 
-    private fun assertLabelsOnOneLine(size: DpSize, itemTag: String) {
+    private fun assertLabelsOnOneLine(size: DpSize, onRail: Boolean) {
         setShell(DeviceConfigurationOverride.WindowSize(size) then DeviceConfigurationOverride.FontScale(2f))
 
         DESTINATIONS.forEach { label ->
             val results = mutableListOf<TextLayoutResult>()
             compose.onNode(
-                hasText(label) and hasAnyAncestor(hasTestTag(itemTag)),
+                hasText(label) and hasAnyAncestor(isNavigationItem(onRail)),
                 useUnmergedTree = true,
             ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
 
@@ -438,7 +448,7 @@ class AppShellTests {
         restoration.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(size)) { Shell() }
         }
-        assertItems("navigation-bar-item", 5)
+        assertItems(onRail = false, count = 5)
         scrollTo(AppTab.Home, 40)
         choose("Cards")
         scrollTo(AppTab.Cards, 60)
@@ -451,7 +461,7 @@ class AppShellTests {
 
         compose.runOnIdle { size = DpSize(700.dp, 500.dp) }
         compose.waitForIdle()
-        assertItems("navigation-rail-item", 5)
+        assertItems(onRail = true, count = 5)
         assertShown("Card page 1")
 
         restoration.emulateSavedInstanceStateRestore()

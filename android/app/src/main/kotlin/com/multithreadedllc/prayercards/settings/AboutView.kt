@@ -49,6 +49,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.PageScaffold
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.indexCardWidth
@@ -86,6 +87,7 @@ fun AboutView(
     // Saved, so that the send row is there when the scroll position is restored.
     var hasEntries by rememberSaveable { mutableStateOf(false) }
 
+    NamesPane(stringResource(R.string.about))
     LifecycleResumeEffect(log) {
         val check = scope.launch {
             hasEntries = withContext(Dispatchers.IO) {

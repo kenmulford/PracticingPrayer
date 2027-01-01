@@ -65,6 +65,7 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.TagsRoute
@@ -267,6 +268,7 @@ internal fun PrayerDetailContent(
     showsNavigateUp: Boolean = true,
 ) {
     val loaded = state.page as? PrayerPage.Loaded
+    NamesPane(loaded?.prayer?.title)
     ListScaffold(
         state = when (val page = state.page) {
             PrayerPage.Loading -> ListContentState.Loading

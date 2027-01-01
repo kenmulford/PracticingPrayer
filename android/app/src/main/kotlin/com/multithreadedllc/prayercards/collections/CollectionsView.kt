@@ -49,6 +49,7 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.collectionStop
 import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.SettingsRoute
@@ -165,6 +166,7 @@ internal fun CollectionsContent(
     }
     val rows = rememberListFocus((state as? CollectionsState.Loaded)?.collections?.map { it.id })
 
+    NamesPane(stringResource(R.string.collections).takeIf { state is CollectionsState.Loaded })
     ListScaffold(
         state = content,
         talkBackRows = ListRows(

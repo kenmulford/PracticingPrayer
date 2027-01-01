@@ -31,7 +31,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -57,6 +56,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.instrumentation
+import com.multithreadedllc.prayercards.isNavigationItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -84,8 +84,6 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
-
-private const val BAR_ITEM = "navigation-bar-item"
 
 private val DESTINATIONS = listOf("Home", "Cards", "Prayers", "Tags", "Settings")
 
@@ -359,7 +357,7 @@ class HomeAccessibilityTests {
         fontScale = 2f
         val values = COUNTS.copy(overdue = 105, unanswered = 240, activeCards = 117, answeredOnThisDay = 32)
         show(loaded(values)) { DestinationSuite(selected = AppTab.Home, onSelect = {}) { Page() } }
-        val inBar = hasAnyAncestor(hasTestTag(BAR_ITEM))
+        val inBar = hasAnyAncestor(isNavigationItem(onRail = false))
 
         listOf(false, true).forEach { isDark ->
             dark = isDark

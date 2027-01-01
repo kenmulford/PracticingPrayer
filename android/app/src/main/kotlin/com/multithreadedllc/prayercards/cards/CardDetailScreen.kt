@@ -98,6 +98,7 @@ import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
@@ -303,6 +304,7 @@ internal fun CardDetailContent(
 ) {
     val content = state.content
     val detail = (content as? CardContent.Loaded)?.detail
+    NamesPane(detail?.card?.title)
     // Above the loading branch, so that a restored position waits there for the first read.
     val scroll = rememberScrollState()
     var headerBottom by remember { mutableIntStateOf(0) }

@@ -108,6 +108,7 @@ internal fun AdaptiveDialog(
     val talkBack = rememberTalkBackPage()
     val close by rememberUpdatedState(onCloseRequest)
     DialogSystemBars(overScrim = isCentered)
+    FoldFocusWindow()
     // The scrim is drawn here, so that it can be tapped and each form has the same one.
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     SideEffect { window?.setDimAmount(0f) }
@@ -283,6 +284,7 @@ internal fun overlayRegion(): DpRect? {
 @Composable
 internal fun BoundOverlayWindow() {
     EscapeActsAsBack()
+    FoldFocusWindow()
     val region = overlayRegion() ?: return
     val view = LocalView.current
     val window = generateSequence(view.parent) { it.parent }

@@ -37,6 +37,7 @@ import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -89,6 +90,7 @@ internal fun HelpContent(
     modifier: Modifier = Modifier,
     showsNavigateUp: Boolean = true,
 ) {
+    NamesPane(stringResource(R.string.help))
     PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },

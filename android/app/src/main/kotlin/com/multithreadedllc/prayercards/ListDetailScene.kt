@@ -40,7 +40,9 @@ import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,8 +59,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -323,6 +328,38 @@ private class CardsSplitScene<T : Any>(
 @Composable
 internal fun isInTwoPanes(): Boolean = LocalListDetailSceneScope.current != null || LocalIsInCardsSplit.current
 
+// The pane title of the page, which [NamesPane] sets.
+private val LocalPaneName = staticCompositionLocalOf<MutableState<String?>?> { null }
+
+/**
+ * A page under the test tag [tag]. While it is the [isOpened] page of two panes, a screen reader says the name
+ * that it gives to [NamesPane] as the pane's title, and leaves its own focus where it is.
+ */
+@Composable
+internal fun Page(tag: String, isOpened: Boolean, content: @Composable () -> Unit) {
+    val name = remember { mutableStateOf<String?>(null) }
+    val title = name.value.takeIf { isOpened && isInTwoPanes() }
+    Box(
+        Modifier.semantics {
+            testTag = tag
+            if (title != null) paneTitle = title
+        },
+        propagateMinConstraints = true,
+    ) {
+        CompositionLocalProvider(LocalPaneName provides name, content = content)
+    }
+}
+
+/** Gives the [Page] around this content the [name] that it shows, or none while it has nothing to show. */
+@Composable
+internal fun NamesPane(name: String?) {
+    val title = LocalPaneName.current ?: return
+    DisposableEffect(title, name) {
+        title.value = name
+        onDispose { title.value = null }
+    }
+}
+
 /** [content] as the list's pane, with the divider that it has at its end where no upright fold parts the panes. */
 @Composable
 internal fun ListPaneContent(content: @Composable () -> Unit) {
@@ -330,8 +367,8 @@ internal fun ListPaneContent(content: @Composable () -> Unit) {
     val inPane = isInTwoPanes()
     val isStacked = layout.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
     val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Bottom else WindowInsetsSides.End)
-    // A group of its own, so that focus goes through one pane before the other.
-    Row(Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup()) {
+    // A group of its own, so that focus and a screen reader go through one pane before the other.
+    Row(Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup().semantics { isTraversalGroup = true }) {
         Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { content() }
         if (inPane && !isStacked && layout.fold?.runsTopToBottom != true) VerticalDivider()
     }
@@ -343,7 +380,12 @@ internal fun DetailPaneContent(content: @Composable () -> Unit) {
     val inPane = isInTwoPanes()
     val isStacked = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
     val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Top else WindowInsetsSides.Start)
-    Box(Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup(), propagateMinConstraints = true) { content() }
+    Box(
+        Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup().semantics { isTraversalGroup = true },
+        propagateMinConstraints = true,
+    ) {
+        content()
+    }
 }
 
 // The insets of the edge that a pane shares with the other one, which nothing in it pads for.

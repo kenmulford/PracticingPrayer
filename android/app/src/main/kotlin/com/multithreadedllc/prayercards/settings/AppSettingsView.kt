@@ -59,6 +59,7 @@ import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TimeDialog
@@ -339,6 +340,7 @@ internal fun AppSettingsContent(
     scroll: ScrollState = rememberScrollState(),
     showsNavigateUp: Boolean = true,
 ) {
+    NamesPane(stringResource(R.string.app_settings))
     PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
