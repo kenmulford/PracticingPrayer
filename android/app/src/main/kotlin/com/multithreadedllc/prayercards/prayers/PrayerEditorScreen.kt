@@ -83,6 +83,7 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissi
 import com.multithreadedllc.prayercards.settings.SharedPreferencesKeyValueStore
 import com.multithreadedllc.prayercards.tags.TagPicker
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -398,7 +399,7 @@ private fun ColumnScope.SaveAndAddAnotherButton(enabled: Boolean, onClick: () ->
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
         enabled = enabled,
     ) {
-        Text(stringResource(R.string.save_and_add_another), textAlign = TextAlign.Center)
+        Text(stringResource(R.string.save_and_add_another), textAlign = TextAlign.Center, style = ButtonTextStyle)
     }
 }
 

@@ -42,6 +42,7 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -154,7 +155,7 @@ internal fun PrayBar(enabled: Boolean, onPray: () -> Unit) {
         ) {
             Icon(painterResource(R.drawable.ic_folded_hands), contentDescription = null, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.pray))
+            Text(stringResource(R.string.pray), style = ButtonTextStyle)
         }
     }
 }

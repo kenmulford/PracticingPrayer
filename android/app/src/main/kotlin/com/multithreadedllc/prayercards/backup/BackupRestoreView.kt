@@ -69,6 +69,7 @@ import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -241,7 +242,7 @@ private fun BackUpButton(isBusy: Boolean, isRunning: Boolean, onClick: () -> Uni
             )
         }
         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Text(stringResource(R.string.back_up_now), textAlign = TextAlign.Center)
+        Text(stringResource(R.string.back_up_now), textAlign = TextAlign.Center, style = ButtonTextStyle)
     }
 }
 

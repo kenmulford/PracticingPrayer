@@ -95,6 +95,7 @@ import com.multithreadedllc.prayercards.sharing.ShareIconButton
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.tags.TagChip
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDateTime
@@ -529,6 +530,7 @@ private fun PrayerButtons(
             Text(
                 text = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered),
                 textAlign = TextAlign.Center,
+                style = ButtonTextStyle,
             )
         }
         TextButton(
@@ -537,7 +539,7 @@ private fun PrayerButtons(
             enabled = enabled,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
-            Text(stringResource(R.string.delete_prayer), textAlign = TextAlign.Center)
+            Text(stringResource(R.string.delete_prayer), textAlign = TextAlign.Center, style = ButtonTextStyle)
         }
     }
 }

@@ -32,6 +32,7 @@ import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -71,7 +72,7 @@ internal fun RestoreGroup(isBusy: Boolean, isChecking: Boolean, onRestore: () ->
                 )
                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))
             }
-            Text(stringResource(R.string.restore_from_backup_ellipsis))
+            Text(stringResource(R.string.restore_from_backup_ellipsis), style = ButtonTextStyle)
         }
         GroupNote(R.string.replace_data_description)
     }

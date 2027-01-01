@@ -40,6 +40,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -140,7 +141,7 @@ private fun WelcomeRow(@StringRes message: Int, @DrawableRes icon: Int) {
 private fun ButtonLabel(@StringRes label: Int) {
     Text(
         text = stringResource(label),
-        style = MaterialTheme.typography.titleMedium,
+        style = ButtonTextStyle,
         textAlign = TextAlign.Center,
     )
 }

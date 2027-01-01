@@ -142,6 +142,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.screenReader
 import com.multithreadedllc.prayercards.stepFocus
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.delay
@@ -955,11 +956,12 @@ private fun MoveButtons(
     ) {
         // A row of its own where a third of the width cannot hold a word whole, and at large text too,
         // except in landscape, where a second row would leave no height to read the prayer.
-        val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding, ButtonTextStyle)
         val isPauseAbove = !fits || (isLargeText() && !isLandscape)
         // By fit alone, because at the largest display size half the width can be too narrow for a word.
         val moveWords = listOf(words.first(), words.last())
-        val isSideBySide = fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val isSideBySide =
+            fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding, ButtonTextStyle)
         val (previousFocus, nextFocus) = stepFocus(state.isFirst)
         val onPrevious = { actions.onPrevious(heldFocus()) }
         val onNext = { actions.onNext(heldFocus()) }
@@ -1050,7 +1052,7 @@ private fun ButtonLabel(@DrawableRes symbol: Int, @StringRes word: Int, isSymbol
             Icon(painterResource(symbol), contentDescription = null, Modifier.size(22.dp))
         }
         if (!isSymbolLast) icon()
-        Text(stringResource(word), textAlign = TextAlign.Center)
+        Text(stringResource(word), textAlign = TextAlign.Center, style = ButtonTextStyle)
         if (isSymbolLast) icon()
     }
 }
@@ -1100,7 +1102,7 @@ private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .focusRing(CircleShape)
             .testTag(PrayerCardFocus.Done.tag),
     ) {
-        Text(stringResource(R.string.done))
+        Text(stringResource(R.string.done), style = ButtonTextStyle)
     }
 }
 

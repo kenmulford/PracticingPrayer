@@ -64,7 +64,8 @@ fun <T> SegmentButtons(
 ) {
     val labels = choices.map { label(it) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val fits = fitOnOneLine(labels, constraints.maxWidth, SegmentGap, SegmentPadding)
+        val style = MaterialTheme.typography.labelLarge
+        val fits = fitOnOneLine(labels, constraints.maxWidth, SegmentGap, SegmentPadding, style)
         if (fits && !isLargeText()) {
             Segments(choices, labels, selected, onSelect, enabled)
         } else {

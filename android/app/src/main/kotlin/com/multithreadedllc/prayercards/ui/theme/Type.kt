@@ -17,6 +17,12 @@ data class IndexCardTypography(
 
 internal val PracticingPrayerTypography = Typography()
 
+/**
+ * The words on a 56 dp button, which the approved screens draw at 16 sp against Material's 14 sp. Each label
+ * passes it, because material3 1.4.0 picks no text style by a button's height.
+ */
+internal val ButtonTextStyle = PracticingPrayerTypography.titleMedium
+
 private fun nameStyle(size: TextUnit) =
     TextStyle(fontWeight = FontWeight.Bold, fontSize = size, lineHeight = 1.3.em)
 

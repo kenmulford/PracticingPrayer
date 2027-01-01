@@ -168,6 +168,7 @@ import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.animationsRemoved
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.IOException
@@ -1220,7 +1221,7 @@ private fun FailedState(onTryAgain: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Button(onClick = onTryAgain, modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape)) {
-            Text(stringResource(R.string.try_again))
+            Text(stringResource(R.string.try_again), style = ButtonTextStyle)
         }
     }
 }

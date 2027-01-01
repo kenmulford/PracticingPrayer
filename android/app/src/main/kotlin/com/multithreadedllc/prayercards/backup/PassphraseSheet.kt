@@ -60,6 +60,7 @@ import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.flow.drop
@@ -266,7 +267,7 @@ private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
             modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
-            Text(stringResource(R.string.restore_without_protected_cards))
+            Text(stringResource(R.string.restore_without_protected_cards), style = ButtonTextStyle)
         }
         Text(
             stringResource(R.string.restore_without_passphrase_warning),
