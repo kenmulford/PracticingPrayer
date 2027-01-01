@@ -79,7 +79,7 @@ class SegmentButtonsTests {
 
     @Test
     fun atLargeTextOneButtonOpensAMenuWithTheCurrentChoiceMarked() {
-        fontScale = 1.5f
+        fontScale = 1.65f
         show()
 
         compose.onAllNodes(isSegment).assertCountEquals(0)
@@ -143,7 +143,7 @@ class SegmentButtonsTests {
         show()
 
         listOf(240.dp, 280.dp, 320.dp, 360.dp, 400.dp).forEach { forced ->
-            listOf(1f, 1.15f, 1.3f, 1.49f, 1.5f, 2f).forEach { scale ->
+            listOf(1f, 1.15f, 1.3f, 1.5f, 1.64f, 1.65f, 2f).forEach { scale ->
                 listOf(listOf("Active", "Answered", "All"), listOf("New Card", "Existing Card")).forEach {
                     width = forced
                     fontScale = scale
@@ -152,7 +152,11 @@ class SegmentButtonsTests {
                     compose.waitForIdle()
                     val segments = compose.onAllNodes(isSegment).fetchSemanticsNodes().size
                     val shown = if (segments == 0) listOf(it[1]) else it
-                    shown.forEach { label -> assertWhole(label, "$label at $forced and $scale") }
+                    shown.forEach { label ->
+                        val case = "$label at $forced and $scale"
+                        val lines = assertWhole(label, case)
+                        if (segments > 0) assertEquals(case, 1, lines)
+                    }
                 }
             }
         }
@@ -175,7 +179,8 @@ class SegmentButtonsTests {
     private fun isItem(label: String) = hasLabel(label) and
         SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
 
-    private fun assertWhole(label: String, case: String) {
+    /** The number of lines the label takes, each of which is whole. */
+    private fun assertWhole(label: String, case: String): Int {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(label, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
@@ -190,6 +195,7 @@ class SegmentButtonsTests {
         (1 until layout.lineCount).forEach {
             assertTrue(case, label[layout.getLineStart(it) - 1].isWhitespace())
         }
+        return layout.lineCount
     }
 
     /** The color inside the segment's start edge, which its words do not reach. */

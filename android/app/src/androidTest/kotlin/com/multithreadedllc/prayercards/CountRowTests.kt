@@ -62,10 +62,10 @@ class CountRowTests {
 
     @Test
     fun atLargeTextTheCountIsUnderTheSecondLineWithItsUnit() {
-        fontScale = 1.5f
+        fontScale = 1.65f
         show { CountRow(NAME, onClick = {}, secondLine = SECOND, count = cards(5)) }
 
-        listOf(1.5f, 2f).forEach { scale ->
+        listOf(1.65f, 1.8f, 2f).forEach { scale ->
             fontScale = scale
             compose.waitForIdle()
             val second = text(SECOND)
@@ -78,7 +78,7 @@ class CountRowTests {
 
     @Test
     fun justUnderTheLargeSizeTheCountStaysAtTheEnd() {
-        fontScale = 1.49f
+        fontScale = 1.64f
         show { CountRow(NAME, onClick = {}, count = cards(5)) }
 
         compose.onNodeWithText("5", useUnmergedTree = true).assertIsDisplayed()

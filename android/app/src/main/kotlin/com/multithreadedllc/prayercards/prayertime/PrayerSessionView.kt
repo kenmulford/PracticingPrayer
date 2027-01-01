@@ -112,6 +112,7 @@ import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.fitOnOneLine
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
@@ -130,6 +131,10 @@ private val TitleSidePadding = 56.dp
 /** The room above and under the card inside its place. */
 private val CardPlaceTop = 4.dp
 private val CardPlaceBottom = 12.dp
+
+/** Between two of the buttons under the card, and at both sides of the label in one. */
+private val MoveButtonGap = 8.dp
+private val MoveButtonPadding = 8.dp
 
 /** The words of [PrayerSession.AUTO_INTERVALS], in its order. */
 private val IntervalWords = listOf(R.string.thirty_seconds, R.string.one_minute, R.string.two_minutes)
@@ -740,39 +745,46 @@ private fun MoveButtons(
     modifier: Modifier = Modifier,
 ) {
     val hasPause = PrayerSession.BarControl.PauseResume in state.barControls(state.isAuto)
-    // A row of its own at large text, where a third of the width cannot hold its word.
-    val isPauseAbove = isLargeText()
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-    Column(
-        modifier = modifier
+    val words = listOf(
+        stringResource(R.string.previous),
+        stringResource(if (state.isPaused) R.string.resume else R.string.pause),
+        stringResource(R.string.next),
+    )
+    val padding = PaddingValues(horizontal = MoveButtonPadding, vertical = 8.dp)
+    BoxWithConstraints(
+        modifier
             .fillMaxWidth()
             .padding(start = startPadding, end = endPadding, bottom = 16.dp)
             .wrapContentWidth()
             .widthIn(max = maxWidth)
             .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (hasPause && isPauseAbove) {
-            PauseResumeButton(state.isPaused, actions, padding, Modifier.fillMaxWidth().heightIn(min = 56.dp))
-        }
-        // All as tall as the one whose word wraps.
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
-            val (previousFocus, nextFocus) = stepFocus(state.isFirst)
-            FilledTonalButton(
-                onClick = actions.onPrevious,
-                modifier = size.then(previousFocus).focusRing(CircleShape),
-                enabled = !state.isFirst,
-                contentPadding = padding,
-            ) {
-                ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+        // A row of its own at large text, or where a third of the width cannot hold a word whole.
+        val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val isPauseAbove = !fits || isLargeText()
+        Column(verticalArrangement = Arrangement.spacedBy(MoveButtonGap)) {
+            if (hasPause && isPauseAbove) {
+                PauseResumeButton(state.isPaused, actions, padding, Modifier.fillMaxWidth().heightIn(min = 56.dp))
             }
-            if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
-            Button(onClick = actions.onNext, modifier = size.then(nextFocus).focusRing(CircleShape), contentPadding = padding) {
-                ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
+            // All as tall as the one whose symbol and word take two lines.
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(MoveButtonGap),
+            ) {
+                val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
+                val (previousFocus, nextFocus) = stepFocus(state.isFirst)
+                FilledTonalButton(
+                    onClick = actions.onPrevious,
+                    modifier = size.then(previousFocus).focusRing(CircleShape),
+                    enabled = !state.isFirst,
+                    contentPadding = padding,
+                ) {
+                    ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+                }
+                if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
+                Button(onClick = actions.onNext, modifier = size.then(nextFocus).focusRing(CircleShape), contentPadding = padding) {
+                    ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
+                }
             }
         }
     }

@@ -356,7 +356,7 @@ class HomeViewTests {
 
     @Test
     fun atLargeTextQuickAddStaysAtItsIcon() {
-        show(loaded(COUNTS), fontScale = 1.5f)
+        show(loaded(COUNTS), fontScale = 1.65f)
 
         compose.onAllNodesWithContentDescription(string(R.string.quick_add)).assertCountEquals(1)
         assertQuickAddShrunk()

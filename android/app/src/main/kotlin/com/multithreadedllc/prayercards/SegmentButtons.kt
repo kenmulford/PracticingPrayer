@@ -31,14 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected as isSelected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
@@ -51,8 +49,8 @@ private val InnerCorner = CornerSize(8.dp)
 private val OuterCorner = CornerSize(50)
 
 /**
- * One choice out of a few, as connected buttons. When the text is large, or a word would not fit its
- * segment, it is one button that opens a menu of the choices.
+ * One choice out of a few, as connected buttons. When the text is large, or a label would not fit on
+ * one line of its segment, it is one button that opens a menu of the choices.
  */
 @Composable
 fun <T> SegmentButtons(
@@ -65,15 +63,7 @@ fun <T> SegmentButtons(
 ) {
     val labels = choices.map { label(it) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val measurer = rememberTextMeasurer()
-        val style = MaterialTheme.typography.labelLarge
-        val room = with(LocalDensity.current) {
-            ((maxWidth - SegmentGap * (choices.size - 1)) / choices.size - SegmentPadding * 2).toPx()
-        }
-        // A label may wrap between its words, so each word is measured alone.
-        val fits = labels.all { text ->
-            text.split(' ').all { measurer.measure(it, style, softWrap = false).size.width <= room }
-        }
+        val fits = fitOnOneLine(labels, constraints.maxWidth, SegmentGap, SegmentPadding)
         if (fits && !isLargeText()) {
             Segments(choices, labels, selected, onSelect, enabled)
         } else {
