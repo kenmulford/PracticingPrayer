@@ -253,12 +253,12 @@ private class DaysAllowed(private val first: LocalDate?, private val last: Local
 }
 
 /**
- * The window a picker's dialog opens in, less the system bars. Read outside the dialog, because inside it the
- * window is the dialog's own.
+ * The window a picker's dialog opens in, less the system bars, and beside a separating fold less the margin that
+ * [BoundOverlayWindow] keeps. Read outside the dialog, because inside it the window is the dialog's own.
  */
 @Composable
 private fun pickerWindow(): DpSize {
-    overlayRegion()?.let { return DpSize(it.width, it.height) }
+    overlayRegion()?.let { return DpSize(it.width - DialogMargin * 2, it.height - DialogMargin * 2) }
     val size = LocalWindowInfo.current.containerSize
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val direction = LocalLayoutDirection.current

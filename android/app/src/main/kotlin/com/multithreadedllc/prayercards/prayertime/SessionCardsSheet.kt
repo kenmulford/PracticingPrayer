@@ -24,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
@@ -48,7 +47,6 @@ internal fun SessionCardsSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoundOverlayWindow()
         SessionCardsContent(state, onSelect)
     }
 }

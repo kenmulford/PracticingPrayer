@@ -52,7 +52,6 @@ import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.NamesPane
@@ -299,7 +298,6 @@ private fun BackupChoiceSheet(onProtect: () -> Unit, onContinueUnencrypted: () -
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoundOverlayWindow()
         BackupChoiceContent(onProtect, onContinueUnencrypted, onCancel)
     }
 }

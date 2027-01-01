@@ -90,7 +90,8 @@ internal fun CustomColorDialog(
     AlertDialog(
         onDismissRequest = dismiss,
         confirmButton = {
-            BoundOverlayWindow()
+            // The dialog holds its margin itself, inside a window that covers the side.
+            BoundOverlayWindow(margin = 0.dp)
             DialogSystemBars(overScrim = true)
             TextButton(
                 modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),

@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
@@ -186,7 +185,6 @@ private fun PrayerTimeChoiceSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoundOverlayWindow()
         PrayerTimeChoices(
             rows = rows,
             onStart = { chosen -> hideThen { onStart(chosen) } },

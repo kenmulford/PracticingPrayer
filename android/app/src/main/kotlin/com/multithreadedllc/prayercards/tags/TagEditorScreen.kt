@@ -51,7 +51,6 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DeleteButton
 import com.multithreadedllc.prayercards.DialogAction
@@ -267,7 +266,6 @@ private fun ColorDeleteQuestion(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            BoundOverlayWindow()
             ReplacementColors(title, question.swatch, swatches, actions.onDelete, actions.onDismissDelete)
         }
     } else {

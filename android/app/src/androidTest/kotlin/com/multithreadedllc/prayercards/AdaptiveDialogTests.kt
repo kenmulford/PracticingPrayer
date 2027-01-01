@@ -1,6 +1,9 @@
 package com.multithreadedllc.prayercards
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
@@ -10,9 +13,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -29,7 +35,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayers.prayerTestTag
+import java.time.LocalDateTime
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,11 +49,12 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
+private const val FADE_MILLIS = 1_000L
 
 /**
- * The editors as dialogs on the app's own activity: their form in a wide and a narrow window, and which side of
- * a fold they, a confirmation, a sheet and a message keep to. A test of a display or a fold state that the
- * device does not have is skipped.
+ * The editors as dialogs on the app's own activity: their form in a wide and a narrow window, which side of a
+ * fold they, a confirmation, a sheet and a message keep to, what a sheet darkens there and the margin that a
+ * message keeps. A test of a display or a fold state that the device does not have is skipped.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -148,6 +157,20 @@ class AdaptiveDialogTests {
         click(hasText(app.string(R.string.prayer_time)) and hasClickAction())
 
         awaitAtTheEnd(hasText(app.string(R.string.all_prayers)) and hasClickAction(), fold)
+    }
+
+    @Test
+    fun anOpenSheetDarkensTheWholeScreenAroundAnUprightFold() = assertASheetDarkensTheWholeScreen(Posture.Upright)
+
+    @Test
+    fun anOpenSheetDarkensTheWholeScreenAroundALevelFold() = assertASheetDarkensTheWholeScreen(Posture.Level)
+
+    @Test
+    fun aWideMessageKeepsItsMarginBesideAnUprightFold() = assertAWideMessageKeepsItsMargin(Posture.Upright)
+
+    @Test
+    fun aTallMessageAtLargeTextKeepsItsMarginAboveALevelFold() = atLargeText {
+        assertAWideMessageKeepsItsMargin(Posture.Level)
     }
 
     @Test
@@ -350,6 +373,120 @@ class AdaptiveDialogTests {
     private fun pressBack() = pressKey(KeyEvent.KEYCODE_BACK)
 
     private fun pressEscape() = pressKey(KeyEvent.KEYCODE_ESCAPE)
+
+    // Read from screenshots, because a window's dim is in no view and no semantics.
+    private fun assertASheetDarkensTheWholeScreen(posture: Posture) {
+        val fold = hold(posture)
+        app.awaitHome()
+        val prayerTime = hasText(app.string(R.string.prayer_time)) and hasClickAction()
+        await(prayerTime)
+        val before = screen()
+
+        click(prayerTime)
+
+        val allPrayers = hasText(app.string(R.string.all_prayers)) and hasClickAction()
+        await(allPrayers)
+        val sheet = SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and hasAnyDescendant(allPrayers)
+        val after = screen()
+        val node = compose.onNode(sheet).fetchSemanticsNode()
+        val clearOfSheet = (8 * density).roundToInt()
+        val covered = Rect(
+            node.positionOnScreen.x.roundToInt(),
+            node.positionOnScreen.y.roundToInt(),
+            node.positionOnScreen.x.roundToInt() + node.size.width,
+            node.positionOnScreen.y.roundToInt() + node.size.height,
+        ).apply { inset(-clearOfSheet, -clearOfSheet) }
+        val shades = samples(before.width, before.height)
+            .filterNot { (x, y) -> covered.contains(x, y) }
+            // A dark spot says too little of how much darker it became.
+            .filter { (x, y) -> brightness(before, x, y) > 150 }
+            .associateWith { (x, y) -> brightness(after, x, y).toFloat() / brightness(before, x, y) }
+        val seen = "around $covered, with the fold at $fold: $shades"
+        val sides = shades.keys.map { (x, y) ->
+            if (posture == Posture.Upright) x < fold.centerX() else y < fold.centerY()
+        }
+        assertEquals("samples on both sides of the fold, $seen", setOf(true, false), sides.toSet())
+        assertTrue("samples in the status bar, $seen", shades.keys.any { it.second < before.height / 100 })
+        assertTrue("samples in the gesture bar, $seen", shades.keys.any { it.second > before.height * 99 / 100 })
+        assertTrue("darkened everywhere, $seen", shades.values.max() < 0.85f)
+        assertTrue("one shade, $seen", shades.values.max() - shades.values.min() < 0.05f)
+
+        // A tap on the side of the fold that has no sheet.
+        val x = if (posture == Posture.Upright) fold.left / 2 else before.width / 2
+        val y = if (posture == Posture.Upright) before.height / 2 else (fold.bottom + before.height) / 2
+        shell("input tap $x $y")
+
+        compose.waitUntilDoesNotExist(allPrayers, TIMEOUT_MILLIS)
+        compose.onNode(app.destination(R.string.home)).assertIsSelected()
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    private fun samples(width: Int, height: Int): List<Pair<Int, Int>> = listOf(10, 30, 70, 90).flatMap { across ->
+        listOf(3, height / 10, height * 3 / 10, height * 7 / 10, height - 4).map { width * across / 100 to it }
+    }
+
+    private fun brightness(shot: Bitmap, x: Int, y: Int): Int =
+        shot.getPixel(x, y).let { Color.red(it) + Color.green(it) + Color.blue(it) }
+
+    private fun screen(): Bitmap {
+        compose.waitForIdle()
+        // A window's dim fades in on the system's clock, which no test rule waits for.
+        SystemClock.sleep(FADE_MILLIS)
+        return instrumentation.uiAutomation.takeScreenshot()
+    }
+
+    private val density get() = compose.activity.resources.displayMetrics.density
+
+    private fun assertAWideMessageKeepsItsMargin(posture: Posture) {
+        val fold = hold(posture)
+        app.awaitHome()
+        // As long as a name may be, so that the question fills the width of its side.
+        val name = "Everyone we have promised to pray for this spring"
+        CollectionStore(app.database).create(name, LocalDateTime.now())
+        click(app.destination(R.string.settings))
+        click(hasText(app.string(R.string.collections)) and hasClickAction())
+        val row = hasText(name) and hasClickAction()
+        await(row)
+        val delete = compose.onNode(row).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .single { it.label == app.string(R.string.delete_collection_ellipsis) }
+        compose.runOnUiThread { delete.action() }
+
+        val message = SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and inDialog
+        await(message)
+        fun bounds(): Rect {
+            val node = compose.onNode(message).fetchSemanticsNode()
+            val left = node.positionOnScreen.x.roundToInt()
+            val top = node.positionOnScreen.y.roundToInt()
+            return Rect(left, top, left + node.size.width, top + node.size.height)
+        }
+        compose.waitUntil("the message is on its side of $fold", TIMEOUT_MILLIS) {
+            if (posture == Posture.Upright) bounds().left >= fold.right else bounds().bottom <= fold.top
+        }
+        compose.waitForIdle()
+
+        val screen = compose.activity.window.decorView
+        val margin = (16 * density).toInt()
+        val room = Rect(margin, margin, screen.width - margin, screen.height - margin)
+        if (posture == Posture.Upright) room.left = fold.right + margin else room.bottom = fold.top - margin
+        val seen = "inside $room, with the fold at $fold"
+        assertTrue("${bounds()} is not $seen", room.contains(bounds()))
+        listOf(R.string.delete_all_cards_and_prayers, R.string.unassign_cards, R.string.cancel).forEach {
+            compose.onNode(hasText(app.string(it)) and hasClickAction()).assertIsDisplayed()
+        }
+        val title = hasText(app.string(R.string.delete_named, name))
+        val words = compose.onNode(title and inDialog).fetchSemanticsNode().boundsInRoot
+        assertTrue("$words leaves no room to read and scroll the question", words.height >= 24 * density)
+    }
+
+    private fun atLargeText(test: () -> Unit) {
+        val before = shell("settings get system font_scale").trim()
+        shell("settings put system font_scale 2.0")
+        try {
+            test()
+        } finally {
+            shell("settings put system font_scale ${before.takeUnless { it == "null" } ?: "1.0"}")
+        }
+    }
 
     private val isWide get() = compose.activity.resources.configuration.screenWidthDp >= 600
 
