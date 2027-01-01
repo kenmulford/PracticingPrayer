@@ -35,12 +35,12 @@ import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
-/** The Restore group of the Backup & Restore page. */
+/** The Restore group of the Backup & Restore page. [isDisabled] is for what else replaces the data. */
 @Composable
-internal fun RestoreSection(flow: RestoreFlow, modifier: Modifier = Modifier) {
+internal fun RestoreSection(flow: RestoreFlow, modifier: Modifier = Modifier, isDisabled: Boolean = false) {
     val step by flow.step.collectAsStateWithLifecycle()
     RestoreGroup(
-        isBusy = step != RestoreStep.Idle,
+        isBusy = step != RestoreStep.Idle || isDisabled,
         isChecking = step == RestoreStep.Checking,
         onRestore = flow::start,
         modifier = modifier,

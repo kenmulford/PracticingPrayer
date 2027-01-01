@@ -167,6 +167,18 @@ object BackupArchive {
     }
 
     /**
+     * As [finish], but keeps the old file under a kept name. It does not throw, so that a rename that fails
+     * leaves the file as the leftover, which the next launch or swap keeps.
+     */
+    fun finishKeeping(swap: BackupSwap, rename: (File, File) -> Boolean = File::renameTo) {
+        val oldFile = swap.oldFile ?: return
+        try {
+            moveToKeptName(oldFile, rename)
+        } catch (_: IOException) {
+        }
+    }
+
+    /**
      * Removes the restored database, which the caller has closed, and returns the old file to its
      * place. When the move fails the database path stays empty and the old file keeps its name.
      */
@@ -349,20 +361,42 @@ object BackupArchive {
         removeDatabaseFiles(copyURL)
         val bytes = entries(archiveURL)[databaseEntry] ?: throw BackupArchiveError.InvalidBackup()
 
-        // The copy and the current data exist together during the swap. A missing file counts 0.
-        if (availableBytes < bytes.size + databaseURL.length()) throw BackupArchiveError.InsufficientStorage()
+        requireSpace(bytes.size.toLong(), databaseURL, availableBytes)
 
         return checkedCopy(copyURL, write = { copyURL.writeBytes(bytes) }, upkeep = upkeep) { database ->
             val leftOut = !add(confidential, database)
-            // A write-ahead-log backup keeps its journal mode, so its log is folded into the main file.
-            // `read`, because a checkpoint cannot run inside a transaction.
-            database.read { it.truncateWriteAheadLog() }
-            database.close()
-            // The swap moves the main file alone.
-            if (File(copyURL.path + "-wal").length() > 0) throw BackupArchiveError.InvalidBackup()
-            ScrubbedDatabase.sideFiles(copyURL).forEach { it.delete() }
+            closeAsOneFile(database, copyURL)
             BackupPrepareResult(copyURL, leftOut)
         }
+    }
+
+    /**
+     * As [prepare], for a kept file, which is only read. Returns the copy, which [swapIn] puts in the place
+     * of [databaseURL].
+     */
+    fun prepareKept(keptFile: File, databaseURL: File, availableBytes: Long): File {
+        val copyURL = databaseURL.resolveSibling(RESTORE_NAME)
+        removeDatabaseFiles(copyURL)
+        requireSpace(keptFile.length(), databaseURL, availableBytes)
+        return checkedCopy(copyURL, write = { keptFile.copyTo(copyURL) }) { database ->
+            closeAsOneFile(database, copyURL)
+            copyURL
+        }
+    }
+
+    // The copy and the current data exist together during the swap. A missing file counts 0.
+    private fun requireSpace(copySize: Long, databaseURL: File, availableBytes: Long) {
+        if (availableBytes < copySize + databaseURL.length()) throw BackupArchiveError.InsufficientStorage()
+    }
+
+    /** Leaves all of [database] in the main file at [copyURL], which is all that the swap moves. */
+    private fun closeAsOneFile(database: PrayerDatabase, copyURL: File) {
+        // A write-ahead-log backup keeps its journal mode, so its log is folded into the main file.
+        // `read`, because a checkpoint cannot run inside a transaction.
+        database.read { it.truncateWriteAheadLog() }
+        database.close()
+        if (File(copyURL.path + "-wal").length() > 0) throw BackupArchiveError.InvalidBackup()
+        ScrubbedDatabase.sideFiles(copyURL).forEach { it.delete() }
     }
 
     /**

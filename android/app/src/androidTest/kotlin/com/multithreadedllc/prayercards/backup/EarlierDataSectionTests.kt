@@ -68,6 +68,8 @@ private const val PAGE_TAG = "backup-page"
 
 private val morning = LocalDateTime.of(2026, 12, 20, 8, 14).atZone(ZoneId.systemDefault()).toInstant()
 private val evening = LocalDateTime.of(2026, 11, 2, 19, 30).atZone(ZoneId.systemDefault()).toInstant()
+private val morningFile = File("prayer_app_kept_morning.db")
+private val eveningFile = File("prayer_app_kept_evening.db")
 
 /** The section with rows that a test names, and the page in the app over kept files of the test's own. */
 @OptIn(ExperimentalTestApi::class)
@@ -165,8 +167,8 @@ class EarlierDataSectionTests {
     fun theSectionStandsBelowTheRestoreGroupWithOneStopForEachRow() {
         showPage(
             listOf(
-                EarlierDataRow(morning, KeptDatabase.Counts(cards = 12, prayers = 48)),
-                EarlierDataRow(evening, KeptDatabase.Counts(cards = 1, prayers = 1)),
+                EarlierDataRow(morningFile, morning, KeptDatabase.Counts(cards = 12, prayers = 48)),
+                EarlierDataRow(eveningFile, evening, KeptDatabase.Counts(cards = 1, prayers = 1)),
             ),
             isBusy = true,
         )
@@ -190,7 +192,7 @@ class EarlierDataSectionTests {
 
     @Test
     fun aRowWithNoCountsShowsItsDateAndTimeAlone() {
-        showPage(listOf(EarlierDataRow(morning, counts = null)))
+        showPage(listOf(EarlierDataRow(morningFile, morning, counts = null)))
 
         assertEquals(
             listOf(dateAndTime(morning)),
@@ -200,14 +202,18 @@ class EarlierDataSectionTests {
 
     @Test
     fun atTwiceTheTextSizeThePageScrollsToTheFooter() {
-        showPage(List(6) { EarlierDataRow(morning.minusSeconds(86_400L * it), KeptDatabase.Counts(12, 48)) }, fontScale = 2f)
+        val rows = List(6) {
+            val changed = morning.minusSeconds(86_400L * it)
+            EarlierDataRow(File("prayer_app_kept_$it.db"), changed, KeptDatabase.Counts(12, 48))
+        }
+        showPage(rows, fontScale = 2f)
 
         footer().performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun aWideWindowCentersTheSectionAt600() {
-        showPage(listOf(EarlierDataRow(morning, KeptDatabase.Counts(12, 48))), width = 900)
+        showPage(listOf(EarlierDataRow(morningFile, morning, KeptDatabase.Counts(12, 48))), width = 900)
 
         val page = compose.onNodeWithTag(PAGE_TAG).fetchSemanticsNode().boundsInRoot
         val row = row(dateAndTime(morning)).fetchSemanticsNode().boundsInRoot

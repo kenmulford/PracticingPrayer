@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.backup
 
 import android.net.Uri
+import android.text.format.DateFormat
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -78,6 +79,7 @@ import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
+import java.util.Date
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -508,8 +510,10 @@ class BackupAccessibilityTests {
     }
 
     /** The node that draws [label], which in a button is not the button. */
-    private fun words(label: Int, isInDialog: Boolean = false): SemanticsNodeInteraction {
-        val draws = hasText(string(label)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
+    private fun words(label: Int, isInDialog: Boolean = false) = words(string(label), isInDialog)
+
+    private fun words(shown: String, isInDialog: Boolean = false): SemanticsNodeInteraction {
+        val draws = hasText(shown) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
         return compose.onNode(if (isInDialog) draws and hasAnyAncestor(isDialog()) else draws, useUnmergedTree = true)
     }
 
@@ -520,20 +524,25 @@ class BackupAccessibilityTests {
     }
 
     /** The open alert dialog's title, its message scrolled to its last line, and each of its buttons. */
-    private fun assertAlert(title: Int, message: Int?, vararg buttons: Int) {
+    private fun assertAlert(
+        title: Int,
+        message: Int?,
+        vararg buttons: Int,
+        shownMessage: String? = message?.let(::string),
+    ) {
         await(title)
         assertWhole(words(title, isInDialog = true), string(title))
-        if (message != null) {
-            val text = words(message, isInDialog = true)
+        if (shownMessage != null) {
+            val text = words(shownMessage, isInDialog = true)
             // The title and the message scroll as one.
             val words = compose.onNode(
-                hasScrollAction() and hasAnyAncestor(isDialog()) and hasAnyDescendant(hasText(string(message))),
+                hasScrollAction() and hasAnyAncestor(isDialog()) and hasAnyDescendant(hasText(shownMessage)),
             )
             words.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
             compose.waitForIdle()
             val scroll = words.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
             assertEquals(scroll.maxValue(), scroll.value(), 1f)
-            assertWhole(text, string(message))
+            assertWhole(text, shownMessage)
         }
         buttons.forEach {
             compose.assertOnScreen(dialogButton(it))
@@ -593,6 +602,8 @@ class BackupAccessibilityTests {
                 R.string.restore_complete,
                 R.string.protected_cards_restore_failed,
             ),
+            Triple(RestoreFailure.DamagedEarlierData, R.string.restore_failed, R.string.earlier_data_damaged),
+            Triple(RestoreCompletion.EarlierData, R.string.restore_complete, R.string.earlier_data_is_back),
         ).forEach { (result, title, message) ->
             compose.runOnIdle { opened.showRestoreResult(result) }
             assertAlert(title, message, R.string.ok)
@@ -611,6 +622,44 @@ class BackupAccessibilityTests {
     @LargestSizes
     fun atTheLargestSizesThePageTheSheetAndTheAlertsShowInFullInDark() {
         thePageTheSheetAndTheAlertsShowInFull(dark = true)
+    }
+
+    private fun anEarlierDataRowAndItsQuestionShowInFull(dark: Boolean) {
+        val kept = copyAsset("fresh-install.db", directory.resolve("prayer_app_kept_a.db"))
+        showApp(dark)
+        openPageFromHome()
+        val changed = Date(kept.lastModified())
+        val dateAndTime = compose.activity.getString(
+            R.string.date_at_time,
+            DateFormat.getMediumDateFormat(compose.activity).format(changed),
+            DateFormat.getTimeFormat(compose.activity).format(changed),
+        )
+        await(R.string.get_back)
+
+        words(dateAndTime).performScrollTo()
+        assertWhole(words(dateAndTime), dateAndTime)
+        assertScrollsIntoViewWhole(R.string.get_back)
+
+        button(R.string.get_back).performClick()
+        assertAlert(
+            R.string.get_back_this_data,
+            R.string.get_back_message,
+            R.string.get_back,
+            R.string.cancel,
+            shownMessage = compose.activity.getString(R.string.get_back_message, dateAndTime),
+        )
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesAnEarlierDataRowAndItsQuestionShowInFullInLight() {
+        anEarlierDataRowAndItsQuestionShowInFull(dark = false)
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesAnEarlierDataRowAndItsQuestionShowInFullInDark() {
+        anEarlierDataRowAndItsQuestionShowInFull(dark = true)
     }
 
     /** The view of the passphrase dialog's window. */

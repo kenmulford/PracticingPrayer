@@ -301,16 +301,20 @@ class AppServices(
     /**
      * Replaces the database with the copy that [prepare] builds beside it, and sets [restoreResult]. Null,
      * with nothing changed, while the database is not open or another replacement runs. It runs in the app's
-     * scope, so that no screen can cancel it. [closeDatabase] and [rename] are replaced only by a test.
+     * scope, so that no screen can cancel it. With [keepCurrent] the replaced database stays under a kept
+     * name. [invalidSource] is the result when [prepare] finds its source damaged. [closeDatabase] and
+     * [rename] are replaced only by a test.
      */
     internal fun replaceData(
         closeDatabase: (PrayerDatabase) -> Unit,
         rename: (File, File) -> Boolean,
+        keepCurrent: Boolean = false,
+        invalidSource: RestoreFailure = RestoreFailure.InvalidBackup,
         prepare: (database: File) -> PreparedRestore,
     ): Job? {
         if (!beginRestore()) return null
         return scope.launch(ioDispatcher) {
-            reconciler.withoutRebuild { replace(closeDatabase, rename, prepare) }
+            reconciler.withoutRebuild { replace(closeDatabase, rename, keepCurrent, invalidSource, prepare) }
             reconcileReminders().join()
         }
     }
@@ -319,32 +323,34 @@ class AppServices(
     private fun replace(
         closeDatabase: (PrayerDatabase) -> Unit,
         rename: (File, File) -> Boolean,
+        keepCurrent: Boolean,
+        invalidSource: RestoreFailure,
         prepare: (database: File) -> PreparedRestore,
     ) {
         val prepared = try {
             prepare(File(databasePath))
         } catch (error: Throwable) {
-            stopBeforeSwap(error)
+            stopBeforeSwap(error, invalidSource)
             return
         }
         try {
             closeDatabase(checkNotNull(database))
         } catch (error: Throwable) {
             prepared.copy.delete()
-            stopBeforeSwap(error)
+            stopBeforeSwap(error, invalidSource)
             return
         }
-        val isReplaced = swap(prepared.copy, rename)
+        val isReplaced = swap(prepared.copy, rename, keepCurrent)
         didReplaceDatabase()
         showRestoreResult(if (isReplaced) prepared.completion else RestoreFailure.General)
         mutablePhase.value = if (database == null) Phase.Failed else Phase.Open
     }
 
-    private fun stopBeforeSwap(error: Throwable) {
+    private fun stopBeforeSwap(error: Throwable, invalidSource: RestoreFailure) {
         Log.w("AppServices", "The restore stopped before the swap: ${error.javaClass.simpleName}")
         showRestoreResult(
             when (error) {
-                is BackupArchiveError.InvalidBackup -> RestoreFailure.InvalidBackup
+                is BackupArchiveError.InvalidBackup -> invalidSource
                 is BackupArchiveError.InsufficientStorage -> RestoreFailure.InsufficientStorage
                 else -> RestoreFailure.General
             },
@@ -356,7 +362,7 @@ class AppServices(
      * Puts [copy] in the closed database's place and opens it, and is false when that failed. [database]
      * is then the old one, open again, or null.
      */
-    private fun swap(copy: File, rename: (File, File) -> Boolean): Boolean {
+    private fun swap(copy: File, rename: (File, File) -> Boolean, keepCurrent: Boolean): Boolean {
         val file = File(databasePath)
         try {
             val moved = BackupArchive.swapIn(copy, file, rename)
@@ -366,7 +372,7 @@ class AppServices(
                 BackupArchive.putBack(moved, rename)
                 throw error
             }
-            BackupArchive.finish(moved)
+            if (keepCurrent) BackupArchive.finishKeeping(moved, rename) else BackupArchive.finish(moved)
             return true
         } catch (_: BackupArchiveError.PutBackFailed) {
             // An open now could create an empty database where the old one belongs.

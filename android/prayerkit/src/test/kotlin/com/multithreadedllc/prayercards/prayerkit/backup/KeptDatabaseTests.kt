@@ -11,6 +11,7 @@ import java.io.IOException
 import java.time.Instant
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -197,6 +198,60 @@ class KeptDatabaseTests {
             assertEquals(emptySet<String>(), names(work))
         } finally {
             file.setReadable(true)
+        }
+    }
+
+    // An empty protected collection has no card to block, and is still one that a person protected.
+    private val protectedContent = protections + mapOf(
+        "empty locked collection" to arrayOf(collection(100, mode = 1)),
+        "empty hidden collection" to arrayOf(collection(100, mode = 2)),
+    )
+
+    @Test
+    fun aKeptFileHoldsProtectedForEachProtectionAndNotForPlainCards() {
+        val plain = kept("plain", *plainCard)
+        assertFalse(list().single().holdsProtected)
+        assertTrue(plain.delete())
+
+        for ((name, statements) in protectedContent) {
+            val file = kept("a", *plainCard, *statements)
+
+            assertTrue(name, list().single().holdsProtected)
+            assertTrue(file.delete())
+        }
+    }
+
+    @Test
+    fun aKeptFileThatWasNotReadHoldsNoProtected() {
+        File(directory, "prayer_app_kept_garbage.db").writeBytes(ByteArray(8192) { 7 })
+
+        assertFalse(list().single().holdsProtected)
+        assertFalse(KeptDatabase(File("a"), Instant.EPOCH, KeptDatabase.Reading.Unread).holdsProtected)
+    }
+
+    @Test
+    fun theCurrentDatabaseHoldsProtectedAsAKeptFileDoes() {
+        val live = File(directory, LIVE_NAME)
+        database(live, *plainCard)
+        PrayerDatabase(live.path).use { assertFalse(KeptDatabase.holdsProtected(it)) }
+
+        for ((name, statements) in protectedContent) {
+            assertTrue(live.delete())
+            database(live, *plainCard, *statements)
+
+            PrayerDatabase(live.path).use { assertTrue(name, KeptDatabase.holdsProtected(it)) }
+        }
+    }
+
+    @Test
+    fun aCurrentDatabaseThatCannotBeReadHoldsNoProtected() {
+        val live = File(directory, LIVE_NAME)
+        database(live, *protections.getValue("locked card"))
+
+        PrayerDatabase(live.path).use { database ->
+            database.execute("ALTER TABLE CardBox RENAME TO OtherBox")
+
+            assertFalse(KeptDatabase.holdsProtected(database))
         }
     }
 

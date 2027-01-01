@@ -107,6 +107,8 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
 import com.multithreadedllc.prayercards.backup.BackupPresentation
+import com.multithreadedllc.prayercards.backup.GetBackFlow
+import com.multithreadedllc.prayercards.backup.GetBackPresentation
 import com.multithreadedllc.prayercards.backup.RestoreFlow
 import com.multithreadedllc.prayercards.backup.RestorePresentation
 import com.multithreadedllc.prayercards.backup.RestoreResultDialog
@@ -199,6 +201,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
     val restore = rememberRestoreFlow(services)
+    val getBack = rememberGetBackFlow(services)
     // Outside the launch states, so that what it saves is kept while the database opens again.
     val keptPrayerTime = rememberKeptPrayerTime(services)
     val appSettings = rememberAppSettingsHeld()
@@ -233,6 +236,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
             )
             BackupPresentation(backup)
             RestorePresentation(restore)
+            GetBackPresentation(getBack)
             // Here, so that a fold that takes the default App Settings page away closes neither one.
             AppSettingsPresentation(
                 appSettings,
@@ -259,7 +263,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
             }
             PinSheetHost(services.pinFlow)
         },
-        entries = { current -> screenEntries(services, backup, restore, appSettings, current) },
+        entries = { current -> screenEntries(services, backup, restore, getBack, appSettings, current) },
     )
 }
 
@@ -292,6 +296,14 @@ private fun rememberRestoreFlow(services: AppServices): RestoreFlow {
             savedState = createSavedStateHandle(),
         )
     }
+}
+
+// Owned by the activity, so that a rotation or a fold keeps the question and a get-back under way.
+@Composable
+private fun rememberGetBackFlow(services: AppServices): GetBackFlow {
+    val context = LocalContext.current.applicationContext
+    // A folder of its own, because the page's read of the kept files empties its folder.
+    return viewModel { GetBackFlow(services, context.cacheDir.resolve("GetBack")) }
 }
 
 /** Takes what a lock may not leave on screen off the stacks and out of Prayer Time. */
@@ -805,6 +817,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     services: AppServices,
     backup: BackupExportFlow,
     restore: RestoreFlow,
+    getBack: GetBackFlow,
     appSettings: AppSettingsHeld,
     navigator: Navigator,
 ) {
@@ -826,7 +839,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
             showsNavigateUp = false,
         )
     }
-    backupEntry(services, backup, restore, navigator)
+    backupEntry(services, backup, restore, getBack, navigator)
     appSettingsEntry(
         services.preferences,
         navigator,

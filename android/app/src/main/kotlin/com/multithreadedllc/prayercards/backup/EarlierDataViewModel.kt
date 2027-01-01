@@ -17,8 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A kept file as the page draws it, which holds no name from the file. [counts] is null when unknown. */
-internal data class EarlierDataRow(val lastChanged: Instant, val counts: KeptDatabase.Counts?)
+/** A kept file as the page draws it, which holds no name that is in the file. [counts] is null when unknown. */
+internal data class EarlierDataRow(val file: File, val lastChanged: Instant, val counts: KeptDatabase.Counts?)
 
 /** The kept files beside [databaseFile], read through [workDirectory], which is emptied first. */
 internal fun readKeptDatabases(databaseFile: File, workDirectory: File): List<KeptDatabase> {
@@ -42,7 +42,7 @@ internal class EarlierDataViewModel(
             val files = readFiles()
             // Counted again at each change, so that a lock takes the unlocked counts down.
             session.isUnlocked.collect { isUnlocked ->
-                mutableRows.value = files.map { EarlierDataRow(it.lastChanged, it.counts(isUnlocked)) }
+                mutableRows.value = files.map { EarlierDataRow(it.file, it.lastChanged, it.counts(isUnlocked)) }
             }
         }
     }

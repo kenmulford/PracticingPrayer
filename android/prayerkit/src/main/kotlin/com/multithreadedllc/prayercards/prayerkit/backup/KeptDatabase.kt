@@ -1,7 +1,10 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
+import com.multithreadedllc.prayercards.prayerkit.confidential.PrivacyCoverPolicy
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import java.io.File
 import java.time.Instant
@@ -24,6 +27,9 @@ class KeptDatabase(val file: File, val lastChanged: Instant, val reading: Readin
         private val boxes: List<CardBoxRecord>,
         private val prayerCardIds: List<Long>,
     ) {
+        internal val holdsProtected: Boolean
+            get() = isProtected(cards, boxes)
+
         internal fun counts(isSessionUnlocked: Boolean): Counts {
             val blocked = ProtectionPolicy.blockedCardIds(cards, boxes, isSessionUnlocked)
             return Counts(
@@ -38,4 +44,23 @@ class KeptDatabase(val file: File, val lastChanged: Instant, val reading: Readin
     /** What the person added, less what is protected while locked. Null when the file wasn't read. */
     fun counts(isSessionUnlocked: Boolean): Counts? =
         (reading as? Reading.Read)?.contents?.counts(isSessionUnlocked)
+
+    /** Whether it holds a Locked or Hidden card or collection. False when the file wasn't read. */
+    val holdsProtected: Boolean
+        get() = (reading as? Reading.Read)?.contents?.holdsProtected == true
+
+    companion object {
+        /** As the property, for an open database. One that can't be read counts as holding none. */
+        fun holdsProtected(database: PrayerDatabase): Boolean = try {
+            val (cards, boxes) = database.read { PrayerCardRecord.fetchAll(it) to CardBoxRecord.fetchAll(it) }
+            isProtected(cards, boxes)
+        } catch (_: Exception) {
+            false
+        }
+
+        // An empty protected collection counts, though it protects no card yet.
+        private fun isProtected(cards: List<PrayerCardRecord>, boxes: List<CardBoxRecord>): Boolean =
+            PrivacyCoverPolicy.hasProtectedCards(cards, boxes) ||
+                boxes.any { ProtectionPolicy.collectionMode(it) != CardProtectionMode.Unprotected }
+    }
 }

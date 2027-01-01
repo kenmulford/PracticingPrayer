@@ -1517,6 +1517,102 @@ class BackupArchiveTests {
         assertFalse(File(folder.root, "prayer_app_backup.tmp").exists())
     }
 
+    /** A kept file that is a copy of the long-upgraded fixture, changed by [sql]. */
+    private fun keptFile(vararg sql: String): File = source(*sql).copyTo(File(folder.root, "prayer_app_kept_a.db"))
+
+    private fun prepareKept(kept: File, current: File, availableBytes: Long = Long.MAX_VALUE) =
+        BackupArchive.prepareKept(kept, current, availableBytes)
+
+    @Test
+    fun `Prepares a kept file, which is only read`() {
+        val current = currentDatabase()
+        val before = current.readBytes()
+        val kept = keptFile()
+        val bytes = kept.readBytes()
+        assertTrue(kept.setLastModified(1_797_772_440_000))
+        for (name in copyNames) written(name, "stale".encodeToByteArray())
+
+        val copy = prepareKept(kept, current)
+
+        assertEquals("prayer_app_restore.db", copy.name)
+        assertEquals(listOf("prayer_app_restore.db"), copyFiles())
+        assertEquals(preparedRows(), everyRow(copy))
+        assertArrayEquals(bytes, kept.readBytes())
+        assertEquals(1_797_772_440_000, kept.lastModified())
+        expectUntouched(current, before)
+    }
+
+    @Test
+    fun `Refuses a damaged kept file and leaves it`() {
+        val current = currentDatabase()
+        val kept = File(folder.root, "prayer_app_kept_a.db")
+        val damages = listOf(
+            ByteArray(8192) { 7 },
+            ByteArray(0),
+            source("ALTER TABLE PrayerRequest RENAME TO OtherRequest").readBytes(),
+            source(plantedTrigger).readBytes(),
+            source("UPDATE PrayerCard SET Title = NULL").readBytes(),
+        )
+        for (bytes in damages) {
+            kept.writeBytes(bytes)
+
+            expectFailure<BackupArchiveError.InvalidBackup>(current) { prepareKept(kept, current) }
+
+            assertArrayEquals(bytes, kept.readBytes())
+        }
+    }
+
+    @Test
+    fun `A kept file needs room for its copy and the current database`() {
+        val current = currentDatabase()
+        val kept = keptFile()
+        val required = kept.length() + current.length()
+
+        expectFailure<BackupArchiveError.InsufficientStorage>(current) {
+            prepareKept(kept, current, availableBytes = required - 1)
+        }
+        prepareKept(kept, current, availableBytes = required)
+    }
+
+    @Test
+    fun `A finish that keeps moves the old file to a kept name`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val swap = BackupArchive.swapIn(preparedCopy(), current)
+
+        BackupArchive.finishKeeping(swap)
+
+        val kept = keptNames(folder.root).single()
+        assertEquals(setOf("prayer_app.db", kept), names(folder.root))
+        assertArrayEquals(before, File(folder.root, kept).readBytes())
+    }
+
+    @Test
+    fun `A finish that cannot rename leaves the leftover, which the next swap keeps`() {
+        val current = currentDatabase(leftover = false)
+        val before = current.readBytes()
+        val swap = BackupArchive.swapIn(preparedCopy(), current)
+
+        BackupArchive.finishKeeping(swap) { _, _ -> false }
+
+        assertEquals(setOf("prayer_app.db", "prayer_app_backup.tmp"), names(folder.root))
+        assertArrayEquals(before, leftover.readBytes())
+
+        BackupArchive.finish(BackupArchive.swapIn(preparedCopy(), current))
+
+        val kept = keptNames(folder.root).single()
+        assertArrayEquals(before, File(folder.root, kept).readBytes())
+    }
+
+    @Test
+    fun `A finish that keeps does nothing with no old file`() {
+        val current = File(folder.root, "prayer_app.db")
+
+        BackupArchive.finishKeeping(BackupArchive.swapIn(preparedCopy(), current))
+
+        assertEquals(setOf("prayer_app.db"), names(folder.root))
+    }
+
     @Test
     fun decodeReturnsTheContractPayload() {
         val blob = backupFile("native/confidential.enc").readBytes()

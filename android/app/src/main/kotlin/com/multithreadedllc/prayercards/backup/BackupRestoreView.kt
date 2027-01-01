@@ -78,6 +78,7 @@ internal fun EntryProviderScope<NavKey>.backupEntry(
     services: AppServices,
     flow: BackupExportFlow,
     restore: RestoreFlow,
+    getBack: GetBackFlow,
     navigator: Navigator,
 ) {
     entry<SettingsRoute.Backup>(metadata = detailPaneMetadata(AppTab.Settings)) { key ->
@@ -92,6 +93,7 @@ internal fun EntryProviderScope<NavKey>.backupEntry(
         BackupRestoreView(
             flow,
             restore,
+            getBack,
             earlierData,
             onNavigateUp = { navigator.goBack(key) },
             showsNavigateUp = !isInTwoPanes(),
@@ -103,21 +105,32 @@ internal fun EntryProviderScope<NavKey>.backupEntry(
 internal fun BackupRestoreView(
     flow: BackupExportFlow,
     restore: RestoreFlow,
+    getBack: GetBackFlow,
     earlierData: EarlierDataViewModel,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
     showsNavigateUp: Boolean = true,
 ) {
     val phase by flow.phase.collectAsStateWithLifecycle()
+    val restoreStep by restore.step.collectAsStateWithLifecycle()
+    val getBackStep by getBack.step.collectAsStateWithLifecycle()
+    // Not while its question only asks, so that keyboard focus can return to the row's button at Cancel.
+    val isGettingBack = getBackStep == GetBackStep.Working
     BackupRestoreContent(
-        isBusy = phase != BackupPhase.Idle,
+        isBusy = phase != BackupPhase.Idle || isGettingBack,
         isRunning = phase == BackupPhase.Exporting,
         onBackUpNow = flow::backUpNow,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
         showsNavigateUp = showsNavigateUp,
-        restoreGroup = { RestoreSection(restore) },
-        earlierData = { EarlierDataSection(earlierData) },
+        restoreGroup = { RestoreSection(restore, isDisabled = isGettingBack) },
+        earlierData = {
+            EarlierDataSection(
+                earlierData,
+                isBusy = phase != BackupPhase.Idle || restoreStep != RestoreStep.Idle || isGettingBack,
+                onGetBack = getBack::start,
+            )
+        },
     )
 }
 

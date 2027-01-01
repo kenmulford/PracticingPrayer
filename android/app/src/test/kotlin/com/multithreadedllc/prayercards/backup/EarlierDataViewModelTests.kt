@@ -29,6 +29,8 @@ import org.junit.rules.TemporaryFolder
 
 private val newer = Instant.ofEpochSecond(2_000)
 private val older = Instant.ofEpochSecond(1_000)
+private val newerFile = File("prayer_app_kept_a.db")
+private val olderFile = File("prayer_app_kept_b.db")
 
 private fun card(id: Long, protection: CardProtectionMode = CardProtectionMode.Unprotected) = PrayerCardRecord(
     id = id, title = "Card $id", canNotify = false, prayerFrequency = PrayerFrequency.Weekly,
@@ -40,7 +42,7 @@ private fun card(id: Long, protection: CardProtectionMode = CardProtectionMode.U
 /** One open card with a prayer and one Locked card with two, and then a damaged file. */
 private val files = listOf(
     KeptDatabase(
-        File("prayer_app_kept_a.db"),
+        newerFile,
         newer,
         KeptDatabase.Reading.Read(
             KeptDatabase.Contents(
@@ -50,17 +52,17 @@ private val files = listOf(
             ),
         ),
     ),
-    KeptDatabase(File("prayer_app_kept_b.db"), older, KeptDatabase.Reading.Damaged),
+    KeptDatabase(olderFile, older, KeptDatabase.Reading.Damaged),
 )
 
 private val lockedRows = listOf(
-    EarlierDataRow(newer, KeptDatabase.Counts(cards = 1, prayers = 1)),
-    EarlierDataRow(older, counts = null),
+    EarlierDataRow(newerFile, newer, KeptDatabase.Counts(cards = 1, prayers = 1)),
+    EarlierDataRow(olderFile, older, counts = null),
 )
 
 private val unlockedRows = listOf(
-    EarlierDataRow(newer, KeptDatabase.Counts(cards = 2, prayers = 3)),
-    EarlierDataRow(older, counts = null),
+    EarlierDataRow(newerFile, newer, KeptDatabase.Counts(cards = 2, prayers = 3)),
+    EarlierDataRow(olderFile, older, counts = null),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
