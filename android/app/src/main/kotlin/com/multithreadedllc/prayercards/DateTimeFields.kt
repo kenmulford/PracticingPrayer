@@ -105,10 +105,7 @@ fun DateField(
     }
 }
 
-/**
- * A time in the device's 12 or 24 hour format, chosen on a clock or typed. A caller that shows its own
- * [TimeDialog] passes [onOpen], which a tap calls in place of [onTimeChange]'s dialog.
- */
+/** A time in the device's 12 or 24 hour format, chosen on a clock or typed. */
 @Composable
 fun TimeField(
     label: String,
@@ -116,14 +113,13 @@ fun TimeField(
     onTimeChange: (LocalTime) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onOpen: (() -> Unit)? = null,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     PickerField(
         label = label,
         value = deviceFormatted(value) { context -> formatTime(context, value) },
         enabled = enabled,
-        onClick = onOpen ?: { picking = true },
+        onClick = { picking = true },
         modifier = modifier,
     )
     if (picking) {
@@ -230,7 +226,7 @@ private fun formatDay(context: Context, day: LocalDate): String {
     return format.format(Date(day.toPickerMillis()))
 }
 
-private fun formatTime(context: Context, time: LocalTime): String {
+internal fun formatTime(context: Context, time: LocalTime): String {
     val format = DateFormat.getTimeFormat(context)
     format.timeZone = TimeZone.getTimeZone("UTC")
     return format.format(Date(time.toSecondOfDay() * 1000L))
