@@ -36,6 +36,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ConfirmDialog
@@ -48,7 +49,6 @@ import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.secondaryClick
-import com.multithreadedllc.prayercards.sharing.ShareMenuItem
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -82,13 +82,19 @@ fun PrayerRow(
     isMarked: Boolean = false,
 ) {
     val isAnswered = item.record.isAnswered
-    val prayLabel = stringResource(R.string.pray)
-    val shareLabel = stringResource(R.string.share)
     val markLabel = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)
     val markIcon = if (isAnswered) R.drawable.ic_undo else R.drawable.ic_check_circle
-    val editLabel = stringResource(R.string.edit)
     val deleteLabel = stringResource(R.string.delete)
     val mark = { onSetAnswered(!isAnswered) }
+    val choices = listOfNotNull(
+        onPray?.let {
+            RowChoice(stringResource(R.string.pray), R.drawable.ic_folded_hands, it, isEnabled = !isAnswered)
+        },
+        onShare?.let { RowChoice(stringResource(R.string.share), R.drawable.ic_share, it) },
+        RowChoice(markLabel, markIcon, mark),
+        onEdit?.let { RowChoice(stringResource(R.string.edit), R.drawable.ic_edit, it) },
+        RowChoice(deleteLabel, R.drawable.ic_delete, onDelete),
+    )
     val background = when (form) {
         PrayerRowForm.InList -> MaterialTheme.colorScheme.surface
         PrayerRowForm.OnCard -> PracticingPrayerTheme.colors.paper
@@ -134,49 +140,22 @@ fun PrayerRow(
                     .focusRing(if (isMarked) MarkedRowShape else RectangleShape, outline)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
-                        customActions = listOfNotNull(
-                            onPray?.takeUnless { isAnswered }?.let { pray ->
-                                CustomAccessibilityAction(prayLabel) {
-                                    pray()
-                                    true
-                                }
-                            },
-                            onShare?.let { share ->
-                                CustomAccessibilityAction(shareLabel) {
-                                    share()
-                                    true
-                                }
-                            },
-                            CustomAccessibilityAction(markLabel) {
-                                mark()
+                        customActions = choices.filter { it.isEnabled }.map { choice ->
+                            CustomAccessibilityAction(choice.label) {
+                                choice.run()
                                 true
-                            },
-                            onEdit?.let { edit ->
-                                CustomAccessibilityAction(editLabel) {
-                                    edit()
-                                    true
-                                }
-                            },
-                            CustomAccessibilityAction(deleteLabel) {
-                                onDelete()
-                                true
-                            },
-                        )
+                            }
+                        }
                     },
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 SecureMenuWindow()
-                val choose = { action: () -> Unit ->
-                    menuOpen = false
-                    action()
+                choices.forEach { choice ->
+                    MenuItem(choice.label, choice.icon, choice.isEnabled) {
+                        menuOpen = false
+                        choice.run()
+                    }
                 }
-                if (onPray != null) {
-                    MenuItem(prayLabel, R.drawable.ic_folded_hands, enabled = !isAnswered) { choose(onPray) }
-                }
-                if (onShare != null) ShareMenuItem { choose(onShare) }
-                MenuItem(markLabel, markIcon) { choose(mark) }
-                if (onEdit != null) MenuItem(editLabel, R.drawable.ic_edit) { choose(onEdit) }
-                MenuItem(deleteLabel, R.drawable.ic_delete) { choose(onDelete) }
             }
         }
     }
@@ -191,6 +170,14 @@ fun DeletePrayerDialog(title: String, onDelete: () -> Unit, onDismiss: () -> Uni
         onDismiss = onDismiss,
     )
 }
+
+/** One thing a row offers. The menu and the screen reader's actions are built from the same ones. */
+private class RowChoice(
+    val label: String,
+    @DrawableRes val icon: Int,
+    val run: () -> Unit,
+    val isEnabled: Boolean = true,
+)
 
 @Composable
 private fun MenuItem(label: String, @DrawableRes icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
@@ -237,7 +224,13 @@ private fun SwipeAction(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = contentColor)
-        Text(label, color = contentColor, style = MaterialTheme.typography.labelLarge)
+        // The row offers this as an action, so a screen reader stops once on each prayer.
+        Text(
+            label,
+            modifier = Modifier.semantics { hideFromAccessibility() },
+            color = contentColor,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

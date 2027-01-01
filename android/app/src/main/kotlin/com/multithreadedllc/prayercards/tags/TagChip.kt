@@ -1,7 +1,7 @@
 package com.multithreadedllc.prayercards.tags
 
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -27,7 +27,7 @@ fun TagChip(
         // The padding keeps a wrapped name off the border.
         label = { Text(name, Modifier.padding(vertical = 4.dp)) },
         // A minimum, so that a name that wraps grows the chip.
-        modifier = modifier.heightIn(min = 48.dp).focusRing(RoundedCornerShape(12.dp)),
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).focusRing(RoundedCornerShape(12.dp)),
         leadingIcon = { TagDot(colorHex, diameter = 12.dp) },
         shape = RoundedCornerShape(12.dp),
         colors = AssistChipDefaults.assistChipColors(labelColor = MaterialTheme.colorScheme.onSurface),

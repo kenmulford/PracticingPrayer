@@ -16,13 +16,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -40,6 +43,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -89,6 +94,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -317,6 +323,34 @@ class PrayerDetailScreenTests {
         }
         compose.onNodeWithText(string(R.string.mark_answered)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.delete_prayer)).assertIsDisplayed()
+        val isEmptyText = SemanticsMatcher("has an empty text") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isBlank() }
+        }
+        compose.onAllNodes(isEmptyText, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun atTwiceTheFontScaleTheLoadingMissingAndFailedStatesShowInFull() {
+        showContent(fontScale = 2f)
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+
+        compose.runOnIdle { state = PrayerDetailState(PrayerPage.NotFound) }
+        assertInFull(string(R.string.prayer_not_found))
+
+        val message = "The disk that holds the prayers of this test is full, so nothing could be read"
+        compose.runOnIdle { state = PrayerDetailState(PrayerPage.Failed(message)) }
+        listOf(string(R.string.couldnt_update_prayer), message, string(R.string.retry)).forEach(::assertInFull)
+    }
+
+    private fun assertInFull(text: String) {
+        val node = compose.onNodeWithText(text, useUnmergedTree = true)
+        node.performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        val layout = layouts.single()
+        assertFalse(text, layout.didOverflowHeight)
+        (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
+        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
     }
 
     @Test
@@ -369,9 +403,9 @@ class PrayerDetailScreenTests {
     }
 
     @Test
-    fun atTwiceTheFontScaleEachLabelSitsAboveItsValue() {
+    fun fromTheLargeTextSwitchOnEachLabelSitsAboveItsValue() {
         state = PrayerDetailState(page(sample(isImported = true)))
-        showContent(fontScale = 2f)
+        showContent(fontScale = 1.65f)
 
         listOf(
             R.string.card to "PrayerDetailScreenTests card",
@@ -389,9 +423,9 @@ class PrayerDetailScreenTests {
     }
 
     @Test
-    fun atTheDefaultFontScaleAValueSitsBesideItsLabel() {
+    fun belowTheLargeTextSwitchAValueSitsBesideItsLabel() {
         state = PrayerDetailState(page())
-        showContent()
+        showContent(fontScale = 1.64f)
 
         val label = compose.onNodeWithText(string(R.string.reminder), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot

@@ -1,10 +1,13 @@
 package com.multithreadedllc.prayercards
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,9 +49,17 @@ fun ConfirmDialog(
         dismissButton = {
             ActionButton(DialogAction(stringResource(R.string.cancel), onDismiss))
         },
-        title = { Text(title) },
-        text = message?.let {
-            { Text(it, Modifier.verticalScroll(rememberScrollState())) }
+        // The title goes in the slot that takes the height the buttons leave, because the title's own slot
+        // does not scroll and a long one at large text would push the buttons off the screen.
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    title,
+                    color = AlertDialogDefaults.titleContentColor,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                message?.let { Text(it, Modifier.padding(top = 16.dp)) }
+            }
         },
     )
 }
