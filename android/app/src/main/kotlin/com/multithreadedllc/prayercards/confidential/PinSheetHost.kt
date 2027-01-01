@@ -52,14 +52,15 @@ internal fun pinKeyboardOptions(imeAction: ImeAction) = KeyboardOptions(
     imeAction = imeAction,
 )
 
-/** Whether this window has had the focus. TalkBack does not speak a message that arrives with its window. */
+/**
+ * Speaks what the screen in this window opened with, once the window has had the focus, because TalkBack does
+ * not speak a message that arrives with its window.
+ */
 @Composable
-internal fun rememberHadWindowFocus(): Boolean {
+internal fun AnnounceOpening(flow: PinFallbackFlow) {
     val window = LocalWindowInfo.current
-    var hadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(window) {
+    LaunchedEffect(flow, window) {
         snapshotFlow { window.isWindowFocused }.first { it }
-        hadFocus = true
+        flow.announceOpening()
     }
-    return hadFocus
 }

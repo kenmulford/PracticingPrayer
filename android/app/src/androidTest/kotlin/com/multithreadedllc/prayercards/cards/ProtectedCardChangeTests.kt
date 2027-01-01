@@ -30,6 +30,7 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
@@ -59,6 +60,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -84,6 +86,12 @@ private const val TIMEOUT = 10_000L
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ProtectedCardChangeTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -1,15 +1,28 @@
 package com.multithreadedllc.prayercards.prayers
 
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DarkMode
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -32,7 +45,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.then
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
@@ -47,10 +68,14 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
+import com.multithreadedllc.prayercards.imeHeight
 import com.multithreadedllc.prayercards.instrumentation
+import com.multithreadedllc.prayercards.isPhoneScreen
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
@@ -74,7 +99,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -106,6 +133,16 @@ internal fun ComposeTestRule.type(label: String, text: String, at: Int = 0) {
 
 internal fun ComposeTestRule.text(label: String, at: Int = 0): String =
     field(label, at).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+/** Fails unless all of [text] is laid out in [node] and all of [node] is on the screen. */
+internal fun ComposeTestRule.assertShownInFull(text: String, node: SemanticsNodeInteraction) {
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+    assertUncut(text, layouts.single())
+    val shown = node.fetchSemanticsNode()
+    assertTrue("$text is clipped", shown.boundsInRoot.height >= shown.size.height - 1)
+    assertOnScreen(node)
+}
 
 /**
  * Quick Add over a Home that stands in for the real one. Each test has a database of its own, seeds cards
@@ -391,6 +428,165 @@ class QuickAddViewTests {
         compose.onNodeWithText(ADD_PRAYER).performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun addToAndEachPrayerReadAsHeadings() {
+        show()
+        open()
+        val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+
+        compose.onNodeWithText(ADD_TO).assert(isHeading)
+        compose.onNodeWithText("Prayer 1").assert(isHeading)
+        addPrayer()
+        compose.scrollTo(1)
+        compose.onNodeWithText("Prayer 2").assert(isHeading)
+    }
+
+    @Test
+    fun eachFieldReadsItsLabelEmptyAndWithText() {
+        show()
+        open()
+
+        compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").assert(hasClickAction())
+        // `field` finds a text field by its label, so each of these fails where the label is not read.
+        compose.field(TITLE).assertExists()
+        compose.field(DETAILS).assertExists()
+        compose.type(TITLE, named("Healing"))
+        compose.type(DETAILS, "Soon")
+        assertEquals(named("Healing"), compose.text(TITLE))
+        assertEquals("Soon", compose.text(DETAILS))
+
+        compose.scrollTo("target")
+        choose(NEW_CARD)
+        compose.field(CARD_TITLE).assertExists()
+        compose.onNodeWithTag(COLLECTION_FIELD).assert(hasText("Collection") and hasText("Loose Cards"))
+        compose.type(CARD_TITLE, named("Family"))
+        assertEquals(named("Family"), compose.text(CARD_TITLE))
+    }
+
+    @Test
+    fun atLargeTextEachLabelSitsAboveItsFieldInLightAndDark() {
+        var dark by mutableStateOf(false)
+        var addTo by mutableStateOf(QuickAddTo.NewCard)
+        var density = Density(1f)
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(412.dp, 1600.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f) then
+                    DeviceConfigurationOverride.DarkMode(dark),
+            ) {
+                density = LocalDensity.current
+                Content(state(addTo = addTo, title = ""))
+            }
+        }
+
+        listOf(false, true).forEach { isDark ->
+            dark = isDark
+            addTo = QuickAddTo.NewCard
+            compose.waitForIdle()
+            listOf(CARD_TITLE, TITLE, DETAILS).forEach { label ->
+                val (field, text) = bounds(hasSetTextAction() and hasText(label), hasSetTextAction(), label)
+                // An empty field's label is inside its box, well under the top, when it is not above.
+                assertTrue("$label $text in $field", text.top - field.top < with(density) { 8.dp.toPx() })
+            }
+            val collection = hasTestTag(COLLECTION_FIELD)
+            assertBoxUnderLabel(bounds(collection, collection, "Collection"), density)
+
+            addTo = QuickAddTo.ExistingCard
+            compose.waitForIdle()
+            val card = hasContentDescription("$CARD, $QUICK_ADD")
+            assertBoxUnderLabel(bounds(card, card, CARD), density)
+        }
+    }
+
+    @Test
+    fun saveReadsAsOffWhileMatchesAreRead() {
+        showContent(state(isMatching = true))
+
+        compose.onNodeWithText(SAVE).assertIsNotEnabled()
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestSizesCouldntSaveShowsAllItsTextAndItsButton() {
+        showContent(state(saveFailure = ChangeFailure("The disk is full")))
+
+        assertAllShownInFull("Couldn't Save", "The disk is full", OK)
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestSizesCantLoadCardsShowsAllItsTextAndItsButton() {
+        showContent(state(readFailure = ChangeFailure("The database is busy")))
+
+        assertAllShownInFull("Can't Load Cards", "The database is busy", OK)
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestSizesTheTitleAndTheDiscardQuestionShowInFull() {
+        show()
+        open()
+
+        // The Card field holds the same words.
+        val title = hasText(QUICK_ADD) and !hasAnyAncestor(hasContentDescription("$CARD, $QUICK_ADD"))
+        compose.assertShownInFull(QUICK_ADD, compose.onNode(title, useUnmergedTree = true))
+        compose.type(TITLE, named("Healing"))
+        close()
+        assertAllShownInFull(DISCARD, KEEP)
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestSizesTheFocusedFieldStaysAboveTheKeyboard() {
+        // A larger screen at this density leaves the keyboard less room than one field takes.
+        assumeTrue(isPhoneScreen())
+        show()
+        open()
+        // More lines than the space over the keyboard holds.
+        compose.type(DETAILS, List(20) { "Line $it" }.joinToString("\n"))
+
+        assertStaysAboveTheKeyboard(TITLE)
+        val view = assertStaysAboveTheKeyboard(DETAILS)
+
+        // A keyboard left up would take the next test's Back.
+        compose.runOnUiThread {
+            val window = (view.parent as DialogWindowProvider).window
+            WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
+        }
+        compose.waitUntil(TIMEOUT) { imeHeight(view) == 0 }
+    }
+
+    /** Puts the cursor in the field [label] and waits for all of its box to be over the keyboard. */
+    private fun assertStaysAboveTheKeyboard(label: String): View {
+        compose.field(label).performScrollTo().performClick()
+        val field = hasSetTextAction() and hasText(label)
+        val view = (compose.onNode(field).fetchSemanticsNode().root as ViewRootForTest).view
+        compose.waitUntil(TIMEOUT) { imeHeight(view) > 0 }
+        compose.waitUntil(TIMEOUT) {
+            val node = compose.onNode(field).fetchSemanticsNode()
+            node.positionInRoot.y + node.size.height <= view.height - imeHeight(view) &&
+                node.boundsInRoot.height >= node.size.height - 1
+        }
+        return view
+    }
+
+    private fun assertAllShownInFull(vararg texts: String) = texts.forEach {
+        compose.assertShownInFull(it, compose.onNodeWithText(it, useUnmergedTree = true))
+    }
+
+    /** The bounds of the field [field] and of its label [label], which is inside [container]. */
+    private fun bounds(field: SemanticsMatcher, container: SemanticsMatcher, label: String): Pair<Rect, Rect> {
+        val text = compose.onNode(hasText(label) and hasAnyAncestor(container), useUnmergedTree = true)
+        return compose.onNode(field).fetchSemanticsNode().boundsInRoot to text.fetchSemanticsNode().boundsInRoot
+    }
+
+    /** A field with a value has its label at its top either way, so its whole box has to be under the label. */
+    private fun assertBoxUnderLabel(bounds: Pair<Rect, Rect>, density: Density) {
+        val (field, label) = bounds
+        val least = with(density) { 56.dp.toPx() }
+        assertTrue("$label in $field", field.bottom - label.bottom >= least - 1)
+    }
+
     private fun show() {
         compose.activityRule.scenario.onActivity { it.setContent(content = app) }
         compose.waitForIdle()
@@ -400,17 +596,24 @@ class QuickAddViewTests {
         isSaving: Boolean = false,
         saveFailure: ChangeFailure? = null,
         readFailure: ChangeFailure? = null,
+        isMatching: Boolean = false,
+        addTo: QuickAddTo = QuickAddTo.ExistingCard,
+        title: String = "Typed",
     ) = QuickAddState(
-        addTo = QuickAddTo.ExistingCard,
-        entries = listOf(QuickAddEntry(0, "Typed")),
+        addTo = addTo,
+        entries = listOf(QuickAddEntry(0, title)),
         startingEntries = listOf(QuickAddText(0, "", "")),
         preselectsSystemCard = true,
         isSaving = isSaving,
+        isMatching = isMatching,
         saveFailure = saveFailure,
         readFailure = readFailure,
     )
 
-    private fun showContent(state: QuickAddState) = compose.setContent {
+    private fun showContent(state: QuickAddState) = compose.setContent { Content(state) }
+
+    @Composable
+    private fun Content(state: QuickAddState) {
         PracticingPrayerTheme {
             QuickAddContent(
                 title = QUICK_ADD,
@@ -462,6 +665,10 @@ class QuickAddViewTests {
         PrayerStore(database).prayers(cardId).map { it.record.title to it.record.details }
 
     private companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+
         const val HOME = "Quick Add test home"
         const val COLLECTION_FIELD = "collection-field"
         const val QUICK_ADD = "Quick Add"

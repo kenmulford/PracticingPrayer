@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
@@ -34,7 +35,8 @@ internal fun CollectionNameLabel(name: String, isLocked: Boolean, modifier: Modi
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(name)
+        // The description holds the name, and Compose would read these words again after it.
+        Text(name, if (isLocked) Modifier.semantics { hideFromAccessibility() } else Modifier)
     }
 }
 

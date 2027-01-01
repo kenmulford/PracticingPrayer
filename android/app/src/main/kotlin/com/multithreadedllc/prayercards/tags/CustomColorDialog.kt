@@ -41,6 +41,7 @@ import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
@@ -123,6 +124,7 @@ private fun CustomColorFields(color: CustomColor, onColorChange: (CustomColor) -
                 imeAction = ImeAction.Done,
             ),
             singleLine = true,
+            colors = editorFieldColors(),
         )
     }
 }

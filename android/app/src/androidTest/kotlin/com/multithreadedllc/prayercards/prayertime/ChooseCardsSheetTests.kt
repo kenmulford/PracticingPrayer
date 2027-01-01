@@ -55,6 +55,7 @@ import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
@@ -87,6 +88,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -147,6 +149,12 @@ private class FakeCards(var cards: List<CardListItem>) {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ChooseCardsSheetTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule
@@ -471,8 +479,11 @@ class ChooseCardsSheetTests {
             // Scrolled on each look, because a scroll made while the keyboard still rises stops short.
             // The heading is item 0.
             compose.onNode(hasScrollToIndexAction()).performScrollToIndex(sections.single().cards.size)
-            val last = row("Card number 12").fetchSemanticsNode()
-            last.positionInRoot.y + last.size.height <= screen.height() - imeHeight(dialogView)
+            // A list that the keyboard is still resizing can have no such row yet.
+            val last = compose.onAllNodes(hasText("Card number 12") and isToggleable())
+                .fetchSemanticsNodes()
+                .singleOrNull()
+            last != null && last.positionInRoot.y + last.size.height <= screen.height() - imeHeight(dialogView)
         }
 
         // A keyboard left up would take the next test's Back.

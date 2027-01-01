@@ -388,11 +388,13 @@ class SettingsPanesTests : SeededAppTest {
         click(appSettingsPage)
 
         // The page's own note says the same words, so only the node in the live region of a host is the message.
+        // It is hidden from TalkBack, so only the unmerged tree holds it.
         val said = hasText(string(R.string.notifications_turned_off)) and
             hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
-        await(said)
-        compose.onAllNodes(said).assertCountEquals(1)
-        val message = bounds(said)
+        val messages = compose.onAllNodes(said, useUnmergedTree = true)
+        compose.waitUntil(TIMEOUT_MILLIS) { messages.fetchSemanticsNodes().isNotEmpty() }
+        messages.assertCountEquals(1)
+        val message = messages[0].fetchSemanticsNode().boundsInRoot
         assertTrue("The message is in the list's pane: $message", message.left >= fold.bounds.right - 1)
     }
 

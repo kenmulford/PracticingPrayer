@@ -37,6 +37,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +51,11 @@ class NameFieldTest {
     private val first = TextFieldState()
     private val last = TextFieldState()
     private lateinit var view: View
+
+    // Out of touch mode, a field that gives up the focus leaves it to the first field, so Done would seem to
+    // keep it.
+    @Before
+    fun enterTouchMode() = instrumentation.setInTouchMode(true)
 
     @Test
     fun aLongNameWrapsOntoMoreLines() {

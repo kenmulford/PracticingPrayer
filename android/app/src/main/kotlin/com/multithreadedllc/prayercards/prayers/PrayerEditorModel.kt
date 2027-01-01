@@ -296,6 +296,7 @@ class PrayerEditorModel(
         readTitle = { store.cardName(it, isSessionUnlocked = true) },
         onPick = ::selectCard,
         ioDispatcher = ioDispatcher,
+        onUnlock = { announce(R.string.confidential_cards_unlocked) },
     )
 
     init {

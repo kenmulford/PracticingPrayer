@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +51,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -66,6 +67,7 @@ import java.time.LocalTime
  * takes system back while [isChanged] is false. [onClose] serves Close and the scrim on an unchanged editor, and
  * "Discard Changes".
  * [snackbarHost] shows messages over the fields and above the keyboard.
+ * [title] takes up to [titleLines] lines, and the bar grows to hold them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +83,7 @@ fun EditorScaffold(
     showsProgress: Boolean = false,
     snackbarHost: @Composable () -> Unit = { AppSnackbarHost() },
     scrolls: Boolean = true,
+    titleLines: Int = 1,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -93,27 +96,31 @@ fun EditorScaffold(
     // Or a dialog's own Escape would close a changed form without asking.
     EscapeActsAsBack()
     val page = MaterialTheme.colorScheme.surface
+    val titleHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.titleLarge.lineHeight.toDp() * titleLines
+    }
     AdaptiveDialog(
         title = title,
         onCloseRequest = close,
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(title, maxLines = titleLines, overflow = TextOverflow.Ellipsis) },
+                expandedHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, titleHeight),
                 navigationIcon = {
-                    IconButton(onClick = close, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                    IconButton(onClick = close, modifier = Modifier.talkBackStop("close").focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
                     }
                 },
                 actions = {
                     if (showsProgress) {
-                        CircularProgressIndicator(
+                        AppProgressIndicator(
                             Modifier.padding(horizontal = 12.dp).size(24.dp),
                             strokeWidth = 2.dp,
                         )
                     } else {
                         TextButton(
-                            modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
+                            modifier = Modifier.talkBackStop("save").focusRing(CircleShape, 0.dp, TouchTargetMargin),
                             onClick = onSave,
                             enabled = saveEnabled && !isSaving,
                             colors = accentTextButtonColors(),
@@ -138,6 +145,7 @@ fun EditorScaffold(
             content = content,
         )
     }
+    HighPriorityAnnouncementHost()
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },

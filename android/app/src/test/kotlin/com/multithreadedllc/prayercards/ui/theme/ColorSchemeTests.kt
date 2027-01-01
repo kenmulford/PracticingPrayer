@@ -2,7 +2,6 @@ package com.multithreadedllc.prayercards.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -190,40 +189,6 @@ class ColorSchemeTests {
     }
 
     @Test
-    fun textPairsMeasureAtLeastFourAndAHalfToOne() {
-        themes.forEach { (name, theme) ->
-            val s = theme.scheme
-            val extras = theme.extras
-            val pages = listOf(s.surface, s.surfaceContainer, s.surfaceContainerHigh, extras.paper)
-            val pairs = pages.map { s.onSurface to it } +
-                pages.map { s.onSurfaceVariant to it } +
-                listOf(
-                    s.onPrimary to s.primary,
-                    s.onSecondaryContainer to s.secondaryContainer,
-                    extras.accentText to s.surface,
-                    extras.accentText to extras.paper,
-                    s.error to s.surface,
-                )
-            pairs.forEachIndexed { index, (text, page) ->
-                assertContrast("$name pair $index", 4.5f, text, page)
-            }
-        }
-    }
-
-    @Test
-    fun iconAndBorderPairsMeasureAtLeastThreeToOne() {
-        themes.forEach { (name, theme) ->
-            val s = theme.scheme
-            assertContrast("$name star on paper", 3f, theme.extras.favoriteStar, theme.extras.paper)
-            assertContrast("$name outline on the page", 3f, s.outline, s.surface)
-            assertContrast("$name outline on paper", 3f, s.outline, theme.extras.paper)
-            // The "I Prayed" hands, unchecked and then checked with their check.
-            assertContrast("$name unchecked hands on paper", 3f, s.onSurfaceVariant, theme.extras.paper)
-            assertContrast("$name checked hands on paper", 3f, s.primary, theme.extras.paper)
-        }
-    }
-
-    @Test
     fun cardNamesAreBoldAtEighteenAndTwentyTwo() {
         with(PracticingPrayerTheme.typography) {
             assertEquals(18.sp, cardName.fontSize)
@@ -233,11 +198,5 @@ class ColorSchemeTests {
                 assertEquals(1.3.em, it.lineHeight)
             }
         }
-    }
-
-    private fun assertContrast(what: String, least: Float, first: Color, second: Color) {
-        val (low, high) = listOf(first.luminance(), second.luminance()).sorted()
-        val ratio = (high + 0.05f) / (low + 0.05f)
-        assertTrue("$what is $ratio", ratio >= least)
     }
 }

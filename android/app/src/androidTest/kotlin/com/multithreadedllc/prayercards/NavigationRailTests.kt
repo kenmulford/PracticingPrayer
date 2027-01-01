@@ -7,10 +7,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,10 +26,6 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
-
-private const val RAIL_ITEM = "navigation-rail-item"
-
-private const val BAR_ITEM = "navigation-bar-item"
 
 /**
  * The rail from 600 dp and the bar below it, in the app's own activity over a database of one test's own.
@@ -57,14 +51,14 @@ class NavigationRailTests {
     private fun startOnHomeOfALargeScreen() {
         assumeTrue(compose.activity.resources.configuration.smallestScreenWidthDp >= 600)
         app.awaitHome().assertIsSelected()
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
     }
 
-    /** Waits for the bar or the rail of [tag], because folding builds the activity again. */
-    private fun awaitItems(tag: String) {
-        compose.waitUntilAtLeastOneExists(hasTestTag(tag), TIMEOUT_MILLIS)
-        compose.onAllNodesWithTag(tag).assertCountEquals(5)
-        compose.onAllNodesWithTag(if (tag == RAIL_ITEM) BAR_ITEM else RAIL_ITEM).assertCountEquals(0)
+    /** Waits for the rail with [onRail], or else the bar, because folding builds the activity again. */
+    private fun awaitItems(onRail: Boolean) {
+        compose.waitUntilAtLeastOneExists(isNavigationItem(onRail), TIMEOUT_MILLIS)
+        compose.onAllNodes(isNavigationItem(onRail)).assertCountEquals(5)
+        compose.onAllNodes(isNavigationItem(!onRail)).assertCountEquals(0)
     }
 
     private fun choose(label: Int) {
@@ -105,28 +99,28 @@ class NavigationRailTests {
         app.awaitHome().assertIsSelected()
 
         foldable.hold(Posture.Closed)
-        awaitItems(BAR_ITEM)
+        awaitItems(onRail = false)
 
         foldable.hold(Posture.Flat)
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
     }
 
     @Test
     fun foldingAndUnfoldingKeepsTheDestinationAndEveryBackStack() {
         app.awaitHome().assertIsSelected()
         foldable.hold(Posture.Flat)
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
         openTheCard()
         choose(R.string.home)
 
         foldable.hold(Posture.Closed)
-        awaitItems(BAR_ITEM)
+        awaitItems(onRail = false)
         compose.onNode(app.destination(R.string.home)).assertIsSelected()
         choose(R.string.cards)
         await(app.prayer)
 
         foldable.hold(Posture.Flat)
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
         compose.onNode(app.destination(R.string.cards)).assertIsSelected()
         await(app.prayer)
     }
@@ -163,7 +157,7 @@ class NavigationRailTests {
         assertEquals(IntSize(window.width, window.height), compose.onNode(isDialog()).fetchSemanticsNode().size)
         compose.onNodeWithContentDescription(app.string(R.string.close_prayer_time)).performClick()
         compose.waitUntilDoesNotExist(isDialog(), TIMEOUT_MILLIS)
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
     }
 
     @Test
@@ -174,9 +168,9 @@ class NavigationRailTests {
         compose.runOnIdle { application.services.onboarding.replay() }
         await(app.string(R.string.welcome))
 
-        compose.onAllNodesWithTag(RAIL_ITEM).assertCountEquals(0)
+        compose.onAllNodes(isNavigationItem(onRail = true)).assertCountEquals(0)
         compose.onNodeWithText(app.string(R.string.skip_tour)).performClick()
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
     }
 
     @Test
@@ -184,9 +178,9 @@ class NavigationRailTests {
         app.awaitHome().assertIsSelected()
 
         val fold = checkNotNull(foldable.hold(Posture.Level).fold)
-        awaitItems(RAIL_ITEM)
+        awaitItems(onRail = true)
 
-        val items = compose.onAllNodesWithTag(RAIL_ITEM).fetchSemanticsNodes()
+        val items = compose.onAllNodes(isNavigationItem(onRail = true)).fetchSemanticsNodes()
         items.forEach { item ->
             val bottom = item.positionInWindow.y + item.size.height
             assertTrue("An item ends at $bottom, under the fold at ${fold.bounds.top}", bottom <= fold.bounds.top)

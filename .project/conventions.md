@@ -99,3 +99,11 @@ What a canceled read writes when it still fails.
 ## Session lock in view model reads (Android)
 What a view model does with rows and names read while the session was unlocked.
 > A ViewModel whose state holds names or rows read with the session unlocked takes `session.isUnlocked` into its one query flow, and drops those rows in the session collector as a lock comes and discards an unlocked result that returns after one, both decided by `ConfidentialSession.isOutdated` (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagsViewModel.kt`).
+
+## TalkBack's place on a page (Android)
+How the Android app lets TalkBack be brought back to a control or row.
+> A control a person returns to carries `Modifier.keepsFocus(name)`, and a list row carries `Modifier.talkBackStop` with the id name that its list passes in `ListRows`, because TalkBack is brought back by that name (`keepsFocus("new-tag")` and `TagRow` in `android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagsScreen.kt`).
+
+## Sheets and spinners with animations removed (Android)
+What the Android app draws for a bottom sheet and a circular spinner.
+> A bottom sheet is `AppModalBottomSheet` and a circular spinner is `AppProgressIndicator`, never the material3 call, so both respect the removed-animations setting (`android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagFilterMenu.kt`).

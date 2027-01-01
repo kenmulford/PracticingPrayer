@@ -17,14 +17,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -54,6 +52,7 @@ import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -65,6 +64,8 @@ import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.topBarHeight
+import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -117,6 +118,7 @@ internal fun BackupRestoreContent(
     restoreGroup: @Composable () -> Unit = {},
 ) {
     val isLarge = isLargeText()
+    NamesPane(stringResource(R.string.backup_and_restore))
     PageScaffold(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
@@ -196,7 +198,7 @@ private fun BackUpButton(isBusy: Boolean, isRunning: Boolean, onClick: () -> Uni
             }.keepsFocus("back-up").focusRing(CircleShape),
     ) {
         if (isRunning) {
-            CircularProgressIndicator(
+            AppProgressIndicator(
                 Modifier.size(ButtonDefaults.IconSize).clearAndSetSemantics {},
                 strokeWidth = 2.dp,
             )
@@ -259,7 +261,7 @@ private fun BackupFailedDialog(onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BackupChoiceSheet(onProtect: () -> Unit, onContinueUnencrypted: () -> Unit, onCancel: () -> Unit) {
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onCancel,
         // With a half-open step, one back or one swipe would stop there and not close the sheet.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

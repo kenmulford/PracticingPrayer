@@ -6,7 +6,16 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -96,6 +105,7 @@ class OnboardingTipsTests {
     private val store = MemoryStore()
     private var opened: AppServices? = null
     private val services get() = checkNotNull(opened)
+    private var isDark by mutableStateOf(false)
 
     private val directory: File
         get() = instrumentation.targetContext.cacheDir.resolve("OnboardingTipsTests-${testName.methodName}")
@@ -134,7 +144,7 @@ class OnboardingTipsTests {
 
     @Composable
     private fun App() {
-        PracticingPrayerTheme { WithoutKeyboard { AppShell(services) } }
+        PracticingPrayerTheme(darkTheme = isDark) { WithoutKeyboard { AppShell(services) } }
     }
 
     private fun show() = compose.setContent { App() }
@@ -158,13 +168,16 @@ class OnboardingTipsTests {
 
     private fun closeButton() = inTip(hasText(string(R.string.close)) and hasClickAction())
 
+    private fun messageInTip(message: String) =
+        compose.onNode(hasText(message) and hasAnyAncestor(isPopup()), useUnmergedTree = true)
+
     private fun assertTip(title: Int, message: Int) {
         compose.waitUntilAtLeastOneExists(hasText(string(message)), TIMEOUT_MILLIS)
         compose.waitForIdle()
         // One tip at a time.
         compose.onAllNodes(isPopup()).assertCountEquals(1)
-        inTip(hasText(string(title))).assertIsDisplayed()
-        inTip(hasText(string(message))).assertIsDisplayed()
+        // The title and the message are one item, and "Close" is another.
+        inTip(hasText(string(title))).assert(hasText(string(message)) and !hasClickAction()).assertIsDisplayed()
         closeButton().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
     }
 
@@ -299,15 +312,66 @@ class OnboardingTipsTests {
             show()
 
             closeEachTip { title, message ->
-                compose.assertOnScreen(inTip(hasText(string(title))))
-                compose.assertOnScreen(inTip(hasText(string(message))))
-                compose.assertOnScreen(closeButton())
-                closeButton().assertHeightIsAtLeast(40.dp)
+                listOf(false, true).forEach { dark ->
+                    compose.runOnIdle { isDark = dark }
+                    compose.assertOnScreen(inTip(hasText(string(title))))
+                    // What shows of the message, which only the unmerged tree holds apart.
+                    compose.assertOnScreen(messageInTip(string(message)))
+                    compose.assertOnScreen(closeButton())
+                    closeButton().assertHeightIsAtLeast(40.dp)
+                }
             }
         } finally {
             if (turns) {
                 instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
                 instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+            }
+        }
+    }
+
+    @Test
+    fun theTourIsFinishedFromGetStartedByEachClose() {
+        start()
+        seedCard()
+        show()
+        // Welcome waits for the window's focus.
+        val getStarted = hasText(string(R.string.get_started))
+        compose.waitUntilAtLeastOneExists(getStarted, TIMEOUT_MILLIS)
+        tap(compose.onNode(getStarted))
+
+        closeEachTip { _, _ -> }
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestSizesALongMessageScrollsBetweenItsTitleAndClose() {
+        val title = "Title for ${testName.methodName}"
+        val message = "A message for ${testName.methodName}. ".repeat(30).trim()
+        compose.setContent {
+            PracticingPrayerTheme(darkTheme = isDark) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomEnd) {
+                    TourTooltip(isShown = true, title = title, message = message, onClose = {}) {
+                        Box(Modifier.size(48.dp))
+                    }
+                }
+            }
+        }
+        compose.waitUntilAtLeastOneExists(hasText(message), TIMEOUT_MILLIS)
+
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            val shown = messageInTip(message)
+
+            compose.assertOnScreen(inTip(hasText(title)))
+            compose.assertOnScreen(shown)
+            compose.assertOnScreen(closeButton())
+            shown.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            compose.waitForIdle()
+
+            val range = shown.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            compose.runOnIdle {
+                assertTrue("The message has nothing to scroll", range.maxValue() > 0f)
+                assertEquals(range.maxValue(), range.value(), 1f)
             }
         }
     }

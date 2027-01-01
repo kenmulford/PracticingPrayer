@@ -3,8 +3,10 @@ package com.multithreadedllc.prayercards.settings
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -47,13 +49,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
+import com.multithreadedllc.prayercards.AppSnackbar
+import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +85,12 @@ private val FAQ = listOf(
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class HelpViewTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -87,19 +99,26 @@ class HelpViewTests {
     /** The density inside a [DeviceConfigurationOverride], which is not the device's. */
     private var density = 1f
 
+    private var isDark by mutableStateOf(false)
+
     @Composable
     private fun Shell() {
         density = LocalDensity.current.density
-        PracticingPrayerTheme {
-            AppShell(
-                phase = AppServices.Phase.Open,
-                databaseGeneration = 0,
-                onTryAgain = {},
-                entries = { current ->
-                    navigator = current
-                    helpEntry(current, onReplayTour = {})
-                },
-            )
+        // The app's own queue outlives a test, and a message an earlier test left in it would cover the
+        // rows at the bottom of the page.
+        val snackbar = remember { AppSnackbar() }
+        CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+            PracticingPrayerTheme(darkTheme = isDark) {
+                AppShell(
+                    phase = AppServices.Phase.Open,
+                    databaseGeneration = 0,
+                    onTryAgain = {},
+                    entries = { current ->
+                        navigator = current
+                        helpEntry(current, onReplayTour = {})
+                    },
+                )
+            }
         }
     }
 
@@ -184,6 +203,11 @@ class HelpViewTests {
 
         compose.onNodeWithText(string(R.string.help)).assertIsDisplayed()
         compose.onNodeWithContentDescription(string(R.string.navigate_up)).assertIsDisplayed()
+        // One button, which says nothing for its icon.
+        compose.onNode(hasText(string(R.string.take_the_tour_again)) and hasClickAction())
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val tops = FAQ.map { (question, answer) ->
             rowNow(question)
                 .assertIsDisplayed()
@@ -320,25 +344,33 @@ class HelpViewTests {
         )
         openHelpFromHome()
 
-        FAQ.forEach { (question, answerId) ->
-            val row = row(question).fetchSemanticsNode()
-            assertTrue("${row.size.height} px", row.size.height >= 56 * density - 1f)
-            assertWrapsInFull(string(question))
-            val text = compose.onNodeWithText(string(question), useUnmergedTree = true)
-                .fetchSemanticsNode()
-            val textEnd = text.positionInRoot.x + text.size.width
-            // The 24 dp arrow keeps its place after the text.
-            assertTrue(textEnd <= row.positionInRoot.x + row.size.width - 24 * density)
-            toggle(question)
-            assertWrapsInFull(string(answerId))
+        // The answers that the light pass opens stay open for the dark one.
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            assertWrapsInFull(string(R.string.help))
+            list().performScrollToNode(hasText(string(R.string.take_the_tour_again)))
+            assertWrapsInFull(string(R.string.take_the_tour_again))
+
+            FAQ.forEach { (question, answerId) ->
+                val row = row(question).fetchSemanticsNode()
+                assertTrue("${row.size.height} px", row.size.height >= 56 * density - 1f)
+                assertWrapsInFull(string(question))
+                val text = compose.onNodeWithText(string(question), useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                val textEnd = text.positionInRoot.x + text.size.width
+                // The 24 dp arrow keeps its place after the text.
+                assertTrue(textEnd <= row.positionInRoot.x + row.size.width - 24 * density)
+                if (!dark) toggle(question)
+                assertWrapsInFull(string(answerId))
+            }
+
+            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            compose.waitForIdle()
+
+            val last = answer(FAQ.last().second).fetchSemanticsNode()
+            val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+            assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
         }
-
-        list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
-        compose.waitForIdle()
-
-        val last = answer(FAQ.last().second).fetchSemanticsNode()
-        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
-        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
     }
 
     @Test

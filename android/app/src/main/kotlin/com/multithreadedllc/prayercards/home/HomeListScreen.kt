@@ -40,7 +40,9 @@ import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.prayerStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
@@ -197,6 +199,7 @@ internal fun HomeListContent(
 
     ListScaffold(
         state = contentState(scope, state.rows, actions.onRetry),
+        talkBackRows = ListRows(talkBackItems(state.rows), list),
         modifier = modifier,
         topBar = { HomeListTopBar(scope, actions.onNavigateUp) },
         bottomBar = { if (state.prayScope != null) PrayBar(enabled = true, onPray = actions.onPray) },
@@ -244,6 +247,20 @@ internal fun HomeListContent(
         CollectionErrorDialog(stringResource(R.string.couldnt_update_prayer), it.message, actions.onFailureShown)
     }
     ShareFailureDialog(state.share.failure, actions.onShareFailureShown)
+}
+
+// One entry for each item of the lazy list, in its order, with null for an item that is no row.
+private fun talkBackItems(rows: HomeListRows): List<String?>? = when (rows) {
+    HomeListRows.Loading -> null
+    is HomeListRows.Loaded -> buildList {
+        if (rows.overdue != null) add(null)
+        rows.sections.forEach { section ->
+            if (section.collection != null) add(null)
+            if (section.title != null) add(null)
+            section.items.forEach { add(prayerStop(it.record.id)) }
+        }
+    }
+    HomeListRows.Failed -> emptyList()
 }
 
 // The list saves each item's state under its key, which a Bundle has to take.

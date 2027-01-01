@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,11 +88,17 @@ import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListFocus
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalColumnWidth
+import com.multithreadedllc.prayercards.LocalTalkBackPage
+import com.multithreadedllc.prayercards.STATE_WORDS
+import com.multithreadedllc.prayercards.prayerStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
@@ -133,6 +138,7 @@ import com.multithreadedllc.prayercards.sharing.ShareIconButton
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.topBarHeight
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -140,6 +146,8 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.flow.first
 
 private val PageTopPadding = 4.dp
+
+private const val ANSWERED_LINE = "answered"
 
 /** What a person does on [CardDetailContent]. */
 internal data class CardDetailActions(
@@ -296,6 +304,7 @@ internal fun CardDetailContent(
 ) {
     val content = state.content
     val detail = (content as? CardContent.Loaded)?.detail
+    NamesPane(detail?.card?.title)
     // Above the loading branch, so that a restored position waits there for the first read.
     val scroll = rememberScrollState()
     var headerBottom by remember { mutableIntStateOf(0) }
@@ -342,6 +351,11 @@ internal fun CardDetailContent(
         bottomBar = { if (detail != null) PrayBar(enabled = detail.canPray, onPray = actions.onPray) },
         snackbarHost = { AppSnackbarHost() },
         contentWindowInsets = WindowInsets.safeDrawing,
+        talkBackRows = when (content) {
+            CardContent.Loading -> ListRows(null)
+            is CardContent.Failed -> ListRows(emptyList())
+            is CardContent.Loaded -> talkBackRows(content.detail, searchText, state.isAnsweredExpanded)
+        },
     ) { innerPadding ->
         val direction = LocalLayoutDirection.current
         val bottom = innerPadding.calculateBottomPadding()
@@ -379,7 +393,7 @@ internal fun CardDetailContent(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (content) {
-                    CardContent.Loading -> CircularProgressIndicator(
+                    CardContent.Loading -> AppProgressIndicator(
                         Modifier.align(Alignment.Center).padding(bottom = bottom),
                     )
                     is CardContent.Failed -> StateMessage(
@@ -465,6 +479,14 @@ private fun CardTopBar(
     val density = LocalDensity.current
     val large = density.fontScale >= 2f
     val height = topBarHeight(large, padding = 8.dp)
+    val talkBack = LocalTalkBackPage.current
+    // Search takes the focus itself, so TalkBack is not brought back to the menu that offered it.
+    val withSearch = actions.copy(
+        onOpenSearch = {
+            talkBack?.forget()
+            actions.onOpenSearch()
+        },
+    )
     TopAppBar(
         title = {
             if (detail != null && isTitleShown) {
@@ -495,7 +517,7 @@ private fun CardTopBar(
                 if (detail.shareButton.isShown) {
                     ShareIconButton(actions.onShare, enabled = detail.shareButton.isEnabled && !isChanging)
                 }
-                MoreOptions(detail.actions, isChanging, actions)
+                MoreOptions(detail.actions, isChanging, withSearch)
             }
         },
         expandedHeight = height,
@@ -553,6 +575,15 @@ private fun MoreOptions(offered: List<CardRowAction>, isChanging: Boolean, actio
             item(R.string.search_prayers, actions.onOpenSearch)
         }
     }
+}
+
+// The prayer rows as TalkBack's focus follows them, with the answered ones while they show.
+private fun talkBackRows(detail: CardDetail, searchText: String, isAnsweredExpanded: Boolean): ListRows {
+    val (answered, active) = matchingPrayers(detail.prayers, searchText).partition { it.record.isAnswered }
+    return ListRows(
+        (if (isAnsweredExpanded) active + answered else active).map { prayerStop(it.record.id) },
+        none = if (answered.isEmpty()) STATE_WORDS else ANSWERED_LINE,
+    )
 }
 
 /** The card on its sheet of paper and what the page says under it, scrolling as one. */
@@ -651,8 +682,10 @@ private fun CardSheet(
             line(
                 Modifier
                     .focusRing(RectangleShape)
+                    .talkBackStop(ANSWERED_LINE)
                     .clickable(role = Role.Button, onClick = actions.onToggleAnswered)
                     .semantics { stateDescription = expandedWords },
+                key = ANSWERED_LINE,
             ) {
                 Text(
                     answeredWords,

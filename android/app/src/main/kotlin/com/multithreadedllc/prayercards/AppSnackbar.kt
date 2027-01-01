@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.toSize
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -45,7 +46,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** A message with the key of the page that sent it, and then the keys under that page on the back stack. */
-private class PageMessage(override val message: String, val pages: List<Any>) : SnackbarVisuals {
+private class PageMessage(
+    override val message: String,
+    val pages: List<Any>,
+    val isSpoken: Boolean,
+) : SnackbarVisuals {
     override val actionLabel: String? = null
     override val withDismissAction = false
     override val duration = SnackbarDuration.Short
@@ -75,12 +80,19 @@ class AppSnackbar private constructor(private val queue: SnackbarQueue, private 
     /** The same queue, for the page whose key comes first in [pages], before the keys under it. */
     internal fun from(pages: List<Any>) = AppSnackbar(queue, pages)
 
+    /** Shows [message] and speaks it at once through the announcer, which says it whether or not it shows yet. */
+    fun showAndSpeak(message: String) {
+        show(message, isSpoken = true)
+        HighPriorityAnnouncement.post(message)
+    }
+
     /**
      * Shows [message] after the ones already waiting, and returns at once. A message with [namesHidden]
-     * says a name that the lock withholds, so a lock takes it down, or keeps it from ever showing.
+     * says a name that the lock withholds, so a lock takes it down, or keeps it from ever showing. A message
+     * that [isSpoken] by its sender shows with nothing for TalkBack to read, so that it is not said twice.
      */
-    fun show(message: String, namesHidden: Boolean = false) {
-        val visuals = PageMessage(message, pages)
+    fun show(message: String, namesHidden: Boolean = false, isSpoken: Boolean = false) {
+        val visuals = PageMessage(message, pages, isSpoken)
         queue.scope.launch {
             if (!namesHidden) {
                 hostState.showSnackbar(visuals)
@@ -114,6 +126,9 @@ class AppSnackbar private constructor(private val queue: SnackbarQueue, private 
         val silent = remember { SnackbarHostState() }
         val message = hostState.currentSnackbarData?.visuals
         val shown = if (message != null && placeFor(message) === place) hostState else silent
+        // Kept while a message fades out, so that TalkBack does not find one that was spoken as it goes.
+        val isSpoken = remember { Ref<Boolean>() }
+        (shown.currentSnackbarData?.visuals as? PageMessage)?.let { isSpoken.value = it.isSpoken }
 
         val fold = LocalFoldLayout.current.fold?.takeIf { it.isSeparating }
         val isPane = isInTwoPanes()
@@ -136,6 +151,8 @@ class AppSnackbar private constructor(private val queue: SnackbarQueue, private 
         SnackbarHost(
             hostState = shown,
             modifier = modifier
+                // On the host, because the live region is the host's and not the snackbar's.
+                .then(if (isSpoken.value == true) Modifier.clearAndSetSemantics {} else Modifier)
                 // Over the width of its pane, so that its bounds tell whether the pane spans the fold.
                 .then(if (fold?.runsTopToBottom == true) Modifier.fillMaxWidth() else Modifier)
                 .onGloballyPositioned {

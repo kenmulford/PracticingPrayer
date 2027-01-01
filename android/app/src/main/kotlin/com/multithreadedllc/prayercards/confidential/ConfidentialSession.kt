@@ -46,7 +46,8 @@ class ConfidentialSession(
      */
     fun isOutdated(isReadUnlocked: Boolean): Boolean = isReadUnlocked && !isUnlocked.value
 
-    suspend fun authenticate(@StringRes reason: Int): Boolean {
+    /** A caller whose own window covers the session's announcement passes [announces] false and says it. */
+    suspend fun authenticate(@StringRes reason: Int, announces: Boolean = true): Boolean {
         if (mutableIsUnlocked.value) return true
         inFlight?.let { return it.await() }
         // Stored before it starts, because a prompt that answers without suspending would otherwise
@@ -58,7 +59,7 @@ class ConfidentialSession(
             } finally {
                 inFlight = null
             }
-            if (passed) unlock()
+            if (passed) unlock(announces)
             passed
         }
         inFlight = request
@@ -124,10 +125,10 @@ class ConfidentialSession(
 
     fun screenTurnedOff() = relock()
 
-    private fun unlock() {
+    private fun unlock(announces: Boolean) {
         if (mutableIsUnlocked.value) return
         mutableIsUnlocked.value = true
-        announce(R.string.confidential_cards_unlocked)
+        if (announces) announce(R.string.confidential_cards_unlocked)
     }
 
     private suspend fun evaluate(@StringRes reason: Int): Boolean = when (prompt(reason)) {

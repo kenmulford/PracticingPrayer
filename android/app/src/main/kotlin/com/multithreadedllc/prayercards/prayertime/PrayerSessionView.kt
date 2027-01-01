@@ -7,6 +7,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,16 +57,23 @@ import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
@@ -75,16 +83,22 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
@@ -102,16 +116,22 @@ import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.BoundOverlayWindow
+import com.multithreadedllc.prayercards.DialogWords
+import com.multithreadedllc.prayercards.FoldFocusWindow
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.LocalFoldLayout
-import com.multithreadedllc.prayercards.dialogFold
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.SEEN_MILLIS
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
+import com.multithreadedllc.prayercards.dialogFold
+import com.multithreadedllc.prayercards.fitOnOneLine
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
@@ -120,9 +140,14 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.screenReader
 import com.multithreadedllc.prayercards.stepFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The width of the close button and its margin, which the collection name keeps clear on both sides. */
 private val TitleSidePadding = 56.dp
@@ -131,15 +156,28 @@ private val TitleSidePadding = 56.dp
 private val CardPlaceTop = 4.dp
 private val CardPlaceBottom = 12.dp
 
+/** Between two of the buttons under the card, and at both sides of the label in one. */
+private val MoveButtonGap = 8.dp
+private val MoveButtonPadding = 8.dp
+
+/** The longest that a sheet, a menu or a dialog that closed takes to give the window its focus back. */
+private const val WINDOW_FOCUS_MILLIS = 1_000L
+
+/** What a face that has been left adds to its elements. */
+private val NoPart: (PrayerCardFocus) -> Modifier = { Modifier }
+
 /** The words of [PrayerSession.AUTO_INTERVALS], in its order. */
 private val IntervalWords = listOf(R.string.thirty_seconds, R.string.one_minute, R.string.two_minutes)
 
-/** What a person does on [PrayerSessionContent]. */
+/**
+ * What a person does on [PrayerSessionContent]. A move takes where TalkBack's focus was as it was asked
+ * for.
+ */
 internal data class PrayerSessionActions(
     val onClose: () -> Unit = {},
-    val onNext: () -> Unit = {},
-    val onPrevious: () -> Unit = {},
-    val onGoTo: (cardIndex: Int) -> Unit = {},
+    val onNext: (held: PrayerCardFocus?) -> Unit = {},
+    val onPrevious: (held: PrayerCardFocus?) -> Unit = {},
+    val onGoTo: (cardIndex: Int, held: PrayerCardFocus?) -> Unit = { _, _ -> },
     val onRegroup: (PrayerSession.FaceMeasurements) -> Unit = {},
     val onTryAgain: () -> Unit = {},
     val onContinueWithoutRecording: () -> Unit = {},
@@ -152,6 +190,7 @@ internal data class PrayerSessionActions(
     val onToggleAnswered: (PrayerListItem) -> Unit = {},
     val onDismissError: () -> Unit = {},
     val onResultShown: () -> Unit = {},
+    val onMoveShown: () -> Unit = {},
 )
 
 /** Calls [reload] when Prayer Time closes, because its dialog leaves the page under it resumed. */
@@ -173,6 +212,9 @@ internal fun PrayerSessionView(
     preferences: AppPreferences,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
+    heldFocus: () -> PrayerCardFocus? = rememberHeldFocus(),
+    isTouchExploring: () -> Boolean = rememberTouchExploration(),
 ) {
     val state by session.state.collectAsStateWithLifecycle()
     val close by rememberUpdatedState(onClose)
@@ -206,8 +248,10 @@ internal fun PrayerSessionView(
             onToggleAnswered = session::toggleAnswered,
             onDismissError = session::dismissError,
             onResultShown = session::onResultShown,
+            onMoveShown = session::onMoveShown,
         )
     }
+    FoldFocusWindow()
     val window = LocalFoldLayout.current
     val dialogFold = dialogFold()
     PrayerSessionContent(
@@ -218,7 +262,12 @@ internal fun PrayerSessionView(
         layout = PrayerTimeLayout.pick(window.fold),
         windowWidth = window.width,
         fold = dialogFold.fold?.bounds,
+        announce = announce,
+        heldFocus = heldFocus,
+        isTouchExploring = isTouchExploring,
     )
+    // Prayer Time's dialog is a window of its own, and so needs a place of its own to speak in.
+    HighPriorityAnnouncementHost()
 }
 
 /**
@@ -226,17 +275,22 @@ internal fun PrayerSessionView(
  * [countDown] runs while auto advance does, from the start again after each move and each new interval.
  * [layout] and [windowWidth], the whole window's, give the measures, and a width of 0 gives a phone's.
  * [fold] is in this content's coordinates, and only the half-folded layouts read it.
- * [PrayerTimeLayout.HalfFoldedWide] lays its two sides out as a book's pages.
+ * [PrayerTimeLayout.HalfFoldedWide] lays its two sides out as a book's pages. [heldFocus] gives where
+ * TalkBack's focus is as a move is asked for, [isTouchExploring] whether TalkBack is on, and [announce]
+ * speaks what has no text on screen.
  */
 @Composable
 internal fun PrayerSessionContent(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
     modifier: Modifier = Modifier,
-    countDown: suspend () -> Unit = {},
+    countDown: suspend (heldFocus: () -> PrayerCardFocus?) -> Unit = {},
     layout: PrayerTimeLayout = PrayerTimeLayout.Flat,
     windowWidth: Dp = 0.dp,
     fold: DpRect? = null,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
+    heldFocus: () -> PrayerCardFocus? = rememberHeldFocus(),
+    isTouchExploring: () -> Boolean = rememberTouchExploration(),
 ) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
     var measurements by remember { mutableStateOf(PrayerSession.FaceMeasurements()) }
@@ -255,12 +309,61 @@ internal fun PrayerSessionContent(
     // recorded behind it.
     val isCountingDown = state.isCountingDown && !isChoosing && state.errorMessage == null
     LaunchedEffect(isCountingDown, state.moves, state.interval) {
-        if (isCountingDown) countDown()
+        if (isCountingDown) countDown(heldFocus)
     }
     MarkResultEffect(state.markResult, actions.onResultShown)
+    val moveFocus = remember { MoveFocus() }
+    val currentAnnounce by rememberUpdatedState(announce)
+    MoveResultEffect(state, moveFocus, currentAnnounce, actions.onMoveShown)
+    val windowInfo = LocalWindowInfo.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    fun say(@StringRes words: Int) {
+        scope.launch {
+            // The auto advance menu is a window over this one until it has gone.
+            windowInfo.awaitFocus()
+            currentAnnounce(resources.getString(words))
+        }
+    }
+    // The controls of auto advance, which say what a person did. A pause that the session makes says nothing.
+    val spoken = actions.copy(
+        onAutoChange = { isOn ->
+            actions.onAutoChange(isOn)
+            if (isOn) say(R.string.auto_advance_started)
+        },
+        onPause = {
+            actions.onPause()
+            say(R.string.paused)
+        },
+        onResume = {
+            actions.onResume()
+            say(R.string.resumed)
+        },
+    )
+    val nextWords = stringResource(R.string.next)
+    val previousWords = stringResource(R.string.previous)
+    // For each element of the shown face, and the end sentence, that TalkBack can focus.
+    val part = { at: PrayerCardFocus ->
+        Modifier
+            .testTag(at.tag)
+            .semantics {
+                customActions = listOfNotNull(
+                    CustomAccessibilityAction(nextWords) {
+                        actions.onNext(at)
+                        true
+                    }.takeUnless { state.isComplete },
+                    CustomAccessibilityAction(previousWords) {
+                        actions.onPrevious(at)
+                        true
+                    }.takeUnless { state.isFirst },
+                )
+            }
+            .takesFocus(moveFocus, at)
+    }
     val bookFold = fold?.takeIf { layout == PrayerTimeLayout.HalfFoldedWide }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        // Each test tag is its node's resource name, by which [rememberHeldFocus] knows the element.
+        modifier = modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
         // Lifted by the buttons' height, so that a message covers neither. The book layout draws its
         // messages itself, because this slot would center one on the fold.
         snackbarHost = {
@@ -282,7 +385,6 @@ internal fun PrayerSessionContent(
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         BoxWithConstraints {
-            val isShort = maxHeight < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp
             val direction = LocalLayoutDirection.current
             val book = bookFold?.let {
                 PrayerTimeBook.of(
@@ -313,6 +415,8 @@ internal fun PrayerSessionContent(
                 } else {
                     Modifier
                         .height(upperEnd)
+                        // Read whole before the controls under the fold.
+                        .semantics { isTraversalGroup = true }
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )
@@ -336,7 +440,7 @@ internal fun PrayerSessionContent(
                     Box(Modifier.fillMaxWidth()) {
                         SessionTopRow(
                             state = state,
-                            actions = actions,
+                            actions = spoken,
                             onChoose = { isChoosing = true },
                             endMargin = book?.foldMargin ?: 4.dp,
                             menuMaxHeight = menuMaxHeight,
@@ -354,7 +458,9 @@ internal fun PrayerSessionContent(
                             )
                         }
                     }
-                    val isTight = isShort && isLargeText()
+                    // Half-folded on a table, the card has the upper half only.
+                    val isTight = (upperEnd ?: this@BoxWithConstraints.maxHeight) <
+                        WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp && isLargeText()
                     SessionFaces(
                         state = state,
                         actions = actions,
@@ -371,13 +477,17 @@ internal fun PrayerSessionContent(
                         cardStartMargin = cardStartMargin,
                         cardEndMargin = cardEndMargin,
                         showsDone = halves == null,
+                        part = part,
+                        heldFocus = heldFocus,
+                        onSliding = { moveFocus.isSliding = it },
                         onSlotHeight = { slot = slot.taking(PrayerCardSlot(layout, it), state.isComplete) },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                     if (halves == null && state.card != null) {
                         MoveButtons(
                             state = state,
-                            actions = actions,
+                            actions = spoken,
+                            heldFocus = heldFocus,
                             maxWidth = layout.maxButtonsWidth(windowWidth),
                             startPadding = if (book == null) 16.dp else BookMargin,
                             endPadding = book?.foldMargin ?: 16.dp,
@@ -388,7 +498,8 @@ internal fun PrayerSessionContent(
                 if (tabletopFold != null && halves != null && upperEnd != null) {
                     UnderFold(
                         state = state,
-                        actions = actions,
+                        actions = spoken,
+                        heldFocus = heldFocus,
                         foldHeight = (tabletopFold.bottom - upperEnd).coerceAtLeast(0.dp),
                         clearance = (halves.lowerStart - tabletopFold.bottom).coerceAtLeast(0.dp),
                         windowWidth = windowWidth,
@@ -403,7 +514,10 @@ internal fun PrayerSessionContent(
             state = state,
             onSelect = {
                 isChoosing = false
-                actions.onGoTo(it)
+                // The sheet was a window of its own, so focus was on nothing of this one. The move goes on
+                // as from the card's name, and only with TalkBack on, because without it no move takes focus.
+                val held = state.face?.id?.takeIf { isTouchExploring() }?.let(PrayerCardFocus::Name)
+                actions.onGoTo(it, held)
             },
             onDismiss = { isChoosing = false },
         )
@@ -426,6 +540,7 @@ internal fun PrayerSessionContent(
 private fun UnderFold(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
+    heldFocus: () -> PrayerCardFocus?,
     foldHeight: Dp,
     clearance: Dp,
     windowWidth: Dp,
@@ -433,7 +548,7 @@ private fun UnderFold(
 ) {
     val side = if (windowWidth >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp) 32.dp else 16.dp
     val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-    Column(modifier) {
+    Column(modifier.semantics { isTraversalGroup = true }) {
         Spacer(Modifier.height(foldHeight))
         Column(
             modifier = Modifier
@@ -448,7 +563,7 @@ private fun UnderFold(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (state.card != null) {
-                PrayerTimeLargeControls(state, actions)
+                PrayerTimeLargeControls(state, actions, heldFocus)
             } else {
                 DoneButton(actions.onClose)
             }
@@ -480,6 +595,70 @@ private fun MarkResultEffect(result: MarkResult?, onShown: () -> Unit) {
     }
 }
 
+/** What the screen holds to put TalkBack's focus on another element after a move. */
+@Stable
+private class MoveFocus {
+    var target by mutableStateOf<PrayerCardFocus?>(null)
+    var isSliding by mutableStateOf(false)
+    val requester = FocusRequester()
+}
+
+/** Only the element a move sends focus to is focusable, so that without TalkBack the card adds no tab stop. */
+private fun Modifier.takesFocus(focus: MoveFocus, at: PrayerCardFocus): Modifier =
+    if (at == focus.target) focusRequester(focus.requester).focusable() else this
+
+/** Waits for a sheet, a menu or a dialog over this window to go, which would take a message and the focus. */
+private suspend fun WindowInfo.awaitFocus() {
+    withTimeoutOrNull(WINDOW_FOCUS_MILLIS) { snapshotFlow { isWindowFocused }.first { it } }
+}
+
+/**
+ * Puts TalkBack's focus where [PrayerSessionState.focus] has it after a move, and then speaks the position,
+ * each once. A move is told of until then, so that a screen built again neither loses nor repeats it.
+ */
+@Composable
+private fun MoveResultEffect(
+    state: PrayerSessionState,
+    moveFocus: MoveFocus,
+    announce: (String) -> Unit,
+    onShown: () -> Unit,
+) {
+    // A change of size can split the faces again while this waits.
+    val current by rememberUpdatedState(state)
+    val windowInfo = LocalWindowInfo.current
+    val resources = LocalResources.current
+    LaunchedEffect(state.moveResult) {
+        val move = state.moveResult ?: return@LaunchedEffect
+        windowInfo.awaitFocus()
+        val target = current.focus(afterMoveFrom = move.held)
+        moveFocus.target = target
+        if (target != null) {
+            // The new face is laid out at the next frame, which tells of its slide.
+            withFrameNanos {}
+            snapshotFlow { moveFocus.isSliding }.first { !it }
+            // Compose sends TalkBack the focus of a node only if it has looked at the node without it.
+            delay(SEEN_MILLIS)
+            moveFocus.requester.requestFocus()
+        }
+        val words = current.positionAnnouncement
+        announce(resources.getString(words.text, *words.args.toTypedArray()))
+        onShown()
+    }
+}
+
+/** The element of this window that TalkBack's focus is on, or null without TalkBack and on any other one. */
+@Composable
+private fun rememberHeldFocus(): () -> PrayerCardFocus? {
+    val reader = screenReader()
+    return remember(reader) { { PrayerCardFocus.of(reader.focusedName()) } }
+}
+
+@Composable
+private fun rememberTouchExploration(): () -> Boolean {
+    val reader = screenReader()
+    return remember(reader) { { reader.isOn } }
+}
+
 /**
  * What shows between the top row and the buttons, where a swipe moves as the buttons do: the face on
  * screen over the edges of those to come, or the end of the session, and during a move the face left.
@@ -496,15 +675,19 @@ private fun SessionFaces(
     cardStartMargin: Dp,
     cardEndMargin: Dp,
     showsDone: Boolean,
+    part: (PrayerCardFocus) -> Modifier,
+    heldFocus: () -> PrayerCardFocus?,
+    onSliding: (Boolean) -> Unit,
     onSlotHeight: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val current by rememberUpdatedState(actions)
+    val held by rememberUpdatedState(heldFocus)
     val onSwipe = remember {
         { swipe: IndexCardSwipe ->
             when (swipe) {
-                IndexCardSwipe.Next -> current.onNext()
-                IndexCardSwipe.Previous -> current.onPrevious()
+                IndexCardSwipe.Next -> current.onNext(held())
+                IndexCardSwipe.Previous -> current.onPrevious(held())
             }
         }
     }
@@ -515,6 +698,7 @@ private fun SessionFaces(
     val exit = if (isRtl) distance else -distance
     val shown = state.face
     val move = rememberCardMove(state.faceIndex, shown, state.moves)
+    SideEffect { onSliding(move != null) }
     val left = move?.left
     val cardPlace = Modifier
         .fillMaxSize()
@@ -539,6 +723,7 @@ private fun SessionFaces(
                     onDone = { if (shown == null) actions.onClose() },
                     showsDone = showsDone,
                     foldMargin = book?.foldMargin ?: 0.dp,
+                    sentenceModifier = if (shown == null) part(PrayerCardFocus.CompletionTitle) else Modifier,
                     modifier = Modifier
                         .fillMaxWidth()
                         .extendedDown { if (shown != null) buttonsHeight() else 0 }
@@ -568,6 +753,7 @@ private fun SessionFaces(
                                     answeredIds = state.answeredIds,
                                     onCheckedChange = actions.onCheckedChange,
                                     onToggleAnswered = actions.onToggleAnswered,
+                                    part = if (face == left) NoPart else part,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .cardMove(move, isLeft = face == left, exit),
@@ -624,13 +810,17 @@ private fun SessionTopRow(
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_prayer_time))
         }
         val card = state.card ?: return@Box
+        val showCards = stringResource(R.string.show_cards_by_collection)
         // As far from each side, so that the name centers on the row and not between the two buttons.
         val title = Modifier.align(Alignment.Center).padding(horizontal = TitleSidePadding - 4.dp + endMargin)
         val name = card.collection?.name ?: stringResource(R.string.loose_cards)
         if (state.cardCount > 1) {
             TextButton(
                 onClick = onChoose,
-                modifier = title.keepsFocus("collection").focusRing(CircleShape, 0.dp, TouchTargetMargin),
+                modifier = title
+                    .semantics { onClick(label = showCards, action = null) }
+                    .keepsFocus("collection")
+                    .focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
             ) {
                 CollectionName(name, Modifier.weight(1f, fill = false))
@@ -666,7 +856,11 @@ private fun AutoAdvanceMenu(
         val on = stringResource(R.string.on)
         IconButton(
             onClick = { isOpen = true },
-            modifier = Modifier.semantics { if (isAuto) stateDescription = on }.keepsFocus("auto-advance").focusRing(CircleShape, TouchTargetMargin),
+            modifier = Modifier
+                .testTag(PrayerCardFocus.AutoAdvance.tag)
+                .semantics { if (isAuto) stateDescription = on }
+                .keepsFocus("auto-advance")
+                .focusRing(CircleShape, TouchTargetMargin),
         ) {
             Icon(
                 painterResource(R.drawable.ic_timer),
@@ -734,47 +928,83 @@ private fun CollectionName(name: String, modifier: Modifier = Modifier) {
 private fun MoveButtons(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
+    heldFocus: () -> PrayerCardFocus?,
     maxWidth: Dp,
     startPadding: Dp,
     endPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
     val hasPause = PrayerSession.BarControl.PauseResume in state.barControls(state.isAuto)
-    // A row of its own at large text, where a third of the width cannot hold its word.
-    val isPauseAbove = isLargeText()
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-    Column(
-        modifier = modifier
+    val words = listOf(
+        stringResource(R.string.previous),
+        stringResource(if (state.isPaused) R.string.resume else R.string.pause),
+        stringResource(R.string.next),
+    )
+    val padding = PaddingValues(horizontal = MoveButtonPadding, vertical = 8.dp)
+    BoxWithConstraints(
+        modifier
             .fillMaxWidth()
             .padding(start = startPadding, end = endPadding, bottom = 16.dp)
             .wrapContentWidth()
             .widthIn(max = maxWidth)
             .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (hasPause && isPauseAbove) {
-            PauseResumeButton(state.isPaused, actions, padding, Modifier.fillMaxWidth().heightIn(min = 56.dp))
-        }
-        // All as tall as the one whose word wraps.
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
-            val (previousFocus, nextFocus) = stepFocus(state.isFirst)
-            FilledTonalButton(
-                onClick = actions.onPrevious,
-                modifier = size.then(previousFocus).focusRing(CircleShape),
-                enabled = !state.isFirst,
-                contentPadding = padding,
-            ) {
-                ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+        // A row of its own at large text, or where a third of the width cannot hold a word whole.
+        val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val isPauseAbove = !fits || isLargeText()
+        // By fit alone, because at the largest display size half the width can be too narrow for a word.
+        val moveWords = listOf(words.first(), words.last())
+        val isSideBySide = fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val (previousFocus, nextFocus) = stepFocus(state.isFirst)
+        val onPrevious = { actions.onPrevious(heldFocus()) }
+        val onNext = { actions.onNext(heldFocus()) }
+        val fullWidth = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(MoveButtonGap)) {
+            if (hasPause && isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, fullWidth)
+            if (isSideBySide) {
+                // All as tall as the one whose symbol and word take two lines.
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(MoveButtonGap),
+                ) {
+                    val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
+                    PreviousButton(state.isFirst, onPrevious, padding, size.then(previousFocus))
+                    if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
+                    NextButton(onNext, padding, size.then(nextFocus))
+                }
+            } else {
+                PreviousButton(state.isFirst, onPrevious, padding, fullWidth.then(previousFocus))
+                NextButton(onNext, padding, fullWidth.then(nextFocus))
             }
-            if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
-            Button(onClick = actions.onNext, modifier = size.then(nextFocus).focusRing(CircleShape), contentPadding = padding) {
-                ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
-            }
         }
+    }
+}
+
+@Composable
+private fun PreviousButton(
+    isFirst: Boolean,
+    onClick: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.focusRing(CircleShape).testTag(PrayerCardFocus.Previous.tag),
+        enabled = !isFirst,
+        contentPadding = contentPadding,
+    ) {
+        ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+    }
+}
+
+@Composable
+private fun NextButton(onClick: () -> Unit, contentPadding: PaddingValues, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.focusRing(CircleShape).testTag(PrayerCardFocus.Next.tag),
+        contentPadding = contentPadding,
+    ) {
+        ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
     }
 }
 
@@ -794,7 +1024,7 @@ internal fun PauseResumeButton(
 ) {
     OutlinedButton(
         onClick = if (isPaused) actions.onResume else actions.onPause,
-        modifier = modifier.focusRing(shape),
+        modifier = modifier.focusRing(shape).testTag(PrayerCardFocus.PauseResume.tag),
         shape = shape,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = PracticingPrayerTheme.colors.accentText),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -828,6 +1058,7 @@ private fun SessionEnd(
     showsDone: Boolean,
     foldMargin: Dp,
     modifier: Modifier = Modifier,
+    sentenceModifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
@@ -846,7 +1077,7 @@ private fun SessionEnd(
             stringResource(
                 if (wasEveryCardShown) R.string.prayed_through_all_cards else R.string.reached_end_of_cards,
             ),
-            modifier = Modifier.semantics { heading() },
+            modifier = sentenceModifier.semantics { heading() },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.headlineSmall,
         )
@@ -856,7 +1087,14 @@ private fun SessionEnd(
 
 @Composable
 private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(onClick = onClick, modifier = modifier.widthIn(min = 200.dp).heightIn(min = 56.dp).focusRing(CircleShape)) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .widthIn(min = 200.dp)
+            .heightIn(min = 56.dp)
+            .focusRing(CircleShape)
+            .testTag(PrayerCardFocus.Done.tag),
+    ) {
         Text(stringResource(R.string.done))
     }
 }
@@ -865,21 +1103,20 @@ private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 private fun RecordingFailureDialog(message: String?, actions: PrayerSessionActions) {
     AlertDialog(
         onDismissRequest = actions.onDismissFailure,
+        // Both buttons in one column, because Material places a second row of buttons by the first one's height,
+        // so the two-line one would hang below the dialog.
         confirmButton = {
             BoundOverlayWindow()
-            TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
-                Text(stringResource(R.string.try_again))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
+                    Text(stringResource(R.string.try_again))
+                }
+                TextButton(onClick = actions.onContinueWithoutRecording, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
+                    Text(stringResource(R.string.continue_without_recording))
+                }
             }
         },
-        dismissButton = {
-            TextButton(onClick = actions.onContinueWithoutRecording, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
-                Text(stringResource(R.string.continue_without_recording))
-            }
-        },
-        title = { Text(stringResource(R.string.couldnt_record_prayer)) },
-        text = message?.let {
-            { Text(it, Modifier.verticalScroll(rememberScrollState())) }
-        },
+        text = { DialogWords(stringResource(R.string.couldnt_record_prayer), message) },
     )
 }
 

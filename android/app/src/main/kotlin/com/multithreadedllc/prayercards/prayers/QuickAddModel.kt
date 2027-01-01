@@ -18,6 +18,7 @@ import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.cards.listedCard
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddPrayer
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddRequest
@@ -198,6 +199,8 @@ class QuickAddModel(
     private val saver: (QuickAddRequest, LocalDateTime) -> Int = store::save,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val draftStore: QuickAddDraftStore? = null,
+    /** Says that a tap in the picker has unlocked the session, which the picker covers while it happens. */
+    announceUnlock: () -> Unit = {},
 ) : ViewModel() {
     /** The ended process saved only that this form closes. */
     private val wasClosed = draftStore == null && savedState.savedValues() == CloseMarker
@@ -236,6 +239,15 @@ class QuickAddModel(
 
     private var reading: Job? = null
 
+    /** Protected until [read] answers, and again after a read of it fails. */
+    private var isSystemCardProtected = true
+
+    /** Of the picked card, protected until its read answers, and again after that read fails. */
+    private var isPickProtected = true
+
+    /** A locked session dropped the pick that the typed prayers were aimed at. */
+    private var isPickDropped = false
+
     private var targetChange: (suspend () -> Unit)? = null
 
     private var changing: Job? = null
@@ -247,6 +259,7 @@ class QuickAddModel(
         readTitle = { store.cardTitle(it, isSessionUnlocked = true) },
         onPick = ::selectCard,
         ioDispatcher = ioDispatcher,
+        onUnlock = announceUnlock,
     )
 
     init {
@@ -314,6 +327,9 @@ class QuickAddModel(
                 currentCoroutineContext().ensureActive()
                 failure = ChangeFailure(error.localizedMessage)
             }
+            isSystemCardProtected = !isCardRead || card?.let {
+                ProtectionPolicy.effectiveMode(it.card, it.box) != CardProtectionMode.Unprotected
+            } == true
         }
 
         val pickedId = state.value.pickedCardId
@@ -329,6 +345,7 @@ class QuickAddModel(
                 currentCoroutineContext().ensureActive()
                 failure = ChangeFailure(error.localizedMessage)
             }
+            judgePick(pickedId)
         }
 
         // A read of the unlocked names can end after a lock.
@@ -343,10 +360,13 @@ class QuickAddModel(
             )
             when {
                 // The Quick Add card stays chosen, and a pick made while this ran is not the one read.
-                next.targetsSystemCard || next.pickedCardId != pickedId -> next
+                next.targetsSystemCard || pickedId == null || next.pickedCardId != pickedId -> next
                 pickedTitle != null -> next.copy(pickedCardTitle = pickedTitle)
                 // A card that cannot be read at a lock counts as protected.
-                isPickRead || !isSessionUnlocked -> next.copy(pickedCardId = null, pickedCardTitle = null)
+                isPickRead || !isSessionUnlocked -> {
+                    if (!isSessionUnlocked) isPickDropped = true
+                    next.copy(pickedCardId = null, pickedCardTitle = null)
+                }
                 else -> next
             }
         }
@@ -395,6 +415,7 @@ class QuickAddModel(
     fun chooseAddTo(addTo: QuickAddTo) {
         val current = state.value
         if (addTo == current.addTo || current.isSaving) return
+        isPickDropped = false
         cardTitle.fill(if (addTo == QuickAddTo.NewCard) current.startingCardTitle else "")
         mutableState.update {
             when (addTo) {
@@ -408,6 +429,8 @@ class QuickAddModel(
     fun chooseCollection(id: Long) = mutableState.update { it.copy(collectionId = id) }
 
     fun selectCard(id: Long, title: String) {
+        isPickDropped = false
+        isPickProtected = true
         mutableState.update {
             // The Quick Add card's name is never kept, because each read masks it afresh.
             if (it.preselectsSystemCard && id == it.systemCardId) {
@@ -417,6 +440,22 @@ class QuickAddModel(
             }
         }
         targetChanged()
+        val picked = state.value.pickedCardId ?: return
+        viewModelScope.launch { judgePick(picked) }
+    }
+
+    /** Reads whether a locked session may show the card [id]. A card that cannot be read stays protected. */
+    private suspend fun judgePick(id: Long) {
+        val isProtected = try {
+            withContext(ioDispatcher) { store.cardTitle(id, isSessionUnlocked = false) == null }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // A read that a newer one replaced can still fail, and its failure says nothing now.
+            currentCoroutineContext().ensureActive()
+            true
+        }
+        if (state.value.pickedCardId == id) isPickProtected = isProtected
     }
 
     /** Shows a read that a caller of the form made and that failed, as the form's own reads do. */
@@ -480,11 +519,30 @@ class QuickAddModel(
             system.card.title
         }
 
-    /** What the saved state holds when the system asks for it: names no card, so a lock changes nothing. */
+    /**
+     * What the saved state holds when the system asks for it, whether or not a lock has run by then. It names
+     * no card. A form aimed at a protected collection or card, or at one whose protection is not read, saves
+     * only the close marker. So does one whose pick a lock dropped, until the person changes "Add To" or the
+     * card, because its prayers were typed for that card.
+     */
     internal fun savedValues(): Map<String, Any?> {
         val current = state.value
-        if (current.isSaving || current.isSaved) return CloseMarker
+        if (current.isSaving || current.isSaved || isProtected(current)) return CloseMarker
         return mapOf(KEPT_KEY to Json.encodeToString(kept(current)))
+    }
+
+    // Judged from what is already held, because this answers on the main thread and the store blocks.
+    private fun isProtected(current: QuickAddState): Boolean = when {
+        isPickDropped -> true
+        current.addTo == QuickAddTo.NewCard -> current.collectionId != 0L && isProtectedCollection(current)
+        current.targetsSystemCard -> isSystemCardProtected
+        else -> current.pickedCardId != null && isPickProtected
+    }
+
+    // One that is not listed has not been read, or is Hidden from a locked session.
+    private fun isProtectedCollection(current: QuickAddState): Boolean {
+        val box = current.collections.firstOrNull { it.id == current.collectionId }?.box ?: return true
+        return ProtectionPolicy.collectionMode(box) != CardProtectionMode.Unprotected
     }
 
     private fun kept(current: QuickAddState) = KeptQuickAdd(

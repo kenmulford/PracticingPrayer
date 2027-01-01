@@ -32,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -43,6 +44,12 @@ private const val TIMEOUT_MILLIS = 10_000L
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class EditorRestoreTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     private val app = SeededAppRule()
     private val fold = FoldHelper()
 
@@ -168,6 +175,46 @@ class EditorRestoreTests {
         val save = hasText(app.string(R.string.save)) and hasClickAction() and inDialog
         await(save)
         compose.onNode(save).assertIsEnabled()
+    }
+
+    @Test
+    fun aMessageAfterRecreationIsSpokenInPrayerTimesWindow() {
+        app.awaitHome()
+        startPrayerTime()
+
+        recreate()
+        assertPrayerTimeShown()
+
+        assertSpokenInTheWindowOf(hasContentDescription(app.string(R.string.close_prayer_time)))
+    }
+
+    @Test
+    fun aMessageAfterRecreationIsSpokenInTheCardPickersWindow() {
+        app.awaitHome()
+        click(hasContentDescription(app.string(R.string.quick_add)))
+        click(hasText(app.string(R.string.existing_card)) and hasClickAction() and inDialog)
+        click(
+            hasContentDescription(
+                compose.activity.getString(R.string.label_and_value, app.string(R.string.card), ""),
+                substring = true,
+            ) and hasClickAction(),
+        )
+        await(hasText(app.string(R.string.select_card)))
+
+        recreate()
+        await(hasText(app.string(R.string.select_card)))
+
+        assertSpokenInTheWindowOf(hasText(app.string(R.string.select_card)))
+    }
+
+    /** That a message posted now goes to a live region of the window that shows [onTop]. */
+    private fun assertSpokenInTheWindowOf(onTop: SemanticsMatcher) {
+        val message = "Spoken $testName"
+        compose.runOnUiThread { HighPriorityAnnouncement.post(message) }
+        await(hasContentDescription(message))
+
+        val window = checkNotNull(compose.onNode(onTop).fetchSemanticsNode().root)
+        assertSame(window, compose.onNode(hasContentDescription(message)).fetchSemanticsNode().root)
     }
 
     /** A prayer editor with a typed title, under its tag picker with a typed search. */

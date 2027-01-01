@@ -47,6 +47,7 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cardOnPage
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -72,6 +73,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -94,6 +96,12 @@ private val LARGEST_DISPLAY = DpSize(320.dp, 640.dp)
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class PrayerCircleTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 

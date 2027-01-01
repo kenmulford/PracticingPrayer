@@ -37,6 +37,7 @@ import com.multithreadedllc.prayercards.SnackbarPage
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.listPaneMetadata
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalTime
@@ -125,6 +126,7 @@ internal fun SettingsContent(
                 CountRow(
                     nameContent = { Text(stringResource(row.title)) },
                     onClick = { onOpen(row.route) },
+                    modifier = Modifier.talkBackStop("settings-${row.title}"),
                     leading = { Icon(painterResource(row.icon), contentDescription = null) },
                     isMarked = row.route == chosen,
                     markedShape = CollectionsMarkedRowShape,

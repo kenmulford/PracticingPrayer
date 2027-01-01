@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -200,7 +201,8 @@ private fun CreateRow(name: String, enabled: Boolean, onClick: () -> Unit) {
     val description = stringResource(R.string.create_name, name)
     val dimmed = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     ListItem(
-        headlineContent = { Text(stringResource(R.string.create_quoted_name, name)) },
+        // Cleared, or TalkBack reads the quoted text after the description of the row.
+        headlineContent = { Text(stringResource(R.string.create_quoted_name, name), Modifier.clearAndSetSemantics {}) },
         modifier = Modifier
             .focusRing(RectangleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

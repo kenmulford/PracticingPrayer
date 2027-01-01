@@ -32,7 +32,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.then
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -48,6 +50,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PracticingPrayerApplication
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.pressSystemBack
@@ -88,6 +91,7 @@ class WelcomeSheetTests {
     private val scope = CoroutineScope(SupervisorJob())
     private val opened = mutableListOf<AppServices>()
     private var shown by mutableStateOf<AppServices?>(null)
+    private var isDark by mutableStateOf(false)
 
     /** The density inside a [DeviceConfigurationOverride], which is not the device's. */
     private var density = 1f
@@ -131,7 +135,7 @@ class WelcomeSheetTests {
     @Composable
     private fun App() {
         density = LocalDensity.current.density
-        PracticingPrayerTheme {
+        PracticingPrayerTheme(darkTheme = isDark) {
             shown?.let { services -> key(services) { AppShell(services) } }
         }
     }
@@ -346,7 +350,8 @@ class WelcomeSheetTests {
         shown = services()
         compose.setContent {
             DeviceConfigurationOverride(
-                DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 640.dp)) then
+                // 320 dp wide, which the largest display size leaves.
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
                     DeviceConfigurationOverride.FontScale(fontScale),
             ) { App() }
         }
@@ -361,13 +366,26 @@ class WelcomeSheetTests {
 
         assertEquals((24 + 64 + 16) * density, aboveTitle(), 2f)
         val buttons = listOf(R.string.get_started, R.string.skip_tour)
-        buttons.forEach { text(it).assertIsDisplayed().assertHeightIsAtLeast(56.dp) }
+        val words = listOf(R.string.welcome, R.string.set_up_first_card, R.string.shared_prayer_tap_again) + buttons
 
-        val last = text(R.string.shared_prayer_tap_again).performScrollTo().assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            words.forEach { assertWrapsInFull(string(it)) }
+            buttons.forEach { text(it).assertIsDisplayed().assertHeightIsAtLeast(56.dp) }
 
-        buttons.forEach { text(it).assertIsDisplayed() }
-        assertTrue(last.bottom <= text(R.string.get_started).fetchSemanticsNode().boundsInRoot.top)
+            val last = text(R.string.shared_prayer_tap_again).performScrollTo().assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+
+            buttons.forEach { text(it).assertIsDisplayed() }
+            assertTrue(last.bottom <= text(R.string.get_started).fetchSemanticsNode().boundsInRoot.top)
+        }
+    }
+
+    private fun assertWrapsInFull(text: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertUncut(text, layouts.single())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.tags
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,12 +34,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.BoundOverlayWindow
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
+import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -68,14 +70,18 @@ internal fun TagFilterMenu(
     TagFilterButton(tags, selection, onClick = { isOpen = true }, modifier = modifier)
     // Only with rows, so that a sheet restored before the first tag read does not open empty.
     if (isOpen && tags.isNotEmpty()) {
-        ModalBottomSheet(
+        AppModalBottomSheet(
             onDismissRequest = { isOpen = false },
             // With a half-open step, one back or one swipe would stop there and not close the sheet.
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             BoundOverlayWindow()
-            TagFilterContent(tags, selection, onSelectionChange)
+            // A box, so that the host takes no height from the sheet.
+            Box {
+                TagFilterContent(tags, selection, onSelectionChange)
+                HighPriorityAnnouncementHost()
+            }
         }
     }
 }

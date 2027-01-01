@@ -40,6 +40,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
@@ -76,6 +77,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -650,6 +652,10 @@ class CollectionEditorScreenTests {
     private fun storedPrayer(id: Long): PrayerRequestRecord? = database.read { PrayerRequestRecord.fetch(it, id) }
 
     private companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+
         const val HOME = "Collection editor test home"
         const val NEW = "New Collection"
         const val EDIT = "Edit Collection"

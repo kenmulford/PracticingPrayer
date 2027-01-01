@@ -44,8 +44,12 @@ import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.collectionStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.SettingsRoute
@@ -162,8 +166,17 @@ internal fun CollectionsContent(
     }
     val rows = rememberListFocus((state as? CollectionsState.Loaded)?.collections?.map { it.id })
 
+    NamesPane(stringResource(R.string.collections).takeIf { state is CollectionsState.Loaded })
     ListScaffold(
         state = content,
+        talkBackRows = ListRows(
+            when (state) {
+                CollectionsState.Loading -> null
+                is CollectionsState.Loaded -> state.collections.map { collectionStop(it.id) }
+                CollectionsState.Failed -> emptyList()
+            },
+            list,
+        ),
         modifier = modifier,
         topBar = {
             TopAppBar(
@@ -230,22 +243,24 @@ private fun CollectionListRow(
     val system = stringResource(R.string.system)
     val editLabel = stringResource(R.string.edit_collection)
     val deleteLabel = stringResource(R.string.delete_collection_ellipsis)
-    val rowModifier = if (hasMenu) {
-        Modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction(editLabel) {
-                    actions.onEdit(id)
-                    true
-                },
-                CustomAccessibilityAction(deleteLabel) {
-                    actions.onRequestDelete(id)
-                    true
-                },
-            )
-        }
-    } else {
-        Modifier
-    }
+    val rowModifier = Modifier.talkBackStop(collectionStop(id)).then(
+        if (hasMenu) {
+            Modifier.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(editLabel) {
+                        actions.onEdit(id)
+                        true
+                    },
+                    CustomAccessibilityAction(deleteLabel) {
+                        actions.onRequestDelete(id)
+                        true
+                    },
+                )
+            }
+        } else {
+            Modifier
+        },
+    )
     Box {
         CountRow(
             nameContent = { CollectionNameLabel(collection.name, collection.isLocked) },

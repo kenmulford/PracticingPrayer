@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -69,28 +70,12 @@ fun NameField(
     val runAction: () -> Unit = {
         if (imeAction == ImeAction.Done) focus.clearFocus() else focus.moveFocus(FocusDirection.Next)
     }
-    val inView = remember { BringIntoViewRequester() }
-    var focused by remember { mutableStateOf(false) }
-    var height by remember { mutableIntStateOf(0) }
-    val keyboard = WindowInsets.ime
-    val density = LocalDensity.current
-    // The text field keeps only its text above the keyboard, which leaves the lower edge of its box under it.
-    LaunchedEffect(focused) {
-        if (!focused) return@LaunchedEffect
-        snapshotFlow { keyboard.getBottom(density) to height }.collectLatest {
-            // The new size is not laid out until the next frame.
-            withFrameNanos {}
-            inView.bringIntoView()
-        }
-    }
     OutlinedTextField(
         state = state,
         modifier = modifier
             .fillMaxWidth()
             .keepsFocus(focusName)
-            .bringIntoViewRequester(inView)
-            .onSizeChanged { height = it.height }
-            .onFocusChanged { focused = it.hasFocus }
+            .boxAboveKeyboard()
             // A field of more than one line takes Enter and Tab as text.
             // Enter acts on release, so that the next control never sees the other half of the press.
             .fieldKeys(onEnter = runAction),
@@ -110,6 +95,31 @@ fun NameField(
     )
 }
 
+/**
+ * Keeps all of a focused text field's box above the keyboard. The field alone keeps only its text there, which
+ * leaves the lower edge of its box under the keyboard. The box must be no taller than the space above the
+ * keyboard, because bringing a taller one into view can push the cursor out of it.
+ */
+internal fun Modifier.boxAboveKeyboard(): Modifier = composed {
+    val inView = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var height by remember { mutableIntStateOf(0) }
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        snapshotFlow { keyboard.getBottom(density) to height }.collectLatest {
+            // The new size is not laid out until the next frame.
+            withFrameNanos {}
+            inView.bringIntoView()
+        }
+    }
+    Modifier
+        .bringIntoViewRequester(inView)
+        .onSizeChanged { height = it.height }
+        .onFocusChanged { focused = it.hasFocus }
+}
+
 /** The title, which takes the cursor of a new item when it opens and after each of [clearings]. */
 @Composable
 internal fun TitleField(
@@ -117,6 +127,7 @@ internal fun TitleField(
     takesCursor: Boolean,
     clearings: Int,
     imeAction: ImeAction = ImeAction.Next,
+    labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
 ) {
     val focus = remember { FocusRequester() }
     val window = LocalWindowInfo.current
@@ -131,7 +142,13 @@ internal fun TitleField(
             focusedAt = clearings
         }
     }
-    NameField(title, stringResource(R.string.title), Modifier.focusRequester(focus), imeAction = imeAction)
+    NameField(
+        state = title,
+        label = stringResource(R.string.title),
+        modifier = Modifier.focusRequester(focus),
+        imeAction = imeAction,
+        labelPosition = labelPosition,
+    )
 }
 
 /** Puts [text] in the field with no undo history, because undo must not bring back what was there before. */

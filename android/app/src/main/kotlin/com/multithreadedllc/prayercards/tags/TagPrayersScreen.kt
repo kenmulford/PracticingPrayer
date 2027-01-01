@@ -45,10 +45,12 @@ import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
@@ -72,6 +74,7 @@ import com.multithreadedllc.prayercards.prayers.label
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.prayers.talkBackNames
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
@@ -240,8 +243,10 @@ internal fun TagPrayersContent(
 
     val rows = rememberListFocus((state.rows as? PrayerRows.Loaded)?.items?.map { it.record.id })
 
+    NamesPane(state.tag?.name.takeIf { state.rows is PrayerRows.Loaded })
     ListScaffold(
         state = contentState(state.rows, actions.onRetry),
+        talkBackRows = ListRows(state.rows.talkBackNames(), list),
         modifier = modifier,
         topBar = { TagTopBar(state.tag, state.canDelete, actions, showsNavigateUp) },
         header = {

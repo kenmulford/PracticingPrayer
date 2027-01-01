@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,13 +38,16 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.defaultAppSnackbar
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.focusRing
@@ -57,6 +59,7 @@ import com.multithreadedllc.prayercards.prayers.QuickAddTo
 import com.multithreadedllc.prayercards.prayers.QuickAddView
 import com.multithreadedllc.prayercards.prayers.SectionHeading
 import com.multithreadedllc.prayercards.prayers.rememberSavedAnnouncer
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.flow.SharingStarted
@@ -100,6 +103,7 @@ internal fun EntryProviderScope<NavKey>.confirmImportEntry(services: AppServices
 private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onClose: () -> Unit) {
     val database = checkNotNull(services.database)
     val announceSaved = rememberSavedAnnouncer()
+    val say = rememberAnnouncer()
     val form = viewModel {
         confirmImportForm(
             database = database,
@@ -108,6 +112,7 @@ private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onCl
             session = services.confidential,
             savedState = createSavedStateHandle(),
             announce = announceSaved,
+            announceUnlock = { say(R.string.confidential_cards_unlocked) },
         )
     }
     val model = viewModel {
@@ -127,9 +132,11 @@ private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onCl
         model = form,
         onClose = onClose,
         extra = { shown ->
-            alreadyOnCardItems(shown) { entry -> addBack(entry, model, addedName, snackbar::show) }
+            alreadyOnCardItems(shown) { entry -> addBack(entry, model, addedName, snackbar) }
         },
     )
+    // The dialog is a window of its own, which the announcer needs a host in.
+    HighPriorityAnnouncementHost()
 }
 
 @Composable
@@ -146,13 +153,15 @@ internal fun addBack(
     entry: QuickAddEntry,
     model: ConfirmImportModel,
     addedName: String,
-    announce: (String) -> Unit = { defaultAppSnackbar.show(it) },
+    snackbar: AppSnackbar = defaultAppSnackbar,
+    // The row leaves the list and TalkBack's focus moves, so the announcer speaks and the snackbar only shows.
+    announce: (String) -> Unit = snackbar::showAndSpeak,
 ) {
     model.addBack(entry.id)
     announce(addedName.format(entry.title.text))
 }
 
-private fun LazyListScope.alreadyOnCardItems(state: QuickAddState, onAdd: (QuickAddEntry) -> Unit) {
+internal fun LazyListScope.alreadyOnCardItems(state: QuickAddState, onAdd: (QuickAddEntry) -> Unit) {
     // A card without a name yet has not been checked against the lock, so no title shows under it.
     val card = state.pickedCardTitle ?: return
     if (state.addTo != QuickAddTo.ExistingCard || state.isMatching || state.alreadyOnCard.isEmpty()) return
@@ -222,8 +231,9 @@ internal fun ConfirmImportLoading(onClose: () -> Unit) {
         onSave = {},
         onClose = onClose,
         scrolls = false,
+        titleLines = 2,
     ) {
-        CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
+        AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
     }
 }
 

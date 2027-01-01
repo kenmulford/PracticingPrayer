@@ -11,12 +11,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -39,6 +42,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.then
@@ -60,6 +64,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.assertOnScreen
@@ -95,6 +100,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -149,6 +155,7 @@ class CollectionsViewTests {
 
     private val calls = mutableListOf<String>()
     private var menuId by mutableStateOf<Long?>(null)
+    private var isDark by mutableStateOf(false)
     private val actions = CollectionsActions(
         onNavigateUp = { calls += "up" },
         onRetry = { calls += "retry" },
@@ -184,7 +191,9 @@ class CollectionsViewTests {
     @Composable
     private fun Themed(content: @Composable () -> Unit) {
         val snackbar = remember { AppSnackbar() }
-        PracticingPrayerTheme { CompositionLocalProvider(LocalAppSnackbar provides snackbar, content = content) }
+        PracticingPrayerTheme(darkTheme = isDark) {
+            CompositionLocalProvider(LocalAppSnackbar provides snackbar, content = content)
+        }
     }
 
     private fun show(state: CollectionsState, size: DpSize = PHONE_SIZE, fontScale: Float = 1f) =
@@ -234,16 +243,21 @@ class CollectionsViewTests {
 
     private fun rowBounds(name: String) = compose.onNode(hasText(name)).fetchSemanticsNode().boundsInRoot
 
-    private fun assertWrapsInFull(text: String) {
+    private fun assertShowsInFull(text: String): Int {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertTrue("$text is on one line", layout.lineCount > 1)
         assertFalse(text, layout.didOverflowHeight)
         (0 until layout.lineCount).forEach { assertFalse(text, layout.isLineEllipsized(it)) }
         assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+        return layout.lineCount
     }
+
+    private fun assertWrapsInFull(text: String) =
+        assertTrue("$text is on one line", assertShowsInFull(text) > 1)
+
+    private val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
     /** A window over the page takes keys and touches only once it has the focus. */
     private fun awaitWindowOver() = compose.waitUntil(TIMEOUT) { !compose.activity.hasWindowFocus() }
@@ -387,8 +401,8 @@ class CollectionsViewTests {
         val words = bounds(string(R.string.no_collections_yet))
         assertTrue(words.top >= rowBounds("Archived").bottom)
         assertEquals(compose.onNodeWithTag(PAGE_TAG).fetchSemanticsNode().boundsInRoot.center.x, words.center.x, 2f)
-        emptyButton().performClick()
-        addButton().assertIsEnabled().performClick()
+        emptyButton().assert(button).performClick()
+        addButton().assertIsEnabled().assert(button).performClick()
 
         assertEquals(listOf("new", "new"), calls)
     }
@@ -399,7 +413,7 @@ class CollectionsViewTests {
 
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
         compose.onNode(hasScrollToIndexAction()).assertDoesNotExist()
-        addButton().assertIsEnabled().performClick()
+        addButton().assertIsEnabled().assert(button).performClick()
 
         assertEquals(listOf("new"), calls)
     }
@@ -410,8 +424,8 @@ class CollectionsViewTests {
 
         compose.onNodeWithText(string(R.string.cant_load_collections)).assertIsDisplayed()
         compose.onNode(hasScrollToIndexAction()).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.retry)).performClick()
-        addButton().assertIsEnabled().performClick()
+        compose.onNodeWithText(string(R.string.retry)).assert(button).performClick()
+        addButton().assertIsEnabled().assert(button).performClick()
 
         assertEquals(listOf("retry", "new"), calls)
     }
@@ -439,6 +453,49 @@ class CollectionsViewTests {
         compose.waitForIdle()
 
         assertTrue(rowBounds("Collection number 30").bottom <= addButton().fetchSemanticsNode().boundsInRoot.top + 1f)
+    }
+
+    @Test
+    fun atTheLargestTextEveryTitleNameAndCountShowsInFullInLightAndDark() {
+        val rows = page(CHURCH, COUNSELING, FAMILY, ARCHIVED)
+        var state by mutableStateOf<CollectionsState>(rows)
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f),
+            ) {
+                Themed { CollectionsContent(state, actions, Modifier.testTag(PAGE_TAG)) }
+            }
+        }
+        val underNames = listOf(
+            "Church" to cards(5),
+            "Counseling" to cards(2),
+            "Family" to cards(1),
+            "Archived" to string(R.string.system),
+        )
+
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle {
+                isDark = dark
+                state = rows
+            }
+            assertShowsInFull(string(R.string.collections))
+            underNames.forEach { (name, under) ->
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(name))
+                assertShowsInFull(name)
+                assertShowsInFull(under)
+            }
+            compose.onNode(hasScrollToIndexAction())
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            compose.waitForIdle()
+            assertTrue(rowBounds("Archived").bottom <= addButton().fetchSemanticsNode().boundsInRoot.top + 1f)
+
+            compose.runOnIdle { state = page(ARCHIVED) }
+            compose.onNode(hasScrollToIndexAction())
+                .performScrollToNode(hasText(string(R.string.add_collection)))
+            assertShowsInFull(string(R.string.no_collections_yet))
+            assertShowsInFull(string(R.string.add_collection))
+        }
     }
 
     private val app: @Composable () -> Unit = {
@@ -879,6 +936,10 @@ class CollectionsViewTests {
     }
 
     private companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+
         const val HOME = "Collections page test home"
         const val SETTINGS = "Collections page test settings"
         const val TIMEOUT = 10_000L

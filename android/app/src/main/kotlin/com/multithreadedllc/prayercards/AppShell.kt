@@ -4,12 +4,16 @@ import android.os.Build
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -25,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,8 +74,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +100,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
@@ -158,6 +162,8 @@ import com.multithreadedllc.prayercards.sharing.InboundShareHandler
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
 import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.animationsRemoved
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.IOException
@@ -167,8 +173,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** How long [CardsFold] waits to be told of a hinge. */
-private const val HINGE_WAIT_MILLIS = 500L
+/** How long [CardsFold] and [HoldFoldFocus] wait to be told of a hinge. */
+internal const val HINGE_WAIT_MILLIS = 500L
 
 /** Above this the labels of the navigation bar and rail no longer fit on one line. */
 private const val MAX_LABEL_FONT_SCALE = 1.3f
@@ -280,6 +286,7 @@ private fun rememberRestoreFlow(services: AppServices): RestoreFlow {
             // A folder of its own, because a backup clears its own folder.
             directory = context.cacheDir.resolve("Restore"),
             resolver = context.contentResolver,
+            resources = context.resources,
             savedState = createSavedStateHandle(),
         )
     }
@@ -697,7 +704,16 @@ fun AppShell(
     entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = {},
 ) {
     LaunchedEffect(navigator, databaseGeneration) { navigator.onDatabaseGeneration(databaseGeneration) }
-    CompositionLocalProvider(LocalFoldLayout provides currentFoldLayout()) {
+    val foldFocus = viewModel { FoldFocusMemory() }
+    val layout = currentFoldLayout()
+    val isOnePane = layout.arrangement == FoldLayout.Arrangement.OneColumn
+    // Not while Restoring, so that no screen reads the closed database, as one does on resume. Not before the
+    // stacks are cleared, so that no screen of replaced data shows, nor before they are cut for a lock, so that
+    // no protected screen does. Nor, on Cards, between two panes and the stack that one pane shows.
+    val showsScreens = phase == AppServices.Phase.Open &&
+        navigator.isClearedFor(databaseGeneration) && !isCutPending &&
+        !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane))
+    CompositionLocalProvider(LocalFoldLayout provides layout, LocalFoldFocus provides foldFocus) {
         Surface(modifier.fillMaxSize()) {
             when (phase) {
                 AppServices.Phase.Opening -> OpeningState()
@@ -706,40 +722,41 @@ fun AppShell(
                     // Above the branch, so that each screen keeps its saved state and ViewModel while
                     // Welcome shows or a restore runs.
                     val shellEntries = rememberShellEntries(navigator, entries)
-                    val isOnePane = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.OneColumn
-                    if (showsWelcome) {
-                        OnePaneColumn {
-                            WelcomeSheet(
-                                getStarted = {
-                                    // Only from another destination, because choosing the one that shows
-                                    // cuts its stack, which a second tap must not do.
-                                    if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
-                                    onGetStarted()
-                                },
-                                skip = onSkipTour,
-                                modifier = Modifier.indexCardWidth(LocalColumnWidth.current),
-                            )
+                    // A screen reader finds nothing under "Restoring…". The box is always there, so that what
+                    // is in it keeps its state.
+                    Box(
+                        if (phase == AppServices.Phase.Restoring) Modifier.clearAndSetSemantics {} else Modifier,
+                        propagateMinConstraints = true,
+                    ) {
+                        if (showsWelcome) {
+                            OnePaneColumn {
+                                WelcomeSheet(
+                                    getStarted = {
+                                        // Only from another destination, because choosing the one that shows
+                                        // cuts its stack, which a second tap must not do.
+                                        if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
+                                        onGetStarted()
+                                    },
+                                    skip = onSkipTour,
+                                    modifier = Modifier.indexCardWidth(LocalColumnWidth.current),
+                                )
+                            }
+                        } else if (!areSavedPagesChecked) {
+                            OpeningState()
+                        } else {
+                            Destinations(navigator, entries = shellEntries, showsScreens = showsScreens)
                         }
-                    } else if (!areSavedPagesChecked) {
-                        OpeningState()
-                    } else {
-                        Destinations(
-                            navigator = navigator,
-                            entries = shellEntries,
-                            // Not while Restoring, so that no screen reads the closed database, as one does
-                            // on resume. Not before the stacks are cleared, so that no screen of replaced
-                            // data shows, nor before they are cut for a lock, so that no protected screen does.
-                            // Nor, on Cards, between two panes and the stack that one pane shows.
-                            showsScreens = phase == AppServices.Phase.Open &&
-                                navigator.isClearedFor(databaseGeneration) && !isCutPending &&
-                                !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane)),
-                        )
                     }
                     if (phase == AppServices.Phase.Restoring) RestoringOverlay()
                 }
             }
+            HighPriorityAnnouncementHost()
         }
         beside()
+        FoldFocusWindow()
+        // Where no destination shows, what is on screen is already there to take the focus.
+        val isReady = phase != AppServices.Phase.Open || showsWelcome || (areSavedPagesChecked && showsScreens)
+        HoldFoldFocus(foldFocus, layout, isReady)
     }
 }
 
@@ -866,6 +883,7 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
                 layout
             }
             CompositionLocalProvider(LocalFoldLayout provides panes) {
+                val isRemoved = animationsRemoved()
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     NavDisplay(
                         entries = entries,
@@ -877,6 +895,13 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
                             },
                             rememberListDetailScene(maxHeight),
                         ),
+                        // A held back gesture drives this transition itself, so a duration scale of 0
+                        // does not stop its movement.
+                        predictivePopTransitionSpec = if (isRemoved) {
+                            { EnterTransition.None togetherWith ExitTransition.None }
+                        } else {
+                            defaultPredictivePopTransitionSpec()
+                        },
                         onBack = navigator::goBack,
                     )
                 }
@@ -899,7 +924,8 @@ internal fun DestinationSuite(selected: AppTab, onSelect: (AppTab) -> Unit, cont
             if (layout.hasRail) {
                 RailItems(layout.fold) { DestinationItems(selected, onSelect, type) }
             } else {
-                DestinationItems(selected, onSelect, type, Modifier.focusRequester(firstDestination))
+                val isParted = layout.fold?.let { it.runsTopToBottom && it.isSeparating } == true
+                DestinationItems(selected, onSelect, type, Modifier.focusRequester(firstDestination), isParted)
             }
         },
         modifier = Modifier
@@ -940,16 +966,21 @@ private fun DestinationItems(
     onSelect: (AppTab) -> Unit,
     type: NavigationSuiteType,
     first: Modifier = Modifier,
+    isParted: Boolean = false,
 ) {
-    AppTab.entries.forEach { destination ->
+    AppTab.entries.forEachIndexed { index, destination ->
+        // The bar gives each of its places one width, so an empty one after the third puts the fold at the
+        // middle between two of them, with no destination across it.
+        if (isParted && index == 3) Spacer(Modifier)
         NavigationSuiteItem(
             selected = destination == selected,
             onClick = { onSelect(destination) },
             icon = { Icon(painterResource(destination.icon), contentDescription = null) },
             label = { DestinationLabel(destination.label, destination == selected) },
-            modifier = (if (destination == AppTab.entries.first()) first else Modifier).testTag(
-                if (type == NavigationSuiteType.NavigationRail) "navigation-rail-item" else "navigation-bar-item",
-            ).focusRing(RoundedCornerShape(16.dp)),
+            // One name on the rail and the bar, so that the focus follows a destination from one to the other.
+            modifier = (if (destination == AppTab.entries.first()) first else Modifier)
+                .testTag("navigation-item-" + destination.name.lowercase())
+                .focusRing(RoundedCornerShape(16.dp)),
             navigationSuiteType = type,
             colors = ShortNavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
         )
@@ -970,6 +1001,8 @@ private fun RailItems(fold: FoldLayout.Fold?, items: @Composable () -> Unit) {
         modifier = Modifier
             .onGloballyPositioned { top = it.positionInWindow().y }
             .heightIn(max = maxHeight)
+            .testTag("navigation-rail")
+            .semantics { isTraversalGroup = true }
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -997,7 +1030,12 @@ private fun rememberShellEntries(
                 val panes = if (destination == AppTab.Cards) cardsPanes(keys, arrangement) else null
                 keys.map { navKey ->
                     val entry = provider(navKey).withPrefix(navKey, prefix)
-                    if (panes == null) entry else entry.inCardsPanes(navKey, keys, navigator, panes, arrangement)
+                    val paned = if (panes == null) {
+                        entry
+                    } else {
+                        entry.inCardsPanes(navKey, keys, navigator, panes, arrangement)
+                    }
+                    paned.asPage(navKey, navigator)
                 }
             }
             // Home's pages lie under every other destination's.
@@ -1031,6 +1069,16 @@ private fun NavEntry<NavKey>.withPrefix(key: NavKey, prefix: String): NavEntry<N
             else -> Content()
         }
     }
+
+// An editor is a window of its own, which no pane holds.
+private fun NavEntry<NavKey>.asPage(key: NavKey, navigator: Navigator): NavEntry<NavKey> {
+    if (key is EditorRoute) return this
+    return NavEntry(key = key, contentKey = contentKey, metadata = metadata) {
+        // The top page above the destination's list, which is the one that a row opened.
+        val isOpened = key !is AppTab && key == navigator.stack(navigator.tab).lastOrNull { it !is EditorRoute }
+        Page(PAGE_TAG_PREFIX + key, isOpened) { Content() }
+    }
+}
 
 // The pane of a page of Cards changes with what is open, so its entry gets its pane here and not where it is
 // registered.
@@ -1114,7 +1162,7 @@ private fun LaunchState(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun OpeningState() {
-    LaunchState { CircularProgressIndicator() }
+    LaunchState { AppProgressIndicator() }
 }
 
 @Composable
@@ -1132,9 +1180,16 @@ private fun FailedState(onTryAgain: () -> Unit) {
     }
 }
 
-// A window of its own, so that touch, TalkBack and system back all stop at it.
+/**
+ * "Restoring…" over the app, which [announce] speaks once for each restore. It is a window of its own, so that
+ * touch, TalkBack and system back all stop at it.
+ */
 @Composable
-private fun RestoringOverlay() {
+internal fun RestoringOverlay(announce: (message: String) -> Unit = HighPriorityAnnouncement::post) {
+    val post by rememberUpdatedState(announce)
+    val message = stringResource(R.string.restoring)
+    // Saved, so that a new activity does not say it again.
+    var isAnnounced by rememberSaveable { mutableStateOf(false) }
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(
@@ -1146,6 +1201,14 @@ private fun RestoringOverlay() {
     ) {
         DialogSystemBars()
         RestoringState()
+        HighPriorityAnnouncementHost()
+        // Posted from this window and not by the restore, whose passphrase dialog can still be composed as
+        // it starts, with a host that would take the message away with it.
+        LaunchedEffect(Unit) {
+            if (isAnnounced) return@LaunchedEffect
+            isAnnounced = true
+            post(message)
+        }
     }
 }
 
@@ -1153,11 +1216,9 @@ private fun RestoringOverlay() {
 private fun RestoringState() {
     Surface(Modifier.fillMaxSize()) {
         LaunchState {
-            CircularProgressIndicator()
+            AppProgressIndicator()
             Text(
                 text = stringResource(R.string.restoring_ellipsis),
-                // TalkBack announces it as the overlay appears.
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )

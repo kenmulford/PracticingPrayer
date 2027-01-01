@@ -21,20 +21,16 @@ private const val CARD = 5L
 class CardPickerPickTests {
     private val reasons = mutableListOf<Int>()
     private var outcome = DeviceOwnerAuthOutcome.Success
-    private var whenAnnounced: ConfidentialSession.() -> Unit = {}
+    private val announced = mutableListOf<Int>()
 
-    private fun TestScope.session(): ConfidentialSession {
-        lateinit var session: ConfidentialSession
-        session = ConfidentialSession(
-            authenticator = { reason ->
-                reasons += reason
-                outcome
-            },
-            scope = this,
-            announce = { session.whenAnnounced() },
-        )
-        return session
-    }
+    private fun TestScope.session() = ConfidentialSession(
+        authenticator = { reason ->
+            reasons += reason
+            outcome
+        },
+        scope = this,
+        announce = { announced += it },
+    )
 
     private suspend fun TestScope.pick(session: ConfidentialSession, readTitle: (Long) -> String?) =
         unlockedTitle(session, CARD, readTitle, StandardTestDispatcher(testScheduler))
@@ -48,6 +44,7 @@ class CardPickerPickTests {
         assertEquals("Private", title)
         assertTrue(session.isUnlocked.value)
         assertEquals(listOf(R.string.open_protected_card), reasons)
+        assertEquals(emptyList<Int>(), announced)
     }
 
     @Test
@@ -69,11 +66,10 @@ class CardPickerPickTests {
     }
 
     @Test
-    fun aLockBeforeThePromptEndedPicksNothing() = runTest {
-        whenAnnounced = { relock() }
+    fun aLockWhileTheCardWasReadPicksNothing() = runTest {
         val session = session()
 
-        val title = pick(session) { "Private" }
+        val title = pick(session) { "Private".also { session.relock() } }
 
         assertNull(title)
         assertFalse(session.isUnlocked.value)

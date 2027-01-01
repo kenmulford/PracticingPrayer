@@ -3,6 +3,9 @@ package com.multithreadedllc.prayercards.settings
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -38,6 +41,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
@@ -46,6 +50,7 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +70,12 @@ private val ROWS = listOf(
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class SettingsViewTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -77,10 +88,12 @@ class SettingsViewTests {
     /** The density inside a [DeviceConfigurationOverride], which is not the device's. */
     private var density = 1f
 
+    private var isDark by mutableStateOf(false)
+
     @Composable
     private fun Shell() {
         density = LocalDensity.current.density
-        PracticingPrayerTheme {
+        PracticingPrayerTheme(darkTheme = isDark) {
             AppShell(
                 phase = AppServices.Phase.Open,
                 databaseGeneration = 0,
@@ -136,9 +149,9 @@ class SettingsViewTests {
 
     private fun shownKey() = compose.runOnIdle { navigator.stack(AppTab.Settings).last() }
 
-    private fun assertWrapsInFull(text: String) {
+    private fun assertWrapsInFull(text: String, useUnmergedTree: Boolean = true) {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNode(hasText(text) and !isSelectable(), useUnmergedTree = true)
+        compose.onNode(hasText(text) and !isSelectable(), useUnmergedTree = useUnmergedTree)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertFalse(text, layout.didOverflowHeight)
@@ -233,23 +246,28 @@ class SettingsViewTests {
     }
 
     @Test
-    fun atTheLargestTextEveryRowWrapsInFullAndTheLastScrollsIntoView() {
+    fun atTheLargestTextTheTitleAndEveryRowWrapInFullAndTheLastScrollsIntoView() {
         setShell(
             DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 480.dp)) then
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openSettingsFromHome()
 
-        ROWS.forEach { (title, _) ->
-            list().performScrollToNode(hasText(string(title)))
-            assertWrapsInFull(string(title))
-        }
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            // The medium bar holds a second title, which only the merged tree leaves out.
+            assertWrapsInFull(string(R.string.settings), useUnmergedTree = false)
+            ROWS.forEach { (title, _) ->
+                list().performScrollToNode(hasText(string(title)))
+                assertWrapsInFull(string(title))
+            }
 
-        list().performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        val last = row(R.string.about).assertIsDisplayed().fetchSemanticsNode()
-        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
-        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
+            list().performTouchInput { swipeUp() }
+            compose.waitForIdle()
+            val last = row(R.string.about).assertIsDisplayed().fetchSemanticsNode()
+            val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+            assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
+        }
     }
 
     @Test

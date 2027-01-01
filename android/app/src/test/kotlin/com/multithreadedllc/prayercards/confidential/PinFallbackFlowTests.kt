@@ -63,8 +63,18 @@ private class Harness(
         now = { now },
     )
 
+    /** What a screen reader was told, in order. */
+    val spoken = mutableListOf<String>()
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val flow = PinFallbackFlow(record, tracker, scope, StandardTestDispatcher(scope.testScheduler))
+    val flow = PinFallbackFlow(
+        record,
+        tracker,
+        scope,
+        words = { id, values -> words(id, *values.toTypedArray()) },
+        ioDispatcher = StandardTestDispatcher(scope.testScheduler),
+        announce = { spoken += it },
+    )
 
     init {
         existingPin?.let { record.write(PinHasher.hash(it)) }
@@ -75,6 +85,14 @@ private class Harness(
 
 private const val RIGHT = "123456"
 private const val WRONG = "000000"
+
+private fun words(id: Int, vararg values: Any) = "$id${values.toList()}"
+
+private val COULDNT_VERIFY = words(R.string.couldnt_verify_pin)
+private val MISMATCH = words(R.string.pins_dont_match)
+private val TOO_MANY = words(R.string.too_many_attempts)
+
+private fun incorrect(attemptsLeft: Int) = words(R.string.incorrect_pin, attemptsLeft)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PinFallbackFlowTests {
@@ -438,6 +456,151 @@ class PinFallbackFlowTests {
         assertTrue(answer.isActive)
         h.flow.cancel()
         answer.await()
+    }
+
+    @Test
+    fun eachWrongPinIsSpokenWithTheCountThatIsLeft() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val answer = start(h)
+
+        submit(h, WRONG)
+        submit(h, WRONG)
+
+        assertEquals(listOf(incorrect(4), incorrect(3)), h.spoken)
+        h.flow.cancel()
+        answer.await()
+    }
+
+    @Test
+    fun aFailedCheckIsSpokenEachTimeInTheSameWords() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val answer = start(h)
+        h.store.isFailing = true
+
+        submit(h, RIGHT)
+        submit(h, RIGHT)
+
+        assertEquals(listOf(COULDNT_VERIFY, COULDNT_VERIFY), h.spoken)
+        h.flow.cancel()
+        answer.await()
+    }
+
+    @Test
+    fun aFailedSaveIsSpoken() = runTest {
+        val h = Harness(this)
+        val answer = start(h)
+        h.store.isFailing = true
+
+        save(h, RIGHT)
+        save(h, RIGHT)
+
+        assertEquals(listOf(COULDNT_VERIFY, COULDNT_VERIFY), h.spoken)
+        h.flow.cancel()
+        answer.await()
+    }
+
+    @Test
+    fun theWrongPinThatStartsALockoutSaysTooManyAttemptsOnce() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val answer = start(h)
+
+        repeat(5) { submit(h, WRONG) }
+        submit(h, RIGHT)
+
+        assertEquals(listOf(incorrect(4), incorrect(3), incorrect(2), incorrect(1), TOO_MANY), h.spoken)
+        h.flow.cancel()
+        answer.await()
+    }
+
+    @Test
+    fun aScreenThatOpensLockedSpeaksNothing() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val first = start(h)
+        repeat(5) { submit(h, WRONG) }
+        h.flow.cancel()
+        first.await()
+        h.spoken.clear()
+
+        val second = start(h)
+        h.flow.announceOpening()
+
+        assertEquals(emptyList<String>(), h.spoken)
+        h.flow.cancel()
+        second.await()
+    }
+
+    @Test
+    fun theMessageAScreenOpensWithIsSpokenOnceForEachRequest() = runTest {
+        val h = Harness(this)
+        h.store.isFailing = true
+        val first = start(h)
+
+        assertEquals("the screen is not up yet", emptyList<String>(), h.spoken)
+        h.flow.announceOpening()
+        // As a rebuilt screen does.
+        h.flow.announceOpening()
+
+        assertEquals(listOf(COULDNT_VERIFY), h.spoken)
+        h.flow.cancel()
+        first.await()
+
+        val second = start(h)
+        h.flow.announceOpening()
+
+        assertEquals(listOf(COULDNT_VERIFY, COULDNT_VERIFY), h.spoken)
+        h.flow.cancel()
+        second.await()
+    }
+
+    @Test
+    fun aCheckBeforeTheScreenIsUpLeavesNoOpeningMessageToSpeak() = runTest {
+        val h = Harness(this)
+        h.store.isFailing = true
+        val answer = start(h)
+
+        submit(h, RIGHT)
+        h.flow.announceOpening()
+
+        assertEquals(listOf(COULDNT_VERIFY), h.spoken)
+        h.flow.cancel()
+        answer.await()
+    }
+
+    @Test
+    fun aLockoutThatCannotBeReadAgainIsSpoken() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val answer = start(h)
+        h.store.isFailing = true
+
+        h.flow.refreshLockout()
+        advanceUntilIdle()
+
+        assertEquals(listOf(COULDNT_VERIFY), h.spoken)
+        h.flow.cancel()
+        answer.await()
+    }
+
+    @Test
+    fun eachNewMismatchIsSpokenOnce() = runTest {
+        val h = Harness(this)
+        val first = start(h)
+
+        h.flow.noteMismatch(true)
+        // As a rebuilt screen does.
+        h.flow.noteMismatch(true)
+        assertEquals(listOf(MISMATCH), h.spoken)
+        h.flow.noteMismatch(false)
+        h.flow.noteMismatch(true)
+        assertEquals(listOf(MISMATCH, MISMATCH), h.spoken)
+
+        h.flow.cancel()
+        first.await()
+        val second = start(h)
+        h.flow.noteMismatch(true)
+
+        assertEquals(listOf(MISMATCH, MISMATCH, MISMATCH), h.spoken)
+        h.flow.cancel()
+        second.await()
     }
 
     @Test

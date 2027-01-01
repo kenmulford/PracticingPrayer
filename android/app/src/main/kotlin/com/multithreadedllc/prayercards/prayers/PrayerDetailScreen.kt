@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -66,6 +65,7 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.TagsRoute
@@ -76,7 +76,9 @@ import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.deviceFormatted
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -266,6 +268,7 @@ internal fun PrayerDetailContent(
     showsNavigateUp: Boolean = true,
 ) {
     val loaded = state.page as? PrayerPage.Loaded
+    NamesPane(loaded?.prayer?.title)
     ListScaffold(
         state = when (val page = state.page) {
             PrayerPage.Loading -> ListContentState.Loading
@@ -397,7 +400,10 @@ private fun PrayerRows(page: PrayerPage.Loaded, onOpenCard: (Long) -> Unit) {
     DetailRow(
         label = stringResource(R.string.card),
         value = page.cardTitle,
-        modifier = Modifier.focusRing(RectangleShape).clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
+        modifier = Modifier
+            .focusRing(RectangleShape)
+            .talkBackStop("card-link")
+            .clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
         valueColor = PracticingPrayerTheme.colors.accentText,
         valueWeight = FontWeight.Medium,
     )
@@ -448,7 +454,7 @@ private fun DetailRow(
             style = MaterialTheme.typography.bodyLarge,
         )
     }
-    if (LocalDensity.current.fontScale >= 2f) {
+    if (isLargeText()) {
         Column(row, verticalArrangement = Arrangement.Center) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             valueText(Modifier, TextAlign.Start)
@@ -481,8 +487,16 @@ private fun Tags(tags: List<PrayerTagRecord>, onOpenTag: (Long) -> Unit) {
         modifier = Modifier.padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
+        maxItemsInEachRow = if (isLargeText()) 1 else Int.MAX_VALUE,
     ) {
-        tags.forEach { tag -> TagChip(tag.name, tag.color, onClick = { onOpenTag(tag.id) }) }
+        tags.forEach { tag ->
+            TagChip(
+                tag.name,
+                tag.color,
+                onClick = { onOpenTag(tag.id) },
+                modifier = Modifier.talkBackStop("chip-${tag.id}"),
+            )
+        }
     }
 }
 

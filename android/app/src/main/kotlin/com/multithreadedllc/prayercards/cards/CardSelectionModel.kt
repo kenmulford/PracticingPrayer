@@ -1,11 +1,14 @@
 package com.multithreadedllc.prayercards.cards
 
+import android.content.res.Resources
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -51,6 +54,16 @@ internal sealed interface CardBulkAnnouncement {
     data class Merged(override val count: Int, val name: String, override val namesHidden: Boolean = false) :
         CardBulkAnnouncement
 }
+
+/** What TalkBack hears of a selection, apart from its resources so that a JVM test can read it. */
+internal class SelectionWords(val count: (selected: Int) -> String, val cancelled: () -> String)
+
+internal fun selectionWords(resources: Resources) = SelectionWords(
+    count = {
+        if (it == 0) resources.getString(R.string.none_selected) else resources.getString(R.string.selected_count, it)
+    },
+    cancelled = { resources.getString(R.string.selection_cancelled) },
+)
 
 /** The page that names the card a merge makes. */
 internal data class CardMergePage(
@@ -123,6 +136,8 @@ internal class CardSelectionModel(
     private val reload: () -> Unit,
     private val session: ConfidentialSession,
     private val hidesCard: (id: Long) -> Boolean,
+    private val words: SelectionWords,
+    private val speak: (message: String) -> Unit = HighPriorityAnnouncement::post,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
@@ -166,7 +181,8 @@ internal class CardSelectionModel(
     fun start(cardId: Long? = null) {
         if (current.isWorking || (cardId != null && !isSelectable(cardId))) return
         setSelecting(true)
-        select(setOfNotNull(cardId))
+        store(setOfNotNull(cardId))
+        speakCount()
     }
 
     fun toggle(cardId: Long) {
@@ -179,8 +195,18 @@ internal class CardSelectionModel(
         }
     }
 
+    /**
+     * Close and system back. A finished action leaves without these words, because its snackbar speaks the
+     * result.
+     */
     fun end() {
         if (current.isWorking) return
+        val wasSelecting = current.isSelecting
+        leave()
+        if (wasSelecting) speak(words.cancelled())
+    }
+
+    private fun leave() {
         setSelecting(false)
         select(emptySet())
         dismissMoveTo()
@@ -381,7 +407,16 @@ internal class CardSelectionModel(
 
     private fun isSelectable(cardId: Long): Boolean = current.cards.any { it.card.id == cardId && !it.isMasked }
 
+    // A restored selection is not spoken, because nothing about it changes.
     private fun select(ids: Set<Long>) {
+        val changesCount = current.isSelecting && ids.size != current.selectedIds.size
+        store(ids)
+        if (changesCount) speakCount()
+    }
+
+    private fun speakCount() = speak(words.count(current.selectedIds.size))
+
+    private fun store(ids: Set<Long>) {
         savedState[SELECTED] = ids.toLongArray()
         mutableState.update { it.copy(selectedIds = ids) }
     }
@@ -437,7 +472,7 @@ internal class CardSelectionModel(
                 mutableState.update { it.copy(isWorking = false) }
                 val error = result.error
                 if (error == null) {
-                    end()
+                    leave()
                     announce(announcement(result.succeeded.size))
                     succeeded(result)
                 } else {

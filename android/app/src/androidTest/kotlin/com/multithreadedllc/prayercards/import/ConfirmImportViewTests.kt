@@ -4,14 +4,21 @@ import android.os.Bundle
 import android.os.Parcel
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -29,12 +36,14 @@ import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.EditorRoute
+import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
@@ -51,6 +60,11 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddSaver
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddTarget
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharePayload
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharedPrayer
+import com.multithreadedllc.prayercards.prayers.QuickAddContent
+import com.multithreadedllc.prayercards.prayers.QuickAddEntry
+import com.multithreadedllc.prayercards.prayers.QuickAddState
+import com.multithreadedllc.prayercards.prayers.QuickAddTo
+import com.multithreadedllc.prayercards.prayers.assertShownInFull
 import com.multithreadedllc.prayercards.prayers.field
 import com.multithreadedllc.prayercards.prayers.scrollTo
 import com.multithreadedllc.prayercards.prayers.text
@@ -68,6 +82,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -168,7 +183,7 @@ class ConfirmImportViewTests {
         compose.onNodeWithText("These won't be added.").assertExists()
         compose.onNodeWithContentDescription("Add ${named("HEALING")}").performScrollTo().performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("Added ${named("HEALING")}"), TIMEOUT)
+        assertSpokenOnceAndShown("Added ${named("HEALING")}")
         compose.onNodeWithText("Already on This Card (1)").assertDoesNotExist()
         assertEquals(named("HEALING"), compose.text(TITLE, at = 0))
         compose.onNodeWithText(SAVE).assertIsEnabled().performClick()
@@ -305,6 +320,104 @@ class ConfirmImportViewTests {
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
     }
 
+    @Test
+    fun theHeadingsAndADuplicateRowReadAsTheyShould() {
+        card(named("Sarah"), prayer = named("Healing"))
+        show()
+        open(share(named("Family"), named("Healing"), named("Travel")))
+        choose(EXISTING_CARD)
+        pick(named("Sarah"))
+        waitForSave()
+
+        compose.scrollTo("target")
+        compose.onNodeWithText(ADD_TO).assert(isHeading)
+        // The second shared prayer, which is the first of the form now.
+        compose.scrollTo(1)
+        compose.onNodeWithText("Prayer 1").assert(isHeading)
+        compose.scrollTo("wont-be-added")
+
+        val heading = compose.onNodeWithText("Already on This Card (1)").assert(isHeading)
+        val row = compose.onNode(hasText(named("Healing")) and hasText("Already on this card"))
+            .assert(!hasClickAction())
+        compose.onNodeWithContentDescription("Add ${named("Healing")}")
+            .assert(hasClickAction() and !hasText("Already on this card"))
+        val note = compose.onNodeWithText("These won't be added.")
+        assertTrue(top(heading) < top(row))
+        assertTrue(top(row) < top(note))
+    }
+
+    @Test
+    fun aShareWithNoPrayersOffersAddPrayerAndNoSave() {
+        show()
+        open(SharePayload.Card(named("Empty"), emptyList()))
+
+        compose.scrollTo("add-prayer")
+        compose.onNodeWithText("Add Prayer").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Prayer 1").assertDoesNotExist()
+        compose.onNodeWithText(SAVE).assertIsNotEnabled()
+    }
+
+    @Test
+    fun eachAddButtonReadsAsOffWhileASaveRuns() {
+        val state = QuickAddState(
+            addTo = QuickAddTo.ExistingCard,
+            entries = emptyList(),
+            alreadyOnCard = listOf(QuickAddEntry(0, "First"), QuickAddEntry(1, "Second")),
+            startingEntries = emptyList(),
+            pickedCardId = 1,
+            pickedCardTitle = "Family",
+            isSaving = true,
+        )
+        compose.setContent {
+            PracticingPrayerTheme {
+                QuickAddContent(
+                    title = CONFIRM_IMPORT,
+                    state = state,
+                    cardTitle = rememberTextFieldState(),
+                    onAddToChange = {},
+                    onCollectionChange = {},
+                    onPickCard = {},
+                    onAddPrayer = {},
+                    onRemovePrayer = {},
+                    onSave = {},
+                    onDismissSaveFailure = {},
+                    onDismissReadFailure = {},
+                    onClose = {},
+                    extra = { alreadyOnCardItems(it) {} },
+                )
+            }
+        }
+
+        listOf("First", "Second").forEach {
+            compose.scrollTo("duplicate-${if (it == "First") 0 else 1}")
+            compose.onNodeWithContentDescription("Add $it").assertIsNotEnabled()
+        }
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestTextAndDisplaySizeTheTitleWrapsInFull() {
+        show()
+        open(share(named("Family"), named("Healing")))
+
+        compose.assertShownInFull(CONFIRM_IMPORT, compose.onNodeWithText(CONFIRM_IMPORT, useUnmergedTree = true))
+    }
+
+    /** The snackbar shows [message] with nothing for TalkBack there, so the announcer is the one voice. */
+    private fun assertSpokenOnceAndShown(message: String) {
+        compose.waitUntilAtLeastOneExists(hasContentDescription(message), TIMEOUT)
+        compose.onAllNodes(hasContentDescription(message)).assertCountEquals(1)
+        compose.onNode(hasContentDescription(message))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodes(hasText(message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(message, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(message).assertDoesNotExist()
+    }
+
+    private fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().positionInRoot.y
+
     private fun show() {
         compose.activityRule.scenario.onActivity { it.setContent(content = app) }
         compose.waitForIdle()
@@ -359,6 +472,10 @@ class ConfirmImportViewTests {
         PrayerStore(database).prayers(cardId).map { it.record.title }
 
     private companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+
         const val HOME = "Confirm Import test home"
         const val CONFIRM_IMPORT = "Confirm Import"
         const val ADD_TO = "Add To"
@@ -371,5 +488,6 @@ class ConfirmImportViewTests {
         const val DISCARD = "Discard Changes"
         const val KEEP = "Keep Editing"
         const val TIMEOUT = 10_000L
+        val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
     }
 }

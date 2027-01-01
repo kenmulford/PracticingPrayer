@@ -52,6 +52,7 @@ private val IconGap = 8.dp
 internal fun PrayerTimeLargeControls(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
+    heldFocus: () -> PrayerCardFocus?,
     modifier: Modifier = Modifier,
 ) {
     val words = mapOf(
@@ -103,8 +104,9 @@ internal fun PrayerTimeLargeControls(
                         val isBeside = icon + widths.getValue(control) <= room(row.size)
                         when (control) {
                             PrayerSession.BarControl.Previous -> FilledTonalButton(
-                                onClick = actions.onPrevious,
-                                modifier = size.then(previousFocus).focusRing(ButtonShape),
+                                onClick = { actions.onPrevious(heldFocus()) },
+                                modifier = size.then(previousFocus).focusRing(ButtonShape)
+                                    .testTag(PrayerCardFocus.Previous.tag),
                                 enabled = !state.isFirst,
                                 shape = ButtonShape,
                                 contentPadding = PaddingValues(Padding),
@@ -122,8 +124,9 @@ internal fun PrayerTimeLargeControls(
                                 LargeLabel(symbol, word, style, isBeside)
                             }
                             PrayerSession.BarControl.Next -> Button(
-                                onClick = actions.onNext,
-                                modifier = size.then(nextFocus).focusRing(ButtonShape),
+                                onClick = { actions.onNext(heldFocus()) },
+                                modifier = size.then(nextFocus).focusRing(ButtonShape)
+                                    .testTag(PrayerCardFocus.Next.tag),
                                 shape = ButtonShape,
                                 contentPadding = PaddingValues(Padding),
                             ) {

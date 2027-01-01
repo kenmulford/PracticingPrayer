@@ -347,14 +347,14 @@ class ReminderSectionTests {
         ).forEach { (frequency, label) ->
             compose.runOnIdle {
                 reminder = reminder.copy(frequency = frequency)
-                fontScale = 1.49f
+                fontScale = 1.64f
             }
             val beside = field(label).getUnclippedBoundsInRoot()
             val time = field(R.string.time).getUnclippedBoundsInRoot()
-            // Bottoms, because the two kinds of field count the room above their outline differently.
-            assertEquals(beside.bottom.value, time.bottom.value, 1f)
+            // Their sides alone, because a date that wraps makes one field taller than the other.
+            assert(beside.right <= time.left) { "$label ends at ${beside.right}, Time starts at ${time.left}" }
 
-            compose.runOnIdle { fontScale = 1.5f }
+            compose.runOnIdle { fontScale = 1.65f }
             val above = field(label).getUnclippedBoundsInRoot()
             val below = field(R.string.time).getUnclippedBoundsInRoot()
             val width = field(R.string.repeat).getUnclippedBoundsInRoot().let { it.right - it.left }

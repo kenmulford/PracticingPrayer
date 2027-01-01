@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptTracker
@@ -32,7 +33,11 @@ internal class PinFallbackFlow(
     private val tracker: PinAttemptTracker,
     /** Outlives every screen, so that a rotation cancels no check before it records a wrong PIN. */
     private val scope: CoroutineScope,
+    /** The app's words for a string resource, filled with [values]. */
+    private val words: (id: Int, values: List<Any>) -> String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Every failure is spoken from here and by no live text, so that a rebuilt screen says none again. */
+    private val announce: (String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     enum class Sheet { SetPin, EnterPin }
 
@@ -46,7 +51,7 @@ internal class PinFallbackFlow(
     private sealed interface Check {
         data object Right : Check
         data class Wrong(val attemptsLeft: Int) : Check
-        data class Locked(val until: Instant) : Check
+        data class Locked(val until: Instant, val isNew: Boolean) : Check
         data object Failed : Check
     }
 
@@ -73,6 +78,11 @@ internal class PinFallbackFlow(
     // One use of the storage at a time, so that no check or screen reads ahead of a running check's count.
     private val storage = Mutex()
 
+    /** The message that the screen opens with, until it has been spoken. */
+    private var unspoken: Message? = null
+
+    private var isMismatched = false
+
     /** Shows a PIN screen and waits for its answer. It is false at once while another request is open. */
     suspend fun run(): Boolean {
         if (request != null) return false
@@ -82,6 +92,7 @@ internal class PinFallbackFlow(
             val opening = stored(::open)
             if (request === answer) {
                 message = opening.message
+                unspoken = opening.message
                 lockedUntil = opening.lockedUntil
                 sheet = opening.sheet
             }
@@ -91,11 +102,27 @@ internal class PinFallbackFlow(
         }
     }
 
+    /**
+     * Speaks what the screen opened with, once for a request. The screen calls it once it can be heard, which
+     * the flow cannot know.
+     */
+    fun announceOpening() {
+        speak(unspoken ?: return)
+        unspoken = null
+    }
+
+    /** Speaks each time that the two PINs of Set PIN begin to differ. */
+    fun noteMismatch(isMismatch: Boolean) {
+        if (isMismatch && !isMismatched) announce(words(R.string.pins_dont_match, emptyList()))
+        isMismatched = isMismatch
+    }
+
     fun save(pin: String) {
         val open = request ?: return
         if (sheet != Sheet.SetPin || isSaving) return
         isSaving = true
         message = null
+        unspoken = null
         scope.launch {
             try {
                 val hashed = withContext(ioDispatcher) { PinHasher.hash(pin) }
@@ -106,7 +133,7 @@ internal class PinFallbackFlow(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (request === open) message = Message.VerifyFailed
+                if (request === open) show(Message.VerifyFailed)
             } finally {
                 if (request === open) isSaving = false
             }
@@ -119,6 +146,7 @@ internal class PinFallbackFlow(
         if (sheet != Sheet.EnterPin || checking === open) return
         checking = open
         message = null
+        unspoken = null
         scope.launch {
             try {
                 val check = stored { verify(pin) }
@@ -126,9 +154,12 @@ internal class PinFallbackFlow(
                 if (request !== open) return@launch
                 entry.empty()
                 when (check) {
-                    is Check.Wrong -> message = Message.Incorrect(check.attemptsLeft)
-                    is Check.Locked -> lockedUntil = check.until
-                    Check.Failed -> message = Message.VerifyFailed
+                    is Check.Wrong -> show(Message.Incorrect(check.attemptsLeft))
+                    is Check.Locked -> {
+                        lockedUntil = check.until
+                        if (check.isNew) announce(words(R.string.too_many_attempts, emptyList()))
+                    }
+                    Check.Failed -> show(Message.VerifyFailed)
                     Check.Right -> Unit
                 }
             } finally {
@@ -148,9 +179,21 @@ internal class PinFallbackFlow(
             val read = stored { readLockout() }
             if (request !== open) return@launch
             lockedUntil = read.getOrNull()
-            if (read.isFailure) message = Message.VerifyFailed
+            if (read.isFailure) show(Message.VerifyFailed)
         }
     }
+
+    private fun show(failure: Message) {
+        message = failure
+        speak(failure)
+    }
+
+    private fun speak(failure: Message) = announce(
+        when (failure) {
+            is Message.Incorrect -> words(R.string.incorrect_pin, listOf(failure.attemptsLeft))
+            Message.VerifyFailed -> words(R.string.couldnt_verify_pin, emptyList())
+        },
+    )
 
     private suspend fun <T> stored(use: () -> T): T = storage.withLock { withContext(ioDispatcher) { use() } }
 
@@ -173,14 +216,15 @@ internal class PinFallbackFlow(
     private fun verify(pin: String): Check = try {
         val locked = tracker.activeLockout(tracker.state())
         when {
-            locked != null -> Check.Locked(locked)
+            locked != null -> Check.Locked(locked, isNew = false)
             PinHasher.verify(pin, record.read()) -> {
                 tracker.reset()
                 Check.Right
             }
             else -> {
                 val failed = tracker.recordFailure()
-                tracker.activeLockout(failed)?.let { Check.Locked(it) } ?: Check.Wrong(tracker.attemptsLeft(failed))
+                tracker.activeLockout(failed)?.let { Check.Locked(it, isNew = true) }
+                    ?: Check.Wrong(tracker.attemptsLeft(failed))
             }
         }
     } catch (_: Exception) {
@@ -197,6 +241,8 @@ internal class PinFallbackFlow(
         request = null
         sheet = null
         message = null
+        unspoken = null
+        isMismatched = false
         lockedUntil = null
         isSaving = false
         pin.empty()

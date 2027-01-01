@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -57,6 +58,13 @@ class TagChipTests {
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         compose.runOnIdle { assertEquals(1, taps) }
+    }
+
+    @Test
+    fun aChipWithAOneLetterNameIsAtLeast48Wide() {
+        show { TagChip("I", "#2E5A9A", onClick = {}) }
+
+        compose.onNodeWithText("I").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,7 +28,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -76,33 +77,42 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.boxAboveKeyboard
 import com.multithreadedllc.prayercards.cards.CardPickerView
 import com.multithreadedllc.prayercards.cards.CollectionChoice
 import com.multithreadedllc.prayercards.cards.CollectionField
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
-import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+
+private val ListPadding = 12.dp
+
+/** Room for the label and one line at 200% text, which a Details field keeps in a space shorter than that. */
+private val MinDetailsHeight = 120.dp
 
 /** Registers Quick Add apart from the other screens, so that a UI test can show it alone. */
 internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, navigator: Navigator) {
     editorEntry<EditorRoute.QuickAdd> { key ->
         val database = checkNotNull(services.database)
         val announce = rememberSavedAnnouncer()
+        val say = rememberAnnouncer()
         val model = viewModel {
             QuickAddModel(
                 store = DatabaseQuickAddStore(database),
@@ -110,6 +120,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
                 savedState = createSavedStateHandle(),
                 announce = announce,
                 preselectsSystemCard = true,
+                announceUnlock = { say(R.string.confidential_cards_unlocked) },
             )
         }
         QuickAddView(
@@ -209,7 +220,7 @@ internal fun QuickAddContent(
     val canSave by remember(state, cardTitle) { derivedStateOf { state.canSave(cardTitle.text) } }
     val isChanged by remember(state, cardTitle) { derivedStateOf { state.isChanged(cardTitle.text) } }
     val enabled = !state.isSaving
-    val labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+    val labelPosition = fieldLabelPosition()
 
     EditorScaffold(
         title = title,
@@ -221,13 +232,16 @@ internal fun QuickAddContent(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
         scrolls = false,
+        titleLines = 2,
     ) {
-        Box {
+        BoxWithConstraints {
+            // A Details field no taller than this scrolls its own text, which keeps its cursor line in view.
+            val detailsMaxHeight = maxHeight - ListPadding * 2
             val rows = rememberListFocus(state.entries.map { it.id })
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 state = rememberLazyListState(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = ListPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item(key = "target") {
@@ -273,6 +287,7 @@ internal fun QuickAddContent(
                             number = index + 1,
                             enabled = enabled,
                             labelPosition = labelPosition,
+                            detailsMaxHeight = detailsMaxHeight,
                             onRemove = if (state.entries.size > 1) {
                                 { onRemovePrayer(entry.id) }
                             } else {
@@ -284,7 +299,7 @@ internal fun QuickAddContent(
                 extra(state)
                 item(key = "add-prayer") { AddPrayerButton(enabled, onAddPrayer) }
             }
-            if (state.isSaving) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (state.isSaving) AppProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 
@@ -389,6 +404,7 @@ private fun ColumnScope.PrayerFields(
     number: Int,
     enabled: Boolean,
     labelPosition: TextFieldLabelPosition,
+    detailsMaxHeight: Dp,
     onRemove: (() -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -409,9 +425,35 @@ private fun ColumnScope.PrayerFields(
         labelPosition = labelPosition,
         focusName = "title-${entry.id}",
     )
+    DetailsField(
+        details = entry.details,
+        maxHeight = detailsMaxHeight,
+        labelPosition = labelPosition,
+        enabled = enabled,
+        focusName = "details-${entry.id}",
+    )
+}
+
+/**
+ * The Details of a prayer, no taller than [maxHeight], the space its editor has, so that its box can sit
+ * above the keyboard. It keeps [MinDetailsHeight] in a shorter space.
+ */
+@Composable
+internal fun DetailsField(
+    details: TextFieldState,
+    maxHeight: Dp,
+    labelPosition: TextFieldLabelPosition,
+    enabled: Boolean = true,
+    focusName: String = stringResource(R.string.details),
+) {
     OutlinedTextField(
-        state = entry.details,
-        modifier = Modifier.fillMaxWidth().keepsFocus("details-${entry.id}").fieldKeys(),
+        state = details,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight.coerceAtLeast(MinDetailsHeight))
+            .keepsFocus(focusName)
+            .boxAboveKeyboard()
+            .fieldKeys(),
         enabled = enabled,
         labelPosition = labelPosition,
         label = { Text(stringResource(R.string.details)) },

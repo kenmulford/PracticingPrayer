@@ -4,9 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -129,7 +127,10 @@ class PinFallbackUiTests {
 
     private fun destination(label: Int) = hasText(string(label)) and isSelectable()
 
-    private fun entry() = compose.onNode(hasContentDescription(string(R.string.pin)))
+    // The field's name, which the count of its digits follows.
+    private fun isPinField() = hasContentDescription("${string(R.string.pin)}, ", substring = true)
+
+    private fun entry() = compose.onNode(isPinField())
 
     private fun textField(label: Int) = compose.onNode(hasText(string(label)) and hasSetTextAction())
 
@@ -150,7 +151,7 @@ class PinFallbackUiTests {
     // Close of the PIN screen, because an editor under it has one too.
     private fun close() = compose.onNode(
         hasContentDescription(string(R.string.close)) and
-            hasAnyAncestor(isDialog() and hasAnyDescendant(hasContentDescription(string(R.string.pin)))),
+            hasAnyAncestor(isDialog() and hasAnyDescendant(isPinField())),
     ).performClick()
 
     private fun relock() = compose.runOnUiThread { services.confidential.relock() }
@@ -186,7 +187,10 @@ class PinFallbackUiTests {
         }
         entry().performTextInput(WRONG)
 
-        val locked = hasContentDescription(string(R.string.too_many_attempts))
+        val locked = hasText(
+            string(R.string.too_many_attempts_wait, "").removeSuffix(".").trim(),
+            substring = true,
+        )
         compose.waitUntilAtLeastOneExists(locked, TIMEOUT_MILLIS)
         entry().assertIsNotEnabled()
         close()
@@ -209,11 +213,10 @@ class PinFallbackUiTests {
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { it.setContent(content = app) }
 
-        compose.waitUntilAtLeastOneExists(hasContentDescription(string(R.string.pin)), TIMEOUT_MILLIS)
+        compose.waitUntilAtLeastOneExists(isPinField(), TIMEOUT_MILLIS)
         entry().assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                string(R.string.pin_digits_entered, 2),
+            hasContentDescription(
+                string(R.string.label_and_value, string(R.string.pin), string(R.string.pin_digits_entered, 2)),
             ),
         )
         val view = (entry().fetchSemanticsNode().root as ViewRootForTest).view

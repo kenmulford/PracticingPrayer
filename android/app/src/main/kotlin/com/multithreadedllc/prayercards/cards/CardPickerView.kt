@@ -37,22 +37,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.SavedStateHandle
+import com.multithreadedllc.prayercards.AnnounceResult
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ResultAnnouncement
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -124,7 +131,8 @@ private data class CardKey(val id: Long) : Serializable
  * The "Select Card" picker, in a full-screen dialog over its caller. A tap on a card calls [onSelect]
  * and then [onDismiss], and closing without a choice calls [onDismiss] alone. A tap on a masked card
  * calls [onMaskedSelect] alone, and [isPickFailed] says that its card could not be read after the
- * unlock. The caller holds whether the picker shows, in saveable state.
+ * unlock. The caller holds whether the picker shows, in saveable state. [announce] speaks how many cards a
+ * search leaves.
  */
 @Composable
 fun CardPickerView(
@@ -137,6 +145,7 @@ fun CardPickerView(
     isPickFailed: Boolean = false,
     onRetryPick: () -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     // Not tied to the lifecycle, because the lock comes as the app stops and no name may wait for the return.
     val isUnlocked by session.isUnlocked.collectAsState()
@@ -173,6 +182,14 @@ fun CardPickerView(
         state = result
     }
 
+    // Outside the dialog, so that what was said is saved with the search text.
+    AnnouncePickerResult(
+        state = if (isPickFailed) CardPickerState.Failed else state,
+        searchText = searchText,
+        isSessionUnlocked = isUnlocked,
+        announce = announce,
+    )
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -200,7 +217,33 @@ fun CardPickerView(
                 isSessionUnlocked = isUnlocked,
             )
         }
+        HighPriorityAnnouncementHost()
     }
+}
+
+@Composable
+private fun AnnouncePickerResult(
+    state: CardPickerState,
+    searchText: String,
+    isSessionUnlocked: Boolean,
+    announce: (message: String) -> Unit,
+) {
+    val search = searchText.trimmed()
+    val isNarrowed = state != CardPickerState.Failed && search.isNotEmpty()
+    // Not the rows of an earlier search, and not the names of an unlocked read after a lock.
+    val listed = (state as? CardPickerState.Loaded)
+        ?.takeIf { it.searchText == searchText && !(it.isSessionUnlocked && !isSessionUnlocked) }
+    val text = listed?.let {
+        val count = it.sections.sumOf { shown -> shown.section.cards.size }
+        ResultAnnouncement.text(
+            isNarrowed = isNarrowed,
+            count = count,
+            countText = pluralStringResource(R.plurals.card_count, count, count),
+            emptyTitle = stringResource(R.string.no_results_for, it.searchText),
+            filteredBy = null,
+        )
+    }
+    AnnounceResult(isNarrowed, search, text, announce)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -305,7 +348,12 @@ private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) 
     val lockedDescription = stringResource(R.string.protected_locked)
     ListItem(
         headlineContent = {
-            Text(if (item.isMasked) stringResource(R.string.protected_label) else item.card.title)
+            if (item.isMasked) {
+                // Compose reads the words inside a row after the row's own description.
+                Text(stringResource(R.string.protected_label), Modifier.semantics { hideFromAccessibility() })
+            } else {
+                Text(item.card.title)
+            }
         },
         modifier = Modifier
             .focusRing(RectangleShape)
@@ -340,7 +388,8 @@ internal suspend fun unlockedTitle(
     readTitle: (cardId: Long) -> String?,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): String? {
-    if (!session.authenticate(R.string.open_protected_card)) return null
+    // The picker's dialog covers every snackbar host now, so the caller says the unlock once it can be heard.
+    if (!session.authenticate(R.string.open_protected_card, announces = false)) return null
     val title = withContext(ioDispatcher) { readTitle(cardId) }
     // The app can have locked again while the prompt was ending or the card was being read.
     return title.takeIf { session.isUnlocked.value }
@@ -359,6 +408,8 @@ internal class FormCardPicker(
     private val readTitle: (cardId: Long) -> String?,
     private val onPick: (cardId: Long, title: String) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
+    /** Called after a tap here has unlocked the session, once the pick has closed the picker or has failed. */
+    private val onUnlock: () -> Unit = {},
 ) {
     val isOpen: StateFlow<Boolean> = savedState.getStateFlow(OPEN_KEY, false)
 
@@ -387,16 +438,20 @@ internal class FormCardPicker(
     fun pickMasked(cardId: Long) {
         if (asking?.isActive == true) return
         asking = scope.launch {
+            val wasLocked = !session.isUnlocked.value
             try {
-                val title = unlockedTitle(session, cardId, readTitle, ioDispatcher) ?: return@launch
-                onPick(cardId, title)
-                close()
+                val title = unlockedTitle(session, cardId, readTitle, ioDispatcher)
+                if (title != null) {
+                    onPick(cardId, title)
+                    close()
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
                 mutableHasFailed.value = true
             }
+            if (wasLocked && session.isUnlocked.value) onUnlock()
         }
     }
 }

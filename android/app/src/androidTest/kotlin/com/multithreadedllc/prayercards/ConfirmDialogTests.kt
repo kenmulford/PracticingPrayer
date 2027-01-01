@@ -23,11 +23,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.viewinterop.AndroidView
@@ -58,6 +61,21 @@ internal fun ComposeTestRule.pressSystemBack() {
 @Composable
 internal fun WithoutKeyboard(content: @Composable () -> Unit) =
     InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)
+
+/**
+ * [content] at the font scale [scale], for one that opens a dialog. A dialog is its own window and takes its
+ * font scale from the context of the view under it, which `DeviceConfigurationOverride.FontScale` leaves alone.
+ */
+@Composable
+internal fun WithFontScale(scale: Float, content: @Composable () -> Unit) {
+    AndroidView(
+        factory = { context ->
+            val scaled = ContextThemeWrapper(context, context.theme)
+            scaled.applyOverrideConfiguration(Configuration().apply { fontScale = scale })
+            ComposeView(scaled).apply { setContent(content) }
+        },
+    )
+}
 
 /**
  * Taps low on the screen, clear of a dialog in the middle and of a menu at the top. A bottom sheet
@@ -176,13 +194,32 @@ class ConfirmDialogTests {
         val message = compose.onNodeWithText(long)
         message.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
         assertEquals(2f, layouts.single().layoutInput.density.fontScale)
-        val scroll = message.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertTrue("${scroll.maxValue()}", scroll.maxValue() > 0f)
+        assertScrolls(long)
 
         compose.onNodeWithText("Cancel").assertIsDisplayed()
         compose.onNodeWithText(SECOND).assertIsDisplayed()
         compose.onNodeWithText("Delete").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf("delete"), calls) }
+    }
+
+    @Test
+    fun atTwoHundredPercentALongTitleScrollsWithItsMessageAndEveryButtonStaysReachable() {
+        fontScale = 2f
+        val long = "Delete the confirm dialog test prayer for a neighbor before the winter? ".repeat(20)
+        show(title = long)
+
+        assertScrolls(long)
+        compose.onNodeWithText(MESSAGE).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
+        compose.onNodeWithText("Delete").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf("delete"), calls) }
+    }
+
+    private fun assertScrolls(held: String) {
+        val scrollable = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        val scroll = compose.onNode(scrollable and hasAnyDescendant(hasText(held)))
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue("${scroll.maxValue()}", scroll.maxValue() > 0f)
     }
 
     private fun assertDismissed() {
@@ -206,6 +243,7 @@ class ConfirmDialogTests {
         destructive: Boolean = true,
         message: String? = MESSAGE,
         second: Boolean = false,
+        title: String = TITLE,
     ) {
         compose.enableAccessibilityChecks()
         compose.setContent {
@@ -213,7 +251,7 @@ class ConfirmDialogTests {
                 PracticingPrayerTheme(darkTheme = false) {
                     if (shown) {
                         ConfirmDialog(
-                            title = TITLE,
+                            title = title,
                             confirm = DialogAction("Delete", { calls += "delete" }, destructive),
                             onDismiss = {
                                 calls += "dismiss"
@@ -226,21 +264,6 @@ class ConfirmDialogTests {
                 }
             }
         }
-    }
-
-    /**
-     * A dialog is its own window and takes its font scale from the context of the view under it, which
-     * `DeviceConfigurationOverride.FontScale` leaves alone.
-     */
-    @Composable
-    private fun WithFontScale(scale: Float, content: @Composable () -> Unit) {
-        AndroidView(
-            factory = { context ->
-                val scaled = ContextThemeWrapper(context, context.theme)
-                scaled.applyOverrideConfiguration(Configuration().apply { fontScale = scale })
-                ComposeView(scaled).apply { setContent(content) }
-            },
-        )
     }
 
     private companion object {

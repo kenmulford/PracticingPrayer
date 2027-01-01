@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.prayertime
 
 import androidx.compose.ui.unit.IntSize
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.collection
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -1215,16 +1216,181 @@ internal class PrayerSessionTests {
         assertEquals(2, rebuilds)
     }
 
+    private fun position(card: Int, count: Int, title: String) =
+        SpokenWords(R.string.card_position_description, listOf(card, count, title))
+
     @Test
-    fun theCheckboxAndTheMoreButtonAreNamedForTheirPrayer() {
+    fun aMoveSaysTheCardsPlaceAndNameAndTheEndSaysItIsComplete() {
+        val session = session()!!
+
+        session.settle { next() }
+        assertEquals(position(2, 3, "Card 2"), session.now.positionAnnouncement)
+        session.settle { previous() }
+        assertEquals(position(1, 3, "Card 1"), session.now.positionAnnouncement)
+        session.settle { goTo(2) }
+        assertEquals(position(3, 3, "Card 3"), session.now.positionAnnouncement)
+        session.settle { next() }
+
+        assertEquals(SpokenWords(R.string.prayer_session_complete), session.now.positionAnnouncement)
+    }
+
+    @Test
+    fun aCardOnSeveralFacesSaysWhichFaceToo() {
+        val session = session(cardsOf(1, 3))!!
+        session.regroup(160)
+
+        session.settle { goTo(1) }
+        session.settle { next() }
+
+        assertEquals(
+            SpokenWords(R.string.card_position_face_description, listOf(2, 2, "Card 2", 2, 3)),
+            session.now.positionAnnouncement,
+        )
+    }
+
+    @Test
+    fun theWordsOfAPositionReadAsTheyAreSpoken() {
+        val strings = strings()
+
+        assertEquals(
+            "Card 2 of 6. Sarah Mitchell",
+            strings.getValue("card_position_description").format(2, 6, "Sarah Mitchell"),
+        )
+        assertEquals(
+            "Card 2 of 6. Sarah Mitchell. 1 of 2",
+            strings.getValue("card_position_face_description").format(2, 6, "Sarah Mitchell", 1, 2),
+        )
+        assertEquals("Prayer session complete", strings.getValue("prayer_session_complete"))
+        assertEquals("Auto-advance started", strings.getValue("auto_advance_started"))
+        assertEquals("Paused", strings.getValue("paused"))
+        assertEquals("Resumed", strings.getValue("resumed"))
+    }
+
+    @Test
+    fun eachMoveIsToldOfOnceWithWhereFocusWasAsItWasAskedFor() {
+        val session = session()!!
+
+        session.settle { next(PrayerCardFocus.Next) }
+        assertEquals(MoveResult(1, PrayerCardFocus.Next), session.now.moveResult)
+        session.onMoveShown()
+        assertNull(session.now.moveResult)
+        session.settle { previous(PrayerCardFocus.Title(21)) }
+        assertEquals(MoveResult(2, PrayerCardFocus.Title(21)), session.now.moveResult)
+        session.settle { goTo(2, PrayerCardFocus.Name(11)) }
+
+        assertEquals(MoveResult(3, PrayerCardFocus.Name(11)), session.now.moveResult)
+    }
+
+    @Test
+    fun theTimerAsksWhereFocusIsAsItMakesItsMove() {
+        val session = session()!!
+        var held: PrayerCardFocus = PrayerCardFocus.Name(11)
+        session.setAuto(true)
+        CoroutineScope(dispatcher).launch { session.countDown { held } }
+        pass(29)
+
+        held = PrayerCardFocus.PauseResume
+        pass(1)
+
+        assertEquals(MoveResult(1, PrayerCardFocus.PauseResume), session.now.moveResult)
+    }
+
+    @Test
+    fun openingRestoringAndSplittingTheFacesAgainTellOfNoMove() {
+        val session = session(cardsOf(3))!!
+        assertNull(session.now.moveResult)
+        session.regroup(160)
+        assertNull(session.now.moveResult)
+        session.settle { next() }
+        session.onMoveShown()
+
+        session.regroup(270)
+        assertNull(session.now.moveResult)
+        assertNull(session(session.items, restoring = session.snapshot())!!.now.moveResult)
+    }
+
+    @Test
+    fun aFailedWriteTellsOfNoMoveAndTryAgainTellsOfItAsFirstAskedFor() {
+        val session = session()!!
+        writeFailure = IllegalStateException()
+
+        session.settle { next(PrayerCardFocus.Next) }
+        assertNull(session.now.moveResult)
+        session.settle { tryAgain() }
+        assertNull(session.now.moveResult)
+        writeFailure = null
+        session.settle { tryAgain() }
+
+        assertEquals(MoveResult(1, PrayerCardFocus.Next), session.now.moveResult)
+    }
+
+    @Test
+    fun continueWithoutRecordingTellsOfTheMoveAsFirstAskedFor() {
+        val session = session()!!
+        writeFailure = IllegalStateException()
+        session.settle { goTo(2, PrayerCardFocus.Name(11)) }
+
+        session.settle { continueWithoutRecording() }
+
+        assertEquals(MoveResult(1, PrayerCardFocus.Name(11)), session.now.moveResult)
+    }
+
+    private val onTheCard = listOf(
+        PrayerCardFocus.Name(11), PrayerCardFocus.FaceNumber(11), PrayerCardFocus.Title(11),
+        PrayerCardFocus.Details(11), PrayerCardFocus.Checkbox(11), PrayerCardFocus.More(11),
+        PrayerCardFocus.AnsweredMark(11), PrayerCardFocus.CheckedLine(11), PrayerCardFocus.CompletionTitle,
+        PrayerCardFocus.Done,
+    )
+
+    private val onTheBars = listOf(
+        PrayerCardFocus.Previous, PrayerCardFocus.PauseResume, PrayerCardFocus.Next, PrayerCardFocus.AutoAdvance,
+    )
+
+    @Test
+    fun onACardFocusGoesToTheNewNameFromTheCardAndStaysOnAButtonAndNowhere() {
+        val session = session()!!
+        session.settle { next() }
+        val name = PrayerCardFocus.Name(session.now.face!!.id)
+
+        onTheCard.forEach { assertEquals("$it", name, session.now.focus(afterMoveFrom = it)) }
+        onTheBars.forEach { assertNull("$it", session.now.focus(afterMoveFrom = it)) }
+        assertNull(session.now.focus(afterMoveFrom = null))
+    }
+
+    @Test
+    fun atTheEndFocusGoesToTheSentenceFromEveryPlaceAndStaysNowhere() {
+        val session = session()!!
+        repeat(3) { session.settle { next() } }
+
+        (onTheCard + onTheBars).forEach {
+            assertEquals("$it", PrayerCardFocus.CompletionTitle, session.now.focus(afterMoveFrom = it))
+        }
+        assertNull(session.now.focus(afterMoveFrom = null))
+    }
+
+    @Test
+    fun eachPlaceIsKnownByItsTagAndNoOtherTagNamesOne() {
+        (onTheCard + onTheBars).forEach { assertEquals(it, PrayerCardFocus.of(it.tag)) }
+
+        listOf(null, "", "prayer-time-faces", "prayer-time-left", "focus-name-", "focus-next-11", "11").forEach {
+            assertNull("$it", PrayerCardFocus.of(it))
+        }
+    }
+
+    private fun strings(): Map<String, String> {
         val document = DocumentBuilderFactory.newInstance()
             .newDocumentBuilder()
             .parse(File("src/main/res/values/strings.xml"))
         val nodes = document.getElementsByTagName("string")
-        val strings = (0 until nodes.length).associate {
+        return (0 until nodes.length).associate {
             val element = nodes.item(it) as Element
             element.getAttribute("name") to element.textContent
         }
+    }
+
+    @Test
+    fun theCheckboxAndTheMoreButtonAreNamedForTheirPrayer() {
+        val strings = strings()
 
         assertEquals("I Prayed, Peace for Eli", strings.getValue("i_prayed_for").format("Peace for Eli"))
         assertEquals("More options, Peace for Eli", strings.getValue("more_options_for").format("Peace for Eli"))

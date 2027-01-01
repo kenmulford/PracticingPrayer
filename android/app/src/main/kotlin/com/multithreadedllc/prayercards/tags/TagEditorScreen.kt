@@ -14,12 +14,10 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +68,8 @@ import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
+import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -167,7 +167,7 @@ internal fun TagEditorContent(
         snackbarHost = { AppSnackbarHost() },
     ) {
         when {
-            state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            state.isLoading -> AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             state.hasFields -> TagFields(state, name, onNameChange, onSelectColor, onDelete, colorActions)
         }
     }
@@ -261,7 +261,7 @@ private fun ColorDeleteQuestion(
         spokenName(TagEditorModel.label(question.swatch, swatches)),
     )
     if (question.isUsed) {
-        ModalBottomSheet(
+        AppModalBottomSheet(
             onDismissRequest = actions.onDismissDelete,
             // All of it at once, so that large text does not leave names below the edge of the screen.
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,6 +51,7 @@ import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
@@ -63,6 +65,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -79,6 +82,12 @@ import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
+
+// The rows of the Today card, by the names that TalkBack's focus finds them under.
+private const val OVERDUE_STOP = "today-overdue"
+private const val UNANSWERED_STOP = "today-unanswered"
+private const val ACTIVE_CARDS_STOP = "today-active-cards"
+private const val ANSWERED_STOP = "today-answered-on-this-day"
 
 /** What a person does on [HomeContent]. */
 internal data class HomeActions(
@@ -222,6 +231,8 @@ internal fun HomeContent(
             ListContentState.Content
         },
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        // No list state, because every row is in the one item at its top.
+        talkBackRows = ListRows(todayStops(values)),
         topBar = {
             DestinationTopBar(stringResource(R.string.home), scrollBehavior)
         },
@@ -273,9 +284,41 @@ private fun LastPrayedLine(lastPrayed: LastPrayed) {
     )
 }
 
+/** A row of the Today card, with what a screen reader says for it. */
+private class TodayRow(val title: String, val count: Int?, val speech: String)
+
+@Composable
+private fun todayRow(@StringRes title: Int, count: Int?, @PluralsRes unit: Int): TodayRow {
+    val words = stringResource(title)
+    val speech = if (count == null) {
+        words
+    } else {
+        stringResource(R.string.label_and_value, words, pluralStringResource(unit, count, count))
+    }
+    return TodayRow(words, count, speech)
+}
+
+// The rows of [TodayCard], and null until they are all known.
+private fun todayStops(values: HomeValues): List<String>? = when (values) {
+    is HomeValues.Loaded -> listOfNotNull(
+        OVERDUE_STOP,
+        UNANSWERED_STOP,
+        ACTIVE_CARDS_STOP,
+        ANSWERED_STOP.takeIf { values.answeredOnThisDay > 0 },
+    )
+    HomeValues.Failed -> emptyList()
+    HomeValues.Loading, is HomeValues.Relocking -> null
+}
+
 /** A null [counts] draws the rows with no number, because a zero would say there is nothing. */
 @Composable
 private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (HomeRoute) -> Unit) {
+    val beenAWhile = todayRow(R.string.been_a_while, counts?.overdue, R.plurals.prayer_count)
+    val unanswered = todayRow(R.string.unanswered, counts?.unanswered, R.plurals.prayer_count)
+    val activeCards = todayRow(R.string.active_cards, counts?.activeCards, R.plurals.card_count)
+    val answeredOnThisDay = counts?.answeredOnThisDay?.takeIf { it > 0 }?.let {
+        todayRow(R.string.answered_on_this_day, it, R.plurals.prayer_count)
+    }
     IndexCardStack {
         IndexCard(
             header = {
@@ -291,38 +334,31 @@ private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (Hom
                 )
             },
         ) {
-            countLine(R.string.been_a_while, counts?.overdue, R.plurals.prayer_count) {
-                onOpen(HomeRoute.Overdue)
-            }
-            countLine(R.string.unanswered, counts?.unanswered, R.plurals.prayer_count) {
-                onOpen(HomeRoute.Unanswered)
-            }
-            countLine(R.string.active_cards, counts?.activeCards, R.plurals.card_count) {
-                onOpen(HomeRoute.ActiveCards)
-            }
-            if (counts != null && counts.answeredOnThisDay > 0) {
-                countLine(R.string.answered_on_this_day, counts.answeredOnThisDay, R.plurals.prayer_count) {
-                    onOpen(HomeRoute.AnsweredOnThisDay)
-                }
+            countLine(beenAWhile, OVERDUE_STOP) { onOpen(HomeRoute.Overdue) }
+            countLine(unanswered, UNANSWERED_STOP) { onOpen(HomeRoute.Unanswered) }
+            countLine(activeCards, ACTIVE_CARDS_STOP) { onOpen(HomeRoute.ActiveCards) }
+            answeredOnThisDay?.let { row ->
+                countLine(row, ANSWERED_STOP) { onOpen(HomeRoute.AnsweredOnThisDay) }
             }
         }
     }
 }
 
-private fun IndexCardScope.countLine(
-    @StringRes title: Int,
-    count: Int?,
-    @PluralsRes unit: Int,
-    onClick: () -> Unit,
-) {
-    line(Modifier.focusRing(RectangleShape).clickable(role = Role.Button, onClick = onClick)) {
-        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        if (count != null) {
-            val countWithUnit = pluralStringResource(unit, count, count)
+private fun IndexCardScope.countLine(row: TodayRow, stop: String, onClick: () -> Unit) {
+    line(
+        Modifier
+            .focusRing(RectangleShape)
+            .talkBackStop(stop)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = row.speech },
+    ) {
+        // The row's description says both, so that neither is read a second time.
+        val unread = Modifier.semantics { hideFromAccessibility() }
+        Text(row.title, Modifier.weight(1f).then(unread), style = MaterialTheme.typography.bodyLarge)
+        if (row.count != null) {
             Text(
-                text = "%d".format(count),
-                // A screen reader hears the unit that the eye gets from the row's title.
-                modifier = Modifier.semantics { contentDescription = countWithUnit },
+                text = "%d".format(row.count),
+                modifier = unread,
                 color = PracticingPrayerTheme.colors.accentText,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,

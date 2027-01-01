@@ -949,6 +949,7 @@ class PrayerEditorModelTests {
         assertEquals("Typed", model.title.text.toString())
         assertEquals("Typed notes", model.details.text.toString())
         assertFalse(model.picker.isOpen.value)
+        assertEquals(listOf(R.string.confidential_cards_unlocked), announced)
     }
 
     private fun lock() {

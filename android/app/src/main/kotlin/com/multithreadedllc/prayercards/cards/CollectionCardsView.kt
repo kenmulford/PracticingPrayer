@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +43,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -68,9 +68,14 @@ import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.ListPaneWidth
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.LocalTalkBackPage
+import com.multithreadedllc.prayercards.cardStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
+import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -80,7 +85,6 @@ import com.multithreadedllc.prayercards.collections.CollectionDeleteFlow
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
-import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.AddCardButton
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
@@ -100,7 +104,6 @@ import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
-import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -147,6 +150,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     val state by model.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
     val announce = rememberCardBulkAnnouncer()
+    val context = LocalContext.current.applicationContext
     val selectionModel = viewModel {
         CardSelectionModel(
             savedState = createSavedStateHandle(),
@@ -158,6 +162,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             reload = model::reload,
             session = services.confidential,
             hidesCard = { ProtectedContent(services).hidesCard(it) },
+            words = selectionWords(context.resources),
         )
     }
     val selection by selectionModel.state.collectAsStateWithLifecycle()
@@ -339,21 +344,35 @@ internal fun CollectionCardsContent(
         state.cards.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
         else -> ListContentState.Content
     }
+    val selectionEnd = remember { SelectionEnd() }
+    val endSelection = {
+        selectionEnd.isClosed = true
+        selectionActions.onEnd()
+    }
+    val name = if (state.isLooseCards) stringResource(R.string.loose_cards) else state.name
+    NamesPane(name.takeIf { state.cards != null && !state.hasFailed })
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = selection.isSelecting,
-        onBackCompleted = selectionActions.onEnd,
+        onBackCompleted = endSelection,
     )
     val rows = rememberListFocus(state.cards?.map { it.card.id })
 
     ListScaffold(
         state = content,
+        talkBackRows = ListRows(
+            if (state.hasFailed) emptyList() else state.cards?.map { cardStop(it.card.id) },
+            listState,
+            open = openCardId?.let(::cardStop),
+        ),
         modifier = modifier,
         topBar = {
+            // Here, because the top bar stays composed in every state of the list.
+            ReturnFromSelection(selectionEnd, selection, state.cards.orEmpty())
             if (selection.isSelecting) {
                 CardSelectionBar(
                     selection = selection,
-                    onClose = selectionActions.onEnd,
+                    onClose = endSelection,
                     onMoveTo = selectionActions.onOpenMoveTo,
                     onArchive = selectionActions.onArchive,
                     onDelete = selectionActions.onRequestDelete,
@@ -465,6 +484,43 @@ internal fun CollectionCardsContent(
     }
 }
 
+/** What the page keeps of a selection for where TalkBack goes as it ends. */
+private class SelectionEnd {
+    var isClosed = false
+    var started: String? = null
+    var selected = emptySet<Long>()
+
+    // The cards as they stood during the selection, which an action's own read may already have replaced.
+    var cards = emptyList<CardListItem>()
+}
+
+/**
+ * Puts TalkBack back as a selection ends: where it started after Close or back, and after an action on the row
+ * of the first card that was selected, which the replacement rule leaves if that card leaves the list.
+ */
+@Composable
+private fun ReturnFromSelection(end: SelectionEnd, selection: CardSelectionState, cards: List<CardListItem>) {
+    val page = LocalTalkBackPage.current ?: return
+    LaunchedEffect(selection.isSelecting, selection.selectedIds, cards) {
+        if (selection.isSelecting) {
+            if (end.started == null) {
+                end.started = selection.selectedIds.firstOrNull()?.let(::cardStop) ?: "collection-menu"
+                end.isClosed = false
+            }
+            end.selected = selection.selectedIds
+            end.cards = cards
+            return@LaunchedEffect
+        }
+        val started = end.started ?: return@LaunchedEffect
+        end.started = null
+        val first = end.cards.firstOrNull { it.card.id in end.selected }
+        page.returnTo(
+            if (end.isClosed || first == null) started else cardStop(first.card.id),
+            before = end.cards.map { cardStop(it.card.id) },
+        )
+    }
+}
+
 @Composable
 private fun DeleteCardsDialog(cardCount: Int, prayerCount: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     ConfirmDialog(
@@ -529,8 +585,9 @@ private fun CardRows(
                 },
                 onLongClickLabel = if (isSelecting || item.isMasked) null else selectLabel,
                 isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
-                isMarked = id == openCardId,
-                modifier = rows.row(id),
+                // While cards are being selected, only the selection is marked.
+                isMarked = !isSelecting && id == openCardId,
+                modifier = rows.row(id).talkBackStop(cardStop(id)),
             )
         }
     }
@@ -539,20 +596,23 @@ private fun CardRows(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CollectionTopBar(title: String, onNavigateUp: (() -> Unit)?, menu: @Composable () -> Unit) {
-    val large = isLargeText()
-    val height = topBarHeight(large)
-    TopAppBar(
-        title = { Text(title, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = {
-            if (onNavigateUp != null) {
-                IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
-                }
+    val navigationIcon: (@Composable () -> Unit)? = if (onNavigateUp != null) {
+        {
+            IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
             }
-        },
-        actions = { menu() },
-        expandedHeight = height,
-    )
+        }
+    } else {
+        null
+    }
+    WrappingTopBar(
+        title = title,
+        actionCount = 2,
+        titleModifier = Modifier.semantics { heading() },
+        navigationIcon = navigationIcon,
+    ) {
+        menu()
+    }
 }
 
 /** A collection the person made can be edited and deleted too. */
