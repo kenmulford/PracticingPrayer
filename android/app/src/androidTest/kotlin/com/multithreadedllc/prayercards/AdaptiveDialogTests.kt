@@ -1,12 +1,15 @@
 package com.multithreadedllc.prayercards
 
 import android.graphics.Rect
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -207,6 +211,145 @@ class AdaptiveDialogTests {
 
         compose.onNode(details and hasAnyAncestor(hasTestTag(prayerTestTag(0)))).assertIsFocused()
     }
+
+    @Test
+    fun selectCardTakesQuickAddsPlaceInItsOneDialog() {
+        assumeWideWindow()
+        openQuickAdd()
+
+        openSelectCard()
+
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onAllNodes(page(R.string.select_card)).assertCountEquals(1)
+        pane().assertDoesNotExist()
+        val widest = 560 * compose.activity.resources.displayMetrics.density
+        val width = compose.onNode(page(R.string.select_card)).fetchSemanticsNode().size.width
+        assertTrue("$width over $widest", width <= widest + 1)
+    }
+
+    @Test
+    fun theTagPickerTakesThePrayerEditorsPlaceInItsOneDialog() {
+        assumeWideWindow()
+        openNewPrayer()
+
+        openTags()
+
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onAllNodes(page(R.string.tags)).assertCountEquals(1)
+        compose.onNode(page(R.string.new_prayer)).assertDoesNotExist()
+    }
+
+    @Test
+    fun eachWayBackFromSelectCardReturnsToTheUnclosedForm() {
+        assumeWideWindow()
+        openQuickAdd()
+        typeTitle()
+
+        assertEachWayBackReturns(::openSelectCard, R.string.select_card, paneTitle()) {
+            compose.onNode(titleField()).assert(hasText(typed))
+        }
+    }
+
+    @Test
+    fun eachWayBackFromTheTagPickerReturnsToTheUnclosedForm() {
+        assumeWideWindow()
+        openNewPrayer()
+        val title = hasSetTextAction() and hasText(app.string(R.string.title)) and inDialog
+        await(title)
+        compose.onNode(title).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(typed)) }
+
+        assertEachWayBackReturns(::openTags, R.string.tags, page(R.string.new_prayer)) {
+            await(hasSetTextAction() and hasText(typed))
+        }
+    }
+
+    @Test
+    fun anOpenPageAndItsSearchTextOutliveFolding() {
+        foldable.hold(Posture.Closed)
+        openQuickAdd()
+        typeTitle()
+        openSelectCard()
+        val search = "Sought ${testName.methodName}"
+        compose.onNode(hasSetTextAction() and inDialog)
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(search)) }
+
+        listOf(Posture.Flat, Posture.Closed).forEach { posture ->
+            foldable.hold(posture)
+
+            await(hasSetTextAction() and hasText(search))
+            await(page(R.string.select_card))
+            compose.onAllNodes(isDialog()).assertCountEquals(1)
+            pane().assertDoesNotExist()
+        }
+
+        click(hasContentDescription(app.string(R.string.navigate_up)) and hasClickAction())
+        await(paneTitle())
+        compose.onNode(titleField()).assert(hasText(typed))
+    }
+
+    /** Opens a page by [open] and leaves it by each way, which returns to [form] with no question asked. */
+    private fun assertEachWayBackReturns(
+        open: () -> Unit,
+        pageTitle: Int,
+        form: SemanticsMatcher,
+        assertKept: () -> Unit,
+    ) {
+        val arrow = hasContentDescription(app.string(R.string.navigate_up)) and hasClickAction()
+        listOf<() -> Unit>({ click(arrow) }, ::pressBack, ::pressEscape, ::tapScrim).forEach { leave ->
+            open()
+
+            leave()
+
+            compose.waitUntilDoesNotExist(page(pageTitle), TIMEOUT_MILLIS)
+            await(form)
+            compose.onAllNodes(isDialog()).assertCountEquals(1)
+            compose.onNode(hasText(app.string(R.string.discard_changes))).assertDoesNotExist()
+            assertKept()
+        }
+    }
+
+    private fun page(title: Int) = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, app.string(title))
+
+    private fun openSelectCard() {
+        val list = hasScrollToNodeAction() and inDialog
+        await(list)
+        val existing = hasText(app.string(R.string.existing_card)) and hasClickAction() and inDialog
+        compose.onNode(list).performScrollToNode(existing)
+        click(existing)
+        val card = hasContentDescription(
+            app.string(R.string.label_and_value, app.string(R.string.card), ""),
+            substring = true,
+        ) and hasClickAction()
+        compose.onNode(list).performScrollToNode(card)
+        click(card)
+        await(page(R.string.select_card))
+    }
+
+    private fun openNewPrayer() {
+        app.awaitHome()
+        click(app.destination(R.string.prayers))
+        click(hasContentDescription(app.string(R.string.new_prayer)) and hasClickAction())
+        await(page(R.string.new_prayer))
+    }
+
+    private fun openTags() {
+        val tags = hasText(app.string(R.string.tags)) and hasClickAction() and inDialog
+        await(tags)
+        compose.onNode(tags).performScrollTo().performClick()
+        await(page(R.string.tags))
+    }
+
+    // A window that just changed takes keys only once it has the focus.
+    private fun pressKey(keyCode: Int) {
+        compose.waitForIdle()
+        instrumentation.uiAutomation.waitForIdle(300, TIMEOUT_MILLIS)
+        instrumentation.sendKeyDownUpSync(keyCode)
+        compose.waitForIdle()
+    }
+
+    private fun pressBack() = pressKey(KeyEvent.KEYCODE_BACK)
+
+    private fun pressEscape() = pressKey(KeyEvent.KEYCODE_ESCAPE)
 
     private val isWide get() = compose.activity.resources.configuration.screenWidthDp >= 600
 

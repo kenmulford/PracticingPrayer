@@ -37,10 +37,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.multithreadedllc.prayercards.EscapeActsAsBack
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -60,9 +62,11 @@ private const val CREATE_ROW_KEY = "create"
 private const val CREATE_ERROR_KEY = "create-error"
 
 /**
- * A full-screen list where a person checks tags, searches them and creates them from the typed text,
- * where a comma ends a name. Each change to [selection] is reported at once, so closing has nothing to
- * save or cancel.
+ * A page where a person checks tags, searches them and creates them from the typed text, where a comma
+ * ends a name. Each change to [selection] is reported at once, so closing has nothing to save or cancel.
+ *
+ * It opens no window, and [ListDialog] gives it its form in the caller's dialog, which the caller leaves
+ * its own content out of while [isOpen].
  *
  * Keep it composed and turn [isOpen] off to close it, so that a create still running checks its tag.
  * A checked id that is not listed stays in [selection].
@@ -118,31 +122,32 @@ fun TagPicker(
     }
 
     if (!isOpen) return
+    // Composed after the caller's handlers and its dialog's own, so that back and Escape close only the page.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        onBackCompleted = onClose,
+    )
+    EscapeActsAsBack()
     val listState = rememberLazyListState()
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        ProtectedSavedState {
-            TagPickerContent(
-                state = state,
-                searchText = searchText,
-                selection = selection,
-                onSearchTextChange = {
-                    model.clearCreateError()
-                    if (addsComma(searchText, it)) endNames(it) else searchText = it
-                },
-                onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
-                onCreate = { if (',' in searchText) endNames(searchText) else model.create(it) },
-                onRetry = model::load,
-                onClose = onClose,
-                listState = listState,
-            )
-        }
+    ProtectedSavedState {
+        TagPickerContent(
+            state = state,
+            searchText = searchText,
+            selection = selection,
+            onSearchTextChange = {
+                model.clearCreateError()
+                if (addsComma(searchText, it)) endNames(it) else searchText = it
+            },
+            onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
+            onCreate = { if (',' in searchText) endNames(searchText) else model.create(it) },
+            onRetry = model::load,
+            onClose = onClose,
+            listState = listState,
+        )
     }
 }
 
-/** What [TagPicker] shows in its window. */
+/** What [TagPicker] shows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TagPickerContent(

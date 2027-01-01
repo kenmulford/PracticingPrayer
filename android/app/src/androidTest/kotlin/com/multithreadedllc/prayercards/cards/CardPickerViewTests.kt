@@ -4,8 +4,10 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +65,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.multithreadedllc.prayercards.EditorHost
 import com.multithreadedllc.prayercards.assertDrawnIn
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
@@ -187,28 +190,33 @@ class CardPickerViewTests {
 
     private fun systemBox(key: String) = collections.collections().first { it.systemKey == key }
 
+    // The picker opens no window, so it is hosted in a dialog, as an editor route is.
     @Composable
     private fun Caller() {
-        PracticingPrayerTheme {
-            Text(BEHIND)
-            if (isOpen) {
-                CardPickerView(
-                    database = database,
-                    session = session,
-                    selectedCardId = chosen,
-                    onSelect = { id, title -> picked += id to title },
-                    onMaskedSelect = { masked += it },
-                    onDismiss = {
-                        dismissals++
-                        isOpen = false
-                    },
-                    isPickFailed = isPickFailed,
-                    onRetryPick = {
-                        pickRetries++
-                        isPickFailed = false
-                    },
-                    ioDispatcher = dispatcher,
-                )
+        // A dialog's window saves its own state, which a restoration tester does not reach.
+        val saved = LocalSaveableStateRegistry.current
+        EditorHost(open = true, dark = false, onDismiss = {}) {
+            CompositionLocalProvider(LocalSaveableStateRegistry provides saved) {
+                Text(BEHIND)
+                if (isOpen) {
+                    CardPickerView(
+                        database = database,
+                        session = session,
+                        selectedCardId = chosen,
+                        onSelect = { id, title -> picked += id to title },
+                        onMaskedSelect = { masked += it },
+                        onDismiss = {
+                            dismissals++
+                            isOpen = false
+                        },
+                        isPickFailed = isPickFailed,
+                        onRetryPick = {
+                            pickRetries++
+                            isPickFailed = false
+                        },
+                        ioDispatcher = dispatcher,
+                    )
+                }
             }
         }
     }
@@ -306,7 +314,7 @@ class CardPickerViewTests {
         setPicker()
         await("Check chosen")
 
-        compose.onNode(isDialog()).assertExists()
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
         row("Check chosen").assertIsSelected()
         row("Check other").assertIsNotSelected()
         checks().assertCountEquals(1)

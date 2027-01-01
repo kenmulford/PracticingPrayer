@@ -56,6 +56,7 @@ import com.multithreadedllc.prayercards.DateField
 import com.multithreadedllc.prayercards.DeleteButton
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.FormUnderPage
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TitleField
@@ -75,6 +76,7 @@ import com.multithreadedllc.prayercards.notifications.SystemNotificationAuthoriz
 import com.multithreadedllc.prayercards.notifications.openNotificationSettings
 import com.multithreadedllc.prayercards.notifications.rememberNotificationRequest
 import com.multithreadedllc.prayercards.notifications.rememberNotificationStatus
+import com.multithreadedllc.prayercards.opensPage
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
@@ -168,26 +170,28 @@ fun PrayerEditorScreen(
 
     ProtectedSavedState(isProtected = { model.isProtected }) {
         var isPickingTags by rememberSaveable { mutableStateOf(false) }
-        PrayerEditorContent(
-            state = state,
-            title = model.title,
-            details = model.details,
-            isNew = prayerId == null,
-            onPickCard = model.picker::open,
-            onPickTags = { isPickingTags = true },
-            onAnsweredChange = model::setAnswered,
-            onAnsweredOnChange = model::setAnsweredOn,
-            onReminderChange = model::setReminder,
-            onSave = model::save,
-            onSaveAndAddAnother = model::saveAndAddAnother,
-            onDelete = model::delete,
-            onDismissRefusal = model::dismissRefusal,
-            onDismissFailure = model::dismissFailure,
-            onClose = onClose,
-            areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
-            onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
-            onOpenSettings = { openNotificationSettings(screenContext) },
-        )
+        FormUnderPage(isPageOpen = isPickingCard || isPickingTags) {
+            PrayerEditorContent(
+                state = state,
+                title = model.title,
+                details = model.details,
+                isNew = prayerId == null,
+                onPickCard = model.picker::open,
+                onPickTags = { isPickingTags = true },
+                onAnsweredChange = model::setAnswered,
+                onAnsweredOnChange = model::setAnsweredOn,
+                onReminderChange = model::setReminder,
+                onSave = model::save,
+                onSaveAndAddAnother = model::saveAndAddAnother,
+                onDelete = model::delete,
+                onDismissRefusal = model::dismissRefusal,
+                onDismissFailure = model::dismissFailure,
+                onClose = onClose,
+                areNotificationsRefused = status.current == NotificationPermissionStatus.Denied && !state.isAuthorizing,
+                onRemindMeChange = { isOn -> if (model.setRemindMe(isOn, status.refresh())) requestNotifications() },
+                onOpenSettings = { openNotificationSettings(screenContext) },
+            )
+        }
         if (isPickingCard) {
             CardPickerView(
                 database = database,
@@ -361,6 +365,7 @@ private fun AnsweredRow(isAnswered: Boolean, onChange: (Boolean) -> Unit) {
 private fun TagsRow(names: List<String>, onClick: () -> Unit) {
     val chosen = names.joinToString()
     val under = isLargeText()
+    val open = opensPage("tags", onClick)
     ListItem(
         headlineContent = {
             if (chosen.isEmpty() || under) {
@@ -381,7 +386,7 @@ private fun TagsRow(names: List<String>, onClick: () -> Unit) {
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
             .keepsFocus("tags").focusRing(RectangleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = open)
             .semantics { heading() },
         supportingContent = if (under && chosen.isNotEmpty()) {
             { Text(chosen) }

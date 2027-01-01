@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
@@ -50,9 +52,11 @@ import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.LocalScreenReader
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ScreenReader
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
@@ -177,8 +181,8 @@ class PrayerEditorScreenTests {
         }
     }
 
-    private fun open(prayerId: Long? = null, cardId: Long? = null) {
-        compose.setContent { App() }
+    private fun open(prayerId: Long? = null, cardId: Long? = null, reader: ScreenReader? = null) {
+        compose.setContent { CompositionLocalProvider(LocalScreenReader provides reader) { App() } }
         compose.runOnIdle { navigator.open(EditorRoute.PrayerEditor(prayerId, cardId)) }
         compose.waitForIdle()
     }
@@ -424,6 +428,49 @@ class PrayerEditorScreenTests {
         compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
 
         tagsRow().assertTextContains("${named("Family")}, ${named("Grief")}")
+    }
+
+    @Test
+    fun theTagPickerLeavesTheFormsTextAndScrollAsTheyWere() {
+        val cardId = card()
+        open(cardId = cardId)
+        awaitCardField(named("Card"))
+        field(R.string.details).performTextInput(List(60) { "Line $it" }.joinToString("\n"))
+        // The cursor stays in the title, which the scroll to Tags takes out of view.
+        field(R.string.title).performTextInput(named("Typed"))
+        tagsRow().performScrollTo()
+        compose.waitForIdle()
+        val top = tagsRow().fetchSemanticsNode().positionInRoot.y
+
+        tagsRow().performClick()
+        compose.waitUntilDoesNotExist(hasText(string(R.string.save)), TIMEOUT_MILLIS)
+        compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(top, tagsRow().fetchSemanticsNode().positionInRoot.y, 1f)
+        field(R.string.title).assertIsNotFocused().assertTextContains(named("Typed"))
+        assertCardField(named("Card"))
+    }
+
+    @Test
+    fun talkBackComesBackToTheRowOrFieldThatOpenedAPage() {
+        val cardId = card()
+        val reader = object : ScreenReader {
+            override val isOn = true
+
+            override fun focusedName(): String? = null
+        }
+        open(cardId = cardId, reader = reader)
+        awaitCardField(named("Card"))
+
+        listOf("tags" to { tagsRow().performScrollTo() }, "card" to { cardField().performScrollTo() })
+            .forEach { (name, opener) ->
+                opener().performClick()
+                compose.waitUntilDoesNotExist(hasText(string(R.string.save)), TIMEOUT_MILLIS)
+                compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
+
+                compose.waitUntilAtLeastOneExists(hasTestTag(name) and isFocused(), TIMEOUT_MILLIS)
+            }
     }
 
     @Test

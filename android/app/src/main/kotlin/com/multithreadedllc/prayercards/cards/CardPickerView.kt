@@ -45,10 +45,12 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.SavedStateHandle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.multithreadedllc.prayercards.AnnounceResult
+import com.multithreadedllc.prayercards.EscapeActsAsBack
 import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.ListContentState
@@ -128,7 +130,8 @@ private data class CollectionKey(val id: Long) : Serializable
 private data class CardKey(val id: Long) : Serializable
 
 /**
- * The "Select Card" picker, in a full-screen dialog over its caller. A tap on a card calls [onSelect]
+ * The "Select Card" picker, a page that opens no window and takes its form from [ListDialog] in the
+ * caller's dialog, which the caller leaves its own content out of meanwhile. A tap on a card calls [onSelect]
  * and then [onDismiss], and closing without a choice calls [onDismiss] alone. A tap on a masked card
  * calls [onMaskedSelect] alone, and [isPickFailed] says that its card could not be read after the
  * unlock. The caller holds whether the picker shows, in saveable state. [announce] speaks how many cards a
@@ -182,7 +185,7 @@ fun CardPickerView(
         state = result
     }
 
-    // Outside the dialog, so that what was said is saved with the search text.
+    // Beside the search text, so that what was said is saved with it.
     AnnouncePickerResult(
         state = if (isPickFailed) CardPickerState.Failed else state,
         searchText = searchText,
@@ -190,35 +193,36 @@ fun CardPickerView(
         announce = announce,
     )
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        ProtectedSavedState {
-            CardPickerContent(
-                state = if (isPickFailed) CardPickerState.Failed else state,
-                searchText = searchText,
-                selectedCardId = selectedCardId,
-                onSearchTextChange = { searchText = it },
-                onPick = { cardId, title ->
-                    if (!isPicked) {
-                        isPicked = true
-                        onSelect(cardId, title)
-                        onDismiss()
-                    }
-                },
-                onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
-                onRetry = {
-                    onRetryPick()
-                    attempt++
-                },
-                onNavigateUp = onDismiss,
-                listState = listState,
-                isSessionUnlocked = isUnlocked,
-            )
-        }
-        HighPriorityAnnouncementHost()
+    // Composed after the caller's handlers and its dialog's own, so that back and Escape close only the page.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        onBackCompleted = onDismiss,
+    )
+    EscapeActsAsBack()
+    ProtectedSavedState {
+        CardPickerContent(
+            state = if (isPickFailed) CardPickerState.Failed else state,
+            searchText = searchText,
+            selectedCardId = selectedCardId,
+            onSearchTextChange = { searchText = it },
+            onPick = { cardId, title ->
+                if (!isPicked) {
+                    isPicked = true
+                    onSelect(cardId, title)
+                    onDismiss()
+                }
+            },
+            onPickMasked = { cardId -> if (!isPicked) onMaskedSelect(cardId) },
+            onRetry = {
+                onRetryPick()
+                attempt++
+            },
+            onNavigateUp = onDismiss,
+            listState = listState,
+            isSessionUnlocked = isUnlocked,
+        )
     }
+    HighPriorityAnnouncementHost()
 }
 
 @Composable
@@ -388,7 +392,7 @@ internal suspend fun unlockedTitle(
     readTitle: (cardId: Long) -> String?,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): String? {
-    // The picker's dialog covers every snackbar host now, so the caller says the unlock once it can be heard.
+    // The picker closes on the pick, so the caller says the unlock once it can be heard.
     if (!session.authenticate(R.string.open_protected_card, announces = false)) return null
     val title = withContext(ioDispatcher) { readTitle(cardId) }
     // The app can have locked again while the prompt was ending or the card was being read.

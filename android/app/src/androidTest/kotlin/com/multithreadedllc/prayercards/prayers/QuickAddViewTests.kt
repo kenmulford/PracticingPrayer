@@ -308,6 +308,29 @@ class QuickAddViewTests {
     }
 
     @Test
+    fun leavingSelectCardReturnsToTheFormWithItsPrayersAndAsksNothing() {
+        show()
+        open()
+        compose.type(TITLE, named("First"))
+        addPrayer()
+        compose.type(TITLE, named("Second"), at = 1)
+        compose.scrollTo("target")
+
+        listOf({ compose.onNodeWithContentDescription("Navigate up").performClick(); Unit }, ::back).forEach { leave ->
+            compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").performClick()
+            compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
+
+            leave()
+
+            compose.waitUntilAtLeastOneExists(hasText(ADD_TO), TIMEOUT)
+            compose.onNodeWithText(DISCARD).assertDoesNotExist()
+            compose.onNodeWithContentDescription("$CARD, $QUICK_ADD").assertIsDisplayed()
+        }
+        assertEquals(named("First"), compose.text(TITLE))
+        assertEquals(named("Second"), compose.text(TITLE, at = 1))
+    }
+
+    @Test
     fun prayersAreAddedAndRemovedAndTheLastOneStays() {
         show()
         open()

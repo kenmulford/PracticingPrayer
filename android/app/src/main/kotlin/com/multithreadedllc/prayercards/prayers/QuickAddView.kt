@@ -71,6 +71,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.FormUnderPage
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
@@ -91,11 +92,14 @@ import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.keptAfterRebuild
+import com.multithreadedllc.prayercards.opensPage
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -177,21 +181,23 @@ internal fun QuickAddView(
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isSaved) { if (state.isSaved) onClose() }
 
-    QuickAddContent(
-        title = title,
-        state = state,
-        cardTitle = model.cardTitle,
-        onAddToChange = model::chooseAddTo,
-        onCollectionChange = model::chooseCollection,
-        onPickCard = model.picker::open,
-        onAddPrayer = model::addPrayer,
-        onRemovePrayer = onRemovePrayer,
-        onSave = model::save,
-        onDismissSaveFailure = model::dismissSaveFailure,
-        onDismissReadFailure = model::dismissReadFailure,
-        onClose = onClose,
-        extra = extra,
-    )
+    FormUnderPage(isPageOpen = isPickingCard) {
+        QuickAddContent(
+            title = title,
+            state = state,
+            cardTitle = model.cardTitle,
+            onAddToChange = model::chooseAddTo,
+            onCollectionChange = model::chooseCollection,
+            onPickCard = model.picker::open,
+            onAddPrayer = model::addPrayer,
+            onRemovePrayer = onRemovePrayer,
+            onSave = model::save,
+            onDismissSaveFailure = model::dismissSaveFailure,
+            onDismissReadFailure = model::dismissReadFailure,
+            onClose = onClose,
+            extra = extra,
+        )
+    }
     if (isPickingCard) {
         CardPickerView(
             database = database,
@@ -369,13 +375,15 @@ internal fun CardField(
     val spoken = stringResource(R.string.label_and_value, label, name)
     val interactions = remember { MutableInteractionSource() }
     val text = remember(name) { TextFieldState(name) }
+    val open = opensPage("card", onClick)
     Box(
-        Modifier.fillMaxWidth().clearAndSetSemantics {
+        // The TalkBack stop is here, because these semantics clear those of the button over the field.
+        Modifier.fillMaxWidth().talkBackStop("card").clearAndSetSemantics {
             contentDescription = spoken
             role = Role.Button
             if (!enabled) disabled()
             onClick {
-                if (enabled) onClick()
+                if (enabled) open()
                 true
             }
         },
@@ -394,12 +402,12 @@ internal fun CardField(
         )
         // Over the field, which would otherwise take the tap for itself.
         Box(
-            Modifier.matchParentSize().keepsFocus("card").focusRing(RoundedCornerShape(4.dp)).clickable(
+            Modifier.matchParentSize().keptAfterRebuild("card").focusRing(RoundedCornerShape(4.dp)).clickable(
                 interactionSource = interactions,
                 indication = LocalIndication.current,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = open,
             ),
         )
     }

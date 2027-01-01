@@ -230,6 +230,23 @@ private fun FoldLayout.Fold.shifted(by: DpOffset): FoldLayout.Fold = copy(
 internal fun Modifier.keepsFocus(name: String): Modifier = keptAfterRebuild(name).talkBackStop(name)
 
 /**
+ * The click of a control whose [open] puts a page in the place of its [AdaptiveDialog], which takes that
+ * dialog's content out of the composition. TalkBack and the keyboard come back to the control's [name] as
+ * the content returns.
+ */
+@Composable
+internal fun opensPage(name: String, open: () -> Unit): () -> Unit {
+    val kept = LocalKeptFocus.current
+    val talkBack = LocalTalkBackPage.current
+    return {
+        // A touch moves no focus, so without this the text field that had it would take it back, and scroll to itself.
+        kept?.value = name
+        talkBack?.leaveFrom(name)
+        open()
+    }
+}
+
+/**
  * Gives a text field the focus again when it had it before the activity was rebuilt. [name] tells the fields of
  * one [AdaptiveDialog] apart. Outside one it does nothing.
  */
@@ -238,6 +255,7 @@ internal fun Modifier.keptAfterRebuild(name: String): Modifier = composed {
     val requester = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
+    val page = LocalTalkBackPage.current
     LaunchedEffect(Unit) {
         if (kept.value == name) requester.requestFocus()
     }
@@ -248,8 +266,10 @@ internal fun Modifier.keptAfterRebuild(name: String): Modifier = composed {
             kept.value = name
         } else if (hadFocus) {
             hadFocus = false
-            // Nor may the old screen's takedown in a rebuild, because the new one reads this very state.
-            if (kept.value == name && activity?.isChangingConfigurations != true) kept.value = null
+            // Nor may the takedown of the old screen in a rebuild, or of content that a page takes the place of,
+            // because what comes next reads this very state.
+            val isReadAgain = activity?.isChangingConfigurations == true || page?.isLeaving == true
+            if (kept.value == name && !isReadAgain) kept.value = null
         }
     }
 }

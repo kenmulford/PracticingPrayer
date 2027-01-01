@@ -325,6 +325,28 @@ class ConfirmImportViewTests {
     }
 
     @Test
+    fun leavingSelectCardReturnsToTheScreenAndKeepsItsDraft() {
+        card(named("Sarah"), prayer = named("Rest"))
+        show()
+        open(share(named("Family"), named("Healing")))
+        compose.type(TITLE, named("Edited"))
+        choose(EXISTING_CARD)
+
+        listOf({ compose.onNodeWithContentDescription("Navigate up").performClick(); Unit }, ::back).forEach { leave ->
+            compose.onNodeWithContentDescription("$CARD, None").performClick()
+            compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
+
+            leave()
+
+            compose.waitUntilAtLeastOneExists(hasText(ADD_TO), TIMEOUT)
+            compose.onNodeWithText(DISCARD).assertDoesNotExist()
+            compose.onNodeWithContentDescription("$CARD, None").assertIsDisplayed()
+            assertTrue(draftFile.exists())
+        }
+        assertEquals(named("Edited"), compose.text(TITLE))
+    }
+
+    @Test
     fun savingANewCardOpensItAndBackGoesToItsCardList() {
         card(named("Other"), prayer = named("Rest"))
         show()
