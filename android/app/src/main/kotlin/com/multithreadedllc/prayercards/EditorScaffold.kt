@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +51,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -114,7 +114,7 @@ fun EditorScaffold(
                 },
                 actions = {
                     if (showsProgress) {
-                        CircularProgressIndicator(
+                        AppProgressIndicator(
                             Modifier.padding(horizontal = 12.dp).size(24.dp),
                             strokeWidth = 2.dp,
                         )

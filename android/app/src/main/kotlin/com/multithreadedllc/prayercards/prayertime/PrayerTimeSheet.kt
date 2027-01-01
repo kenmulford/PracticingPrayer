@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,6 +43,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -180,7 +180,7 @@ private fun PrayerTimeChoiceSheet(
             if (!sheetState.isVisible) choose()
         }
     }
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -83,6 +82,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissionStatus
 import com.multithreadedllc.prayercards.settings.SharedPreferencesKeyValueStore
 import com.multithreadedllc.prayercards.tags.TagPicker
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -262,7 +262,7 @@ internal fun PrayerEditorContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (state.phase) {
-                    PrayerEditorPhase.Loading -> CircularProgressIndicator(
+                    PrayerEditorPhase.Loading -> AppProgressIndicator(
                         Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp),
                     )
 

@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +59,7 @@ import com.multithreadedllc.prayercards.prayers.QuickAddTo
 import com.multithreadedllc.prayercards.prayers.QuickAddView
 import com.multithreadedllc.prayercards.prayers.SectionHeading
 import com.multithreadedllc.prayercards.prayers.rememberSavedAnnouncer
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.flow.SharingStarted
@@ -234,7 +234,7 @@ internal fun ConfirmImportLoading(onClose: () -> Unit) {
         scrolls = false,
         titleLines = 2,
     ) {
-        CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
+        AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
     }
 }
 

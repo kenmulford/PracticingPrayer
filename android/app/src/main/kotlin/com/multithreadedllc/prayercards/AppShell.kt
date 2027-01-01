@@ -4,6 +4,9 @@ import android.os.Build
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -95,6 +97,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
@@ -156,6 +159,8 @@ import com.multithreadedllc.prayercards.sharing.InboundShareHandler
 import com.multithreadedllc.prayercards.tags.tagEditorEntry
 import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.animationsRemoved
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.IOException
@@ -873,6 +878,7 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
                 layout
             }
             CompositionLocalProvider(LocalFoldLayout provides panes) {
+                val isRemoved = animationsRemoved()
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     NavDisplay(
                         entries = entries,
@@ -884,6 +890,13 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
                             },
                             rememberListDetailScene(maxHeight),
                         ),
+                        // A held back gesture drives this transition itself, so a duration scale of 0
+                        // does not stop its movement.
+                        predictivePopTransitionSpec = if (isRemoved) {
+                            { EnterTransition.None togetherWith ExitTransition.None }
+                        } else {
+                            defaultPredictivePopTransitionSpec()
+                        },
                         onBack = navigator::goBack,
                     )
                 }
@@ -1121,7 +1134,7 @@ private fun LaunchState(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun OpeningState() {
-    LaunchState { CircularProgressIndicator() }
+    LaunchState { AppProgressIndicator() }
 }
 
 @Composable
@@ -1175,7 +1188,7 @@ internal fun RestoringOverlay(announce: (message: String) -> Unit = HighPriority
 private fun RestoringState() {
     Surface(Modifier.fillMaxSize()) {
         LaunchState {
-            CircularProgressIndicator()
+            AppProgressIndicator()
             Text(
                 text = stringResource(R.string.restoring_ellipsis),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

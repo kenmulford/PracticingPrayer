@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,6 +95,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
@@ -296,7 +296,7 @@ internal fun QuickAddContent(
                 extra(state)
                 item(key = "add-prayer") { AddPrayerButton(enabled, onAddPrayer) }
             }
-            if (state.isSaving) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (state.isSaving) AppProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 

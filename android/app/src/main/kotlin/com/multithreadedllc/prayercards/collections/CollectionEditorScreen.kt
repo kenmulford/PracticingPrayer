@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -59,6 +58,7 @@ import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.EditorSidePadding
 import com.multithreadedllc.prayercards.prayers.overSidePadding
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.Dispatchers
@@ -143,7 +143,7 @@ internal fun CollectionEditorContent(
         snackbarHost = { AppSnackbarHost() },
     ) {
         when {
-            state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            state.isLoading -> AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             state.isRead -> CollectionFields(
                 state = state,
                 name = name,

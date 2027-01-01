@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -133,6 +132,7 @@ import com.multithreadedllc.prayercards.sharing.ShareIconButton
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.topBarHeight
+import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -379,7 +379,7 @@ internal fun CardDetailContent(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (content) {
-                    CardContent.Loading -> CircularProgressIndicator(
+                    CardContent.Loading -> AppProgressIndicator(
                         Modifier.align(Alignment.Center).padding(bottom = bottom),
                     )
                     is CardContent.Failed -> StateMessage(
