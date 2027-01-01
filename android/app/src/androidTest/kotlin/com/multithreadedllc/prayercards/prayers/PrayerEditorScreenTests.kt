@@ -419,7 +419,7 @@ class PrayerEditorScreenTests {
         compose.onNodeWithText(named("Family")).performClick()
         compose.onNode(hasSetTextAction() and hasText(string(R.string.search_or_create_tags)))
             .performTextInput(named("Grief"))
-        compose.onNodeWithText(string(R.string.create_quoted_name, named("Grief"))).performClick()
+        compose.onNodeWithContentDescription(string(R.string.create_name, named("Grief"))).performClick()
         await(string(R.string.created_tag, named("Grief")))
         compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
 
