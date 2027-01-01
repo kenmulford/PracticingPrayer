@@ -1007,6 +1007,97 @@ class CardEditorModelTests {
         model.type("Typed")
         model.chooseProtection(CardProtectionMode.Hidden)
 
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun aProtectedNewCardSavesOnlyTheCloseMarkerLockedAndUnlocked() {
+        val choices = listOf<Pair<String, CardEditorModel.() -> Unit>>(
+            "a Locked collection" to { chooseCollection(LOCKED) },
+            "a Hidden collection" to { chooseCollection(HIDDEN) },
+            "Locked itself" to { chooseProtection(CardProtectionMode.LockedVisible) },
+            "Hidden itself" to { chooseProtection(CardProtectionMode.Hidden) },
+        )
+        for (isUnlocked in listOf(false, true)) {
+            if (isUnlocked) unlock()
+            for ((name, choose) in choices) {
+                val model = editor()
+                model.choose()
+                assertEquals("$name, unlocked $isUnlocked, nothing typed", CloseMarker, model.savedValues())
+                model.type("Typed")
+                assertEquals("$name, unlocked $isUnlocked", CloseMarker, model.savedValues())
+            }
+        }
+    }
+
+    @Test
+    fun aProtectedNewCardDoesNotComeBackAndWritesNothing() {
+        val model = editor(collectionId = HIDDEN)
+        model.type("Typed")
+
+        val restored = editor(collectionId = HIDDEN, savedState = endedProcess(model.savedValues()))
+
+        assertNotNull(restored.current.end)
+        assertEquals("", restored.typed)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun anUnprotectedNewCardSavesWhatIsTypedAndSoDoesAChangeBack() {
+        for (id in listOf(0L, CHURCH)) {
+            val model = editor(collectionId = id)
+            model.type("Typed")
+
+            assertEquals("collection $id", "Typed", model.savedValues()["title"])
+        }
+        val model = editor()
+        model.type("Typed")
+
+        model.chooseCollection(LOCKED)
+        assertEquals(CloseMarker, model.savedValues())
+        model.chooseCollection(CHURCH)
+        assertEquals("Typed", model.savedValues()["title"])
+        model.chooseProtection(CardProtectionMode.Hidden)
+        assertEquals(CloseMarker, model.savedValues())
+        model.chooseProtection(CardProtectionMode.Unprotected)
+        assertEquals("Typed", model.savedValues()["title"])
+    }
+
+    @Test
+    fun aNewCardWithAnUnreadCollectionSavesOnlyTheCloseMarker() {
+        val unread = unloaded(collectionId = CHURCH)
+        unread.type("Typed")
+        assertEquals(CloseMarker, unread.savedValues())
+        val loose = unloaded()
+        loose.type("Typed")
+        assertEquals("Typed", loose.savedValues()["title"])
+
+        store.collectionsFailure = IOException("Unreadable")
+        val failed = editor(collectionId = CHURCH)
+        failed.type("Typed")
+
+        assertEquals(CloseMarker, failed.savedValues())
+    }
+
+    @Test
+    fun aLockAsTheAppStopsPutsNoTextOfAProtectedNewCardIntoTheSavedState() {
+        unlock()
+        val model = editor()
+        model.chooseCollection(HIDDEN)
+        model.type("Typed")
+
+        session.appStopped()
+
+        assertEquals(CloseMarker, model.savedValues())
+    }
+
+    @Test
+    fun anExistingUnprotectedCardKeepsItsTitleWhateverIsChosenAndNotSaved() {
+        val model = editor(cardId = stored())
+        model.type("Typed")
+        model.chooseCollection(HIDDEN)
+        model.chooseProtection(CardProtectionMode.Hidden)
+
         assertEquals("Typed", model.savedValues()["title"])
     }
 

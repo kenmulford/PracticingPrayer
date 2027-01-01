@@ -832,7 +832,7 @@ class QuickAddModelTests {
 
     @Test
     fun aRestoredFormOpensLockedWithAProtectedPickCleared() {
-        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        store.cards[PICKED] = FakeCard("Private")
         val model = quickAdd()
         unlock()
         model.selectCard(PICKED, "Private")
@@ -840,6 +840,7 @@ class QuickAddModelTests {
         settle()
         val saved = model.savedValues()
         assertFalse(saved.toString().contains("Private"))
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
 
         // Process death ends the unlocked session with the process.
         val restored = quickAdd(endedProcess(saved), newSession())
@@ -847,6 +848,194 @@ class QuickAddModelTests {
         assertNull(restored.current.pickedCardId)
         assertNull(restored.current.pickedCardTitle)
         assertEquals(listOf("Healing"), restored.titles)
+        assertEquals(CloseMarker, restored.savedValues())
+    }
+
+    /** A "New Card" form with a card title and a prayer typed. */
+    private fun typedNewCard(collectionId: Long) = quickAdd().also {
+        it.chooseAddTo(QuickAddTo.NewCard)
+        it.cardTitle.type("Family")
+        it.chooseCollection(collectionId)
+        it.typeTitle("Healing")
+        settle()
+    }
+
+    private fun assertKeepsTheTypedText(model: QuickAddModel, message: String = "") {
+        val restored = quickAdd(endedProcess(model.savedValues()), newSession())
+
+        assertFalse(message, restored.current.isSaved)
+        assertEquals(message, model.titles, restored.titles)
+        assertEquals(message, model.typedCardTitle, restored.typedCardTitle)
+        assertTrue(message, restored.savedValues() != CloseMarker)
+    }
+
+    @Test
+    fun aNewCardInAProtectedCollectionSavesOnlyTheCloseMarkerLockedAndUnlocked() {
+        for (isUnlocked in listOf(false, true)) {
+            if (isUnlocked) unlock()
+            for (id in listOf(LOCKED, HIDDEN)) {
+                val model = quickAdd()
+                model.chooseAddTo(QuickAddTo.NewCard)
+                model.chooseCollection(id)
+                assertEquals("collection $id, nothing typed", CloseMarker, model.savedValues())
+                model.cardTitle.type("Family")
+                model.typeTitle("Healing")
+
+                assertEquals("collection $id, unlocked $isUnlocked", CloseMarker, model.savedValues())
+            }
+        }
+    }
+
+    @Test
+    fun aNewCardInAnUnprotectedCollectionKeepsItsTextAndSoDoesAChangeBack() {
+        for (id in listOf(0L, CHURCH)) {
+            assertKeepsTheTypedText(typedNewCard(id), "collection $id")
+        }
+        val model = typedNewCard(LOCKED)
+        assertEquals(CloseMarker, model.savedValues())
+
+        model.chooseCollection(CHURCH)
+        assertKeepsTheTypedText(model, "back to Church")
+        model.chooseCollection(HIDDEN)
+        assertEquals(CloseMarker, model.savedValues())
+        model.chooseAddTo(QuickAddTo.ExistingCard)
+        assertKeepsTheTypedText(model, "back to Existing Card")
+    }
+
+    @Test
+    fun aProtectedPickedCardSavesOnlyTheCloseMarkerAndAChangeBackSavesAgain() {
+        unlock()
+        for (mode in listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden)) {
+            store.cards[PICKED] = FakeCard("Private", mode)
+            val model = quickAdd()
+            model.selectCard(PICKED, "Private")
+            settle()
+            assertEquals("$mode, nothing typed", CloseMarker, model.savedValues())
+            model.typeTitle("Healing")
+            assertEquals("$mode", CloseMarker, model.savedValues())
+
+            model.selectCard(OTHER, "Other")
+            settle()
+            assertKeepsTheTypedText(model, "another card")
+            model.selectCard(PICKED, "Private")
+            settle()
+            assertEquals(CloseMarker, model.savedValues())
+            model.chooseAddTo(QuickAddTo.NewCard)
+            assertKeepsTheTypedText(model, "New Card")
+        }
+    }
+
+    @Test
+    fun aProtectedQuickAddCardSavesOnlyTheCloseMarker() {
+        for (isUnlocked in listOf(false, true)) {
+            if (isUnlocked) unlock()
+            for (mode in listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden)) {
+                store.card = quickCard("Private", mode)
+                val model = quickAdd()
+                assertEquals("$mode, nothing typed", CloseMarker, model.savedValues())
+                model.typeTitle("Healing")
+
+                assertEquals("$mode, unlocked $isUnlocked", CloseMarker, model.savedValues())
+                model.selectCard(PICKED, "Picked")
+                settle()
+                assertKeepsTheTypedText(model, "an unprotected card instead")
+                model.selectCard(QUICK, "Private")
+                settle()
+                assertEquals(CloseMarker, model.savedValues())
+            }
+        }
+    }
+
+    @Test
+    fun anUnprotectedTargetKeepsItsTextWithAndWithoutAQuickAddCard() {
+        for (card in listOf(quickCard(), null)) {
+            store.card = card
+            val model = quickAdd()
+            model.typeTitle("Healing")
+
+            assertKeepsTheTypedText(model, "the Quick Add card ${card?.card?.id}")
+        }
+        val given = given()
+        given.chooseAddTo(QuickAddTo.ExistingCard)
+        assertTrue(given.savedValues() != CloseMarker)
+    }
+
+    @Test
+    fun aProtectionNotReadCountsAsProtected() {
+        val unread = unloaded()
+        unread.typeTitle("Healing")
+        assertEquals(CloseMarker, unread.savedValues())
+        unread.chooseAddTo(QuickAddTo.NewCard)
+        assertTrue(unread.savedValues() != CloseMarker)
+        unread.chooseCollection(CHURCH)
+        assertEquals(CloseMarker, unread.savedValues())
+
+        val pending = quickAdd()
+        pending.selectCard(PICKED, "Picked")
+        assertEquals(CloseMarker, pending.savedValues())
+        settle()
+        assertTrue(pending.savedValues() != CloseMarker)
+    }
+
+    @Test
+    fun aProtectionThatCannotBeReadCountsAsProtected() {
+        store.cardFailure = IOException("Unreadable")
+        assertEquals("the Quick Add card", CloseMarker, quickAdd().savedValues())
+        store.cardFailure = null
+
+        store.collectionsFailure = IOException("Unreadable")
+        assertEquals("a chosen collection", CloseMarker, typedNewCard(CHURCH).savedValues())
+        assertTrue(typedNewCard(0).savedValues() != CloseMarker)
+        store.collectionsFailure = null
+
+        val model = quickAdd()
+        store.titleFailure = IOException("Unreadable")
+        model.selectCard(PICKED, "Picked")
+        settle()
+        assertEquals("a picked card", CloseMarker, model.savedValues())
+        assertNull(model.current.readFailure)
+    }
+
+    @Test
+    fun aLockAsTheAppStopsPutsNoProtectedTextIntoTheSavedState() {
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        unlock()
+        val picked = quickAdd()
+        picked.selectCard(PICKED, "Private")
+        picked.typeTitle("Healing")
+        val newCard = typedNewCard(HIDDEN)
+
+        session.appStopped()
+
+        assertEquals(CloseMarker, picked.savedValues())
+        assertEquals(CloseMarker, newCard.savedValues())
+    }
+
+    @Test
+    fun aPickDroppedByALockStaysOutOfTheSavedStateUntilThePersonChangesTheTarget() {
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        val changes = listOf<Pair<String, QuickAddModel.() -> Unit>>(
+            "Add To" to { chooseAddTo(QuickAddTo.NewCard) },
+            "the card" to { selectCard(OTHER, "Other") },
+        )
+        for ((name, change) in changes) {
+            val model = quickAdd()
+            unlock()
+            model.selectCard(PICKED, "Private")
+            model.typeTitle("Healing")
+
+            lock()
+
+            assertNull(model.current.pickedCardId)
+            assertEquals(listOf("Healing"), model.titles)
+            assertEquals(CloseMarker, model.savedValues())
+            unlock()
+            assertEquals(CloseMarker, model.savedValues())
+            model.change()
+            settle()
+            assertKeepsTheTypedText(model, name)
+            lock()
+        }
     }
 
     @Test

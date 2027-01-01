@@ -210,12 +210,16 @@ class CardEditorModel(
 
     private val restored: KeptCard? = (saved?.get(KEPT_KEY) as String?)?.let { Json.decodeFromString<KeptCard>(it) }
 
+    /** What the lock judges a stored card by. A restored editor was saved as unprotected, until its read. */
+    private var isStoredProtected = cardId != null && saved == null
+
     /**
-     * Whether the lock would close this editor, which it judges by the stored card, so never a new one.
-     * A restored editor was saved as unprotected, until its read.
+     * Whether the typed text has to stay out of the saved state. A stored card is judged by what is stored,
+     * which is also what the lock closes its editor by. A new card is judged by the chosen collection and
+     * protection, and a chosen collection that has not been read counts as protected.
      */
-    var isProtected = cardId != null && saved == null
-        private set
+    val isProtected: Boolean
+        get() = if (cardId != null) isStoredProtected else isChoiceProtected(state.value)
 
     /** Whether the stored card has filled the fields, which no later read may do again. */
     private var isFilled = restored?.isFilled ?: false
@@ -267,7 +271,7 @@ class CardEditorModel(
                 return@launch
             }
             // Before the fields fill, so that no protected title is ever saved as an open one.
-            if (cardId != null) isProtected = withContext(ioDispatcher) { hidesCard(cardId) }
+            if (cardId != null) isStoredProtected = withContext(ioDispatcher) { hidesCard(cardId) }
 
             var boxes: List<CardBoxRecord>? = null
             var prayerCount: Int? = null
@@ -408,7 +412,7 @@ class CardEditorModel(
                     throw error
                 } catch (error: Exception) {
                     // The write may have protected the card before it failed.
-                    if (cardId != null) isProtected = withContext(ioDispatcher) { hidesCard(cardId) }
+                    if (cardId != null) isStoredProtected = withContext(ioDispatcher) { hidesCard(cardId) }
                     mutableState.update { it.copy(failure = ChangeFailure(error.localizedMessage)) }
                 }
                 mutableState.update { it.copy(isBusy = false) }
@@ -472,7 +476,7 @@ class CardEditorModel(
 
     private fun unreadable(error: Exception) {
         // An unread card counts as protected.
-        isProtected = cardId != null
+        isStoredProtected = cardId != null
         title.empty()
         mutableState.update {
             it.copy(
@@ -496,6 +500,13 @@ class CardEditorModel(
     )
 
     private fun change(change: (CardEditorState) -> CardEditorState) = mutableState.update(change)
+
+    private fun isChoiceProtected(current: CardEditorState): Boolean {
+        if (current.protection != CardProtectionMode.Unprotected) return true
+        if (current.boxId == 0L) return false
+        val box = ownBoxes.firstOrNull { it.id == current.boxId } ?: return true
+        return ProtectionPolicy.collectionMode(box) != CardProtectionMode.Unprotected
+    }
 
     /** What the saved state holds when the system asks for it, whether or not a lock has run by then. */
     internal fun savedValues(): Map<String, Any?> {
