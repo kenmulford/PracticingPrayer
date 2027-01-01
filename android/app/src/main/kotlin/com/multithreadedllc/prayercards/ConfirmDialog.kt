@@ -49,19 +49,21 @@ fun ConfirmDialog(
         dismissButton = {
             ActionButton(DialogAction(stringResource(R.string.cancel), onDismiss))
         },
-        // The title goes in the slot that takes the height the buttons leave, because the title's own slot
-        // does not scroll and a long one at large text would push the buttons off the screen.
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    title,
-                    color = AlertDialogDefaults.titleContentColor,
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                message?.let { Text(it, Modifier.padding(top = 16.dp)) }
-            }
-        },
+        text = { DialogWords(title, message) },
     )
+}
+
+/**
+ * The title and message of an alert dialog, for its text slot. The title goes there with the message, because
+ * that slot takes the height the buttons leave, while the title's own slot does not scroll and a long one at
+ * large text would push the buttons off the screen.
+ */
+@Composable
+internal fun DialogWords(title: String, message: String?, modifier: Modifier = Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        Text(title, color = AlertDialogDefaults.titleContentColor, style = MaterialTheme.typography.headlineSmall)
+        message?.let { Text(it, Modifier.padding(top = 16.dp)) }
+    }
 }
 
 @Composable

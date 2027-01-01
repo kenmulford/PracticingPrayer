@@ -63,6 +63,21 @@ internal fun WithoutKeyboard(content: @Composable () -> Unit) =
     InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)
 
 /**
+ * [content] at the font scale [scale], for one that opens a dialog. A dialog is its own window and takes its
+ * font scale from the context of the view under it, which `DeviceConfigurationOverride.FontScale` leaves alone.
+ */
+@Composable
+internal fun WithFontScale(scale: Float, content: @Composable () -> Unit) {
+    AndroidView(
+        factory = { context ->
+            val scaled = ContextThemeWrapper(context, context.theme)
+            scaled.applyOverrideConfiguration(Configuration().apply { fontScale = scale })
+            ComposeView(scaled).apply { setContent(content) }
+        },
+    )
+}
+
+/**
  * Taps low on the screen, clear of a dialog in the middle and of a menu at the top. A bottom sheet
  * takes a smaller [heightFraction], to be hit above it.
  */
@@ -249,21 +264,6 @@ class ConfirmDialogTests {
                 }
             }
         }
-    }
-
-    /**
-     * A dialog is its own window and takes its font scale from the context of the view under it, which
-     * `DeviceConfigurationOverride.FontScale` leaves alone.
-     */
-    @Composable
-    private fun WithFontScale(scale: Float, content: @Composable () -> Unit) {
-        AndroidView(
-            factory = { context ->
-                val scaled = ContextThemeWrapper(context, context.theme)
-                scaled.applyOverrideConfiguration(Configuration().apply { fontScale = scale })
-                ComposeView(scaled).apply { setContent(content) }
-            },
-        )
     }
 
     private companion object {

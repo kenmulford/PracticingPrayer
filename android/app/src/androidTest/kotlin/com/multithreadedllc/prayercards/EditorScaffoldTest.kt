@@ -600,18 +600,18 @@ internal fun EditorHost(open: Boolean, dark: Boolean, onDismiss: () -> Unit, con
 @Target(AnnotationTarget.FUNCTION)
 internal annotation class LargestSizes
 
-/** A test in a window less than 300 dp high. */
+/** A test in a low window, [heightDp] high. */
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.FUNCTION)
-internal annotation class ShortWindow
+internal annotation class ShortWindow(val heightDp: Int = 280)
 
 /** Sets the device up as a test asks before its activity launches, and puts it back. */
 internal class DeviceSettingsRule : TestRule {
     override fun apply(base: Statement, description: Description) = object : Statement() {
         override fun evaluate() {
             val largest = description.getAnnotation(LargestSizes::class.java) != null
-            val short = description.getAnnotation(ShortWindow::class.java) != null
-            if (!largest && !short) return base.evaluate()
+            val short = description.getAnnotation(ShortWindow::class.java)
+            if (!largest && short == null) return base.evaluate()
 
             val (width, height) = physical("size").split("x").map { it.toInt() }
             val density = physical("density").toInt()
@@ -622,7 +622,7 @@ internal class DeviceSettingsRule : TestRule {
                     // The largest step Settings offers: 1.5 times the default, but never under 320 dp wide.
                     shell("wm density ${minOf(density * 3 / 2, minOf(width, height) / 2)}")
                 }
-                if (short) shell("wm size ${width}x${280 * density / 160}")
+                if (short != null) shell("wm size ${width}x${short.heightDp * density / 160}")
                 base.evaluate()
             } finally {
                 if (largest) {
@@ -632,7 +632,7 @@ internal class DeviceSettingsRule : TestRule {
                         else "settings put system font_scale $fontScale",
                     )
                 }
-                if (short) shell("wm size reset")
+                if (short != null) shell("wm size reset")
             }
         }
     }

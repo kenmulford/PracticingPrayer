@@ -118,6 +118,7 @@ import androidx.window.core.layout.WindowSizeClass
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.BoundOverlayWindow
+import com.multithreadedllc.prayercards.DialogWords
 import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -956,35 +957,59 @@ private fun MoveButtons(
         // A row of its own at large text, or where a third of the width cannot hold a word whole.
         val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
         val isPauseAbove = !fits || isLargeText()
+        // By fit alone, because at the largest display size half the width can be too narrow for a word.
+        val moveWords = listOf(words.first(), words.last())
+        val isSideBySide = fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val (previousFocus, nextFocus) = stepFocus(state.isFirst)
+        val onPrevious = { actions.onPrevious(heldFocus()) }
+        val onNext = { actions.onNext(heldFocus()) }
+        val fullWidth = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         Column(verticalArrangement = Arrangement.spacedBy(MoveButtonGap)) {
-            if (hasPause && isPauseAbove) {
-                PauseResumeButton(state.isPaused, actions, padding, Modifier.fillMaxWidth().heightIn(min = 56.dp))
-            }
-            // All as tall as the one whose symbol and word take two lines.
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(MoveButtonGap),
-            ) {
-                val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
-                val (previousFocus, nextFocus) = stepFocus(state.isFirst)
-                FilledTonalButton(
-                    onClick = { actions.onPrevious(heldFocus()) },
-                    modifier = size.then(previousFocus).focusRing(CircleShape).testTag(PrayerCardFocus.Previous.tag),
-                    enabled = !state.isFirst,
-                    contentPadding = padding,
+            if (hasPause && isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, fullWidth)
+            if (isSideBySide) {
+                // All as tall as the one whose symbol and word take two lines.
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(MoveButtonGap),
                 ) {
-                    ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+                    val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp)
+                    PreviousButton(state.isFirst, onPrevious, padding, size.then(previousFocus))
+                    if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
+                    NextButton(onNext, padding, size.then(nextFocus))
                 }
-                if (hasPause && !isPauseAbove) PauseResumeButton(state.isPaused, actions, padding, size)
-                Button(
-                    onClick = { actions.onNext(heldFocus()) },
-                    modifier = size.then(nextFocus).focusRing(CircleShape).testTag(PrayerCardFocus.Next.tag),
-                    contentPadding = padding,
-                ) {
-                    ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
-                }
+            } else {
+                PreviousButton(state.isFirst, onPrevious, padding, fullWidth.then(previousFocus))
+                NextButton(onNext, padding, fullWidth.then(nextFocus))
             }
         }
+    }
+}
+
+@Composable
+private fun PreviousButton(
+    isFirst: Boolean,
+    onClick: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.focusRing(CircleShape).testTag(PrayerCardFocus.Previous.tag),
+        enabled = !isFirst,
+        contentPadding = contentPadding,
+    ) {
+        ButtonLabel(R.drawable.ic_chevron_left, R.string.previous)
+    }
+}
+
+@Composable
+private fun NextButton(onClick: () -> Unit, contentPadding: PaddingValues, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.focusRing(CircleShape).testTag(PrayerCardFocus.Next.tag),
+        contentPadding = contentPadding,
+    ) {
+        ButtonLabel(R.drawable.ic_chevron_right, R.string.next, isSymbolLast = true)
     }
 }
 
@@ -1094,10 +1119,7 @@ private fun RecordingFailureDialog(message: String?, actions: PrayerSessionActio
                 Text(stringResource(R.string.continue_without_recording))
             }
         },
-        title = { Text(stringResource(R.string.couldnt_record_prayer)) },
-        text = message?.let {
-            { Text(it, Modifier.verticalScroll(rememberScrollState())) }
-        },
+        text = { DialogWords(stringResource(R.string.couldnt_record_prayer), message) },
     )
 }
 

@@ -1,9 +1,7 @@
 package com.multithreadedllc.prayercards.collections
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,6 +21,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
+import com.multithreadedllc.prayercards.DialogWords
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -111,7 +110,7 @@ internal fun CollectionDeleteQuestion(
     )
 }
 
-/** An error of the editor or the delete flow, with [message] scrolling when it is too tall. */
+/** An error of the app, whose [title] and [message] scroll together when they are too tall. */
 @Composable
 internal fun CollectionErrorDialog(
     title: String,
@@ -128,10 +127,7 @@ internal fun CollectionErrorDialog(
             }
         },
         modifier = modifier,
-        title = { Text(title) },
-        text = message?.let {
-            { Text(it, Modifier.verticalScroll(rememberScrollState())) }
-        },
+        text = { DialogWords(title, message) },
     )
 }
 
