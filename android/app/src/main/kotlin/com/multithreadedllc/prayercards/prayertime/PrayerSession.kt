@@ -1,6 +1,8 @@
 package com.multithreadedllc.prayercards.prayertime
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.unit.IntSize
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -34,8 +36,59 @@ internal data class SessionCard(
     val prayers: List<PrayerListItem>,
 )
 
-/** A write that failed, and the card its move was on the way to, or null for the next face. */
-internal data class RecordingFailure(val message: String?, val card: Int?)
+/** The places TalkBack's focus can be that a move cares about. A face is keyed by its id. */
+internal sealed class PrayerCardFocus(
+    /** The element's test tag, which TalkBack's node of it carries as its resource name. */
+    val tag: String,
+) {
+    data class Name(val face: Long) : PrayerCardFocus("focus-name-$face")
+    data class FaceNumber(val face: Long) : PrayerCardFocus("focus-face-number-$face")
+    data class Title(val prayer: Long) : PrayerCardFocus("focus-title-$prayer")
+    data class Details(val prayer: Long) : PrayerCardFocus("focus-details-$prayer")
+    data class Checkbox(val prayer: Long) : PrayerCardFocus("focus-checkbox-$prayer")
+    data class More(val prayer: Long) : PrayerCardFocus("focus-more-$prayer")
+    data class AnsweredMark(val prayer: Long) : PrayerCardFocus("focus-answered-$prayer")
+    data class CheckedLine(val face: Long) : PrayerCardFocus("focus-checked-line-$face")
+    data object CompletionTitle : PrayerCardFocus("focus-completion")
+    data object Previous : PrayerCardFocus("focus-previous")
+    data object PauseResume : PrayerCardFocus("focus-pause-resume")
+    data object Next : PrayerCardFocus("focus-next")
+    data object Done : PrayerCardFocus("focus-done")
+    data object AutoAdvance : PrayerCardFocus("focus-auto-advance")
+
+    companion object {
+        /** The place [tag] names, or null for the tag of any other element. */
+        fun of(tag: String?): PrayerCardFocus? {
+            if (tag == null) return null
+            val id = tag.substringAfterLast('-').toLongOrNull()
+            val places = if (id == null) {
+                listOf(CompletionTitle, Previous, PauseResume, Next, Done, AutoAdvance)
+            } else {
+                listOf(
+                    Name(id), FaceNumber(id), Title(id), Details(id), Checkbox(id), More(id), AnsweredMark(id),
+                    CheckedLine(id),
+                )
+            }
+            return places.firstOrNull { it.tag == tag }
+        }
+    }
+}
+
+/** Words for the screen to fill from its resources. */
+internal data class SpokenWords(@StringRes val text: Int, val args: List<Any> = emptyList())
+
+/** A move the screen has yet to tell of, and where TalkBack's focus was when it was asked for. */
+internal data class MoveResult(
+    /** The count of moves at this one, which tells two alike apart. */
+    val move: Int,
+    val held: PrayerCardFocus?,
+)
+
+/**
+ * A write that failed, the card its move was on the way to, or null for the next face, and where TalkBack's
+ * focus was when it was asked for.
+ */
+internal data class RecordingFailure(val message: String?, val card: Int?, val held: PrayerCardFocus? = null)
 
 /** A prayer marked from its menu, which the screen has yet to tell of. */
 internal data class MarkResult(val title: String, val isAnswered: Boolean, val isProtected: Boolean = false)
@@ -76,6 +129,7 @@ internal data class PrayerSessionState(
     /** Why a mark failed, empty for an error with no message. Apart from [recordingFailure]. */
     val errorMessage: String? = null,
     val markResult: MarkResult? = null,
+    val moveResult: MoveResult? = null,
 ) {
     /** Null on the end screen. */
     val face: PrayerSession.Face? get() = faces.getOrNull(faceIndex)
@@ -92,6 +146,33 @@ internal data class PrayerSessionState(
     val canAutoAdvance: Boolean get() = !isComplete
     val isCountingDown: Boolean get() = isAuto && !isPaused && !isComplete
 
+    /** What a move says of where it arrived. */
+    val positionAnnouncement: SpokenWords
+        get() {
+            val face = face ?: return SpokenWords(R.string.prayer_session_complete)
+            val position = listOf(face.cardIndex + 1, cardCount, cards[face.cardIndex].title)
+            return if (face.count > 1) {
+                SpokenWords(R.string.card_position_face_description, position + listOf(face.number, face.count))
+            } else {
+                SpokenWords(R.string.card_position_description, position)
+            }
+        }
+
+    /** Where TalkBack's focus goes once a move is on screen, from where it was before. Null leaves it alone. */
+    fun focus(afterMoveFrom: PrayerCardFocus?): PrayerCardFocus? {
+        if (afterMoveFrom == null) return null
+        // The end takes the buttons away as well as the card.
+        val face = face ?: return PrayerCardFocus.CompletionTitle
+        return when (afterMoveFrom) {
+            PrayerCardFocus.Previous,
+            PrayerCardFocus.PauseResume,
+            PrayerCardFocus.Next,
+            PrayerCardFocus.AutoAdvance,
+            -> null
+            else -> PrayerCardFocus.Name(face.id)
+        }
+    }
+
     /** True once every prayer on the card has been recorded in this session. */
     fun isPrayed(card: SessionCard): Boolean = card.prayers.all { it.record.id in recordedIds }
 
@@ -106,11 +187,12 @@ internal data class PrayerSessionState(
     fun faceIndexHolding(prayerId: Long?): Int =
         if (prayerId == null) faces.size else faces.indexOfFirst { prayerId in it }
 
-    fun movedTo(index: Int): PrayerSessionState {
+    fun movedTo(index: Int, held: PrayerCardFocus?): PrayerSessionState {
         val shown = faces.getOrNull(index)
         return copy(
             faceIndex = index,
             moves = moves + 1,
+            moveResult = MoveResult(moves + 1, held),
             shownCardIds = shownCardIds + listOfNotNull(shown?.let { cards[it.cardIndex].id }),
             recordingFailure = null,
             movedToId = shown?.id,
@@ -205,20 +287,21 @@ internal class PrayerSession private constructor(
 
     private val marks = Mutex()
 
-    fun next() = leaveFace(card = null)
+    /** [held] is where TalkBack's focus is as the move is asked for, here and in the moves below. */
+    fun next(held: PrayerCardFocus? = null) = leaveFace(card = null, held)
 
     /** Goes to the first face of the card at [cardIndex], recording the face left. The current card stays as it is. */
-    fun goTo(cardIndex: Int) {
+    fun goTo(cardIndex: Int, held: PrayerCardFocus? = null) {
         val face = mutableState.value.face ?: return
-        if (cardIndex != face.cardIndex) leaveFace(cardIndex)
+        if (cardIndex != face.cardIndex) leaveFace(cardIndex, held)
     }
 
-    fun previous() {
+    fun previous(held: PrayerCardFocus? = null) {
         mutableState.update {
             if (it.isRecording || it.isFirst) {
                 it
             } else {
-                it.movedTo(it.faceIndex - 1).copy(showsLastFace = it.isComplete && it.measuredAtEnd)
+                it.movedTo(it.faceIndex - 1, held).copy(showsLastFace = it.isComplete && it.measuredAtEnd)
             }
         }
     }
@@ -234,7 +317,7 @@ internal class PrayerSession private constructor(
     /** The failed move again, from the face then on screen. */
     fun tryAgain() {
         val failure = mutableState.value.recordingFailure ?: return
-        if (failure.card == null) next() else goTo(failure.card)
+        if (failure.card == null) next(failure.held) else goTo(failure.card, failure.held)
     }
 
     /** Makes the failed move without a write, so a write that keeps failing strands nobody. */
@@ -245,6 +328,7 @@ internal class PrayerSession private constructor(
             val card = failure.card
             state.movedTo(
                 if (card == null) state.faceIndex + 1 else state.faces.indexOfFirst { it.cardIndex == card },
+                failure.held,
             )
         }
     }
@@ -275,9 +359,10 @@ internal class PrayerSession private constructor(
 
     /**
      * Counts the seconds left down and, when none is left, does what [next] does. It returns after that
-     * or once auto advance stops running, and the screen starts it again for each face.
+     * or once auto advance stops running, and the screen starts it again for each face. [heldFocus] is
+     * asked as the move is made.
      */
-    suspend fun countDown() {
+    suspend fun countDown(heldFocus: () -> PrayerCardFocus? = { null }) {
         while (true) {
             delay(1.seconds)
             // Read after each wait, because a stopped app composes nothing and so cancels nothing.
@@ -285,7 +370,7 @@ internal class PrayerSession private constructor(
                 if (it.isCountingDown) it.copy(secondsRemaining = it.secondsRemaining - 1) else it
             }
             if (!now.isCountingDown) return
-            if (now.secondsRemaining <= 0) return next()
+            if (now.secondsRemaining <= 0) return next(heldFocus())
         }
     }
 
@@ -333,6 +418,10 @@ internal class PrayerSession private constructor(
         mutableState.update { it.copy(markResult = null) }
     }
 
+    fun onMoveShown() {
+        mutableState.update { it.copy(moveResult = null) }
+    }
+
     fun snapshot(): PrayerSessionSnapshot = state.value.let { state ->
         PrayerSessionSnapshot(
             prayerIds = items.map { it.record.id },
@@ -347,7 +436,7 @@ internal class PrayerSession private constructor(
     }
 
     // One write at a time, so that a second tap neither records the face again nor moves past the next.
-    private fun leaveFace(card: Int?) {
+    private fun leaveFace(card: Int?, held: PrayerCardFocus?) {
         val before = mutableState.getAndUpdate {
             if (it.face == null) it else it.copy(isRecording = true, recordingFailure = null)
         }
@@ -366,7 +455,7 @@ internal class PrayerSession private constructor(
             try {
                 recordPrayed(ids)
                 mutableState.update {
-                    it.movedTo(it.faceIndexHolding(target))
+                    it.movedTo(it.faceIndexHolding(target), held)
                         .copy(recordedIds = it.recordedIds + ids, isRecording = false)
                 }
             } catch (error: CancellationException) {
@@ -375,7 +464,7 @@ internal class PrayerSession private constructor(
                 mutableState.update {
                     it.copy(
                         isRecording = false,
-                        recordingFailure = RecordingFailure(error.localizedMessage, card),
+                        recordingFailure = RecordingFailure(error.localizedMessage, card, held),
                         isPaused = isPaused(it.isPaused, it.isAuto, recordingFailed = true),
                     )
                 }

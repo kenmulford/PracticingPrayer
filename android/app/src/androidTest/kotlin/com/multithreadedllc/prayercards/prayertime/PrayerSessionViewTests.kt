@@ -98,7 +98,7 @@ class PrayerSessionViewTests {
         onClose = { calls += "close" },
         onNext = { calls += "next" },
         onPrevious = { calls += "previous" },
-        onGoTo = { calls += "goTo $it" },
+        onGoTo = { card, _ -> calls += "goTo $card" },
         onTryAgain = { calls += "tryAgain" },
         onContinueWithoutRecording = { calls += "continue" },
         onDismissFailure = { calls += "dismissFailure" },

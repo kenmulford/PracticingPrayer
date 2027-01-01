@@ -70,6 +70,7 @@ internal val PrayerCardBlueRuleThickness = 1.dp
  * width does not serve. [title] stays in place over [prayers], which scroll, unless [scrollsName].
  * A face of several prayers keeps room at its bottom for [CheckedLine]. With [isPreview] the face is to
  * read and not to act on: it draws no control, and what does not fit is cut off at its bottom.
+ * [part] gives each element that TalkBack can focus what the screen adds to it.
  */
 @Composable
 internal fun IndexCardFace(
@@ -84,7 +85,18 @@ internal fun IndexCardFace(
     onCheckedChange: (prayerId: Long, checked: Boolean) -> Unit = { _, _ -> },
     onToggleAnswered: (PrayerListItem) -> Unit = {},
     isPreview: Boolean = false,
+    part: (PrayerCardFocus) -> Modifier = { Modifier },
 ) {
+    val faceId = prayers.first().record.id
+    val name: @Composable () -> Unit = {
+        FaceName(
+            title,
+            number,
+            count,
+            nameModifier = part(PrayerCardFocus.Name(faceId)),
+            numberModifier = part(PrayerCardFocus.FaceNumber(faceId)),
+        )
+    }
     OutlinedCard(
         modifier = modifier.testTag("prayer-time-card"),
         shape = IndexCardShape,
@@ -96,14 +108,14 @@ internal fun IndexCardFace(
     ) {
         Column(Modifier.fillMaxSize().padding(bottom = IndexCardBorderWidth)) {
             val isNameInside = scrollsName || isPreview
-            if (!isNameInside) FaceName(title, number, count)
+            if (!isNameInside) name()
             val overflow = if (isPreview) {
                 Modifier.clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true)
             } else {
                 Modifier.verticalScroll(rememberScrollState())
             }
             Column(Modifier.weight(1f).fillMaxWidth().then(overflow)) {
-                if (isNameInside) FaceName(title, number, count)
+                if (isNameInside) name()
                 prayers.forEachIndexed { index, item ->
                     val id = item.record.id
                     key(id) {
@@ -120,6 +132,7 @@ internal fun IndexCardFace(
                             onCheckedChange = { onCheckedChange(id, it) },
                             onToggleAnswered = { onToggleAnswered(item) },
                             isPreview = isPreview,
+                            part = part,
                         )
                     }
                 }
@@ -127,7 +140,12 @@ internal fun IndexCardFace(
             // One prayer can't be partly checked, so its face keeps the whole height.
             if (prayers.size > 1 && !isPreview) {
                 val checked = prayers.count { it.record.id in checkedIds }
-                CheckedLine(isShown = checked in 1 until prayers.size)
+                val isShown = checked in 1 until prayers.size
+                // Nothing while it is not shown, which would give TalkBack an element to focus.
+                CheckedLine(
+                    isShown = isShown,
+                    modifier = if (isShown) part(PrayerCardFocus.CheckedLine(faceId)) else Modifier,
+                )
             }
         }
     }
@@ -153,7 +171,14 @@ internal fun CheckedLine(isShown: Boolean, modifier: Modifier = Modifier) {
  * name's line, or under the name at large text.
  */
 @Composable
-internal fun FaceName(title: String, number: Int, count: Int, modifier: Modifier = Modifier) {
+internal fun FaceName(
+    title: String,
+    number: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    nameModifier: Modifier = Modifier,
+    numberModifier: Modifier = Modifier,
+) {
     val side = indexCardSidePadding()
     val position = if (count > 1) stringResource(R.string.position_of_total, number, count) else null
     Column(modifier.fillMaxWidth()) {
@@ -162,13 +187,13 @@ internal fun FaceName(title: String, number: Int, count: Int, modifier: Modifier
             .padding(start = side, top = IndexCardHeaderTopPadding, end = side, bottom = 10.dp)
         if (isLargeText()) {
             Column(padding) {
-                Name(title)
-                position?.let { FaceNumber(it) }
+                Name(title, nameModifier)
+                position?.let { FaceNumber(it, numberModifier) }
             }
         } else {
             Row(padding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Name(title, Modifier.weight(1f).alignByBaseline())
-                position?.let { FaceNumber(it, Modifier.alignByBaseline()) }
+                Name(title, Modifier.weight(1f).alignByBaseline().then(nameModifier))
+                position?.let { FaceNumber(it, Modifier.alignByBaseline().then(numberModifier)) }
             }
         }
         HorizontalDivider(thickness = 2.dp, color = PracticingPrayerTheme.colors.redRule)
@@ -207,9 +232,11 @@ internal fun FacePrayer(
     onToggleAnswered: () -> Unit,
     modifier: Modifier = Modifier,
     isPreview: Boolean = false,
+    part: (PrayerCardFocus) -> Modifier = { Modifier },
 ) {
     val side = indexCardSidePadding()
     val title = item.record.title
+    val id = item.record.id
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         // The button's own space around its icon reaches into the card's side padding.
         val end = if (isPreview) side else (side - 12.dp).coerceAtLeast(0.dp)
@@ -218,25 +245,37 @@ internal fun FacePrayer(
             Column(Modifier.weight(1f).padding(top = 12.dp, bottom = if (isPreview) 8.dp else 0.dp)) {
                 Text(
                     title,
+                    modifier = part(PrayerCardFocus.Title(id)),
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
                         lineHeight = 1.3.em,
                     ),
                 )
-                if (isAnswered) AnsweredMark(Modifier.padding(top = 2.dp))
+                if (isAnswered) {
+                    AnsweredMark(Modifier.padding(top = 2.dp), part(PrayerCardFocus.AnsweredMark(id)))
+                }
                 item.record.details?.takeIf { it.isNotBlank() }?.let {
                     Text(
                         it,
-                        modifier = Modifier.padding(top = 2.dp),
+                        modifier = Modifier.padding(top = 2.dp).then(part(PrayerCardFocus.Details(id))),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }
-            if (!isPreview) MoreButton(title, isAnswered, onToggleAnswered)
+            if (!isPreview) {
+                MoreButton(title, isAnswered, onToggleAnswered, buttonModifier = part(PrayerCardFocus.More(id)))
+            }
         }
-        if (!isPreview) PrayedCheckbox(title, isChecked, onCheckedChange, Modifier.padding(horizontal = side))
+        if (!isPreview) {
+            PrayedCheckbox(
+                title,
+                isChecked,
+                onCheckedChange,
+                Modifier.padding(horizontal = side).then(part(PrayerCardFocus.Checkbox(id))),
+            )
+        }
     }
 }
 
@@ -284,7 +323,7 @@ private fun PrayedCheckbox(
 }
 
 @Composable
-private fun AnsweredMark(modifier: Modifier = Modifier) {
+private fun AnsweredMark(modifier: Modifier = Modifier, textModifier: Modifier = Modifier) {
     val color = PracticingPrayerTheme.colors.accentText
     Row(
         modifier = modifier,
@@ -297,7 +336,12 @@ private fun AnsweredMark(modifier: Modifier = Modifier) {
             modifier = Modifier.size(16.dp),
             tint = color,
         )
-        Text(stringResource(R.string.answered), color = color, style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.answered),
+            modifier = textModifier,
+            color = color,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -307,10 +351,11 @@ private fun MoreButton(
     isAnswered: Boolean,
     onToggleAnswered: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonModifier: Modifier = Modifier,
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
-        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("more").focusRing(CircleShape, TouchTargetMargin)) {
+        IconButton(onClick = { isOpen = true }, modifier = buttonModifier.keepsFocus("more").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options_for, title))
         }
         EndAlignedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
