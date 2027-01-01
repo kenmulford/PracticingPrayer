@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +67,7 @@ import java.time.LocalTime
  * takes system back while [isChanged] is false. [onClose] serves Close and the scrim on an unchanged editor, and
  * "Discard Changes".
  * [snackbarHost] shows messages over the fields and above the keyboard.
+ * [title] takes up to [titleLines] lines, and the bar grows to hold them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +83,7 @@ fun EditorScaffold(
     showsProgress: Boolean = false,
     snackbarHost: @Composable () -> Unit = { AppSnackbarHost() },
     scrolls: Boolean = true,
+    titleLines: Int = 1,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -93,13 +96,17 @@ fun EditorScaffold(
     // Or a dialog's own Escape would close a changed form without asking.
     EscapeActsAsBack()
     val page = MaterialTheme.colorScheme.surface
+    val titleHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.titleLarge.lineHeight.toDp() * titleLines
+    }
     AdaptiveDialog(
         title = title,
         onCloseRequest = close,
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(title, maxLines = titleLines, overflow = TextOverflow.Ellipsis) },
+                expandedHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, titleHeight),
                 navigationIcon = {
                     IconButton(onClick = close, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))

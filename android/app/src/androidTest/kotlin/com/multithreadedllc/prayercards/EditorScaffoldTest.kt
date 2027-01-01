@@ -636,10 +636,14 @@ internal class DeviceSettingsRule : TestRule {
             }
         }
     }
-
-    private fun physical(what: String): String =
-        shell("wm $what").lineSequence().first { it.startsWith("Physical") }.substringAfter(": ").trim()
 }
+
+private fun physical(what: String): String =
+    shell("wm $what").lineSequence().first { it.startsWith("Physical") }.substringAfter(": ").trim()
+
+/** Whether the screen is a phone's, whatever size and density a test has set. */
+internal fun isPhoneScreen(): Boolean =
+    physical("size").split("x").minOf { it.toInt() } * 160 / physical("density").toInt() < 600
 
 internal val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
