@@ -7,12 +7,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,6 +36,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,6 +64,10 @@ class DateTimeFieldsTest {
     private var dayChanges = 0
     private var timeChanges = 0
     private lateinit var view: View
+
+    // Each is read as the test runs, so that a test can change it while a picker is open.
+    private var isNarrow by mutableStateOf(false)
+    private var isDark by mutableStateOf(false)
 
     @Test
     fun theFieldsShowTheDayAndTimeInTheDevicesFormats() {
@@ -234,8 +243,74 @@ class DateTimeFieldsTest {
         timeField().performClick()
 
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        toggle().assertDoesNotExist()
         compose.assertOnScreen(compose.onNodeWithText("OK"))
         compose.assertOnScreen(compose.onNodeWithText("Cancel"))
+    }
+
+    @ShortWindow
+    @Test
+    fun theDateDialogOpensAsTypedInputInAShortWindow() {
+        show()
+
+        dayField().performClick()
+
+        compose.onNode(hasSetTextAction()).assertExists()
+        calendarToggle().assertDoesNotExist()
+        compose.assertOnScreen(compose.onNodeWithText("OK"))
+        compose.assertOnScreen(compose.onNodeWithText("Cancel"))
+    }
+
+    @Test
+    fun aCalendarThatLosesItsRoomTurnsToTypedEntryAndKeepsThePick() {
+        show()
+        dayField().performClick()
+        dayCell("March 17, 2026").performClick()
+        calendarToggle().assertExists()
+
+        isNarrow = true
+
+        compose.onNode(hasSetTextAction()).assertExists()
+        calendarToggle().assertDoesNotExist()
+        compose.onNodeWithText("OK").performClick()
+        dayField().assertTextContains(shown(LocalDate.of(2026, 3, 17)))
+    }
+
+    @Test
+    fun aClockThatLosesItsRoomTurnsToTypedEntryAndKeepsThePick() {
+        show()
+        timeField().performClick()
+        val hour = if (DateFormat.is24HourFormat(compose.activity)) "15 hours" else "3 o'clock"
+        compose.onNodeWithContentDescription(hour).performClick()
+        compose.waitForIdle()
+
+        isNarrow = true
+
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        toggle().assertDoesNotExist()
+        compose.onNodeWithText("OK").performClick()
+        compose.runOnIdle { assertEquals(LocalTime.of(15, 30), time) }
+    }
+
+    @Test
+    fun aDayAndATimeTypedWhereThePickersDoNotFitAreTheOnesChosen() {
+        isNarrow = true
+        show()
+
+        dayField().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("03172026")
+        compose.onNodeWithText("OK").performClick()
+
+        timeField().performClick()
+        val hour = if (DateFormat.is24HourFormat(compose.activity)) "15" else "3"
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(hour)
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("15")
+        compose.onNodeWithText("OK").performClick()
+
+        compose.runOnIdle {
+            assertEquals(LocalDate.of(2026, 3, 17), day)
+            assertEquals(LocalTime.of(15, 15), time)
+        }
     }
 
     @Test
@@ -293,18 +368,37 @@ class DateTimeFieldsTest {
 
     @LargestSizes
     @Test
-    fun thePickersButtonsCanBeReachedAtTheLargestSizes() {
+    fun thePickersShowEveryControlAtTheLargestSizesInLightAndDark() {
         show()
 
-        dayField().performClick()
-        compose.assertOnScreen(compose.onNodeWithText("Cancel"))
-        compose.assertOnScreen(compose.onNodeWithText("OK"))
-        compose.onNodeWithText("Cancel").performClick()
+        listOf(false, true).forEach { dark ->
+            isDark = dark
 
-        timeField().performClick()
-        compose.assertOnScreen(toggle())
-        compose.assertOnScreen(compose.onNodeWithText("Cancel"))
-        compose.assertOnScreen(compose.onNodeWithText("OK"))
+            dayField().performClick()
+            calendarToggle().assertDoesNotExist()
+            compose.assertOnScreen(compose.onNode(hasSetTextAction()))
+            compose.assertOnScreen(compose.onNodeWithText("Cancel"))
+            compose.assertOnScreen(compose.onNodeWithText("OK"))
+            compose.onNodeWithText("Cancel").performClick()
+
+            timeField().performClick()
+            // The toggle comes only with the clock, which the size of the screen decides.
+            val inputs = compose.onAllNodes(hasSetTextAction())
+            if (inputs.fetchSemanticsNodes().isEmpty()) {
+                compose.assertOnScreen(toggle())
+                // The number at the foot of the dial, which is what a short window cuts off.
+                val foot = if (DateFormat.is24HourFormat(compose.activity)) "6 hours" else "6 o'clock"
+                compose.assertOnScreen(compose.onNodeWithContentDescription(foot))
+            } else {
+                toggle().assertDoesNotExist()
+                inputs.assertCountEquals(2)
+                compose.assertOnScreen(inputs[0])
+                compose.assertOnScreen(inputs[1])
+            }
+            compose.assertOnScreen(compose.onNodeWithText("Cancel"))
+            compose.assertOnScreen(compose.onNodeWithText("OK"))
+            compose.onNodeWithText("Cancel").performClick()
+        }
     }
 
     private fun show(firstDay: LocalDate? = null, lastDay: LocalDate? = null, enabled: Boolean = true) =
@@ -316,14 +410,32 @@ class DateTimeFieldsTest {
         SideEffect { view = host }
         var chosenDay by rememberSaveable { mutableStateOf(day) }
         var chosenTime by rememberSaveable { mutableStateOf(time) }
-        PracticingPrayerTheme {
+        val density = LocalDensity.current
+        // A density that leaves the window less wide than either picker needs. The dialogs keep the device's.
+        val narrow = Density(LocalWindowInfo.current.containerSize.width / 270f, density.fontScale)
+        CompositionLocalProvider(LocalDensity provides if (isNarrow) narrow else density) {
+            Page(chosenDay, chosenTime, firstDay, lastDay, enabled, { chosenDay = it }, { chosenTime = it })
+        }
+    }
+
+    @Composable
+    private fun Page(
+        chosenDay: LocalDate,
+        chosenTime: LocalTime,
+        firstDay: LocalDate?,
+        lastDay: LocalDate?,
+        enabled: Boolean,
+        onDay: (LocalDate) -> Unit,
+        onTime: (LocalTime) -> Unit,
+    ) {
+        PracticingPrayerTheme(darkTheme = isDark) {
             Surface {
                 Column {
                     DateField(
                         label = DAY_LABEL,
                         value = chosenDay,
                         onDateChange = {
-                            chosenDay = it
+                            onDay(it)
                             day = it
                             dayChanges++
                         },
@@ -335,7 +447,7 @@ class DateTimeFieldsTest {
                         label = TIME_LABEL,
                         value = chosenTime,
                         onTimeChange = {
-                            chosenTime = it
+                            onTime(it)
                             time = it
                             timeChanges++
                         },
@@ -350,6 +462,10 @@ class DateTimeFieldsTest {
     private fun toggle() = compose.onNode(
         hasContentDescription("Switch to text input mode for the time input") or
             hasContentDescription("Switch to clock mode for the time input"),
+    )
+
+    private fun calendarToggle() = compose.onNode(
+        hasContentDescription("Switch to calendar input mode") or hasContentDescription("Switch to text input mode"),
     )
 
     private fun dayField() = compose.onNodeWithText(DAY_LABEL)

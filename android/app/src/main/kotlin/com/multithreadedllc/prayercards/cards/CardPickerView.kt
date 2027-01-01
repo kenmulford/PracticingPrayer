@@ -41,6 +41,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -347,7 +348,12 @@ private fun CardRow(item: CardListItem, isChosen: Boolean, onClick: () -> Unit) 
     val lockedDescription = stringResource(R.string.protected_locked)
     ListItem(
         headlineContent = {
-            Text(if (item.isMasked) stringResource(R.string.protected_label) else item.card.title)
+            if (item.isMasked) {
+                // Compose reads the words inside a row after the row's own description.
+                Text(stringResource(R.string.protected_label), Modifier.semantics { hideFromAccessibility() })
+            } else {
+                Text(item.card.title)
+            }
         },
         modifier = Modifier
             .focusRing(RectangleShape)

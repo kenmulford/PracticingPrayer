@@ -2,25 +2,27 @@ package com.multithreadedllc.prayercards.prayers
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,8 +68,6 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
-import com.multithreadedllc.prayercards.editorFieldColors
-import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
@@ -90,6 +91,8 @@ import kotlinx.coroutines.Dispatchers
 
 /** The side padding of [EditorScaffold]'s fields, which a list row reaches over. */
 internal val EditorSidePadding = 16.dp
+
+private val FieldPadding = 12.dp
 
 /**
  * Registers the prayer editor apart from the other screens, so that a UI test can show it alone.
@@ -235,6 +238,7 @@ internal fun PrayerEditorContent(
         derivedStateOf { state.isChanged(title.text, details.text) }
     }
     var isAskingDelete by rememberSaveable { mutableStateOf(false) }
+    val labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
 
     EditorScaffold(
         title = stringResource(if (isNew) R.string.new_prayer else R.string.edit_prayer),
@@ -245,50 +249,73 @@ internal fun PrayerEditorContent(
         onClose = onClose,
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
+        scrolls = false,
     ) {
-        when (state.phase) {
-            PrayerEditorPhase.Loading -> CircularProgressIndicator(
-                Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp),
-            )
-
-            PrayerEditorPhase.NotFound -> Text(
-                text = stringResource(R.string.prayer_not_found),
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-            )
-
-            PrayerEditorPhase.Ready -> {
-                CardField(
-                    name = state.cardName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.select_card),
-                    enabled = true,
-                    onClick = onPickCard,
-                )
-                TitleField(title, takesCursor = isNew, clearings = state.clearings)
-                DetailsField(details)
-                ReminderSection(
-                    reminder = state.reminder,
-                    firstDay = state.firstReminderDay,
-                    enabled = !state.isBusy && !state.isAuthorizing,
-                    onChange = onReminderChange,
-                    onRemindMeChange = onRemindMeChange,
-                    areNotificationsRefused = areNotificationsRefused,
-                    onOpenSettings = onOpenSettings,
-                )
-                AnsweredRow(state.isAnswered, onAnsweredChange)
-                if (state.isAnswered) {
-                    DateField(
-                        label = stringResource(R.string.answered_on),
-                        value = state.answeredOn,
-                        onDateChange = onAnsweredOnChange,
-                        lastDay = LocalDate.now(),
+        BoxWithConstraints {
+            // A Details field no taller than this scrolls its own text, which keeps its cursor line in view.
+            val detailsMaxHeight = maxHeight - FieldPadding * 2
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = EditorSidePadding, vertical = FieldPadding),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                when (state.phase) {
+                    PrayerEditorPhase.Loading -> CircularProgressIndicator(
+                        Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp),
                     )
-                }
-                TagsRow(state.tagNames, onPickTags)
-                if (isNew) {
-                    SaveAndAddAnotherButton(enabled = canSave, onClick = onSaveAndAddAnother)
-                } else {
-                    DeleteButton(R.string.delete_prayer, enabled = !state.isBusy, onClick = { isAskingDelete = true })
+
+                    PrayerEditorPhase.NotFound -> Text(
+                        text = stringResource(R.string.prayer_not_found),
+                        style = MaterialTheme.typography.titleLarge,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    )
+
+                    PrayerEditorPhase.Ready -> {
+                        CardField(
+                            name = state.cardName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.select_card),
+                            enabled = true,
+                            onClick = onPickCard,
+                            labelPosition = labelPosition,
+                        )
+                        TitleField(
+                            title,
+                            takesCursor = isNew,
+                            clearings = state.clearings,
+                            labelPosition = labelPosition,
+                        )
+                        DetailsField(details, detailsMaxHeight, labelPosition)
+                        ReminderSection(
+                            reminder = state.reminder,
+                            firstDay = state.firstReminderDay,
+                            enabled = !state.isBusy && !state.isAuthorizing,
+                            onChange = onReminderChange,
+                            onRemindMeChange = onRemindMeChange,
+                            areNotificationsRefused = areNotificationsRefused,
+                            onOpenSettings = onOpenSettings,
+                        )
+                        AnsweredRow(state.isAnswered, onAnsweredChange)
+                        if (state.isAnswered) {
+                            DateField(
+                                label = stringResource(R.string.answered_on),
+                                value = state.answeredOn,
+                                onDateChange = onAnsweredOnChange,
+                                lastDay = LocalDate.now(),
+                            )
+                        }
+                        TagsRow(state.tagNames, onPickTags)
+                        if (isNew) {
+                            SaveAndAddAnotherButton(enabled = canSave, onClick = onSaveAndAddAnother)
+                        } else {
+                            DeleteButton(
+                                R.string.delete_prayer,
+                                enabled = !state.isBusy,
+                                onClick = { isAskingDelete = true },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -313,18 +340,6 @@ internal fun PrayerEditorContent(
         )
     }
     state.failure?.let { CollectionErrorDialog(stringResource(R.string.couldnt_save), it.message, onDismissFailure) }
-}
-
-@Composable
-private fun DetailsField(details: TextFieldState) {
-    OutlinedTextField(
-        state = details,
-        modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.details)).fieldKeys(),
-        label = { Text(stringResource(R.string.details)) },
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
-        colors = editorFieldColors(),
-    )
 }
 
 @Composable
@@ -365,7 +380,8 @@ private fun TagsRow(names: List<String>, onClick: () -> Unit) {
         modifier = Modifier
             .overSidePadding(EditorSidePadding)
             .keepsFocus("tags").focusRing(RectangleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { heading() },
         supportingContent = if (under && chosen.isNotEmpty()) {
             { Text(chosen) }
         } else {

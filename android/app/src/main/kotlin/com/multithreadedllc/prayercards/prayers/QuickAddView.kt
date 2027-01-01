@@ -233,7 +233,7 @@ internal fun QuickAddContent(
     ) {
         BoxWithConstraints {
             // A Details field no taller than this scrolls its own text, which keeps its cursor line in view.
-            val detailsMaxHeight = (maxHeight - ListPadding * 2).coerceAtLeast(MinDetailsHeight)
+            val detailsMaxHeight = maxHeight - ListPadding * 2
             val rows = rememberListFocus(state.entries.map { it.id })
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
@@ -422,12 +422,33 @@ private fun ColumnScope.PrayerFields(
         labelPosition = labelPosition,
         focusName = "title-${entry.id}",
     )
+    DetailsField(
+        details = entry.details,
+        maxHeight = detailsMaxHeight,
+        labelPosition = labelPosition,
+        enabled = enabled,
+        focusName = "details-${entry.id}",
+    )
+}
+
+/**
+ * The Details of a prayer, no taller than [maxHeight], the space its editor has, so that its box can sit
+ * above the keyboard. It keeps [MinDetailsHeight] in a shorter space.
+ */
+@Composable
+internal fun DetailsField(
+    details: TextFieldState,
+    maxHeight: Dp,
+    labelPosition: TextFieldLabelPosition,
+    enabled: Boolean = true,
+    focusName: String = stringResource(R.string.details),
+) {
     OutlinedTextField(
-        state = entry.details,
+        state = details,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = detailsMaxHeight)
-            .keepsFocus("details-${entry.id}")
+            .heightIn(max = maxHeight.coerceAtLeast(MinDetailsHeight))
+            .keepsFocus(focusName)
             .boxAboveKeyboard()
             .fieldKeys(),
         enabled = enabled,

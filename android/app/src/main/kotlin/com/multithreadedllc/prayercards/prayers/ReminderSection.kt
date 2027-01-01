@@ -13,7 +13,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,11 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.DateField
+import com.multithreadedllc.prayercards.PickerField
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TimeField
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
-import com.multithreadedllc.prayercards.editorFieldColors
-import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
@@ -182,7 +180,7 @@ private fun DayOrDateField(
     }
 }
 
-/** A read-only field that opens a menu of [choices]. */
+/** One drop-down button that shows [selected] under its label and opens a menu of [choices]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> ChoiceField(
@@ -197,18 +195,16 @@ private fun <T> ChoiceField(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
+        // A read-only text field is read as an edit box, so a button shows the value. The anchor is off,
+        // because its own click beside the button's would open and close the menu at once.
+        PickerField(
+            label = label,
             value = name(selected),
-            onValueChange = {},
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
-                .fieldKeys()
-                .fillMaxWidth(),
             enabled = enabled,
-            readOnly = true,
-            label = { Text(label) },
+            onClick = { expanded = !expanded },
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = false),
             trailingIcon = trailingIcon,
-            colors = editorFieldColors(),
+            role = Role.DropdownList,
         )
         ExposedDropdownMenu(
             expanded = expanded,

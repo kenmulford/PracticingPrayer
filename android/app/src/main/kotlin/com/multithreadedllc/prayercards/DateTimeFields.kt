@@ -4,14 +4,21 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -21,6 +28,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -28,25 +36,31 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TimePickerDisplayMode
+import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -123,6 +137,7 @@ internal fun PickerField(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingIcon: (@Composable () -> Unit)? = null,
+    role: Role = Role.Button,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val colors = editorFieldColors()
@@ -137,7 +152,7 @@ internal fun PickerField(
                 interactionSource = interactions,
                 indication = LocalIndication.current,
                 enabled = enabled,
-                role = Role.Button,
+                role = role,
                 onClick = onClick,
             )
             .heightIn(min = OutlinedTextFieldDefaults.MinHeight),
@@ -211,6 +226,24 @@ private class DaysAllowed(private val first: LocalDate?, private val last: Local
         (first == null || year >= first.year) && (last == null || year <= last.year)
 }
 
+/**
+ * The window a picker's dialog opens in, less the system bars. Read outside the dialog, because inside it the
+ * window is the dialog's own.
+ */
+@Composable
+private fun pickerWindow(): DpSize {
+    overlayRegion()?.let { return DpSize(it.width, it.height) }
+    val size = LocalWindowInfo.current.containerSize
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val direction = LocalLayoutDirection.current
+    return with(LocalDensity.current) {
+        DpSize(
+            (size.width - bars.getLeft(this, direction) - bars.getRight(this, direction)).toDp(),
+            (size.height - bars.getTop(this) - bars.getBottom(this)).toDp(),
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DayPickerDialog(
@@ -220,7 +253,9 @@ private fun DayPickerDialog(
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val region = overlayRegion()
+    val window = pickerWindow()
+    // The calendar neither scrolls sideways nor shrinks, so where it does not fit the day is typed.
+    val showsCalendar = window.width >= DatePickerWidth && window.height >= DatePickerHeight && !isLargeText()
     // The picker throws on a chosen day outside its years.
     val years = listOfNotNull(day, firstDay, lastDay).map { it.year }
     val state = rememberDatePickerState(
@@ -228,45 +263,73 @@ private fun DayPickerDialog(
         yearRange = minOf(DatePickerDefaults.YearRange.first, years.min())..
             maxOf(DatePickerDefaults.YearRange.last, years.max()),
         selectableDates = DaysAllowed(firstDay, lastDay),
-        initialDisplayMode = if (region != null && region.height < DatePickerHeight) {
-            DisplayMode.Input
-        } else {
-            DisplayMode.Picker
-        },
+        initialDisplayMode = if (showsCalendar) DisplayMode.Picker else DisplayMode.Input,
     )
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            BoundOverlayWindow()
-            TextButton(
-                modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
-                onClick = {
-                    state.selectedDateMillis?.let { onPick(pickerDay(it)) }
-                    onDismiss()
-                },
-                enabled = state.selectedDateMillis != null,
-                colors = accentTextButtonColors(),
-            ) { Text(stringResource(R.string.ok)) }
-        },
-        // The dialog is 360 dp wide whatever the window is, so a narrower window would cut its sides off.
-        modifier = Modifier.graphicsLayer {
-            val scale = (size.width / DatePickerWidth.toPx()).coerceAtMost(1f)
-            scaleX = scale
-            scaleY = scale
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
-                Text(stringResource(R.string.cancel))
+    // A rotation, a fold or a resize can take the room from an open calendar. The chosen day stays.
+    SideEffect { if (!showsCalendar) state.displayMode = DisplayMode.Input }
+    val accentText = PracticingPrayerTheme.colors.accentText
+    val colors = DatePickerDefaults.colors(
+        todayContentColor = accentText,
+        currentYearContentColor = accentText,
+        dateTextFieldColors = editorFieldColors(),
+    )
+    val confirmButton: @Composable () -> Unit = {
+        BoundOverlayWindow()
+        TextButton(
+            modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
+            onClick = {
+                state.selectedDateMillis?.let { onPick(pickerDay(it)) }
+                onDismiss()
+            },
+            enabled = state.selectedDateMillis != null,
+            colors = accentTextButtonColors(),
+        ) { Text(stringResource(R.string.ok)) }
+    }
+    val dismissButton: @Composable () -> Unit = {
+        TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
+            Text(stringResource(R.string.cancel))
+        }
+    }
+    val picker: @Composable () -> Unit = {
+        ProtectedSavedState {
+            DatePicker(
+                state = state,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                colors = colors,
+                showModeToggle = showsCalendar,
+            )
+        }
+    }
+    if (window.width >= DatePickerWidth) {
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+        ) { picker() }
+    } else {
+        // `DatePickerDialog` is 360 dp wide whatever the window is, so a narrower one would cut its sides off.
+        BasicAlertDialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier.padding(horizontal = 8.dp).fillMaxWidth(),
+                shape = DatePickerDefaults.shape,
+                color = colors.containerColor,
+            ) {
+                Column {
+                    // The weight keeps the buttons in the window while the picker scrolls.
+                    Box(Modifier.weight(1f, fill = false)) { picker() }
+                    FlowRow(
+                        modifier = Modifier.align(Alignment.End).padding(end = 6.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        dismissButton()
+                        confirmButton()
+                    }
+                }
             }
-        },
-    ) {
-        val accentText = PracticingPrayerTheme.colors.accentText
-        val colors = DatePickerDefaults.colors(
-            todayContentColor = accentText,
-            currentYearContentColor = accentText,
-            dateTextFieldColors = editorFieldColors(),
-        )
-        ProtectedSavedState { DatePicker(state, Modifier.verticalScroll(rememberScrollState()), colors = colors) }
+        }
     }
 }
 
@@ -279,11 +342,18 @@ private val DatePickerHeight = 568.dp
 @Composable
 internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(LocalContext.current))
-    // Read out here, because inside the dialog the window is the dialog's own.
-    val windowHeight = overlayRegion()?.height
-        ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    var typing by rememberSaveable { mutableStateOf(windowHeight < TimePickerDialogDefaults.MinHeightForTimePicker) }
+    val window = pickerWindow()
+    val layout = if (window.width > window.height) TimePickerLayoutType.Horizontal else TimePickerLayoutType.Vertical
+    val showsClock = clockFits(window, layout)
+    var chosenTyping by rememberSaveable { mutableStateOf(false) }
+    val typing = chosenTyping || !showsClock
     val mode = if (typing) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
+    val modeToggleButton: @Composable () -> Unit = {
+        TimePickerDialogDefaults.DisplayModeToggle(
+            onDisplayModeChange = { chosenTyping = !chosenTyping },
+            displayMode = mode,
+        )
+    }
     TimePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -298,9 +368,7 @@ internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss:
             ) { Text(stringResource(R.string.ok)) }
         },
         title = { TimePickerDialogDefaults.Title(displayMode = mode) },
-        modeToggleButton = {
-            TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typing = !typing }, displayMode = mode)
-        },
+        modeToggleButton = modeToggleButton.takeIf { showsClock },
         dismissButton = {
             TextButton(onClick = onDismiss, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
@@ -309,10 +377,35 @@ internal fun TimeDialog(time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss:
     ) {
         // Scrolls, so that large text in a short window never pushes the buttons out.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            ProtectedSavedState { if (typing) TimeInput(state) else TimePicker(state) }
+            ProtectedSavedState { if (typing) TimeInput(state) else TimePicker(state, layoutType = layout) }
         }
     }
 }
+
+/**
+ * Whether the clock in [layout], its title and the dialog's buttons all show in [window]. Material draws the
+ * clock at fixed sizes and cuts off what does not fit, and gives no way to ask, so these are its sizes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun clockFits(window: DpSize, layout: TimePickerLayoutType): Boolean {
+    val typography = MaterialTheme.typography
+    val (title, buttons) = with(LocalDensity.current) {
+        // The title has 20 dp under it, and a button is its label with 8 dp above and below.
+        typography.labelMedium.lineHeight.toDp() + 20.dp to
+            maxOf(48.dp, typography.labelLarge.lineHeight.toDp() + 16.dp)
+    }
+    return if (layout == TimePickerLayoutType.Horizontal) {
+        // Across, the hour and minute, a gap and the dial. Down, 28 dp of padding around the dial and buttons.
+        window.width >= 216.dp + 36.dp + ClockDial && window.height >= 28.dp + ClockDial + buttons
+    } else {
+        // Across, the hour, minute and AM or PM. Down, the dialog's 48 dp of padding, and the hour and minute,
+        // the dial and the gaps around it, which are 140 dp more than the dial.
+        window.width >= 280.dp && window.height >= 48.dp + title + 140.dp + ClockDial + buttons
+    }
+}
+
+private val ClockDial = 256.dp
 
 @FormFactorPreviews
 @Composable

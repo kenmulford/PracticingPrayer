@@ -21,6 +21,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -38,7 +39,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isNotSelected
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,6 +49,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -477,6 +481,68 @@ class CardPickerViewTests {
         )
 
         assertShowsInFull("Protected")
+    }
+
+    @Test
+    fun talkBackReadsEachRowsNameAndWhetherItIsChosenAndALockedNameOnce() {
+        val box = collection("Spoken locked box", CardProtectionMode.LockedVisible)
+        card("Spoken boxed secret", box)
+        chosen = card("Spoken chosen secret", mode = CardProtectionMode.LockedVisible)
+        card("Spoken open")
+        setPicker()
+        await("Spoken open")
+        val isUnread = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
+
+        row("Spoken open").assertIsNotSelected()
+        lockedRows().assertCountEquals(2)
+        compose.onNode(hasContentDescription(LOCKED_ROW) and isSelected()).assertExists()
+        compose.onNode(hasContentDescription(LOCKED_ROW) and isNotSelected()).assertExists()
+        compose.onAllNodes(hasText("Protected"), useUnmergedTree = true).assertCountEquals(2).assertAll(isUnread)
+        listOf("Spoken boxed secret", "Spoken chosen secret").forEach {
+            compose.onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription(it, substring = true).assertDoesNotExist()
+        }
+
+        compose.onNodeWithText("Loose Cards").assert(isHeading)
+        compose.onNodeWithText("Spoken locked box")
+            .assert(isHeading)
+            .assert(hasContentDescription("Spoken locked box, locked"))
+        compose.onNode(hasText("Spoken locked box"), useUnmergedTree = true).assert(isUnread)
+    }
+
+    @Test
+    fun atTheLargestTextEachStateOfThePickerShowsInFullAndRetryWorks() {
+        var state by mutableStateOf<CardPickerState>(CardPickerState.Loaded(emptyList()))
+        var retries = 0
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f),
+            ) {
+                PracticingPrayerTheme {
+                    CardPickerContent(
+                        state = state,
+                        searchText = "",
+                        selectedCardId = null,
+                        onSearchTextChange = {},
+                        onPick = { _, _ -> },
+                        onPickMasked = {},
+                        onRetry = { retries++ },
+                        onNavigateUp = {},
+                    )
+                }
+            }
+        }
+
+        assertShowsInFull("No Cards")
+
+        state = CardPickerState.Loaded(emptyList(), searchText = "Largest nothing")
+        assertShowsInFull("No Results for \u201CLargest nothing\u201D")
+
+        state = CardPickerState.Failed
+        assertShowsInFull("Can't Load Cards")
+        compose.onNodeWithText("Retry").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
     }
 
     @Test
