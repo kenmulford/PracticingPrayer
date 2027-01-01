@@ -1,10 +1,13 @@
 package com.multithreadedllc.prayercards.backup
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -29,13 +32,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -47,6 +50,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.editorFieldColors
@@ -78,6 +83,8 @@ internal enum class Use(
         R.string.passphrase_length_hint.takeIf { this == ProtectBackup && !isChecking && !canConfirm(passphrase) }
 }
 
+internal const val WARNING_ICON_TAG = "passphrase-warning"
+
 private val PassphraseWindowProperties = DialogProperties(
     usePlatformDefaultWidth = false,
     decorFitsSystemWindows = false,
@@ -89,7 +96,8 @@ private val PassphraseWindowProperties = DialogProperties(
  * the passphrase can be shown. The caller owns [passphrase], and does not make it with
  * `rememberTextFieldState`, which writes the text with the screen's saved state. While [isChecking], only
  * Close works. [refusals] counts the wrong passphrases, after each of which the field takes the focus back.
- * [onRestoreWithoutProtected] is offered under the field where it is given.
+ * [onRestoreWithoutProtected] is offered under the field where it is given. [announce] speaks the refusal of
+ * a short entry. A wrong passphrase is spoken by whoever checks it.
  */
 @Composable
 internal fun PassphraseSheet(
@@ -102,9 +110,11 @@ internal fun PassphraseSheet(
     isWrongPassphrase: Boolean = false,
     refusals: Int = 0,
     onRestoreWithoutProtected: (() -> Unit)? = null,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     var isShown by rememberSaveable { mutableStateOf(false) }
     var isRefused by rememberSaveable { mutableStateOf(false) }
+    val resources = LocalResources.current
     LaunchedEffect(passphrase) {
         snapshotFlow { passphrase.text.toString() }.drop(1).collect { isRefused = false }
     }
@@ -120,7 +130,10 @@ internal fun PassphraseSheet(
                 when {
                     isChecking -> Unit
                     use.canConfirm(entered) -> onConfirm(entered)
-                    else -> isRefused = use.refusalMessage(entered) != null
+                    else -> use.refusalMessage(entered)?.let {
+                        isRefused = true
+                        announce(resources.getString(it))
+                    }
                 }
             },
             onClose = onClose,
@@ -130,7 +143,20 @@ internal fun PassphraseSheet(
             refusals = refusals,
             onRestoreWithoutProtected = onRestoreWithoutProtected,
         )
+        DialogAnnouncementHost()
     }
+}
+
+/**
+ * The dialog is a window of its own, which the announcer needs a host in. It is added after the first frame,
+ * so that it is the one composed last also where a new activity composes the dialog together with the app,
+ * whose effects run after the dialog's.
+ */
+@Composable
+private fun DialogAnnouncementHost() {
+    var isDue by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { isDue = true }
+    if (isDue) HighPriorityAnnouncementHost()
 }
 
 /** The inside of the dialog, apart so that a preview can draw each of its states. */
@@ -184,17 +210,15 @@ internal fun PassphraseForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
-                // Enter does what the confirm button does, and nothing while that button is disabled.
-                .fieldKeys(onEnter = { if (use.canConfirm(passphrase.text.toString())) onConfirm() })
+                // Enter does what Done does, so that a short entry is refused aloud from either.
+                .fieldKeys(onEnter = onConfirm)
                 // The error text takes the place of the supporting text, so the field carries it too.
                 .semantics { refusal?.let { error(it) } },
             label = { Text(stringResource(R.string.passphrase)) },
             trailingIcon = { ShowButton(isShown, enabled = !isChecking, onToggleShown) },
             supportingText = {
-                Text(
-                    refusal ?: stringResource(use.supportingText),
-                    Modifier.semantics { if (refusal != null) liveRegion = LiveRegionMode.Polite },
-                )
+                val words = refusal ?: stringResource(use.supportingText)
+                if (isWrongPassphrase) WarningText(words) else Text(words)
             },
             isError = refusal != null,
             textObfuscationMode = if (isShown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
@@ -211,6 +235,20 @@ internal fun PassphraseForm(
         if (onRestoreWithoutProtected != null) {
             RestoreWithoutProtected(enabled = !isChecking, onClick = onRestoreWithoutProtected)
         }
+    }
+}
+
+/** An error with a sign beside it, so that color is not all that tells it from the words it replaced. */
+@Composable
+private fun WarningText(text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(
+            painterResource(R.drawable.ic_warning),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp).testTag(WARNING_ICON_TAG),
+            tint = MaterialTheme.colorScheme.error,
+        )
+        Text(text)
     }
 }
 

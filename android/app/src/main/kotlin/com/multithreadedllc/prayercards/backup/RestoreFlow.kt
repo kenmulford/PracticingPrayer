@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.backup
 
 import android.content.ContentResolver
+import android.content.res.Resources
 import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.text.input.TextFieldState
@@ -8,6 +9,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.multithreadedllc.prayercards.AppServices
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupArchive
 import com.multithreadedllc.prayercards.prayerkit.backup.ConfidentialBackupError
@@ -56,19 +59,22 @@ internal data class PassphraseCheck(
 
 /**
  * A restore, from the warning to the replacement of the database. Only that a picker result is awaited is
- * saved, so that a new process still checks the picked file. The passphrase is held in memory only. Call
+ * saved, so that a new process still checks the picked file. The passphrase is held in memory only.
+ * [announce] speaks each wrong passphrase, with its words from [resources], which are the application's. Call
  * every function but [restore] on the main thread. Only a test gives the parameters after [savedState].
  */
 internal class RestoreFlow(
     private val services: AppServices,
     private val directory: File,
     resolver: ContentResolver,
+    private val resources: Resources,
     private val savedState: SavedStateHandle,
     private val availableBytes: (databaseFolder: File) -> Long = File::getUsableSpace,
     private val closeDatabase: (PrayerDatabase) -> Unit = PrayerDatabase::close,
     private val rename: (File, File) -> Boolean = File::renameTo,
     private val openPicked: (Uri) -> InputStream? = resolver::openInputStream,
     private val checkDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) : ViewModel() {
     private val mutableStep = MutableStateFlow(
         if (savedState.contains(AWAITED_PICK)) RestoreStep.Picking else RestoreStep.Idle,
@@ -142,6 +148,7 @@ internal class RestoreFlow(
                 checking = null
                 passphrase.empty()
                 mutablePassphraseCheck.update { PassphraseCheck(isWrong = true, refusals = it.refusals + 1) }
+                announce(resources.getString(R.string.wrong_passphrase))
                 return@launch
             } catch (error: Exception) {
                 ensureActive()

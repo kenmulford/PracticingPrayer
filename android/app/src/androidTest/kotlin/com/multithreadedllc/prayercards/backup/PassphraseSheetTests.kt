@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -98,6 +97,7 @@ class PassphraseSheetTests {
     private val passphrase = TextFieldState()
     private val confirmed = mutableListOf<String>()
     private var closes = 0
+    private val said = mutableListOf<String>()
 
     private fun show(use: Use = Use.ProtectBackup, dark: Boolean = false, withKeyboard: Boolean = true) =
         compose.setContent {
@@ -109,6 +109,7 @@ class PassphraseSheetTests {
                         onConfirm = { confirmed += it },
                         onClose = { closes++ },
                         modifier = Modifier.testTag(SHEET),
+                        announce = { said += it },
                     )
                 }
             }
@@ -225,6 +226,7 @@ class PassphraseSheetTests {
                     isWrongPassphrase = isWrong,
                     refusals = refusals,
                     onRestoreWithoutProtected = { withoutProtected++ },
+                    announce = { said += it },
                 )
             }
         }
@@ -251,11 +253,11 @@ class PassphraseSheetTests {
     }
 
     private fun assertRefused() {
-        message(WRONG)
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        message(WRONG).assertIsDisplayed()
         message(RESTORE_NOTE).assertDoesNotExist()
         passphraseField().assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, WRONG))
+        // The flow speaks it, so a message from the sheet too would be a second one.
+        compose.runOnIdle { assertEquals(emptyList<String>(), said) }
     }
 
     @Test
@@ -566,9 +568,8 @@ class PassphraseSheetTests {
         field().performImeAction()
 
         message(RULE).assertDoesNotExist()
-        message(TOO_SHORT)
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        message(TOO_SHORT).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(TOO_SHORT), said) }
         field().assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, TOO_SHORT))
 
         field().performTextInput("d")

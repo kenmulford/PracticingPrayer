@@ -10,7 +10,6 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -47,6 +46,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.DeviceSettingsRule
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
@@ -433,8 +433,13 @@ class RestoreUiTests {
             confirm("not the right passphrase $attempt")
 
             await(R.string.wrong_passphrase)
-            compose.onNodeWithText(string(R.string.wrong_passphrase), useUnmergedTree = true)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            // The dialog's host is the last one composed. Each refusal posts to it once.
+            compose.runOnIdle {
+                val host = HighPriorityAnnouncement.hosts.last()
+                assertEquals(attempt + 1, host.posts)
+                // The two regions take turns, and the one not in use is empty.
+                assertEquals(string(R.string.wrong_passphrase), host.first + host.second)
+            }
             field().assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.Error, string(R.string.wrong_passphrase)),
             )

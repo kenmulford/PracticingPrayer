@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -26,6 +25,7 @@ import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
@@ -201,6 +201,7 @@ class RestoreFlowTests {
         services = services,
         directory = restoreFolder,
         resolver = resolver,
+        resources = instrumentation.targetContext.resources,
         savedState = savedState,
         availableBytes = availableBytes,
         closeDatabase = closeDatabase,
@@ -1178,8 +1179,12 @@ class RestoreFlowTests {
         val restoring = inDialog(R.string.restoring_ellipsis)
         awaitInDialog(R.string.restoring_ellipsis)
 
-        compose.onNode(restoring)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        // The overlay's host is the last one composed.
+        compose.runOnIdle {
+            val host = HighPriorityAnnouncement.hosts.last()
+            assertEquals(1, host.posts)
+            assertEquals(string(R.string.restoring), host.first)
+        }
         compose.onNode(destination(R.string.cards)).assertDoesNotExist()
         compose.pressSystemBack()
         compose.tapOutside()
@@ -1187,6 +1192,7 @@ class RestoreFlowTests {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         restoration.emulateSavedInstanceStateRestore()
         compose.onNode(restoring).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, HighPriorityAnnouncement.hosts.last().posts) }
 
         gate.release()
         restore!!.await()

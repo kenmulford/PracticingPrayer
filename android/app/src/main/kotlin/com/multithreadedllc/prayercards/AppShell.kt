@@ -71,9 +71,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -280,6 +278,7 @@ private fun rememberRestoreFlow(services: AppServices): RestoreFlow {
             // A folder of its own, because a backup clears its own folder.
             directory = context.cacheDir.resolve("Restore"),
             resolver = context.contentResolver,
+            resources = context.resources,
             savedState = createSavedStateHandle(),
         )
     }
@@ -707,33 +706,40 @@ fun AppShell(
                     // Welcome shows or a restore runs.
                     val shellEntries = rememberShellEntries(navigator, entries)
                     val isOnePane = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.OneColumn
-                    if (showsWelcome) {
-                        OnePaneColumn {
-                            WelcomeSheet(
-                                getStarted = {
-                                    // Only from another destination, because choosing the one that shows
-                                    // cuts its stack, which a second tap must not do.
-                                    if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
-                                    onGetStarted()
-                                },
-                                skip = onSkipTour,
-                                modifier = Modifier.indexCardWidth(LocalColumnWidth.current),
+                    // A screen reader finds nothing under "Restoring…". The box is always there, so that what
+                    // is in it keeps its state.
+                    Box(
+                        if (phase == AppServices.Phase.Restoring) Modifier.clearAndSetSemantics {} else Modifier,
+                        propagateMinConstraints = true,
+                    ) {
+                        if (showsWelcome) {
+                            OnePaneColumn {
+                                WelcomeSheet(
+                                    getStarted = {
+                                        // Only from another destination, because choosing the one that shows
+                                        // cuts its stack, which a second tap must not do.
+                                        if (navigator.tab != AppTab.Cards) navigator.select(AppTab.Cards)
+                                        onGetStarted()
+                                    },
+                                    skip = onSkipTour,
+                                    modifier = Modifier.indexCardWidth(LocalColumnWidth.current),
+                                )
+                            }
+                        } else if (!areSavedPagesChecked) {
+                            OpeningState()
+                        } else {
+                            Destinations(
+                                navigator = navigator,
+                                entries = shellEntries,
+                                // Not while Restoring, so that no screen reads the closed database, as one does
+                                // on resume. Not before the stacks are cleared, so that no screen of replaced
+                                // data shows, nor before they are cut for a lock, so that no protected screen
+                                // does. Nor, on Cards, between two panes and the stack that one pane shows.
+                                showsScreens = phase == AppServices.Phase.Open &&
+                                    navigator.isClearedFor(databaseGeneration) && !isCutPending &&
+                                    !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane)),
                             )
                         }
-                    } else if (!areSavedPagesChecked) {
-                        OpeningState()
-                    } else {
-                        Destinations(
-                            navigator = navigator,
-                            entries = shellEntries,
-                            // Not while Restoring, so that no screen reads the closed database, as one does
-                            // on resume. Not before the stacks are cleared, so that no screen of replaced
-                            // data shows, nor before they are cut for a lock, so that no protected screen does.
-                            // Nor, on Cards, between two panes and the stack that one pane shows.
-                            showsScreens = phase == AppServices.Phase.Open &&
-                                navigator.isClearedFor(databaseGeneration) && !isCutPending &&
-                                !(navigator.tab == AppTab.Cards && navigator.awaitsFold(isOnePane)),
-                        )
                     }
                     if (phase == AppServices.Phase.Restoring) RestoringOverlay()
                 }
@@ -1133,9 +1139,16 @@ private fun FailedState(onTryAgain: () -> Unit) {
     }
 }
 
-// A window of its own, so that touch, TalkBack and system back all stop at it.
+/**
+ * "Restoring…" over the app, which [announce] speaks once for each restore. It is a window of its own, so that
+ * touch, TalkBack and system back all stop at it.
+ */
 @Composable
-private fun RestoringOverlay() {
+internal fun RestoringOverlay(announce: (message: String) -> Unit = HighPriorityAnnouncement::post) {
+    val post by rememberUpdatedState(announce)
+    val message = stringResource(R.string.restoring)
+    // Saved, so that a new activity does not say it again.
+    var isAnnounced by rememberSaveable { mutableStateOf(false) }
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(
@@ -1147,6 +1160,14 @@ private fun RestoringOverlay() {
     ) {
         DialogSystemBars()
         RestoringState()
+        HighPriorityAnnouncementHost()
+        // Posted from this window and not by the restore, whose passphrase dialog can still be composed as
+        // it starts, with a host that would take the message away with it.
+        LaunchedEffect(Unit) {
+            if (isAnnounced) return@LaunchedEffect
+            isAnnounced = true
+            post(message)
+        }
     }
 }
 
@@ -1157,8 +1178,6 @@ private fun RestoringState() {
             CircularProgressIndicator()
             Text(
                 text = stringResource(R.string.restoring_ellipsis),
-                // TalkBack announces it as the overlay appears.
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )

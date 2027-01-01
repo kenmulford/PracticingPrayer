@@ -238,8 +238,8 @@ class AppShellTests {
         awaitDialogFocus()
         compose.onNode(hasText(string(R.string.restoring_ellipsis)) and hasAnyAncestor(isDialog()))
             .assertIsDisplayed()
-        // The bar or rail stays under the overlay.
-        compose.onNode(destination("Home")).assertExists()
+        // The bar or rail stays drawn under the overlay, and a screen reader finds nothing of it.
+        compose.onNode(destination("Home")).assertDoesNotExist()
         tap(homeX, homeY)
         pressBack()
 
