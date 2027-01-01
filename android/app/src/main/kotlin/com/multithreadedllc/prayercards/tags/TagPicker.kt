@@ -51,6 +51,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
@@ -59,8 +60,9 @@ private const val CREATE_ROW_KEY = "create"
 private const val CREATE_ERROR_KEY = "create-error"
 
 /**
- * A full-screen list where a person checks tags, searches them and creates one from the typed text.
- * Each change to [selection] is reported at once, so closing has nothing to save or cancel.
+ * A full-screen list where a person checks tags, searches them and creates them from the typed text,
+ * where a comma ends a name. Each change to [selection] is reported at once, so closing has nothing to
+ * save or cancel.
  *
  * Keep it composed and turn [isOpen] off to close it, so that a create still running checks its tag.
  * A checked id that is not listed stays in [selection].
@@ -86,13 +88,33 @@ fun TagPicker(
         model.onOpenChange(isOpen)
         if (!isOpen) searchText = ""
     }
-    val created = state.createdTag
-    LaunchedEffect(created?.id) {
-        if (created == null) return@LaunchedEffect
-        onSelectionChange(selection + created.id)
-        searchText = ""
-        snackbar.show(resources.getString(R.string.created_tag, created.name))
-        model.onCreatedTagChecked(created.id)
+    val tagsToCheck = state.tagsToCheck
+    LaunchedEffect(tagsToCheck) {
+        if (tagsToCheck.isEmpty()) return@LaunchedEffect
+        var checked = selection
+        for ((tag, isNew, isFromCreateRow) in tagsToCheck) {
+            if (isNew || tag.id !in checked) {
+                val message = if (isNew) R.string.created_tag else R.string.added_tag
+                snackbar.show(resources.getString(message, tag.name))
+            }
+            checked = checked + tag.id
+            // Only while the field still holds the name, or text typed after the tap would be lost.
+            if (isFromCreateRow && searchText.trimmed() == tag.name) searchText = ""
+        }
+        if (checked != selection) onSelectionChange(checked)
+        model.onTagsChecked(tagsToCheck.size)
+    }
+    val returnedNames = state.returnedNames
+    LaunchedEffect(returnedNames) {
+        if (returnedNames.isEmpty()) return@LaunchedEffect
+        // Set here and not by the field's change, so that the create error stays.
+        if (isOpen) searchText = returnedNames.joinToString("") { "$it, " } + searchText
+        model.onNamesReturned(returnedNames.size)
+    }
+
+    fun endNames(text: String) {
+        searchText = text.substringAfterLast(',').trimmed()
+        model.addNames(commaEndedNames(text))
     }
 
     if (!isOpen) return
@@ -107,11 +129,11 @@ fun TagPicker(
                 searchText = searchText,
                 selection = selection,
                 onSearchTextChange = {
-                    searchText = it
                     model.clearCreateError()
+                    if (addsComma(searchText, it)) endNames(it) else searchText = it
                 },
                 onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
-                onCreate = model::create,
+                onCreate = { if (',' in searchText) endNames(searchText) else model.create(it) },
                 onRetry = model::load,
                 onClose = onClose,
                 listState = listState,

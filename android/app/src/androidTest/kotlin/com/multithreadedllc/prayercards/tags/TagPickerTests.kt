@@ -341,6 +341,136 @@ class TagPickerTests {
     }
 
     @Test
+    fun pastedNamesCheckAListedTagCreateANewOneOnceAndLeaveTheLastPart() {
+        val family = seed("Family")
+        showPicker()
+        awaitTag("Family")
+
+        field().performTextInput("${named("family")} , ,${named("Grief")},${named("Grief")}, rest ")
+
+        compose.waitUntil(TIMEOUT_MILLIS) { selection.size == 2 }
+        await(string(R.string.added_tag, named("Family")))
+        await(string(R.string.created_tag, named("Grief")))
+        field().assertTextContains("rest")
+        val created = store.tags().map { it.tag }.single { it.name == named("Grief") }
+        assertEquals("#B84040", created.color)
+        compose.runOnIdle { assertEquals(setOf(family, created.id), selection) }
+
+        compose.onNodeWithContentDescription(string(R.string.clear_text)).performClick()
+        row("Family").assertIsOn()
+        row("Grief").assertIsOn()
+    }
+
+    @Test
+    fun aCommaCreatesTheFirstTag() {
+        showPicker()
+        await(string(R.string.no_tags))
+
+        field().performTextInput("${named("Grief")},")
+
+        compose.waitUntil(TIMEOUT_MILLIS) { selection.size == 1 }
+        awaitTag("Grief")
+        row("Grief").assertIsOn()
+        compose.onNodeWithContentDescription(string(R.string.clear_text)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFailedCommaCreateReturnsTheNamesToTheField() {
+        val family = seed("Family")
+        showPicker()
+        awaitTag("Family")
+
+        // The system tag has the name and is not listed, so its create fails.
+        field().performTextInput(
+            "${named("Family")},${TagStore.recentlyNotifiedName},${named("Hope")},tail",
+        )
+
+        await(string(R.string.couldnt_create_tag))
+        field().assertTextContains("${TagStore.recentlyNotifiedName}, ${named("Hope")}, tail")
+        createRow(TagStore.recentlyNotifiedName).assertIsEnabled()
+        compose.runOnIdle { assertEquals(setOf(family), selection) }
+        assertEquals(0, storedNames().count { it == named("Hope") })
+    }
+
+    @Test
+    fun namesStayInTheFieldWhenTheTagsCannotBeReadAndTheCreateRowHandlesThem() {
+        database.write { it.execSQL("ALTER TABLE PrayerTag RENAME TO PrayerTagAway") }
+        showPicker()
+        await(string(R.string.cant_load_tags))
+
+        field().performTextInput("${named("Grief")},")
+
+        compose.waitForIdle()
+        field().assertTextContains("${named("Grief")}, ")
+        database.write { it.execSQL("ALTER TABLE PrayerTagAway RENAME TO PrayerTag") }
+        assertEquals(0, storedNames().count { it == named("Grief") })
+        compose.onNodeWithText(string(R.string.retry)).performClick()
+        compose.waitUntilAtLeastOneExists(anyCreateRow, TIMEOUT_MILLIS)
+        createRow(named("Grief")).performClick()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { selection.size == 1 }
+        compose.onNodeWithContentDescription(string(R.string.clear_text)).assertDoesNotExist()
+        assertEquals(1, storedNames().count { it == named("Grief") })
+    }
+
+    @Test
+    fun namesStillBeingHandledAtTheCloseAreCheckedAndTheNextOpeningIsEmpty() {
+        seed("Family")
+        showPicker(checkAccessibility = false)
+        awaitTag("Family")
+
+        holdDatabase()
+        field().performTextInput("${named("Grief")},")
+        field().performTextInput("${named("Hope")},")
+        field().performTextInput("left")
+        createRow("left").assertIsNotEnabled()
+        compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
+        title().assertDoesNotExist()
+        releaseDatabase()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { selection.size == 2 }
+        assertEquals(0, storedNames().count { it == "left" })
+        compose.runOnIdle { isOpen = true }
+        awaitTag("Grief")
+        compose.onNodeWithContentDescription(string(R.string.clear_text)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRecreatedScreenKeepsTheTextAndHandlesEveryName() {
+        seed("Family")
+        val snackbar = AppSnackbar()
+        var checked = 0
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            var saved by rememberSaveable { mutableStateOf(longArrayOf()) }
+            checked = saved.size
+            WithoutKeyboard {
+                PracticingPrayerTheme {
+                    CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
+                        TagPicker(
+                            isOpen = true,
+                            selection = saved.toSet(),
+                            onSelectionChange = { saved = it.toLongArray() },
+                            onClose = {},
+                            database = database,
+                        )
+                    }
+                }
+            }
+        }
+        awaitTag("Family")
+
+        holdDatabase()
+        field().performTextInput("${named("Grief")},${named("Hope")},tail")
+        restoration.emulateSavedInstanceStateRestore()
+        field().assertTextContains("tail")
+        releaseDatabase()
+
+        compose.waitUntil(TIMEOUT_MILLIS) { checked == 2 }
+        field().assertTextContains("tail")
+    }
+
+    @Test
     fun navigateUpAndSystemBackCloseThePickerAndKeepTheCheckedTags() {
         val family = seed("Family")
         showPicker()
