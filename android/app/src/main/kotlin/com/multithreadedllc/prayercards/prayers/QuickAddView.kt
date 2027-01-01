@@ -134,12 +134,18 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
     }
 }
 
-// The model keeps this past the screen, so it holds no activity.
+// The model keeps this past the screen, so it holds no activity. With [isSpoken] the announcer says the
+// message too, for a save after which TalkBack's focus moves.
 @Composable
-internal fun rememberSavedAnnouncer(): (Int) -> Unit {
+internal fun rememberSavedAnnouncer(isSpoken: Boolean = false): (Int) -> Unit {
     val context = LocalContext.current.applicationContext
     val snackbar = LocalAppSnackbar.current
-    return remember(context, snackbar) { { count -> snackbar.show(savedMessage(context, count)) } }
+    return remember(context, snackbar, isSpoken) {
+        { count ->
+            val message = savedMessage(context, count)
+            if (isSpoken) snackbar.showAndSpeak(message) else snackbar.show(message)
+        }
+    }
 }
 
 private fun savedMessage(context: Context, count: Int): String = if (count == 1) {

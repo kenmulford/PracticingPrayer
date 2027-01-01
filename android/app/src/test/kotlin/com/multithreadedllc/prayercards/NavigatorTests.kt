@@ -5,6 +5,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.cards.CardsPlace
 import com.multithreadedllc.prayercards.cards.CardsState
+import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
 import com.multithreadedllc.prayercards.collections.collection
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardSection
@@ -288,6 +289,66 @@ class NavigatorTests {
 
         assertEquals(cards(CardsRoute.Card(3)), opened)
         assertEquals(cards(CardsRoute.Card(3), CardsRoute.Prayer(5)), navigator.stack(AppTab.Cards))
+    }
+
+    @Test
+    fun aSavedCardOpensOnCardsOverItsCollectionAndBackGoesToThatCollection() {
+        navigator.select(AppTab.Tags)
+        navigator.openTagFromList(2)
+
+        navigator.openSavedCard(cardId = 3, collectionId = 7)
+
+        assertEquals(AppTab.Cards, navigator.tab)
+        assertEquals(cards(CardsRoute.Collection(7), CardsRoute.Card(3)), navigator.stack(AppTab.Cards))
+        assertEquals(7L, navigator.heldCollectionId)
+        assertEquals(listOf<NavKey>(AppTab.Tags, TagsRoute.TagPrayers(2)), navigator.stack(AppTab.Tags))
+
+        navigator.goBack()
+
+        assertEquals(cards(CardsRoute.Collection(7)), navigator.stack(AppTab.Cards))
+        assertEquals(AppTab.Cards, navigator.tab)
+    }
+
+    @Test
+    fun aSavedCardTakesThePlaceOfEveryPageOnCardsAsThePersonsOwnChoice() {
+        navigator.select(AppTab.Cards)
+        navigator.fillCollectionPane(read(8))
+        navigator.openCollectionCard(4)
+        navigator.open(CardsRoute.Prayer(5))
+        navigator.fillCollectionPane(read(8))
+
+        navigator.openSavedCard(cardId = 3, collectionId = LOOSE_CARDS_ID)
+
+        assertEquals(
+            cards(CardsRoute.Collection(LOOSE_CARDS_ID), CardsRoute.Card(3)),
+            navigator.stack(AppTab.Cards),
+        )
+        assertFalse(navigator.cardsPlace.isCollectionAutomatic)
+    }
+
+    @Test
+    fun onTwoPanesBackFromTheSavedCardLeavesItsCollectionBesideCollections() {
+        navigator.laidOutInTwoPanes()
+        navigator.openSavedCard(cardId = 3, collectionId = 7)
+
+        navigator.goBack()
+
+        assertEquals(cards(CardsRoute.Collection(7)), navigator.stack(AppTab.Cards))
+        assertEquals(7L, navigator.heldCollectionId)
+        assertEquals(AppTab.Cards, navigator.tab)
+    }
+
+    @Test
+    fun aSavedCardChangesNothingOverAnEditorOnCards() {
+        val editor = EditorRoute.CardEditor(cardId = null, collectionId = null)
+        navigator.select(AppTab.Cards)
+        navigator.openCollection(7)
+        navigator.open(editor)
+
+        navigator.openSavedCard(cardId = 3, collectionId = 8)
+
+        assertEquals(cards(CardsRoute.Collection(7), editor), navigator.stack(AppTab.Cards))
+        assertEquals(7L, navigator.heldCollectionId)
     }
 
     @Test

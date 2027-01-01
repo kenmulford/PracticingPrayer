@@ -26,6 +26,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -44,12 +45,17 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
+import com.multithreadedllc.prayercards.cards.cardDetailEntries
+import com.multithreadedllc.prayercards.cards.cardsEntry
+import com.multithreadedllc.prayercards.cards.collectionCardsEntry
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
+import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
@@ -90,8 +96,9 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 /**
- * Confirm Import over a Home that stands in for the real one. Each test has a database of its own, seeds
- * cards named for it, starts on Home and opens the screen on a draft of its own payload.
+ * Confirm Import over a Home that stands in for the real one, with the pages of Cards that a save opens.
+ * Each test has a database of its own, seeds cards named for it, starts on Home and opens the screen on a
+ * draft of its own payload.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -132,6 +139,9 @@ class ConfirmImportViewTests {
                         entry(AppTab.Home) {
                             ListScaffold(state = ListContentState.Empty(title = HOME)) {}
                         }
+                        cardsEntry(services, current)
+                        collectionCardsEntry(services, current)
+                        cardDetailEntries(services, current)
                         confirmImportEntry(services, current)
                     },
                 )
@@ -189,7 +199,11 @@ class ConfirmImportViewTests {
         compose.onNodeWithText(SAVE).assertIsEnabled().performClick()
 
         compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
-        compose.waitUntilAtLeastOneExists(hasText("2 prayers saved"), TIMEOUT)
+        assertSpokenOnceAndShown("2 prayers saved")
+        awaitOpenCard(named("Sarah"), LOOSE)
+        listOf(named("Healing"), named("Travel"), named("HEALING")).forEach {
+            compose.waitUntilAtLeastOneExists(hasText(it), TIMEOUT)
+        }
         val expected = listOf(named("Healing"), named("Travel"), named("HEALING"))
         assertEquals(expected.sorted(), prayers(cardId).sorted())
         compose.waitUntil(TIMEOUT) { !draftFile.exists() }
@@ -241,6 +255,58 @@ class ConfirmImportViewTests {
         compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
         compose.waitUntil(TIMEOUT) { !draftFile.exists() }
         assertTrue(cards().none { it.title == named("Family") })
+        compose.onNodeWithText(HOME).assertIsDisplayed()
+    }
+
+    @Test
+    fun savingANewCardOpensItAndBackGoesToItsCardList() {
+        card(named("Other"), prayer = named("Rest"))
+        show()
+        open(share(named("Family"), named("Healing")))
+
+        compose.onNodeWithText(SAVE).performClick()
+
+        assertSpokenOnceAndShown("Prayer saved")
+        awaitOpenCard(named("Family"), LOOSE)
+        compose.waitUntilAtLeastOneExists(hasText(named("Healing")), TIMEOUT)
+
+        back()
+
+        compose.waitUntilDoesNotExist(header(named("Family"), LOOSE), TIMEOUT)
+        compose.waitUntilAtLeastOneExists(listed(named("Other")), TIMEOUT)
+        compose.onNode(listed(named("Family"))).assertExists()
+        compose.onNodeWithText(HOME).assertDoesNotExist()
+    }
+
+    @Test
+    fun aProtectedCardSavedWhileUnlockedOpens() {
+        val box = lockedCollection(named("Box"))
+        show()
+        unlock()
+        open(share(named("Family"), named("Healing")))
+        chooseCollection(box = named("Box"))
+
+        compose.onNodeWithText(SAVE).performClick()
+
+        awaitOpenCard(named("Family"), named("Box"))
+        assertTrue(cards().any { it.title == named("Family") && it.boxId == box })
+    }
+
+    @Test
+    fun aProtectedCardSavedWhileLockedOpensNothing() {
+        val box = lockedCollection(named("Box"))
+        show()
+        open(share(named("Family"), named("Healing")))
+        chooseCollection(box = named("Box"))
+
+        compose.onNodeWithText(SAVE).performClick()
+
+        compose.waitUntilDoesNotExist(hasText(ADD_TO), TIMEOUT)
+        assertSpokenOnceAndShown("Prayer saved")
+        compose.onNodeWithText(HOME).assertIsDisplayed()
+        compose.onNodeWithText(named("Family"), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(named("Box"), substring = true).assertDoesNotExist()
+        assertTrue(cards().any { it.title == named("Family") && it.boxId == box })
     }
 
     @Test
@@ -433,6 +499,40 @@ class ConfirmImportViewTests {
         return cardId
     }
 
+    private fun lockedCollection(name: String): Long {
+        val store = CollectionStore(database)
+        val id = store.create(name, now).id
+        store.setProtection(id, true, CardProtectionMode.LockedVisible, now, ownerVerified = false)
+        return id
+    }
+
+    private fun unlock() {
+        compose.runOnUiThread { services.confidential.toggle() }
+        compose.waitUntil(TIMEOUT) { services.confidential.isUnlocked.value }
+    }
+
+    /** Puts the new card in [box], which the menu names as locked. */
+    private fun chooseCollection(box: String) {
+        compose.scrollTo("target")
+        compose.onNodeWithTag("collection-field").performClick()
+        val item = hasContentDescription("$box, locked") and hasClickAction()
+        compose.waitUntilAtLeastOneExists(item, TIMEOUT)
+        compose.onNode(item).performClick()
+        compose.waitForIdle()
+    }
+
+    /** The heading of the opened card's page. */
+    private fun header(card: String, collection: String) =
+        hasContentDescription("$card, $collection", substring = true)
+
+    /** A card's row in its collection. */
+    private fun listed(card: String) = hasContentDescription("$card, ", substring = true)
+
+    private fun awaitOpenCard(card: String, collection: String) {
+        compose.waitUntilAtLeastOneExists(header(card, collection), TIMEOUT)
+        compose.waitForIdle()
+    }
+
     private fun open(payload: SharePayload) {
         val id = runBlocking { withTimeout(TIMEOUT) { services.importDrafts.create(payload) } }
         compose.runOnIdle { navigator.open(EditorRoute.ConfirmImport(id)) }
@@ -477,6 +577,7 @@ class ConfirmImportViewTests {
         val phoneWindow = PhoneWindowRule()
 
         const val HOME = "Confirm Import test home"
+        const val LOOSE = "Loose Cards"
         const val CONFIRM_IMPORT = "Confirm Import"
         const val ADD_TO = "Add To"
         const val NEW_CARD = "New Card"

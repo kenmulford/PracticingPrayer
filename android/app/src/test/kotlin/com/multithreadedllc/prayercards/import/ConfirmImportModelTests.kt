@@ -4,10 +4,12 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.SavedStateHandle
 import androidx.sqlite.execSQL
+import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
 import com.multithreadedllc.prayercards.collections.MainDispatcherRule
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.SavedValuesKey
+import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayerkit.`import`.TextSelectionParser
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
@@ -63,6 +65,7 @@ internal class ConfirmImportModelTests {
         announce = {},
     )
     private val saved = mutableListOf<Int>()
+    private val savedCards = mutableListOf<SavedImportCard>()
 
     private fun newDrafts() = ConfirmImportDrafts(
         folder = { folder.root },
@@ -372,6 +375,72 @@ internal class ConfirmImportModelTests {
         assertFalse(File(folder.root, DRAFT_FILE).exists())
     }
 
+    @Test
+    fun `A save of a new card names that card, Loose Cards and no lock`() {
+        val model = open()
+
+        save(model)
+
+        val cardId = text("SELECT Id FROM PrayerCard ORDER BY Id DESC LIMIT 1").toLong()
+        assertEquals(listOf(SavedImportCard(cardId, LOOSE_CARDS_ID, isHidden = false)), savedCards)
+    }
+
+    @Test
+    fun `A save on an existing card names its collection`() {
+        val box = CollectionStore(database).create("Shared box", NOW).id
+        database.write { it.execSQL("UPDATE PrayerCard SET BoxId = $box WHERE Id = $GENERAL") }
+        val model = open()
+        chooseGeneral(model)
+
+        save(model)
+
+        assertEquals(listOf(SavedImportCard(GENERAL, box, isHidden = false)), savedCards)
+    }
+
+    @Test
+    fun `A save to a protected card says that a locked session may not show it`() {
+        database.write { it.execSQL("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = $GENERAL") }
+        session.toggle()
+        val model = open()
+        chooseGeneral(model)
+
+        save(model)
+
+        assertTrue(savedCards.single().isHidden)
+    }
+
+    @Test
+    fun `A save that fails names no card`() {
+        val model = open()
+        model.form.chooseAddTo(QuickAddTo.ExistingCard)
+        model.form.selectCard(999, "Missing")
+        settle()
+
+        save(model)
+
+        assertEquals(emptyList<SavedImportCard>(), savedCards)
+    }
+
+    @Test
+    fun `A save whose card cannot be read is still a success and names no card`() {
+        // Damages the card's row once its prayer is written, so that only a later read of it fails.
+        database.write {
+            it.execSQL(
+                "CREATE TRIGGER damaged_card AFTER INSERT ON PrayerRequest BEGIN " +
+                    "UPDATE PrayerCard SET CreatedAt = 'damaged' WHERE Id = NEW.PrayerCardId; END",
+            )
+        }
+        val model = open(SharePayload.Request(SharedPrayer("New One", null)))
+
+        save(model)
+
+        assertTrue(model.current.isSaved)
+        assertNull(model.current.saveFailure)
+        assertEquals(listOf(1), saved)
+        assertEquals(emptyList<SavedImportCard>(), savedCards)
+        assertFalse(File(folder.root, DRAFT_FILE).exists())
+    }
+
     private fun settle() {
         Snapshot.sendApplyNotifications()
         main.idle()
@@ -415,6 +484,7 @@ internal class ConfirmImportModelTests {
             savedState = savedState,
             announce = { saved += it },
             ioDispatcher = main.dispatcher,
+            onSaved = { savedCards += it },
         )
         val model = ConfirmImportModel(form, ImportResolver(database, MONTH_AND_DAY), main.dispatcher)
         form.load()
