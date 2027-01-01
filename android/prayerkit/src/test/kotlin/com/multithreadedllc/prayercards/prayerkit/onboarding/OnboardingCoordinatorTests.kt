@@ -169,7 +169,7 @@ class OnboardingCoordinatorTests {
     }
 
     @Test
-    fun aMarkedSessionStillStoresEachStageAndKeepsTheMark() {
+    fun aMarkedSessionStillStoresEachStageAndKeepsTheMarkUntilAReplay() {
         val coordinator = make()
         coordinator.markDeepLinkSession()
         coordinator.getStarted()
@@ -178,10 +178,25 @@ class OnboardingCoordinatorTests {
         assertStage(coordinator, OnboardingStage.AddPrayer, "AddRequest", activeTip = null)
         coordinator.skip()
         assertStage(coordinator, OnboardingStage.Complete, "Complete", activeTip = null)
+        assertTrue(coordinator.isDeepLinkSession)
+        assertFalse(OnboardingCoordinator(AppPreferences(store)).isDeepLinkSession)
         coordinator.replay()
         assertStage(coordinator, OnboardingStage.Welcome, "Welcome", activeTip = null)
-        assertTrue(coordinator.isDeepLinkSession)
-        assertFalse(coordinator.showsWelcome)
-        assertFalse(OnboardingCoordinator(AppPreferences(store)).isDeepLinkSession)
+        assertFalse(coordinator.isDeepLinkSession)
+        assertTrue(coordinator.showsWelcome)
+        coordinator.getStarted()
+        assertStage(coordinator, OnboardingStage.AddCard, "CreateCard", OnboardingStage.AddCard)
+    }
+
+    @Test
+    fun aReplayInAMarkedSessionShowsWelcomeForAnUnfinishedTourAndWritesNoSettingOfItsOwn() {
+        for (step in listOf("Welcome", "CreateCard", "AddRequest", "PrayerTimeHighlight")) {
+            val coordinator = make(step = step)
+            coordinator.markDeepLinkSession()
+            store.writtenKeys.clear()
+            coordinator.replay()
+            assertTrue(step, coordinator.showsWelcome)
+            assertEquals(step, listOf("OnboardingComplete", "OnboardingStep"), store.writtenKeys)
+        }
     }
 }

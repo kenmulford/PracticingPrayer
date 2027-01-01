@@ -3,10 +3,12 @@ package com.multithreadedllc.prayercards.onboarding
 import androidx.annotation.StringRes
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -190,16 +192,21 @@ internal fun TourTooltip(
 @Composable
 private fun rememberInWindowPositionProvider(): PopupPositionProvider {
     val above = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above)
-    val spacing = with(LocalDensity.current) { 4.dp.roundToPx() }
-    return remember(above, spacing) { InWindowPositionProvider(above, spacing) }
+    val density = LocalDensity.current
+    val spacing = with(density) { 4.dp.roundToPx() }
+    // Read outside the tip, as the window's height is.
+    val statusBarHeight = WindowInsets.statusBars.getTop(density)
+    return remember(above, spacing, statusBarHeight) { InWindowPositionProvider(above, spacing, statusBarHeight) }
 }
 
-// Material puts a tip below its anchor where there is no room above, and lets it run off the bottom where
-// there is none below either, as at a large text size on a short window. It goes beside the anchor then, so
-// that the control still takes a tap.
-private class InWindowPositionProvider(
+// Material counts the room above an anchor from the window's top, which the status bar covers, and the system
+// then moves the tip down over the anchor. So only x is Material's. A tip with no room above goes below, and
+// one with none below either, as at a large text size on a short window, goes beside the anchor, so that the
+// control still takes a tap.
+internal class InWindowPositionProvider(
     private val preferred: PopupPositionProvider,
     private val spacing: Int,
+    private val statusBarHeight: Int,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -210,13 +217,16 @@ private class InWindowPositionProvider(
         val position = preferred.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
         val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
         val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+        val above = anchorBounds.top - spacing - popupContentSize.height
+        val y = if (above >= statusBarHeight) above else anchorBounds.bottom + spacing
         var x = position.x
-        if (position.y > maxY) {
+        if (y > maxY) {
             val before = anchorBounds.left - spacing - popupContentSize.width
             val after = anchorBounds.right + spacing
             if (before >= 0) x = before else if (after <= maxX) x = after
         }
-        return IntOffset(x.coerceIn(0, maxX), position.y.coerceIn(0, maxY))
+        // Not `coerceIn`, which throws where a tall tip's lowest y is under the status bar.
+        return IntOffset(x.coerceIn(0, maxX), y.coerceAtMost(maxY).coerceAtLeast(statusBarHeight))
     }
 }
 

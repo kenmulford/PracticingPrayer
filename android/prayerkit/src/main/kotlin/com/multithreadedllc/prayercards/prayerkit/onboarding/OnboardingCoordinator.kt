@@ -92,6 +92,8 @@ class OnboardingCoordinator(
     fun replay() {
         preferences.onboardingComplete = false
         set(OnboardingStage.Welcome)
+        // Asking for the tour outranks a share link's hold on it.
+        mutableState.update { it.copy(isDeepLinkSession = false) }
     }
 
     fun markDeepLinkSession() = mutableState.update { it.copy(isDeepLinkSession = true) }

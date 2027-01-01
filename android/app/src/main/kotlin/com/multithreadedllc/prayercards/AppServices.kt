@@ -438,18 +438,20 @@ class AppServices(
 
     /** A link or a file that the system handed the app. Call on the main thread. */
     internal fun receiveShare(link: String, mimeType: String?, fileName: () -> String?) {
-        inboundShare.handle(link, mimeType, fileName)
-        markDeepLinkSession()
+        markDeepLinkSession { inboundShare.handle(link, mimeType, fileName) }
     }
 
     /** "Import" of the clipboard prompt, whose link counts as a tapped one. Call on the main thread. */
     internal fun importClipboard() {
-        clipboardHandoff.importClipboard()
-        markDeepLinkSession()
+        markDeepLinkSession { clipboardHandoff.importClipboard() }
     }
 
-    private fun markDeepLinkSession() {
-        if (inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
+    // Only where [handOff] turns the handler's mark on. That mark stays on for the process, so a later file
+    // would otherwise hold the tour back again after "Take the Tour Again".
+    private fun markDeepLinkSession(handOff: () -> Unit) {
+        val wasMarked = inboundShare.isDeepLinkSession.value
+        handOff()
+        if (!wasMarked && inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
     }
 
     /** Text that another app selected or shared, null when it sent none. */
