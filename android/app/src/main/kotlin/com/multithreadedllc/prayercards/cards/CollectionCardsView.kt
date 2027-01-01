@@ -529,7 +529,8 @@ private fun CardRows(
                 },
                 onLongClickLabel = if (isSelecting || item.isMasked) null else selectLabel,
                 isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
-                isMarked = id == openCardId,
+                // While cards are being selected, only the selection is marked.
+                isMarked = !isSelecting && id == openCardId,
                 modifier = rows.row(id),
             )
         }

@@ -23,8 +23,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.chosenOutline
+import com.multithreadedllc.prayercards.chosenOutlineWidth
 import com.multithreadedllc.prayercards.focusRing
-import com.multithreadedllc.prayercards.isContrastRaised
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.secondaryClick
@@ -124,7 +125,8 @@ internal fun CollectionCard(
     isSelected: Boolean? = null,
     isMarked: Boolean = false,
 ) {
-    val outline = MaterialTheme.colorScheme.primary
+    val selectedOutline = MaterialTheme.colorScheme.primary
+    val markedOutline = chosenOutlineWidth(isMarked)
     Box(
         modifier
             // Before the clip, so that the press effect stops at the card's own corners.
@@ -134,8 +136,8 @@ internal fun CollectionCard(
                 if (onClick != null) {
                     Modifier
                         .secondaryClick(onLongClick)
-                        // Inside a selected card's outline, so that both show.
-                        .focusRing(IndexCardShape, if (isSelected == true) SelectedOutlineWidth else 0.dp)
+                        // Inside a selected or marked card's outline, so that both show.
+                        .focusRing(IndexCardShape, if (isSelected == true) SelectedOutlineWidth else markedOutline)
                         .combinedClickable(
                             onClick = onClick,
                             onLongClick = onLongClick,
@@ -146,7 +148,14 @@ internal fun CollectionCard(
                 },
             )
             // After the width, so that the outline stays at the card's edges in a wide window.
-            .then(if (isSelected == true) Modifier.border(SelectedOutlineWidth, outline, IndexCardShape) else Modifier)
+            .then(
+                if (isSelected == true) {
+                    Modifier.border(SelectedOutlineWidth, selectedOutline, IndexCardShape)
+                } else {
+                    Modifier
+                },
+            )
+            .chosenOutline(markedOutline, IndexCardShape)
             .semantics(mergeDescendants = true) {
                 contentDescription = content.voiceOverLabel
                 // While cards are being selected, "selected" speaks of the selection.
@@ -166,13 +175,12 @@ internal fun CollectionCardFace(
     isMarked: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val outlinesMark = isMarked && isContrastRaised()
     IndexCard(
         header = { CardHeader(content) },
         modifier = modifier,
         containerColor = if (isMarked) colors.secondaryContainer else PracticingPrayerTheme.colors.paper,
         contentColor = if (isMarked) colors.onSecondaryContainer else colors.onSurface,
-        borderColor = if (outlinesMark) colors.outline else colors.outlineVariant,
+        borderColor = colors.outlineVariant,
     ) {
         content.lines.forEach { words -> line { CardLine(words) } }
     }

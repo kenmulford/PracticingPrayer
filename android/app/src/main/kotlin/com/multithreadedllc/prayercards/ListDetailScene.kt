@@ -1,10 +1,7 @@
 package com.multithreadedllc.prayercards
 
-import android.app.UiModeManager
-import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,12 +40,10 @@ import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
@@ -411,33 +405,16 @@ internal fun ReloadOnWrite(revision: Int, reload: () -> Unit) {
 }
 
 /**
- * What marks the row whose page the other pane shows, when [isMarked]: a fill, an outline at raised contrast,
- * and the selected state. The row takes [MarkedRowMargin] off its own side padding.
+ * What marks the row whose page the other pane shows, when [isMarked]: a fill, an outline [outline] wide, and
+ * the selected state. The row takes [MarkedRowMargin] off its own side padding.
  */
 @Composable
-internal fun markedRow(isMarked: Boolean, shape: Shape = MarkedRowShape): Modifier {
+internal fun markedRow(isMarked: Boolean, outline: Dp, shape: Shape = MarkedRowShape): Modifier {
     if (!isMarked) return Modifier
-    val colors = MaterialTheme.colorScheme
     return Modifier
         .padding(horizontal = MarkedRowMargin)
         .clip(shape)
-        .background(colors.secondaryContainer)
-        .then(if (isContrastRaised()) Modifier.border(1.dp, colors.outline, shape) else Modifier)
+        .background(MaterialTheme.colorScheme.secondaryContainer)
+        .chosenOutline(outline, shape)
         .semantics { selected = true }
-}
-
-/** Whether the system's contrast setting is raised, which Android 14 added. */
-@Composable
-internal fun isContrastRaised(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
-    val context = LocalContext.current
-    // Null in a preview, which has no such service.
-    val manager: UiModeManager? = remember(context) { context.getSystemService(UiModeManager::class.java) }
-    var contrast by remember(manager) { mutableFloatStateOf(manager?.contrast ?: 0f) }
-    DisposableEffect(manager) {
-        val listener = UiModeManager.ContrastChangeListener { contrast = it }
-        manager?.addContrastChangeListener(context.mainExecutor, listener)
-        onDispose { manager?.removeContrastChangeListener(listener) }
-    }
-    return contrast > 0f
 }

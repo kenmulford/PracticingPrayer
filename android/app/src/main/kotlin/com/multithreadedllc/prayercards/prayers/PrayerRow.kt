@@ -42,6 +42,7 @@ import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.MarkedRowShape
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.chosenOutlineWidth
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
@@ -93,7 +94,8 @@ fun PrayerRow(
         PrayerRowForm.OnCard -> PracticingPrayerTheme.colors.paper
     }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    val marked = markedRow(isMarked)
+    val outline = chosenOutlineWidth(isMarked)
+    val marked = markedRow(isMarked, outline)
 
     val density = LocalDensity.current
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
@@ -128,7 +130,8 @@ fun PrayerRow(
                     .background(background)
                     .then(marked)
                     .secondaryClick { menuOpen = true }
-                    .focusRing(if (isMarked) MarkedRowShape else RectangleShape)
+                    // Inside a marked row's outline, so that both show.
+                    .focusRing(if (isMarked) MarkedRowShape else RectangleShape, outline)
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = listOfNotNull(

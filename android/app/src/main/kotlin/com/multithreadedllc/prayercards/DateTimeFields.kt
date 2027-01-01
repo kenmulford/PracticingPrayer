@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.height
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.Instant
 import java.time.LocalDate
@@ -259,7 +260,13 @@ private fun DayPickerDialog(
             }
         },
     ) {
-        ProtectedSavedState { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) }
+        val accentText = PracticingPrayerTheme.colors.accentText
+        val colors = DatePickerDefaults.colors(
+            todayContentColor = accentText,
+            currentYearContentColor = accentText,
+            dateTextFieldColors = editorFieldColors(),
+        )
+        ProtectedSavedState { DatePicker(state, Modifier.verticalScroll(rememberScrollState()), colors = colors) }
     }
 }
 
