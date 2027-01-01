@@ -156,7 +156,7 @@ private fun savedMessage(context: Context, count: Int): String = if (count == 1)
 
 /**
  * The form of [model] under [title], in the window its caller gives it. [extra] adds items between the last
- * prayer and "Add Prayer".
+ * prayer and "Add Prayer". [onRemovePrayer] takes the place of the delete button's call into [model].
  */
 @Composable
 internal fun QuickAddView(
@@ -166,6 +166,7 @@ internal fun QuickAddView(
     model: QuickAddModel,
     onClose: () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    onRemovePrayer: (Int) -> Unit = { model.removePrayer(it) },
     extra: LazyListScope.(QuickAddState) -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -183,7 +184,7 @@ internal fun QuickAddView(
         onCollectionChange = model::chooseCollection,
         onPickCard = model.picker::open,
         onAddPrayer = model::addPrayer,
-        onRemovePrayer = model::removePrayer,
+        onRemovePrayer = onRemovePrayer,
         onSave = model::save,
         onDismissSaveFailure = model::dismissSaveFailure,
         onDismissReadFailure = model::dismissReadFailure,
@@ -294,7 +295,7 @@ internal fun QuickAddContent(
                             enabled = enabled,
                             labelPosition = labelPosition,
                             detailsMaxHeight = detailsMaxHeight,
-                            onRemove = if (state.entries.size > 1) {
+                            onRemove = if (state.entries.size > 1 || entry.id in state.addedBack) {
                                 { onRemovePrayer(entry.id) }
                             } else {
                                 null
@@ -403,7 +404,7 @@ internal fun CardField(
     }
 }
 
-/** The heading and fields of one prayer, with [onRemove] null for the only one. */
+/** The heading and fields of one prayer, with [onRemove] null for one that cannot be deleted. */
 @Composable
 private fun ColumnScope.PrayerFields(
     entry: QuickAddEntry,

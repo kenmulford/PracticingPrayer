@@ -230,6 +230,72 @@ class ConfirmImportViewTests {
     }
 
     @Test
+    fun deletingAnAddedBackPrayerReturnsItAndSaysSo() {
+        card(named("Sarah"), prayer = named("Healing"))
+        show()
+        open(SharePayload.Request(SharedPrayer(named("Healing"), null)))
+        compose.onNodeWithContentDescription("Delete Prayer 1").assertDoesNotExist()
+        choose(EXISTING_CARD)
+        pick(named("Sarah"))
+        val everything = hasText("Everything in this share is already on ${named("Sarah")}.")
+        compose.waitUntilAtLeastOneExists(everything, TIMEOUT)
+        compose.scrollTo("wont-be-added")
+        compose.onNodeWithContentDescription("Add ${named("Healing")}").performScrollTo().performClick()
+        compose.waitUntilDoesNotExist(everything, TIMEOUT)
+
+        compose.scrollTo(0)
+        compose.onNodeWithContentDescription("Delete Prayer 1").performScrollTo().performClick()
+
+        val returned = "Returned ${named("Healing")} to Already on this card"
+        compose.waitUntilAtLeastOneExists(hasContentDescription(returned), TIMEOUT)
+        compose.onNode(hasContentDescription(returned))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        compose.onNodeWithText(returned, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.scrollTo("everything-on-card")
+        compose.onNode(everything).assertIsDisplayed()
+        compose.onNodeWithText("Already on This Card (1)").assertExists()
+        compose.onNodeWithContentDescription("Add ${named("Healing")}").assertExists()
+        compose.scrollTo("add-prayer")
+        compose.onNodeWithText("Add Prayer").assertIsEnabled()
+        compose.onNodeWithText(SAVE).assertIsNotEnabled()
+    }
+
+    @Test
+    fun anAddedBackPrayerCannotBeDeletedWhileASaveRuns() {
+        val state = QuickAddState(
+            addTo = QuickAddTo.ExistingCard,
+            entries = listOf(QuickAddEntry(0, "First")),
+            addedBack = setOf(0),
+            startingEntries = emptyList(),
+            pickedCardId = 1,
+            pickedCardTitle = "Family",
+            isSaving = true,
+        )
+        compose.setContent {
+            PracticingPrayerTheme {
+                QuickAddContent(
+                    title = CONFIRM_IMPORT,
+                    state = state,
+                    cardTitle = rememberTextFieldState(),
+                    onAddToChange = {},
+                    onCollectionChange = {},
+                    onPickCard = {},
+                    onAddPrayer = {},
+                    onRemovePrayer = {},
+                    onSave = {},
+                    onDismissSaveFailure = {},
+                    onDismissReadFailure = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        compose.scrollTo(0)
+        compose.onNodeWithContentDescription("Delete Prayer 1").assertIsNotEnabled()
+    }
+
+    @Test
     fun anUnchangedScreenClosesAtOnceAndAChangedOneAsks() {
         show()
         open(share(named("Family"), named("Healing")))

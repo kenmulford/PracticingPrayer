@@ -45,6 +45,11 @@ private val MONTH_AND_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
 private val PAYLOAD = SharePayload.Card("Shared", listOf(SharedPrayer(SAMPLE, null), SharedPrayer("New One", null)))
 
+/** The first and last prayers are both on General, with one that is not between them. */
+private val SAMPLE_AGAIN = SAMPLE.uppercase()
+private val TWO_ON_CARD =
+    SharePayload.Card("Shared", PAYLOAD.requests + SharedPrayer(SAMPLE_AGAIN, null))
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConfirmImportModelTests {
     @get:Rule
@@ -197,6 +202,131 @@ internal class ConfirmImportModelTests {
         assertEquals(listOf("Added $SAMPLE"), spoken)
         assertEquals(emptyList<String>(), model.alreadyOnCard)
         assertEquals(listOf("New One", SAMPLE), model.titles)
+    }
+
+    @Test
+    fun `Deleting an added back prayer returns it at its place with its text, and Save leaves it out`() {
+        val model = open(TWO_ON_CARD)
+        val count = "SELECT COUNT(*) FROM PrayerRequest WHERE PrayerCardId = $GENERAL"
+        val before = text(count).toInt()
+        chooseGeneral(model)
+        model.addBack(0)
+        model.current.entries.last().title.setTextAndPlaceCursorAtEnd("Edited Prayer")
+        model.current.entries.last().details.setTextAndPlaceCursorAtEnd("Soon")
+        val spoken = mutableListOf<String>()
+
+        removePrayer(0, model.form, "Returned %1\$s") { spoken += it }
+        settle()
+
+        assertEquals(listOf("Returned Edited Prayer"), spoken)
+        assertEquals(listOf("Edited Prayer", SAMPLE_AGAIN), model.alreadyOnCard)
+        assertEquals("Soon", model.current.alreadyOnCard[0].details.text.toString())
+        assertEquals(listOf("New One"), model.titles)
+        save(model)
+        assertEquals(before + 1, text(count).toInt())
+    }
+
+    @Test
+    fun `The only added back prayer goes back, and can be added and returned again`() {
+        val model = open(SharePayload.Request(SharedPrayer(SAMPLE, null)))
+        chooseGeneral(model)
+        model.form.addPrayer()
+        model.addBack(0)
+        model.form.removePrayer(1)
+
+        assertEquals(0, model.form.removePrayer(0)?.id)
+        settle()
+
+        assertEquals(emptyList<String>(), model.titles)
+        assertEquals(listOf(SAMPLE), model.alreadyOnCard)
+        assertFalse(model.canSave)
+        model.addBack(0)
+        assertEquals(0, model.form.removePrayer(0)?.id)
+        assertEquals(listOf(SAMPLE), model.alreadyOnCard)
+    }
+
+    @Test
+    fun `Deleting a prayer that was not added back drops it and says nothing`() {
+        val model = open()
+        chooseGeneral(model)
+        model.form.addPrayer()
+        val spoken = mutableListOf<String>()
+
+        removePrayer(1, model.form, "Returned %1\$s") { spoken += it }
+        removePrayer(2, model.form, "Returned %1\$s") { spoken += it }
+
+        assertEquals(emptyList<String>(), spoken)
+        // The last one stays.
+        assertEquals(listOf(""), model.titles)
+        assertEquals(listOf(SAMPLE), model.alreadyOnCard)
+    }
+
+    @Test
+    fun `The same card again keeps what was added back, and another choice forgets it`() {
+        val model = open()
+        chooseGeneral(model)
+        model.addBack(0)
+
+        model.form.selectCard(GENERAL, "General")
+        settle()
+        assertEquals(setOf(0), model.current.addedBack)
+
+        model.form.chooseAddTo(QuickAddTo.NewCard)
+        settle()
+
+        assertEquals(emptySet<Int>(), model.current.addedBack)
+        assertNull(model.form.removePrayer(0))
+        assertEquals(listOf("New One"), model.titles)
+        assertEquals(emptyList<String>(), model.alreadyOnCard)
+    }
+
+    @Test
+    fun `A card whose prayers cannot be read leaves none counted as added back`() {
+        val model = open()
+        chooseGeneral(model)
+        model.addBack(0)
+        database.write { it.execSQL("ALTER TABLE PrayerRequest RENAME TO Gone") }
+
+        model.form.selectCard(999, "Other")
+        settle()
+
+        assertNotNull(model.current.readFailure)
+        assertEquals(listOf(SAMPLE, "New One"), model.titles)
+        assertEquals(emptySet<Int>(), model.current.addedBack)
+    }
+
+    @Test
+    fun `No prayer goes back while a save runs, and one still does after it fails`() {
+        val model = open()
+        chooseGeneral(model)
+        model.addBack(0)
+        database.write { it.execSQL("ALTER TABLE PrayerRequest RENAME TO Gone") }
+
+        model.form.save()
+        assertNull(model.form.removePrayer(0))
+        assertEquals(listOf("New One", SAMPLE), model.titles)
+        settle()
+
+        assertNotNull(model.current.saveFailure)
+        assertEquals(listOf("New One", SAMPLE), model.titles)
+        assertEquals(0, model.form.removePrayer(0)?.id)
+        assertEquals(listOf(SAMPLE), model.alreadyOnCard)
+    }
+
+    @Test
+    fun `The draft brings back which prayers were added back`() {
+        val id = create(PAYLOAD)
+        val model = model(checkNotNull(read(drafts, id)))
+        chooseGeneral(model)
+        model.addBack(0)
+        settle()
+
+        val later = newDrafts()
+        val restored = model(checkNotNull(read(later, id)), later)
+
+        assertEquals(0, restored.form.removePrayer(0)?.id)
+        assertEquals(listOf(SAMPLE), restored.alreadyOnCard)
+        assertEquals(listOf("New One"), restored.titles)
     }
 
     @Test

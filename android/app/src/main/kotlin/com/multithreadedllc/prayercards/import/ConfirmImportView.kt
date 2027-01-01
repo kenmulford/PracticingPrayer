@@ -41,6 +41,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
@@ -54,6 +55,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayers.QuickAddContent
 import com.multithreadedllc.prayercards.prayers.QuickAddEntry
+import com.multithreadedllc.prayercards.prayers.QuickAddModel
 import com.multithreadedllc.prayercards.prayers.QuickAddState
 import com.multithreadedllc.prayercards.prayers.QuickAddTo
 import com.multithreadedllc.prayercards.prayers.QuickAddView
@@ -164,12 +166,14 @@ private fun ConfirmImport(
 
     val snackbar = LocalAppSnackbar.current
     val addedName = stringResource(R.string.added_name)
+    val returnedName = stringResource(R.string.returned_name)
     QuickAddView(
         database = database,
         session = services.confidential,
         title = stringResource(R.string.confirm_import),
         model = form,
         onClose = onClose,
+        onRemovePrayer = { id -> removePrayer(id, form, returnedName) },
         extra = { shown ->
             alreadyOnCardItems(shown) { entry -> addBack(entry, model, addedName, snackbar) }
         },
@@ -198,6 +202,18 @@ internal fun addBack(
 ) {
     model.addBack(entry.id)
     announce(addedName.format(entry.title.text))
+}
+
+/** Deletes the prayer [id], and says so with [returnedName] when it went back to the ones set aside. */
+internal fun removePrayer(
+    id: Int,
+    form: QuickAddModel,
+    returnedName: String,
+    // Nothing on screen names the return, so it is spoken with no snackbar.
+    announce: (String) -> Unit = HighPriorityAnnouncement::post,
+) {
+    val returned = form.removePrayer(id) ?: return
+    announce(returnedName.format(returned.title.text))
 }
 
 internal fun LazyListScope.alreadyOnCardItems(state: QuickAddState, onAdd: (QuickAddEntry) -> Unit) {
