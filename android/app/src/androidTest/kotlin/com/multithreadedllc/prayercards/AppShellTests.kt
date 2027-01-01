@@ -126,7 +126,7 @@ class AppShellTests {
         entry(AppTab.Cards) { Root(navigator, it) }
         entry<CardsRoute.Card> { Text("Card page ${it.id}") }
         entry<CardsRoute.Collection> { Box(Modifier.fillMaxSize().imePadding().testTag("above-keyboard")) }
-        editorEntry<EditorRoute.TagEditor> { Text("Tag editor") }
+        editorEntry<EditorRoute.TagEditor> { Box(Modifier.fillMaxSize()) { Text("Tag editor") } }
     }
 
     @Composable
@@ -308,7 +308,8 @@ class AppShellTests {
 
     @Test
     fun theNavigationBarIs64dpAboveTheSystemNavigationArea() {
-        setShell(DeviceConfigurationOverride.WindowSize(PHONE) then navigationAreaOf(48))
+        // The size last, as in the rail's test below.
+        setShell(navigationAreaOf(48) then DeviceConfigurationOverride.WindowSize(PHONE))
 
         val under = bounds("shell").bottom - bounds("shell-content").bottom
 
@@ -317,7 +318,8 @@ class AppShellTests {
 
     @Test
     fun theRailIs80dpAtTheStartAndLeavesTheBottomInsetToTheScreens() {
-        setShell(DeviceConfigurationOverride.WindowSize(TABLET) then navigationAreaOf(48))
+        // The size last, because the view that the insets come in gives what it holds the real window's size.
+        setShell(navigationAreaOf(48) then DeviceConfigurationOverride.WindowSize(TABLET))
 
         val shell = bounds("shell")
         val content = bounds("shell-content")

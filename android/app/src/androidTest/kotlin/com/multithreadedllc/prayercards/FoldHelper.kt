@@ -2,6 +2,7 @@ package com.multithreadedllc.prayercards
 
 import android.app.Activity
 import android.app.UiAutomation
+import android.content.res.Resources
 import android.hardware.display.DisplayManager
 import android.os.SystemClock
 import android.view.Display
@@ -61,6 +62,9 @@ internal class FoldHelper : TestRule {
         }
     }
 
+    /** Whether the device folds. */
+    val isFoldable: Boolean get() = Posture.Flat.deviceState in deviceStates()
+
     /** Returns what the app reports once it shows [posture]. */
     fun hold(posture: Posture): FoldReport {
         states = deviceStates()
@@ -87,25 +91,9 @@ internal class FoldHelper : TestRule {
         throw AssertionError("The app did not report the $posture fold state. Its last report was $last")
     }
 
-    private fun deviceStates(): Map<String, Int> {
-        val output = shell("cmd device_state print-states")
-        val found = DEVICE_STATE.findAll(output).associate { it.groupValues[2] to it.groupValues[1].toInt() }
-        // Output that this cannot read would otherwise skip every test of a foldable.
-        check("Supported states" in output && (found.isNotEmpty() || "DeviceState" !in output)) {
-            "Cannot read the device states from: $output"
-        }
-        return found
-    }
-
     private fun change(state: Int) {
         shell("cmd device_state state $state")
         wake()
-    }
-
-    // Folding can put the device to sleep.
-    private fun wake() {
-        shell("input keyevent KEYCODE_WAKEUP")
-        shell("wm dismiss-keyguard")
     }
 
     private fun release() {
@@ -144,8 +132,6 @@ internal class FoldHelper : TestRule {
     }
 
     private companion object {
-        /** A line of `print-states`, as `DeviceState{identifier=1, name='HALF_OPENED', ...`. */
-        val DEVICE_STATE = Regex("identifier=(\\d+), name='([^']+)'")
         const val WAIT_MILLIS = 10_000L
         const val REPORT_MILLIS = 1_000L
         const val POLL_MILLIS = 200L
@@ -154,6 +140,69 @@ internal class FoldHelper : TestRule {
 
 private const val SETTLED_MILLIS = 1_500L
 private const val SETTLE_LIMIT_MILLIS = 20_000L
+
+/** A line of `print-states`, as `DeviceState{identifier=1, name='HALF_OPENED', ...`. */
+private val DEVICE_STATE = Regex("identifier=(\\d+), name='([^']+)'")
+
+private fun deviceStates(): Map<String, Int> {
+    val output = shell("cmd device_state print-states")
+    val found = DEVICE_STATE.findAll(output).associate { it.groupValues[2] to it.groupValues[1].toInt() }
+    // Output that this cannot read would otherwise skip every test of a foldable.
+    check("Supported states" in output && (found.isNotEmpty() || "DeviceState" !in output)) {
+        "Cannot read the device states from: $output"
+    }
+    return found
+}
+
+// Folding can put the device to sleep.
+private fun wake() {
+    shell("input keyevent KEYCODE_WAKEUP")
+    shell("wm dismiss-keyguard")
+}
+
+/**
+ * A phone's window for a class that tests the screens as one pane shows them, set before its first activity
+ * launches: a foldable is closed to its cover screen, and another large display takes a phone's size.
+ */
+class PhoneWindowRule : TestRule {
+    override fun apply(base: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            if (isPhoneScreen()) return base.evaluate()
+            val closed = deviceStates()[Posture.Closed.deviceState]
+            try {
+                if (closed != null) {
+                    shell("cmd device_state state $closed")
+                    wake()
+                } else {
+                    shell("wm size 1080x2424")
+                    shell("wm density 420")
+                }
+                awaitPhoneWidth()
+                base.evaluate()
+            } finally {
+                if (closed != null) {
+                    shell("cmd device_state state reset")
+                    wake()
+                } else {
+                    shell("wm density reset")
+                    shell("wm size reset")
+                }
+                // The next class launches into the change that this one started.
+                SystemClock.sleep(SETTLED_MILLIS)
+            }
+        }
+    }
+
+    // The app hears of the change after the command has ended.
+    private fun awaitPhoneWidth() {
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_LIMIT_MILLIS
+        while (Resources.getSystem().configuration.smallestScreenWidthDp >= 600) {
+            check(SystemClock.elapsedRealtime() < deadline) { "The screen did not become a phone's" }
+            SystemClock.sleep(100)
+        }
+        SystemClock.sleep(SETTLED_MILLIS)
+    }
+}
 
 private fun displayRotation(): Int = instrumentation.targetContext.getSystemService(DisplayManager::class.java)
     .getDisplay(Display.DEFAULT_DISPLAY)

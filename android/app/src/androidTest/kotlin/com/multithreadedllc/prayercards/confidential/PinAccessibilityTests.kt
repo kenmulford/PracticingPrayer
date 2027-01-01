@@ -209,7 +209,10 @@ class PinAccessibilityTests {
     private fun view(node: SemanticsNodeInteraction): View =
         (node.fetchSemanticsNode().root as ViewRootForTest).view
 
-    private fun entry() = compose.onNode(hasContentDescription(string(R.string.pin)) and hasSetTextAction())
+    // The field's name, which the count of its digits follows.
+    private fun entry() = compose.onNode(
+        hasContentDescription("${string(R.string.pin)}, ", substring = true) and hasSetTextAction(),
+    )
 
     private fun setPinField(label: Int) = compose.onNode(hasText(string(label)) and hasSetTextAction())
 
@@ -251,17 +254,23 @@ class PinAccessibilityTests {
     private fun awaitRead(isRead: (List<String>) -> Boolean) =
         compose.waitUntil(TIMEOUT_MILLIS) { isRead(elements().flatMap { it.words() }) }
 
+    /** The name of the Enter PIN field with [count] digits in it. */
+    private fun pinName(count: Int) =
+        string(R.string.label_and_value, string(R.string.pin), string(R.string.pin_digits_entered, count))
+
     private fun awaitState(count: Int) {
-        val state = string(R.string.pin_digits_entered, count)
+        val name = pinName(count)
         compose.waitUntil(TIMEOUT_MILLIS) {
-            elements().any { it.isPassword && it.stateDescription?.toString() == state }
+            elements().filter { it.isPassword }.any { field ->
+                (listOf(field) + field.descendants()).any { name in it.words() }
+            }
         }
     }
 
     @Test
     fun enterPinIsReadAsPinWithTheDigitsEnteredAndItsDotsAddNothing() {
         openEnterPin()
-        val name = string(R.string.pin)
+        val name = pinName(3)
         awaitState(0)
 
         entry().performTextInput("789")

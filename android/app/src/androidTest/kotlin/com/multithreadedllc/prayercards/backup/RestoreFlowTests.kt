@@ -27,6 +27,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.MemoryStore
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.instrumentation
@@ -76,6 +77,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -146,6 +148,12 @@ private class HeldDispatcher : CoroutineDispatcher() {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class RestoreFlowTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 

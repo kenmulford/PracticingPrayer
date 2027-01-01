@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
+import com.multithreadedllc.prayercards.InlineDispatcher
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
@@ -135,7 +136,11 @@ class PrayerTimeLargeTextTests {
 
     private fun button(label: Int) = compose.onNode(hasText(string(label)) and hasClickAction())
 
-    private fun text(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
+    // Not the copies that the card's height is measured from, which are never placed.
+    private fun text(text: String) = compose.onNode(
+        hasText(text) and SemanticsMatcher("is placed") { it.layoutInfo.isPlaced },
+        useUnmergedTree = true,
+    )
 
     private fun bounds(interaction: SemanticsNodeInteraction) = interaction.fetchSemanticsNode().boundsInRoot
 
@@ -224,7 +229,7 @@ class PrayerTimeLargeTextTests {
                 markActive = {},
                 reconcile = {},
                 scope = scope,
-                ioDispatcher = Dispatchers.Unconfined,
+                ioDispatcher = InlineDispatcher,
                 keepsOrder = true,
                 restoring = null,
             ),

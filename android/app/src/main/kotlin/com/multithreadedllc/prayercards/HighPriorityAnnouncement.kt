@@ -11,19 +11,26 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How long a message stays where TalkBack can find it. */
 private const val MESSAGE_MILLIS = 3_000L
 
+/** How long a message waits for its window to have the focus, before it is posted as it is. */
+private const val WINDOW_FOCUS_MILLIS = 1_000L
+
 /** The two live regions of one [HighPriorityAnnouncementHost], which take turns. */
-internal class AnnouncementRegions {
+internal class AnnouncementRegions(private val hasFocus: () -> Boolean) {
     var first by mutableStateOf("")
         private set
     var second by mutableStateOf("")
@@ -31,17 +38,36 @@ internal class AnnouncementRegions {
     var posts by mutableIntStateOf(0)
         private set
 
-    // Only a change is spoken, so a message goes to the region that the one before did not use.
+    /** A message that waits for its window to have the focus. */
+    var held by mutableStateOf<String?>(null)
+        private set
+
+    // TalkBack can drop a change in a window that another one covers, as a menu or a system dialog does.
     fun post(message: String) {
+        if (hasFocus()) put(message) else held = message
+    }
+
+    fun putHeld() {
+        held?.let(::put)
+    }
+
+    // Only a change is spoken, so a message goes to the region that the one before did not use.
+    private fun put(message: String) {
+        held = null
         posts++
         val takesFirst = posts % 2 == 1
         first = if (takesFirst) message else ""
         second = if (takesFirst) "" else message
     }
 
-    fun clear() {
+    fun empty() {
         first = ""
         second = ""
+    }
+
+    fun clear() {
+        held = null
+        empty()
     }
 }
 
@@ -71,14 +97,20 @@ object HighPriorityAnnouncement {
  */
 @Composable
 fun HighPriorityAnnouncementHost(modifier: Modifier = Modifier) {
-    val regions = remember { AnnouncementRegions() }
+    val window = LocalWindowInfo.current
+    val regions = remember(window) { AnnouncementRegions { window.isWindowFocused } }
     DisposableEffect(regions) {
         HighPriorityAnnouncement.hosts += regions
         onDispose { HighPriorityAnnouncement.hosts -= regions }
     }
     LaunchedEffect(regions, regions.posts) {
         delay(MESSAGE_MILLIS)
-        regions.clear()
+        regions.empty()
+    }
+    LaunchedEffect(regions, regions.held) {
+        if (regions.held == null) return@LaunchedEffect
+        withTimeoutOrNull(WINDOW_FOCUS_MILLIS) { snapshotFlow { window.isWindowFocused }.first { it } }
+        regions.putHeld()
     }
     // A parent can hand its own size down, which the box keeps from the regions. The row keeps them apart,
     // because TalkBack does not get a node that another covers.
@@ -97,7 +129,8 @@ private fun LiveRegion(message: String) {
             .size(1.dp)
             .semantics {
                 liveRegion = LiveRegionMode.Polite
-                contentDescription = message
+                // An empty description still makes a node that a screen reader stops on, with nothing to say.
+                if (message.isNotEmpty()) contentDescription = message
             },
     )
 }

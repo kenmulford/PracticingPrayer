@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.EditorHost
@@ -212,7 +213,7 @@ class CardAccessibilityTests {
         val pray = compose.onNode(hasText(string(R.string.pray)) and hasClickAction())
         pray.assertIsDisplayed().assertHeightIsAtLeast(56.dp)
         assertTrue(bounds(line).bottom <= bounds(pray).top)
-        assertFalse(layout(words(string(R.string.pray))).hasVisualOverflow)
+        assertUncut(string(R.string.pray), layout(words(string(R.string.pray))))
     }
 
     @Test

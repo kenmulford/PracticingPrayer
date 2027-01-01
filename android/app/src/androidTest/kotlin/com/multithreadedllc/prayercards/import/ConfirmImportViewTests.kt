@@ -43,6 +43,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.instrumentation
@@ -81,6 +82,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -470,6 +472,10 @@ class ConfirmImportViewTests {
         PrayerStore(database).prayers(cardId).map { it.record.title }
 
     private companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+
         const val HOME = "Confirm Import test home"
         const val CONFIRM_IMPORT = "Confirm Import"
         const val ADD_TO = "Add To"

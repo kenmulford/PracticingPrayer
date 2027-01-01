@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -543,8 +544,8 @@ class RestoreUiTests {
         compose.assertOnScreen(note.performScrollTo())
 
         restoreFromBackup().performScrollTo().performClick()
-        // The message is its own scroll area, so it is scrolled itself to its last line.
-        compose.onNode(inDialog(R.string.restore_replaces_data_warning))
+        // The title and the message scroll as one.
+        compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
         compose.assertOnScreen(dialogButton(R.string.restore))
         compose.assertOnScreen(dialogButton(R.string.cancel))

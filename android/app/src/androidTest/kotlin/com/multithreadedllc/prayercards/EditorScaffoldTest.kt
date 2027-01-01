@@ -70,6 +70,8 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -613,8 +615,11 @@ internal class DeviceSettingsRule : TestRule {
             val short = description.getAnnotation(ShortWindow::class.java)
             if (!largest && short == null) return base.evaluate()
 
-            val (width, height) = physical("size").split("x").map { it.toInt() }
-            val density = physical("density").toInt()
+            // A class's phone window is a size and density that this keeps, and puts back.
+            val sizeSet = overridden("size")
+            val densitySet = overridden("density")
+            val (width, height) = (sizeSet ?: physical("size")).split("x").map { it.toInt() }
+            val density = (densitySet ?: physical("density")).toInt()
             val fontScale = shell("settings get system font_scale").trim()
             try {
                 if (largest) {
@@ -626,13 +631,13 @@ internal class DeviceSettingsRule : TestRule {
                 base.evaluate()
             } finally {
                 if (largest) {
-                    shell("wm density reset")
+                    shell("wm density ${densitySet ?: "reset"}")
                     shell(
                         if (fontScale == "null") "settings delete system font_scale"
                         else "settings put system font_scale $fontScale",
                     )
                 }
-                if (short != null) shell("wm size reset")
+                if (short != null) shell("wm size ${sizeSet ?: "reset"}")
             }
         }
     }
@@ -640,6 +645,9 @@ internal class DeviceSettingsRule : TestRule {
 
 private fun physical(what: String): String =
     shell("wm $what").lineSequence().first { it.startsWith("Physical") }.substringAfter(": ").trim()
+
+private fun overridden(what: String): String? =
+    shell("wm $what").lineSequence().firstOrNull { it.startsWith("Override") }?.substringAfter(": ")?.trim()
 
 /** Whether the screen is a phone's, whatever size and density a test has set. */
 internal fun isPhoneScreen(): Boolean =
@@ -660,14 +668,18 @@ internal fun imeHeight(view: View): Int {
     return height
 }
 
+/** Runs inline, as `Dispatchers.Unconfined` does, which refuses `limitedParallelism`. */
+internal object InlineDispatcher : CoroutineDispatcher() {
+    override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+}
+
 /** Fails unless all of the node is on the screen, which `assertIsDisplayed` does not ask. */
 internal fun ComposeTestRule.assertOnScreen(interaction: SemanticsNodeInteraction) {
     interaction.assertIsDisplayed()
     val node = interaction.fetchSemanticsNode()
+    // The node's own bounds, because those of what a node scrolls reach past the screen.
     val (start, end) = runOnUiThread {
-        val coordinates = node.layoutInfo.coordinates
-        coordinates.localToScreen(Offset.Zero) to
-            coordinates.localToScreen(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+        node.positionOnScreen to node.positionOnScreen + Offset(node.size.width.toFloat(), node.size.height.toFloat())
     }
     val screen = instrumentation.uiAutomation.takeScreenshot()
     assertTrue(

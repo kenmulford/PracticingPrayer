@@ -48,6 +48,7 @@ import com.multithreadedllc.prayercards.DeviceSettingsRule
 import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.instrumentation
@@ -70,6 +71,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -111,6 +113,12 @@ internal class SavePicker : ActivityResultRegistryOwner {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class BackupRestoreViewTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule

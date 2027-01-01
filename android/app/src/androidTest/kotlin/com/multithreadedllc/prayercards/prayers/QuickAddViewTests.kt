@@ -68,6 +68,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
@@ -100,6 +101,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -663,6 +665,10 @@ class QuickAddViewTests {
         PrayerStore(database).prayers(cardId).map { it.record.title to it.record.details }
 
     private companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+
         const val HOME = "Quick Add test home"
         const val COLLECTION_FIELD = "collection-field"
         const val QUICK_ADD = "Quick Add"

@@ -1114,15 +1114,17 @@ private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 private fun RecordingFailureDialog(message: String?, actions: PrayerSessionActions) {
     AlertDialog(
         onDismissRequest = actions.onDismissFailure,
+        // Both buttons in one column, because Material places a second row of buttons by the first one's height,
+        // so the two-line one would hang below the dialog.
         confirmButton = {
             BoundOverlayWindow()
-            TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
-                Text(stringResource(R.string.try_again))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = actions.onContinueWithoutRecording, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
-                Text(stringResource(R.string.continue_without_recording))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = actions.onTryAgain, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
+                    Text(stringResource(R.string.try_again))
+                }
+                TextButton(onClick = actions.onContinueWithoutRecording, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
+                    Text(stringResource(R.string.continue_without_recording))
+                }
             }
         },
         text = { DialogWords(stringResource(R.string.couldnt_record_prayer), message) },

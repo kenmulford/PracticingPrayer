@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Text
@@ -116,10 +117,15 @@ internal fun WrappingTopBar(
             MaterialTheme(typography = typography.copy(headlineSmall = style)) {
                 MediumTopAppBar(
                     title = {
-                        // Material composes the title twice, and each needs a scroll of its own.
-                        val scroll = rememberScrollState()
-                        Box(if (height > cap) Modifier.height(shownHeight).verticalScroll(scroll) else Modifier) {
-                            Text(title, titleModifier.padding(end = MediumTitleEndMargin))
+                        // Material composes the title a second time in the top row, which it keeps unseen and
+                        // grows to the title's height. That copy is one line, so that the bar is no taller.
+                        if (LocalTextStyle.current.fontSize == typography.titleLarge.fontSize) {
+                            Text(title, maxLines = 1)
+                        } else {
+                            val scroll = rememberScrollState()
+                            Box(if (height > cap) Modifier.height(shownHeight).verticalScroll(scroll) else Modifier) {
+                                Text(title, titleModifier.padding(end = MediumTitleEndMargin))
+                            }
                         }
                     },
                     navigationIcon = icon,

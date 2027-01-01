@@ -30,6 +30,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -388,7 +389,8 @@ class AboutViewTests {
         setAbout(DeviceConfigurationOverride.WindowSize(DpSize(900.dp, 700.dp)))
 
         val privacy = row(R.string.privacy_policy).fetchSemanticsNode()
-        val screen = compose.onNode(hasScrollAction()).fetchSemanticsNode()
+        // Not the navigation rail of a wide device, which scrolls too.
+        val screen = compose.onNode(hasScrollAction() and !hasTestTag("navigation-rail")).fetchSemanticsNode()
         val widest = with(privacy.layoutInfo.density) { 600.dp.roundToPx() }
         assertEquals(widest.toFloat(), privacy.size.width.toFloat(), 1f)
         assertEquals(screen.boundsInRoot.center.x, privacy.boundsInRoot.center.x, 1f)

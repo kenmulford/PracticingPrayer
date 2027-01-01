@@ -51,6 +51,7 @@ import androidx.test.filters.SdkSuppress
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResult.AccessibilityCheckResultType
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityHierarchyCheck
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityViewCheckResult
+import com.google.android.apps.common.testing.accessibility.framework.checks.DuplicateSpeakableTextCheck
 import com.google.android.apps.common.testing.accessibility.framework.checks.SpeakableTextPresentCheck
 import com.google.android.apps.common.testing.accessibility.framework.checks.TextContrastCheck
 import com.google.android.apps.common.testing.accessibility.framework.checks.TouchTargetSizeCheck
@@ -98,6 +99,7 @@ import org.junit.runners.model.Statement
 
 private const val TIMEOUT_MILLIS = 10_000L
 
+private const val SETTLE_MILLIS = 500L
 private const val COLLECTION = "Audit Collection"
 private const val CARD = "Audit Card"
 private const val PRAYER = "Audit Prayer"
@@ -132,6 +134,22 @@ private class Allowance(leftOut: List<LeftOut>) {
         return true
     }
 }
+
+/** The words of a disabled button, whose contrast ATF still measures. */
+private fun disabled(words: String) = LeftOut(
+    TextContrastCheck::class.java,
+    words,
+    1,
+    "The button is disabled, and WCAG 1.4.3 sets no contrast for a disabled control",
+)
+
+/** A filled field, where ATF takes the border for the text. */
+private fun field(text: String) = LeftOut(
+    TextContrastCheck::class.java,
+    text,
+    1,
+    "Measured on the field's border at 3.19:1, over the 3:1 of WCAG 1.4.11. Its text is onSurface, over 13:1",
+)
 
 /** The device in light or in dark for one test, set before the activity starts so that it starts in it. */
 private class NightModeRule(private val isNight: Boolean) : TestRule {
@@ -228,7 +246,15 @@ class AccessibilityAuditTests(theme: String) {
         val heading = hasText(PRAYER) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
         await(heading)
         await(hasText(DETAILS))
-        checkScreen(heading)
+        checkScreen(
+            heading,
+            LeftOut(
+                DuplicateSpeakableTextCheck::class.java,
+                null,
+                1,
+                "The page's Tags heading and the Tags destination are each named for what they are",
+            ),
+        )
     }
 
     @Test
@@ -255,7 +281,7 @@ class AccessibilityAuditTests(theme: String) {
         compose.onNode(allPrayers).performScrollTo().performClick()
         await(hasText(CARD, substring = true))
         await(hasContentDescription(string(R.string.i_prayed_for, PRAYER)))
-        checkScreen(hasContentDescription(string(R.string.close_prayer_time)))
+        checkScreen(hasContentDescription(string(R.string.close_prayer_time)), disabled(string(R.string.previous)))
     }
 
     @Test
@@ -265,7 +291,7 @@ class AccessibilityAuditTests(theme: String) {
         val save = hasText(string(R.string.save)) and isNotEnabled()
         await(save)
         await(hasText(string(R.string.quick_add)))
-        checkScreen(save)
+        checkScreen(save, disabled(string(R.string.save)))
     }
 
     @Test
@@ -348,7 +374,18 @@ class AccessibilityAuditTests(theme: String) {
         val title = hasText(string(R.string.confirm_import))
         await(hasText(SHARED_CARD))
         await(hasText(PRAYER))
-        checkScreen(title)
+        checkScreen(
+            title,
+            LeftOut(
+                DuplicateSpeakableTextCheck::class.java,
+                null,
+                1,
+                "Each prayer has a Details field of its own, which is read after its title",
+            ),
+            field(SHARED_CARD),
+            field(PRAYER),
+            field("Audit Shared Prayer"),
+        )
 
         compose.scrollTo("target")
         click(row(string(R.string.existing_card)))
@@ -362,7 +399,7 @@ class AccessibilityAuditTests(theme: String) {
         await(hasText(string(R.string.save)) and isEnabled())
         compose.scrollTo("wont-be-added")
         await(hasText(string(R.string.already_on_this_card_count, 1)))
-        checkScreen(title)
+        checkScreen(title, field("Audit Shared Prayer"))
     }
 
     @Test
@@ -515,6 +552,8 @@ class AccessibilityAuditTests(theme: String) {
     /** The one window that holds [shown]. */
     private fun windowOf(shown: SemanticsMatcher): RootForTest {
         compose.waitForIdle()
+        // A check reads the screen's pixels, which a window that is still opening does not have yet.
+        instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
         val windows = compose.onAllNodes(isRoot() and hasAnyDescendant(shown))
         // A check of no window would pass.
         windows.assertCountEquals(1)

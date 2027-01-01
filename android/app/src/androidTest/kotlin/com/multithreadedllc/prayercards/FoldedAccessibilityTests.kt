@@ -85,8 +85,8 @@ class FoldedAccessibilityTests : SeededAppTest {
         app.awaitPrayerTime()
 
         val spoken = spokenNodes()
-        assertTrue("No Next button", spoken.any { words(it) == string(R.string.next) })
-        spoken.forEach { assertTrue("${words(it)} is past the fold", bounds(it).left < fold.right) }
+        assertTrue("No Next button", spoken.any { it.spokenWords == string(R.string.next) })
+        spoken.forEach { assertTrue("${it.spokenWords} is past the fold", bounds(it).left < fold.right) }
     }
 
     @Test
@@ -217,7 +217,7 @@ class FoldedAccessibilityTests : SeededAppTest {
         fun positions() = expected.map { words -> spoken.indexOfFirst { words in it } }
         try {
             compose.waitUntil(TIMEOUT_MILLIS) {
-                spoken = spokenNodes().map(::words)
+                spoken = spokenNodes().map { it.spokenWords }
                 positions().let { it.all { at -> at >= 0 } && it == it.sorted() }
             }
         } catch (_: ComposeTimeoutException) {
@@ -241,39 +241,17 @@ class FoldedAccessibilityTests : SeededAppTest {
         }
     }
 
-    private fun screenNodes(): List<AccessibilityNodeInfo> {
-        val automation = instrumentation.uiAutomation
-        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
-        val root = automation.rootInActiveWindow ?: return emptyList()
-        return subtree(root)
-    }
-
-    private fun subtree(node: AccessibilityNodeInfo): List<AccessibilityNodeInfo> =
-        listOf(node) + (0 until node.childCount).flatMap { index -> node.getChild(index)?.let(::subtree).orEmpty() }
-
-    private fun words(node: AccessibilityNodeInfo) = (node.contentDescription ?: node.text)?.toString().orEmpty()
-
     /** The visible nodes that have words, in the order a screen reader moves through them. */
-    private fun spokenNodes(): List<AccessibilityNodeInfo> {
-        val nodes = screenNodes()
-        val following = nodes.mapNotNull { it.traversalBefore }.toSet()
-        var node = nodes.firstOrNull { it.traversalBefore != null && it !in following }
-        val seen = mutableSetOf<AccessibilityNodeInfo>()
-        val spoken = mutableListOf<AccessibilityNodeInfo>()
-        while (node != null && seen.add(node)) {
-            if (node.isVisibleToUser && words(node).isNotEmpty()) spoken += node
-            node = node.traversalBefore
-        }
-        return spoken
-    }
+    private fun spokenNodes(): List<AccessibilityNodeInfo> =
+        compose.screenNodes().inReadingOrder().filter { it.isVisibleToUser && it.spokenWords.isNotEmpty() }
 
     /** The element that says [words], or the clickable one around them. */
     private fun node(words: String): AccessibilityNodeInfo {
         var found: AccessibilityNodeInfo? = null
         compose.waitUntil(TIMEOUT_MILLIS) {
-            val nodes = screenNodes()
-            found = nodes.firstOrNull { node -> node.isClickable && subtree(node).any { words(it) == words } }
-                ?: nodes.firstOrNull { words(it) == words }
+            val nodes = compose.screenNodes()
+            found = nodes.firstOrNull { node -> node.isClickable && node.subtree().any { it.words == words } }
+                ?: nodes.firstOrNull { it.words == words }
             found != null
         }
         return checkNotNull(found)
@@ -288,7 +266,7 @@ class FoldedAccessibilityTests : SeededAppTest {
         val automation = instrumentation.uiAutomation
         if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
         val focused = automation.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return emptyList()
-        return subtree(focused).map(::words).filter { it.isNotEmpty() }
+        return focused.subtree().map { it.words }.filter { it.isNotEmpty() }
     }
 
     private fun awaitScreenReaderFocus(words: String) {
@@ -312,7 +290,7 @@ class FoldedAccessibilityTests : SeededAppTest {
             } else {
                 own.top < at.top && own.bottom > at.bottom
             }
-            assertTrue("${words(it)} at $own crosses the fold at $at", !crosses)
+            assertTrue("${it.spokenWords} at $own crosses the fold at $at", !crosses)
         }
     }
 

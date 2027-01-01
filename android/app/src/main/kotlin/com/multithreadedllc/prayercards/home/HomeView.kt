@@ -51,6 +51,7 @@ import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalColumnWidth
 import com.multithreadedllc.prayercards.Navigator
@@ -81,6 +82,12 @@ import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
+
+// The rows of the Today card, by the names that TalkBack's focus finds them under.
+private const val OVERDUE_STOP = "today-overdue"
+private const val UNANSWERED_STOP = "today-unanswered"
+private const val ACTIVE_CARDS_STOP = "today-active-cards"
+private const val ANSWERED_STOP = "today-answered-on-this-day"
 
 /** What a person does on [HomeContent]. */
 internal data class HomeActions(
@@ -224,6 +231,8 @@ internal fun HomeContent(
             ListContentState.Content
         },
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        // No list state, because every row is in the one item at its top.
+        talkBackRows = ListRows(todayStops(values)),
         topBar = {
             DestinationTopBar(stringResource(R.string.home), scrollBehavior)
         },
@@ -289,6 +298,18 @@ private fun todayRow(@StringRes title: Int, count: Int?, @PluralsRes unit: Int):
     return TodayRow(words, count, speech)
 }
 
+// The rows of [TodayCard], and null until they are all known.
+private fun todayStops(values: HomeValues): List<String>? = when (values) {
+    is HomeValues.Loaded -> listOfNotNull(
+        OVERDUE_STOP,
+        UNANSWERED_STOP,
+        ACTIVE_CARDS_STOP,
+        ANSWERED_STOP.takeIf { values.answeredOnThisDay > 0 },
+    )
+    HomeValues.Failed -> emptyList()
+    HomeValues.Loading, is HomeValues.Relocking -> null
+}
+
 /** A null [counts] draws the rows with no number, because a zero would say there is nothing. */
 @Composable
 private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (HomeRoute) -> Unit) {
@@ -313,11 +334,11 @@ private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (Hom
                 )
             },
         ) {
-            countLine(beenAWhile, "today-overdue") { onOpen(HomeRoute.Overdue) }
-            countLine(unanswered, "today-unanswered") { onOpen(HomeRoute.Unanswered) }
-            countLine(activeCards, "today-active-cards") { onOpen(HomeRoute.ActiveCards) }
+            countLine(beenAWhile, OVERDUE_STOP) { onOpen(HomeRoute.Overdue) }
+            countLine(unanswered, UNANSWERED_STOP) { onOpen(HomeRoute.Unanswered) }
+            countLine(activeCards, ACTIVE_CARDS_STOP) { onOpen(HomeRoute.ActiveCards) }
             answeredOnThisDay?.let { row ->
-                countLine(row, "today-answered-on-this-day") { onOpen(HomeRoute.AnsweredOnThisDay) }
+                countLine(row, ANSWERED_STOP) { onOpen(HomeRoute.AnsweredOnThisDay) }
             }
         }
     }

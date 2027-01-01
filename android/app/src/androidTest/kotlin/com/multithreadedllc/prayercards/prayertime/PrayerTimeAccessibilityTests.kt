@@ -16,11 +16,9 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -45,6 +43,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
+import com.multithreadedllc.prayercards.InlineDispatcher
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
@@ -69,6 +68,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -136,7 +136,7 @@ class PrayerTimeAccessibilityTests {
             markActive = {},
             reconcile = {},
             scope = scope,
-            ioDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = InlineDispatcher,
             keepsOrder = true,
             restoring = restoring,
         ),
@@ -245,7 +245,7 @@ class PrayerTimeAccessibilityTests {
             preferences = preferences,
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
-            ioDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = InlineDispatcher,
             isOnboardingSuppressed = true,
         ).also { this.services = it }
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
@@ -548,7 +548,10 @@ class PrayerTimeAccessibilityTests {
         }
         node(PrayerCardFocus.Name(11)).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         listOf(PrayerCardFocus.Checkbox(11), PrayerCardFocus.More(11)).forEach {
-            node(it).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            // The room the control takes, which is wider than the shape that it draws.
+            val layout = node(it).fetchSemanticsNode().layoutInfo
+            val least = with(layout.density) { 48.dp.roundToPx() }
+            assertTrue("$it: ${layout.width} by ${layout.height}", layout.width >= least && layout.height >= least)
         }
     }
 

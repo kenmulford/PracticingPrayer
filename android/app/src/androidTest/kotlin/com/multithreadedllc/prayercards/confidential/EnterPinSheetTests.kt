@@ -127,7 +127,10 @@ class EnterPinSheetTests {
 
     private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
 
-    private fun field() = compose.onNode(hasContentDescription(string(R.string.pin)))
+    // The field's name, which the count of its digits follows.
+    private fun isPinField() = hasContentDescription("${string(R.string.pin)}, ", substring = true)
+
+    private fun field() = compose.onNode(isPinField())
 
     private fun status() = compose.onNodeWithTag("enter-pin-status")
 
@@ -140,9 +143,8 @@ class EnterPinSheetTests {
 
     private val notLive = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
 
-    private fun digitsEntered(count: Int) = SemanticsMatcher.expectValue(
-        SemanticsProperties.StateDescription,
-        string(R.string.pin_digits_entered, count),
+    private fun digitsEntered(count: Int) = hasContentDescription(
+        string(R.string.label_and_value, string(R.string.pin), string(R.string.pin_digits_entered, count)),
     )
 
     @Composable
@@ -217,7 +219,7 @@ class EnterPinSheetTests {
         field().performTextInput("12")
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { it.setContent { Screen(hasKeyboard = false) } }
-        compose.waitUntilAtLeastOneExists(hasContentDescription(string(R.string.pin)), TIMEOUT_MILLIS)
+        compose.waitUntilAtLeastOneExists(isPinField(), TIMEOUT_MILLIS)
 
         field().assert(digitsEntered(2))
     }
@@ -225,7 +227,7 @@ class EnterPinSheetTests {
     @Test
     fun theFieldTakesTheFocusAndStaysAboveTheKeyboard() {
         openEnterPin(hasKeyboard = true)
-        compose.waitUntilAtLeastOneExists(hasContentDescription(string(R.string.pin)) and isFocused(), TIMEOUT_MILLIS)
+        compose.waitUntilAtLeastOneExists(isPinField() and isFocused(), TIMEOUT_MILLIS)
 
         val view: View = (field().fetchSemanticsNode().root as ViewRootForTest).view
         compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(view) > 0 }
@@ -279,7 +281,7 @@ class EnterPinSheetTests {
 
         uptime = 31.0
 
-        val ready = hasContentDescription(string(R.string.pin)) and isEnabled() and isFocused()
+        val ready = isPinField() and isEnabled() and isFocused()
         compose.waitUntilAtLeastOneExists(ready, TIMEOUT_MILLIS)
         compose.onNode(countdown()).assertDoesNotExist()
     }

@@ -1,8 +1,6 @@
 package com.multithreadedllc.prayercards.home
 
-import android.os.Build
 import android.text.format.DateFormat
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,15 +53,18 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.inReadingOrder
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.isNavigationItem
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
-import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
+import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeButton
+import com.multithreadedllc.prayercards.screenNodes
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
+import com.multithreadedllc.prayercards.spokenWords
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDate
@@ -452,32 +453,9 @@ class HomeAccessibilityTests {
         assertDestinations(selected = "Tags")
     }
 
-    /**
-     * What a screen reader says in the activity's window, in the order that it moves through it. Compose
-     * gives that order by naming on each node the one that comes after it.
-     */
-    private fun spokenInOrder(): List<String> {
-        val automation = instrumentation.uiAutomation
-        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
-        val root = automation.rootInActiveWindow ?: return emptyList()
-        val nodes = mutableListOf<AccessibilityNodeInfo>()
-        fun collect(node: AccessibilityNodeInfo) {
-            nodes += node
-            (0 until node.childCount).forEach { index -> node.getChild(index)?.let(::collect) }
-        }
-        collect(root)
-        val following = nodes.mapNotNull { it.traversalBefore }.toSet()
-        var node = nodes.firstOrNull { it.traversalBefore != null && it !in following }
-        val seen = mutableSetOf<AccessibilityNodeInfo>()
-        val spoken = mutableListOf<String>()
-        while (node != null && seen.add(node)) {
-            val words = (node.contentDescription ?: node.text)?.toString().orEmpty()
-            // A node and the stand-in that Compose adds for its description say the same words once.
-            if (words.isNotEmpty() && words != spoken.lastOrNull()) spoken += words
-            node = node.traversalBefore
-        }
-        return spoken
-    }
+    /** What a screen reader says in the activity's window, in the order that it moves through it. */
+    private fun spokenInOrder(): List<String> =
+        compose.screenNodes().inReadingOrder().map { it.spokenWords }.filter { it.isNotEmpty() }
 
     /** What was last read when [isRead] holds, or when the wait for it ran out. */
     private fun awaitSpoken(isRead: (List<String>) -> Boolean): List<String> {

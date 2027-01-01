@@ -54,6 +54,7 @@ import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -267,7 +268,7 @@ class CollectionsAccessibilityTests {
         compose.waitForIdle()
 
         assertTrue("${bounds("1 Selected")} is not under ${close()}", bounds("1 Selected").top >= close().bottom)
-        assertFalse(layout("1 Selected").hasVisualOverflow)
+        assertUncut("1 Selected", layout("1 Selected"))
         listOf("Close", "Move To", "Archive", "Delete", "More options").forEach {
             compose.onNodeWithContentDescription(it).assertIsDisplayed()
         }

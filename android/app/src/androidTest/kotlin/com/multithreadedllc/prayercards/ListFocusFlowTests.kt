@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -20,11 +22,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.cards.CollectionStore
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
@@ -43,9 +50,11 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -115,6 +124,7 @@ class ListFocusFlowTests {
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
             isOnboardingSuppressed = true,
+            authenticator = StubDeviceOwnerAuthenticator(DeviceOwnerAuthOutcome.Success),
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
     }
@@ -233,16 +243,20 @@ class ListFocusFlowTests {
     @Test
     fun withTalkBackOffNothingTakesFocus() {
         reader.isOn = false
-        reader.focused = tagStop(2)
-        showTags(loaded(listOf(1, 2, 3)))
+        reader.focused = tagStop(22)
+        val ids = (1L..40L).toList()
+        val list = LazyListState()
+        showTags(loaded(ids), list)
+        scrollTo(list, 20)
 
-        compose.runOnIdle { state = state.copy(deletingId = 2) }
+        compose.runOnIdle { state = state.copy(deletingId = 22) }
         awaitWindowFocus(false)
         compose.onNode(button(R.string.cancel)).performClick()
         awaitWindowFocus(true)
-        compose.runOnIdle { state = loaded(listOf(1, 3)) }
+        compose.runOnIdle { state = loaded(ids - 22L) }
 
         assertNothingTakesFocus()
+        assertAt(list, 20)
     }
 
     @Test
@@ -297,7 +311,7 @@ class ListFocusFlowTests {
     @Test
     fun markingTheOnlyPrayerAnsweredHandsFocusToTheAnsweredLine() {
         assumeOnePane()
-        val box = CollectionStore(database).create(named("Church"), LocalDateTime.now()).id
+        val box = CollectionStore(database).create("Room", LocalDateTime.now()).id
         val card = addCard("Sarah", box)
         val prayer = addPrayer(card, "Rest")
         startOnHome()
@@ -315,7 +329,7 @@ class ListFocusFlowTests {
     @Test
     fun closingCardSelectionReturnsFocusToTheLongPressedCard() {
         assumeOnePane()
-        val box = CollectionStore(database).create(named("Family"), LocalDateTime.now()).id
+        val box = CollectionStore(database).create("Kin", LocalDateTime.now()).id
         addCard("Able", box)
         val second = addCard("Baker", box)
         startOnHome()
@@ -326,6 +340,167 @@ class ListFocusFlowTests {
         compose.onNodeWithContentDescription(string(R.string.close)).performClick()
 
         awaitFocus(cardStop(second))
+    }
+
+    @Test
+    fun aDeletedRowKeepsTheListWhereItWasScrolled() {
+        val ids = (1L..40L).toList()
+        val list = LazyListState()
+        showTags(loaded(ids), list)
+        scrollTo(list, 20)
+
+        reader.holdsUntilRead(tagStop(23))
+        compose.runOnIdle { state = loaded(ids - 23L) }
+
+        awaitFocus(tagStop(24))
+        assertAt(list, 20)
+    }
+
+    @Test
+    fun aCancelledDialogAMenuAndAFailedChangeKeepTheListWhereItWasScrolled() {
+        val list = LazyListState()
+        showTags(loaded((1L..40L).toList()), list)
+        scrollTo(list, 20)
+
+        reader.focused = tagStop(23)
+        compose.runOnIdle { state = state.copy(deletingId = 23) }
+        awaitCover()
+        compose.onNode(button(R.string.cancel)).performClick()
+        awaitFocus(tagStop(23))
+        assertAt(list, 20)
+
+        reader.focused = tagStop(23)
+        compose.runOnIdle { state = state.copy(failure = ChangeFailure("The disk is full")) }
+        awaitCover()
+        compose.onNode(button(R.string.ok)).performClick()
+        awaitWindowFocus(true)
+        awaitFocus(tagStop(23))
+        assertAt(list, 20)
+
+        reader.focused = tagStop(23)
+        compose.onNodeWithTag(tagStop(23)).performTouchInput { longClick() }
+        awaitCover()
+        back()
+        awaitWindowFocus(true)
+        awaitFocus(tagStop(23))
+        assertAt(list, 20)
+    }
+
+    @Test
+    fun goingBackAndClosingTheFilterSheetKeepTheListWhereItWasScrolled() {
+        val family = listOf(addTag("Family"))
+        val card = addCard()
+        val ids = (10..39).map { addPrayer(card, "Peace $it", family) }
+        startOnHome()
+        choose(R.string.prayers)
+        await(hasTestTag("tag-filter") and isEnabled())
+        val row = prayerStop(ids[14])
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(row))
+        compose.waitForIdle()
+        val top = topOf(row)
+
+        reader.focused = row
+        compose.onNodeWithTag(row).performClick()
+        await(hasContentDescription(string(R.string.edit_prayer)))
+        reader.focused = null
+        back()
+        awaitFocus(row)
+        assertEquals(top, topOf(row), 1f)
+
+        reader.focused = "tag-filter"
+        compose.onNodeWithTag("tag-filter").performClick()
+        awaitCover()
+        back()
+        awaitFocus("tag-filter")
+        assertEquals(top, topOf(row), 1f)
+    }
+
+    @Test
+    fun aRowThatARelockProtectsKeepsFocusAndTheListItsPlace() {
+        assumeOnePane()
+        val cards = relockingCards()
+        val top = topOf(cardStop(cards.locked))
+
+        reader.holdsUntilRead(cardStop(cards.locked))
+        compose.runOnIdle { services.confidential.relock() }
+
+        await(hasTestTag(cardStop(cards.locked)) and isFocused())
+        compose.waitUntilDoesNotExist(hasTestTag(cardStop(cards.hidden)), TIMEOUT_MILLIS)
+        assertEquals(top, topOf(cardStop(cards.locked)), 1f)
+    }
+
+    @Test
+    fun aRowThatARelockHidesHandsFocusToTheNextOne() {
+        assumeOnePane()
+        val cards = relockingCards()
+        val top = topOf(cardStop(cards.locked))
+
+        reader.holdsUntilRead(cardStop(cards.hidden))
+        compose.runOnIdle { services.confidential.relock() }
+
+        awaitFocus(cardStop(cards.next))
+        compose.onAllNodes(hasTestTag(cardStop(cards.hidden))).assertCountEquals(0)
+        assertEquals(top, topOf(cardStop(cards.locked)), 1f)
+    }
+
+    @Test
+    fun goingBackToARowOfTodayThatHasLeftHandsFocusToTheRowBeforeIt() {
+        val prayer = addPrayer(addCard(), "Peace")
+        val store = PrayerStore(database)
+        // Four years back, so that the day is there to go back to on a leap day too.
+        store.markAnswered(prayer, now = LocalDateTime.now().minusYears(4))
+        startOnHome()
+        val row = "today-answered-on-this-day"
+        await(hasTestTag(row))
+
+        reader.focused = row
+        compose.onNodeWithTag(row).performClick()
+        await(hasText(named("Peace")))
+        reader.focused = null
+        store.markActive(prayer, LocalDateTime.now())
+        back()
+
+        awaitFocus("today-active-cards")
+    }
+
+    private class RelockingCards(val locked: Long, val hidden: Long, val next: Long)
+
+    // Unlocked, on the page of a collection that is scrolled to a protected card and a hidden one.
+    private fun relockingCards(): RelockingCards {
+        val box = CollectionStore(database).create("Kin", LocalDateTime.now()).id
+        fun add(title: String, mode: CardProtectionMode = CardProtectionMode.Unprotected) =
+            CardMutations(database, preferences)
+                .create(CardDraft(named(title), box, protectionMode = mode), LocalDateTime.now())
+                .id
+        (10..29).forEach { add("A $it") }
+        val locked = add("B", CardProtectionMode.LockedVisible)
+        val hidden = add("C", CardProtectionMode.Hidden)
+        val next = add("D")
+        (30..49).forEach { add("E $it") }
+        runBlocking {
+            withContext(Dispatchers.Main) { services.confidential.authenticate(R.string.show_confidential_cards) }
+        }
+        startOnHome()
+        openCollection(box)
+        await(hasScrollToIndexAction())
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(19)
+        compose.waitForIdle()
+        return RelockingCards(locked, hidden, next)
+    }
+
+    private fun scrollTo(list: LazyListState, index: Int) {
+        compose.runOnIdle { list.requestScrollToItem(index) }
+        compose.waitForIdle()
+    }
+
+    private fun assertAt(list: LazyListState, index: Int) {
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(index, list.firstVisibleItemIndex) }
+    }
+
+    private fun topOf(tag: String): Float {
+        await(hasTestTag(tag))
+        return compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
     }
 
     private fun showTags(first: TagsUiState, list: LazyListState = LazyListState()) {

@@ -34,6 +34,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -524,9 +525,13 @@ class BackupAccessibilityTests {
         assertWhole(words(title, isInDialog = true), string(title))
         if (message != null) {
             val text = words(message, isInDialog = true)
-            text.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            // The title and the message scroll as one.
+            val words = compose.onNode(
+                hasScrollAction() and hasAnyAncestor(isDialog()) and hasAnyDescendant(hasText(string(message))),
+            )
+            words.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
             compose.waitForIdle()
-            val scroll = text.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            val scroll = words.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
             assertEquals(scroll.maxValue(), scroll.value(), 1f)
             assertWhole(text, string(message))
         }

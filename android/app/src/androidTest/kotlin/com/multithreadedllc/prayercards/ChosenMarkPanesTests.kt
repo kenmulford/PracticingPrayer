@@ -136,21 +136,28 @@ class ChosenMarkPanesTests : CardsPaneTest {
         // Below Android 14 the outline always shows.
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         start(setting = 0f)
-        openSarahBesideChurch()
+        click(app.destination(R.string.cards))
+        compose.openPaneCollection(church, sarah)
 
+        // The collection's row shows beside its page, and leaves as a card of it opens.
         assertFilledOnly(marked(church))
+        compose.runOnIdle { contrast = 1f }
+        assertOutlined(marked(church))
+        compose.runOnIdle { contrast = 0f }
+        assertFilledOnly(marked(church))
+
+        compose.openPaneCard(sarah)
+
         assertFilledOnly(markedPaneCard(sarah))
         assertUnmarked(paneCard(david))
 
         compose.runOnIdle { contrast = 1f }
 
-        assertOutlined(marked(church))
         assertOutlined(markedPaneCard(sarah))
         assertUnmarked(paneCard(david))
 
         compose.runOnIdle { contrast = 0f }
 
-        assertFilledOnly(marked(church))
         assertFilledOnly(markedPaneCard(sarah))
     }
 
@@ -173,6 +180,8 @@ class ChosenMarkPanesTests : CardsPaneTest {
         click(row(family))
         assertOutlined(marked(family))
 
+        // Settings divides at a fold alone, so a tablet has no second pane to mark a row for.
+        if (!foldable.isFoldable) return
         click(app.destination(R.string.settings))
         assertOutlined(hasText(string(R.string.app_settings)) and isSelected())
     }

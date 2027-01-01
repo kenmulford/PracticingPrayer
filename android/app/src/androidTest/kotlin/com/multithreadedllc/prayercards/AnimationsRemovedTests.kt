@@ -68,7 +68,6 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -78,6 +77,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -98,6 +98,12 @@ private class MotionScale : MotionDurationScale {
 @OptIn(ExperimentalTestApi::class, ExperimentalMaterial3Api::class)
 @RunWith(AndroidJUnit4::class)
 class AnimationsRemovedTests {
+    companion object {
+        @get:ClassRule
+        @JvmStatic
+        val phoneWindow = PhoneWindowRule()
+    }
+
     private val motion = MotionScale()
 
     @get:Rule
@@ -355,7 +361,7 @@ class AnimationsRemovedTests {
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
             // A write is done when the move returns, so that a stopped clock sees it.
-            ioDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = InlineDispatcher,
             isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }

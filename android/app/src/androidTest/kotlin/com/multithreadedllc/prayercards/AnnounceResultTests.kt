@@ -350,7 +350,8 @@ class AnnounceResultTests {
         searchField("Search Cards").performTextInput("zebra")
         awaitSaid("1 card")
 
-        searchField("Search Cards").performTextReplacement("qqq")
+        // By its words, because a field with words in it no longer has its placeholder.
+        searchField("zebra").performTextReplacement("qqq")
 
         awaitSaid("No Results for “qqq”")
     }

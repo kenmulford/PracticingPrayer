@@ -37,6 +37,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
+import com.multithreadedllc.prayercards.InlineDispatcher
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
@@ -53,7 +54,6 @@ import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -119,7 +119,7 @@ class PrayerTimeSwipeTests {
             diagnosticLog = DiagnosticLog(directory),
             reminderCenter = { NoReminders },
             // A write is done when the move returns, so that a stopped clock sees it.
-            ioDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = InlineDispatcher,
             isOnboardingSuppressed = true,
         )
         runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }

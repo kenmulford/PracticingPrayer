@@ -55,7 +55,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -151,7 +150,9 @@ internal fun EnterPinForm(
 private fun PinEntry(entry: TextFieldState, isLocked: Boolean, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.pin)
     val count = entry.text.length
-    val typed = stringResource(R.string.pin_digits_entered, count)
+    // In one with the name, because Compose says no state description for a text field, and only the first of
+    // its descriptions.
+    val name = stringResource(R.string.label_and_value, label, stringResource(R.string.pin_digits_entered, count))
     CompositionLocalProvider(
         // A selection or its handle would draw over the dots.
         LocalTextSelectionColors provides TextSelectionColors(Color.Transparent, Color.Transparent),
@@ -161,10 +162,7 @@ private fun PinEntry(entry: TextFieldState, isLocked: Boolean, modifier: Modifie
             modifier = modifier
                 .fillMaxWidth()
                 .fieldKeys()
-                .semantics {
-                    contentDescription = label
-                    stateDescription = typed
-                },
+                .semantics { contentDescription = name },
             enabled = !isLocked,
             inputTransformation = PinDigits,
             keyboardOptions = pinKeyboardOptions(ImeAction.Done),
