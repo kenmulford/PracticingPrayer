@@ -75,7 +75,7 @@ private object UnavailableSecItemStore : SecItemStore {
 }
 
 class AppServices(
-    private val databasePath: String,
+    internal val databasePath: String,
     private val scope: CoroutineScope,
     val preferences: AppPreferences,
     val diagnosticLog: DiagnosticLog,

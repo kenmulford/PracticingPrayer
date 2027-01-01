@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,8 +46,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.BoundOverlayWindow
@@ -69,16 +72,27 @@ import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
+import java.io.File
 
 internal fun EntryProviderScope<NavKey>.backupEntry(
+    services: AppServices,
     flow: BackupExportFlow,
     restore: RestoreFlow,
     navigator: Navigator,
 ) {
     entry<SettingsRoute.Backup>(metadata = detailPaneMetadata(AppTab.Settings)) { key ->
+        val context = LocalContext.current.applicationContext
+        // Owned by the page's entry, so that each visit reads once and a rotation or a fold keeps the list.
+        val earlierData = viewModel {
+            EarlierDataViewModel(
+                services.confidential,
+                read = { readKeptDatabases(File(services.databasePath), context.cacheDir.resolve("Kept")) },
+            )
+        }
         BackupRestoreView(
             flow,
             restore,
+            earlierData,
             onNavigateUp = { navigator.goBack(key) },
             showsNavigateUp = !isInTwoPanes(),
         )
@@ -89,6 +103,7 @@ internal fun EntryProviderScope<NavKey>.backupEntry(
 internal fun BackupRestoreView(
     flow: BackupExportFlow,
     restore: RestoreFlow,
+    earlierData: EarlierDataViewModel,
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
     showsNavigateUp: Boolean = true,
@@ -102,10 +117,11 @@ internal fun BackupRestoreView(
         modifier = modifier,
         showsNavigateUp = showsNavigateUp,
         restoreGroup = { RestoreSection(restore) },
+        earlierData = { EarlierDataSection(earlierData) },
     )
 }
 
-/** [restoreGroup] stands under the Backup group. */
+/** [restoreGroup] stands under the Backup group, and [earlierData] under that. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupRestoreContent(
@@ -116,6 +132,7 @@ internal fun BackupRestoreContent(
     modifier: Modifier = Modifier,
     showsNavigateUp: Boolean = true,
     restoreGroup: @Composable () -> Unit = {},
+    earlierData: @Composable () -> Unit = {},
 ) {
     val isLarge = isLargeText()
     NamesPane(stringResource(R.string.backup_and_restore))
@@ -156,6 +173,7 @@ internal fun BackupRestoreContent(
             BackUpButton(isBusy, isRunning, onBackUpNow)
             GroupNote(R.string.export_data_description)
             restoreGroup()
+            earlierData()
         }
     }
 }

@@ -18,6 +18,7 @@ import com.multithreadedllc.prayercards.prayerkit.sharing.GzipError
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.time.LocalDateTime
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -54,6 +55,7 @@ object BackupArchive {
 
     private const val RESTORE_NAME = "prayer_app_restore.db"
     private const val BACKUP_NAME = "prayer_app_backup.tmp"
+    private const val KEPT_PREFIX = "prayer_app_kept_"
     private const val SQLITE_FULL = 13
 
     /** Matches the MAUI name, `DateTime.Now.ToString("yyyy-MM-dd")`. */
@@ -188,9 +190,50 @@ object BackupArchive {
     }
 
     internal fun moveToKeptName(file: File, rename: (File, File) -> Boolean = File::renameTo): File {
-        val kept = file.resolveSibling("prayer_app_kept_${UUID.randomUUID()}.db")
+        val kept = file.resolveSibling("$KEPT_PREFIX${UUID.randomUUID()}.db")
         move(file, kept, rename)
         return kept
+    }
+
+    /**
+     * The kept files beside [databaseURL], newest first. Each is read from a copy in [workDirectory],
+     * which is removed, so the file and its date don't change. Throws when the folder can't be listed.
+     */
+    fun keptDatabases(databaseURL: File, workDirectory: File): List<KeptDatabase> {
+        val files = databaseURL.absoluteFile.parentFile?.listFiles()
+            ?: throw IOException("The database folder could not be read")
+        return files
+            .filter { it.name.startsWith(KEPT_PREFIX) && it.name.endsWith(".db") }
+            // Read once for each file, so that the sort and the row agree.
+            .map { it to Instant.ofEpochMilli(it.lastModified()) }
+            .sortedByDescending { (_, lastChanged) -> lastChanged }
+            .map { (file, lastChanged) -> KeptDatabase(file, lastChanged, reading(file, workDirectory)) }
+    }
+
+    private fun reading(file: File, workDirectory: File): KeptDatabase.Reading {
+        val folder = File(workDirectory, "kept-${UUID.randomUUID()}")
+        return try {
+            if (!folder.mkdirs()) throw IOException("The folder for the copy could not be created")
+            val copy = File(folder, databaseEntry)
+            val contents = checkedCopy(copy, write = { file.copyTo(copy) }) { database ->
+                database.use {
+                    it.read { db ->
+                        KeptDatabase.Contents(
+                            cards = PrayerCardRecord.fetchAll(db),
+                            boxes = CardBoxRecord.fetchAll(db),
+                            prayerCardIds = PrayerRequestRecord.fetchAll(db).map { prayer -> prayer.prayerCardId },
+                        )
+                    }
+                }
+            }
+            KeptDatabase.Reading.Read(contents)
+        } catch (_: BackupArchiveError.InvalidBackup) {
+            KeptDatabase.Reading.Damaged
+        } catch (_: Exception) {
+            KeptDatabase.Reading.Unread
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     /**
@@ -309,13 +352,7 @@ object BackupArchive {
         // The copy and the current data exist together during the swap. A missing file counts 0.
         if (availableBytes < bytes.size + databaseURL.length()) throw BackupArchiveError.InsufficientStorage()
 
-        var copy: PrayerDatabase? = null
-        try {
-            copyURL.writeBytes(bytes)
-            val database = PrayerDatabase(copyURL.path).also { copy = it }
-            check(database)
-            upkeep(database)
-            readEveryRow(database)
+        return checkedCopy(copyURL, write = { copyURL.writeBytes(bytes) }, upkeep = upkeep) { database ->
             val leftOut = !add(confidential, database)
             // A write-ahead-log backup keeps its journal mode, so its log is folded into the main file.
             // `read`, because a checkpoint cannot run inside a transaction.
@@ -324,10 +361,31 @@ object BackupArchive {
             // The swap moves the main file alone.
             if (File(copyURL.path + "-wal").length() > 0) throw BackupArchiveError.InvalidBackup()
             ScrubbedDatabase.sideFiles(copyURL).forEach { it.delete() }
-            return BackupPrepareResult(copyURL, leftOut)
+            BackupPrepareResult(copyURL, leftOut)
+        }
+    }
+
+    /**
+     * Gives [body] the database that [write] puts at [copyFile], checked as a restore checks it and
+     * upgraded. [body] closes it. On a throw the copy is closed and removed.
+     */
+    private fun <T> checkedCopy(
+        copyFile: File,
+        write: () -> Unit,
+        upkeep: (PrayerDatabase) -> Unit = ::prepareUpkeep,
+        body: (PrayerDatabase) -> T,
+    ): T {
+        var copy: PrayerDatabase? = null
+        try {
+            write()
+            val database = PrayerDatabase(copyFile.path).also { copy = it }
+            check(database)
+            upkeep(database)
+            readEveryRow(database)
+            return body(database)
         } catch (error: Throwable) {
             runCatching { copy?.close() }.onFailure(error::addSuppressed)
-            removeDatabaseFiles(copyURL)
+            removeDatabaseFiles(copyFile)
             throw prepareError(error)
         }
     }

@@ -163,6 +163,7 @@
     <string name="color_dark">Dark %1$s</string>
     <string name="dark_gray">Dark gray</string>
     <string name="date">Date</string>
+    <string name="date_at_time">%1$s at %2$s</string>
     <string name="day">Day</string>
     <string name="day_of_month">Day of Month</string>
     <string name="default_reminder_time">Default Reminder Time</string>

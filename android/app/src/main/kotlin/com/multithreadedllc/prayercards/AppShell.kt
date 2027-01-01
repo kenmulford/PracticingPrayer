@@ -810,7 +810,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
             showsNavigateUp = false,
         )
     }
-    backupEntry(backup, restore, navigator)
+    backupEntry(services, backup, restore, navigator)
     appSettingsEntry(
         services.preferences,
         navigator,
