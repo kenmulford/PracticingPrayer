@@ -33,9 +33,11 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.NotificationPermissi
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderTrigger
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.MonthDay
 import kotlin.coroutines.cancellation.CancellationException
 import com.multithreadedllc.prayercards.trimmed
 import kotlinx.coroutines.CoroutineDispatcher
@@ -423,7 +425,39 @@ class PrayerEditorModel(
 
     fun dismissFailure() = mutableState.update { it.copy(failure = null) }
 
-    fun setReminder(reminder: ReminderValues) = change { it.copy(reminder = reminder) }
+    fun setReminder(reminder: ReminderValues) = change {
+        it.copy(reminder = movedFromYearly(reminder, before = it.reminder, opened = it.opened.reminder))
+    }
+
+    /**
+     * A passed yearly date moves to its next coming one as Repeat becomes Never, so that it can be saved.
+     * A Never reminder that was on keeps the date it opened with.
+     */
+    private fun movedFromYearly(after: ReminderValues, before: ReminderValues, opened: ReminderValues): ReminderValues {
+        if (after.frequency != PrayerFrequency.OneTime || before.frequency == PrayerFrequency.OneTime) return after
+        val isOpenedDate = opened.epochDay == after.epochDay
+        if (isOpenedDate && opened.isOn && opened.frequency == PrayerFrequency.OneTime) return after
+        // Daily, Weekly and Monthly use no date, so passing through one leaves the yearly date in place.
+        val isYearlyDate = before.frequency == PrayerFrequency.Yearly ||
+            isOpenedDate && opened.frequency == PrayerFrequency.Yearly
+        if (!isYearlyDate || isAhead(after.date, after.time)) return after
+        val year = LocalDate.now(clock).year
+        // `atYear` gives February 28 for February 29 in a year that has none.
+        val anniversary = MonthDay.from(after.date)
+        val next = anniversary.atYear(year).takeIf { isAhead(it, after.time) } ?: anniversary.atYear(year + 1)
+        return after.copy(epochDay = next.toEpochDay())
+    }
+
+    /** When a Never reminder of [date] fires, or with no date its first fire from now. */
+    private fun oneTimeFire(date: LocalDate?, time: LocalTime): Instant = ReminderTrigger.oneTimeFire(
+        notifyDate = date?.atStartOfDay(),
+        createdAt = LocalDateTime.now(clock),
+        hour = time.hour,
+        minute = time.minute,
+        zone = clock.zone,
+    )
+
+    private fun isAhead(date: LocalDate, time: LocalTime): Boolean = oneTimeFire(date, time) > clock.instant()
 
     /**
      * The Remind Me switch. It is true when the system's dialog has to answer first, which
@@ -504,15 +538,7 @@ class PrayerEditorModel(
         // Not the weekday or the day of month, which a Never reminder does not use.
         val isAsOpened = opened.isOn && opened.frequency == shown.frequency &&
             opened.minuteOfDay == shown.minuteOfDay && opened.epochDay == shown.epochDay
-        if (isAsOpened) return false
-        val fire = ReminderTrigger.oneTimeFire(
-            notifyDate = shown.date.atStartOfDay(),
-            createdAt = LocalDateTime.now(clock),
-            hour = shown.time.hour,
-            minute = shown.time.minute,
-            zone = clock.zone,
-        )
-        if (fire > clock.instant()) return false
+        if (isAsOpened || isAhead(shown.date, shown.time)) return false
         change { it.copy(isRefused = true) }
         return true
     }
@@ -524,8 +550,9 @@ class PrayerEditorModel(
         val current = state.value
         val typedDetails = details.text.toString()
         val isReminderChanged = current.reminder != current.opened.reminder
-        // An unchanged reminder of a stored prayer is left out, so that its columns stay as stored.
-        sentReminder = prayerId == null || sentReminder || isReminderChanged
+        // An unchanged reminder is left out, so that stored columns stay as they are and a new prayer is
+        // stored as one that was never given a reminder.
+        sentReminder = sentReminder || isReminderChanged
         return Entry(
             draft = PrayerDraft(
                 prayerCardId = checkNotNull(current.cardId),
@@ -566,11 +593,20 @@ class PrayerEditorModel(
         dayOfMonth = today.dayOfMonth,
     )
 
-    /** Only a reminder that is on fills the fields. A day it does not store is the one it fires on. */
+    /**
+     * A reminder that is off fills the fields too, so that turning it on brings it back. A day it does
+     * not store is the one it fires on.
+     */
     private fun storedReminder(record: PrayerRequestRecord): ReminderValues {
         val fresh = newReminder()
-        if (!record.canNotify) return fresh
         val frequency = record.prayerFrequency
+        val storedWeekday = record.notifyDayOfWeek?.takeIf { it in 0L..6L }?.toInt()
+        val storedDayOfMonth = record.notifyDayOfMonth?.takeIf { it > 0 }?.coerceAtMost(31)?.toInt()
+        val storedTicks = record.notifyDateTicks
+        // How a prayer given no reminder is stored, whatever time its columns hold.
+        val isNeverSet = !record.canNotify && frequency == PrayerFrequency.Weekly &&
+            storedWeekday == null && storedDayOfMonth == null && storedTicks == null
+        if (isNeverSet) return fresh
         val hour = record.notifyHour?.coerceIn(0, 23)?.toInt() ?: fresh.time.hour
         val minute = record.notifyMinute?.coerceIn(0, 59)?.toInt() ?: fresh.time.minute
         val nextDay by lazy {
@@ -581,18 +617,24 @@ class PrayerEditorModel(
             }
         }
         val createdDay by lazy { readable { localDateTimeFromTicks(record.createdAtTicks).dayOfMonth } }
-        val storedTicks = record.notifyDateTicks
-        val date = when {
+        var date = when {
             storedTicks != null -> readable { localDateTimeFromTicks(storedTicks).toLocalDate() }
             frequency == PrayerFrequency.Yearly -> nextDay
             else -> null
         }
-        val weekday = record.notifyDayOfWeek?.takeIf { it in 0L..6L }?.toInt()
+        // A passed Never reminder that is off would only be refused once it is turned on.
+        if (!record.canNotify && frequency == PrayerFrequency.OneTime) {
+            val time = LocalTime.of(hour, minute)
+            if (date?.let { isAhead(it, time) } != true) {
+                date = oneTimeFire(date = null, time).atZone(clock.zone).toLocalDate()
+            }
+        }
+        val weekday = storedWeekday
             ?: if (frequency == PrayerFrequency.Weekly) nextDay?.let { it.dayOfWeek.value % 7 } else null
-        val dayOfMonth = record.notifyDayOfMonth?.takeIf { it > 0 }?.coerceAtMost(31)?.toInt()
+        val dayOfMonth = storedDayOfMonth
             ?: if (frequency == PrayerFrequency.Monthly) createdDay else null
         return ReminderValues(
-            isOn = true,
+            isOn = record.canNotify,
             frequency = frequency,
             minuteOfDay = hour * 60 + minute,
             epochDay = date?.toEpochDay() ?: fresh.epochDay,
