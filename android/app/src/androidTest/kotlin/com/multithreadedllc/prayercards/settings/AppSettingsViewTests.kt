@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -124,6 +125,8 @@ class AppSettingsViewTests {
 
     private var smallestWidth by mutableStateOf(400)
 
+    private var isDark by mutableStateOf(false)
+
     /** What was stored for Allow Notifications at each call for a rebuild. */
     private val notificationRebuilds = mutableListOf<Boolean>()
 
@@ -155,7 +158,7 @@ class AppSettingsViewTests {
             LocalActivityResultRegistryOwner provides requests,
             LocalAppSnackbar provides snackbar,
         ) {
-            PracticingPrayerTheme {
+            PracticingPrayerTheme(darkTheme = isDark) {
                 AppShell(
                     phase = AppServices.Phase.Open,
                     databaseGeneration = 0,
@@ -346,6 +349,17 @@ class AppSettingsViewTests {
 
     private fun openSettings() = compose.onNode(hasText(string(R.string.open_settings)) and hasClickAction())
 
+    /** The live regions that hold the refusal, which TalkBack speaks. */
+    private fun said() = compose.onAllNodes(hasContentDescription(string(R.string.notifications_turned_off)))
+
+    /** The note on the page is the one copy of the words that TalkBack reads, and the snackbar shows them too. */
+    private fun assertSaidOnce() {
+        val words = hasText(string(R.string.notifications_turned_off))
+        said().assertCountEquals(1)
+        compose.onAllNodes(words).assertCountEquals(1)
+        compose.onAllNodes(words, useUnmergedTree = true).assertCountEquals(2)
+    }
+
     private fun showAskingPermission() {
         seed(mapOf("AllowNotifications" to false))
         notifications.current = NotificationPermissionStatus.NotDetermined
@@ -362,6 +376,7 @@ class AppSettingsViewTests {
         notifications.current = NotificationPermissionStatus.Denied
         show()
 
+        said().assertCountEquals(0)
         refusedNote().assertIsDisplayed()
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertDoesNotExist()
         openSettings().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -392,6 +407,35 @@ class AppSettingsViewTests {
         assertEquals(true, settings()["AllowNotifications"])
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf(true), notificationRebuilds) }
+        said().assertCountEquals(0)
+    }
+
+    @Test
+    fun aSwitchTurnedOffBeforeARefusalArrivesSaysNothing() {
+        showAskingPermission()
+        show()
+        toggle(R.string.allow_notifications)
+        toggle(R.string.allow_notifications)
+
+        answer(granted = false)
+
+        switchRow(R.string.allow_notifications).assertIsOff()
+        assertEquals(false, settings()["AllowNotifications"])
+        said().assertCountEquals(0)
+    }
+
+    @Test
+    fun turningOnWhileAlreadyRefusedSaysSoOnce() {
+        seed(mapOf("AllowNotifications" to false))
+        notifications.current = NotificationPermissionStatus.Denied
+        show()
+        said().assertCountEquals(0)
+
+        toggle(R.string.allow_notifications)
+
+        switchRow(R.string.allow_notifications).assertIsOff()
+        assertSaidOnce()
+        compose.runOnIdle { assertEquals(emptyList<String>(), requests.launched) }
     }
 
     @Test
@@ -404,8 +448,7 @@ class AppSettingsViewTests {
 
         switchRow(R.string.allow_notifications).assertIsOff()
         assertEquals(false, settings()["AllowNotifications"])
-        // The note on the page and the snackbar.
-        compose.onAllNodes(hasText(string(R.string.notifications_turned_off))).assertCountEquals(2)
+        assertSaidOnce()
         openSettings().assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<Boolean>(), notificationRebuilds) }
     }
@@ -441,8 +484,10 @@ class AppSettingsViewTests {
 
         answer(granted = false)
 
-        // The note on the page and the page's message.
-        compose.onAllNodes(hasText(string(R.string.notifications_turned_off))).assertCountEquals(2)
+        // The note on the page and the page's message, which TalkBack does not read.
+        val words = hasText(string(R.string.notifications_turned_off))
+        compose.onAllNodes(words).assertCountEquals(1)
+        compose.onAllNodes(words, useUnmergedTree = true).assertCountEquals(2)
     }
 
     @Test
@@ -473,10 +518,14 @@ class AppSettingsViewTests {
         )
         openFromHome()
 
-        listOf(string(R.string.notifications_turned_off), string(R.string.open_settings))
-            .forEach(::assertWrapsInFull)
-        refusedNote().performScrollTo().assertIsDisplayed()
-        openSettings().performScrollTo().assertIsDisplayed()
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+
+            listOf(string(R.string.notifications_turned_off), string(R.string.open_settings))
+                .forEach(::assertWrapsInFull)
+            refusedNote().performScrollTo().assertIsDisplayed()
+            openSettings().performScrollTo().assertIsDisplayed()
+        }
     }
 
     @Test
@@ -608,6 +657,9 @@ class AppSettingsViewTests {
         }
         val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         compose.onNodeWithText(countLabel(30), useUnmergedTree = true).assert(polite)
+        // One item, which reads its label and its time.
+        timeField().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertTextContains(shown(9, 0))
 
         step(::more)
 
@@ -691,9 +743,18 @@ class AppSettingsViewTests {
                 DeviceConfigurationOverride.FontScale(2f),
         )
         openFromHome()
+
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            assertEveryLabelAndControlOnScreen()
+        }
+    }
+
+    private fun assertEveryLabelAndControlOnScreen() {
         val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
 
         listOf(
+            string(R.string.app_settings),
             string(R.string.notifications),
             string(R.string.allow_notifications),
             string(R.string.default_reminder_time),

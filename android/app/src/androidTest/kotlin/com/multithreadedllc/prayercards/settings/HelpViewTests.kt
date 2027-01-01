@@ -87,10 +87,12 @@ class HelpViewTests {
     /** The density inside a [DeviceConfigurationOverride], which is not the device's. */
     private var density = 1f
 
+    private var isDark by mutableStateOf(false)
+
     @Composable
     private fun Shell() {
         density = LocalDensity.current.density
-        PracticingPrayerTheme {
+        PracticingPrayerTheme(darkTheme = isDark) {
             AppShell(
                 phase = AppServices.Phase.Open,
                 databaseGeneration = 0,
@@ -184,6 +186,11 @@ class HelpViewTests {
 
         compose.onNodeWithText(string(R.string.help)).assertIsDisplayed()
         compose.onNodeWithContentDescription(string(R.string.navigate_up)).assertIsDisplayed()
+        // One button, which says nothing for its icon.
+        compose.onNode(hasText(string(R.string.take_the_tour_again)) and hasClickAction())
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val tops = FAQ.map { (question, answer) ->
             rowNow(question)
                 .assertIsDisplayed()
@@ -320,25 +327,33 @@ class HelpViewTests {
         )
         openHelpFromHome()
 
-        FAQ.forEach { (question, answerId) ->
-            val row = row(question).fetchSemanticsNode()
-            assertTrue("${row.size.height} px", row.size.height >= 56 * density - 1f)
-            assertWrapsInFull(string(question))
-            val text = compose.onNodeWithText(string(question), useUnmergedTree = true)
-                .fetchSemanticsNode()
-            val textEnd = text.positionInRoot.x + text.size.width
-            // The 24 dp arrow keeps its place after the text.
-            assertTrue(textEnd <= row.positionInRoot.x + row.size.width - 24 * density)
-            toggle(question)
-            assertWrapsInFull(string(answerId))
+        // The answers that the light pass opens stay open for the dark one.
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            assertWrapsInFull(string(R.string.help))
+            list().performScrollToNode(hasText(string(R.string.take_the_tour_again)))
+            assertWrapsInFull(string(R.string.take_the_tour_again))
+
+            FAQ.forEach { (question, answerId) ->
+                val row = row(question).fetchSemanticsNode()
+                assertTrue("${row.size.height} px", row.size.height >= 56 * density - 1f)
+                assertWrapsInFull(string(question))
+                val text = compose.onNodeWithText(string(question), useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                val textEnd = text.positionInRoot.x + text.size.width
+                // The 24 dp arrow keeps its place after the text.
+                assertTrue(textEnd <= row.positionInRoot.x + row.size.width - 24 * density)
+                if (!dark) toggle(question)
+                assertWrapsInFull(string(answerId))
+            }
+
+            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            compose.waitForIdle()
+
+            val last = answer(FAQ.last().second).fetchSemanticsNode()
+            val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+            assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
         }
-
-        list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
-        compose.waitForIdle()
-
-        val last = answer(FAQ.last().second).fetchSemanticsNode()
-        val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
-        assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
     }
 
     @Test

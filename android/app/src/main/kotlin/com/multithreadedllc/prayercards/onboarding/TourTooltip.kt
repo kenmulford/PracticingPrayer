@@ -4,9 +4,12 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -66,6 +70,9 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 /** A window lower than this holds a tip's lines at a large text size only when the tip is wider. */
 private val ShortWindowHeight = 480.dp
 private val ShortWindowTipWidth = 480.dp
+
+/** The part of the window's height that a message takes before it scrolls, which leaves room for the rest. */
+private const val MessageHeightShare = 0.4f
 
 /**
  * A tip at the control in [content], open for as long as [isShown]. Only its Close button calls [onClose]:
@@ -119,6 +126,8 @@ internal fun TourTooltip(
                     },
                 ) {
                     RichTooltip(
+                        // So that TalkBack reads the title and the message as one, and "Close" after them.
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
                         title = { Text(title) },
                         action = {
                             TextButton(
@@ -135,7 +144,15 @@ internal fun TourTooltip(
                         } else {
                             TooltipDefaults.richTooltipMaxWidth
                         },
-                    ) { Text(message) }
+                    ) {
+                        // Material neither limits a tip's height nor scrolls it, so "Close" would leave the window.
+                        Text(
+                            message,
+                            Modifier
+                                .heightIn(max = windowHeight * MessageHeightShare)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                    }
                 }
             },
             state = state,

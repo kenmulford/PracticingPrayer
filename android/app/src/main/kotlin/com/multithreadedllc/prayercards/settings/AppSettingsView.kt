@@ -55,6 +55,8 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.R
@@ -65,7 +67,6 @@ import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.backup.GroupHeading
 import com.multithreadedllc.prayercards.backup.GroupNote
 import com.multithreadedllc.prayercards.cards.indexCardWidth
-import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
@@ -160,7 +161,7 @@ internal fun AppSettingsPresentation(
     rebuildReminders: () -> Unit,
 ) {
     val status = rememberNotificationStatus(notifications)
-    val announce = rememberAnnouncer()
+    val announce = rememberRefusalAnnouncer()
     val request = rememberNotificationRequest(notifications) { granted ->
         val say = held.announce ?: announce
         notificationsAnswered(granted, status.refresh(), held.isAsking, preferences, rebuildReminders, say)
@@ -177,6 +178,23 @@ internal fun AppSettingsPresentation(
             },
             onDismiss = { held.isPickingTime = false },
         )
+    }
+}
+
+/**
+ * Says a message at once and shows it in a snackbar. The snackbar's words are hidden from TalkBack, which
+ * would read them a second time.
+ */
+@Composable
+private fun rememberRefusalAnnouncer(): (Int) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val snackbar = LocalAppSnackbar.current
+    return remember(context, snackbar) {
+        { message ->
+            val words = context.getString(message)
+            snackbar.show(words, isSpoken = true)
+            HighPriorityAnnouncement.post(words)
+        }
     }
 }
 
@@ -269,7 +287,7 @@ internal fun AppSettingsView(
     // Not saved, so that a page built again shows what is stored by then.
     var settings by remember(preferences, page.writes) { mutableStateOf(preferences.appSettings()) }
     val status = rememberNotificationStatus(notifications)
-    val announce = rememberAnnouncer()
+    val announce = rememberRefusalAnnouncer()
     SideEffect { page.announce = announce }
     val context = LocalContext.current
     val activity = checkNotNull(LocalActivity.current)

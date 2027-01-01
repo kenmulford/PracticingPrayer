@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -38,8 +39,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -138,9 +141,11 @@ class AboutViewTests {
         }
     }
 
+    private var isDark by mutableStateOf(false)
+
     @Composable
     private fun Shell() {
-        PracticingPrayerTheme {
+        PracticingPrayerTheme(darkTheme = isDark) {
             AppShell(
                 phase = AppServices.Phase.Open,
                 databaseGeneration = 0,
@@ -387,6 +392,53 @@ class AboutViewTests {
         val widest = with(privacy.layoutInfo.density) { 600.dp.roundToPx() }
         assertEquals(widest.toFloat(), privacy.size.width.toFloat(), 1f)
         assertEquals(screen.boundsInRoot.center.x, privacy.boundsInRoot.center.x, 1f)
+    }
+
+    private fun assertWrapsInFull(text: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertFalse(text, layout.didOverflowHeight)
+        (0 until layout.lineCount).forEach { line ->
+            assertFalse(text, layout.isLineEllipsized(line))
+            val width = layout.getLineRight(line) - layout.getLineLeft(line)
+            assertTrue("$text: $width px in ${layout.size.width}", width <= layout.size.width + 1f)
+        }
+        assertEquals(text, text.length, layout.getLineEnd(layout.lineCount - 1))
+    }
+
+    @Test
+    fun atTheLargestTextEveryLineWrapsInFullAndTheLastRowScrollsIntoView() {
+        log.file.writeText(OLDER_ENTRY)
+        setAbout(
+            DeviceConfigurationOverride.WindowSize(DpSize(320.dp, 480.dp)) then
+                DeviceConfigurationOverride.FontScale(2f),
+        )
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            runCatching { scrollTo(R.string.send_diagnostic_info) }.isSuccess
+        }
+
+        listOf(false, true).forEach { dark ->
+            compose.runOnIdle { isDark = dark }
+            assertWrapsInFull(string(R.string.about))
+            scrollTo(R.string.app_name)
+            listOf(
+                string(R.string.app_name),
+                string(R.string.version_and_build, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
+                string(R.string.about_description),
+            ).forEach(::assertWrapsInFull)
+            listOf(R.string.privacy_policy, R.string.website, R.string.send_diagnostic_info).forEach { title ->
+                scrollTo(title)
+                assertWrapsInFull(string(title))
+            }
+
+            compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            compose.waitForIdle()
+            val last = row(R.string.send_diagnostic_info).assertIsDisplayed().fetchSemanticsNode()
+            val page = compose.onNodeWithTag("shell-content").fetchSemanticsNode().boundsInRoot
+            assertTrue(last.positionInRoot.y + last.size.height <= page.bottom + 1f)
+        }
     }
 
     @Test
