@@ -47,7 +47,6 @@ import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
-import com.multithreadedllc.prayercards.prayerStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
@@ -75,6 +74,7 @@ import com.multithreadedllc.prayercards.prayers.label
 import com.multithreadedllc.prayercards.prayers.PrayerRow
 import com.multithreadedllc.prayercards.prayers.PrayerRows
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.prayers.talkBackNames
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
@@ -246,14 +246,7 @@ internal fun TagPrayersContent(
     NamesPane(state.tag?.name.takeIf { state.rows is PrayerRows.Loaded })
     ListScaffold(
         state = contentState(state.rows, actions.onRetry),
-        talkBackRows = ListRows(
-            when (val shown = state.rows) {
-                PrayerRows.Loading -> null
-                PrayerRows.Failed -> emptyList()
-                is PrayerRows.Loaded -> shown.items.map { prayerStop(it.record.id) }
-            },
-            list,
-        ),
+        talkBackRows = ListRows(state.rows.talkBackNames(), list),
         modifier = modifier,
         topBar = { TagTopBar(state.tag, state.canDelete, actions, showsNavigateUp) },
         header = {

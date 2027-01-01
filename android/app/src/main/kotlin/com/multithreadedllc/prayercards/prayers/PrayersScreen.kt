@@ -259,11 +259,7 @@ internal fun PrayersContent(
     ListScaffold(
         state = contentState(state.rows, actions),
         talkBackRows = ListRows(
-            when (val shown = state.rows) {
-                PrayerRows.Loading -> null
-                PrayerRows.Failed -> emptyList()
-                is PrayerRows.Loaded -> shown.items.map { prayerStop(it.record.id) }
-            },
+            state.rows.talkBackNames(),
             list,
             open = openPrayerId?.let(::prayerStop),
         ),

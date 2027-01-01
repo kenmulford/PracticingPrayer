@@ -57,6 +57,13 @@ import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
+/** The names of the [PrayerRow]s that these rows put in a list, null while the rows are not read. */
+internal fun PrayerRows.talkBackNames(): List<String>? = when (this) {
+    PrayerRows.Loading -> null
+    PrayerRows.Failed -> emptyList()
+    is PrayerRows.Loaded -> items.map { prayerStop(it.record.id) }
+}
+
 /**
  * A prayer's row with its actions. A tap opens the prayer, a swipe toward the end marks it, a swipe
  * toward the start asks to delete it, and a long press and a screen reader offer the same in words.
