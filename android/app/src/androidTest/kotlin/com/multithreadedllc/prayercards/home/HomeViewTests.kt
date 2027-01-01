@@ -176,6 +176,9 @@ class HomeViewTests {
     private fun cards(count: Int) =
         compose.activity.resources.getQuantityString(R.plurals.card_count, count, count)
 
+    private fun speech(title: Int, count: String) =
+        compose.activity.getString(R.string.label_and_value, string(title), count)
+
     private fun formatted(day: LocalDate, skeleton: String): String {
         val locale = compose.activity.resources.configuration.locales[0]
         return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(day)
@@ -249,10 +252,11 @@ class HomeViewTests {
 
         val tops = titles.map { bounds(rowNode(it)).top }
         assertEquals(tops.sorted(), tops)
-        rowNode(R.string.been_a_while).assert(hasContentDescription(prayers(5)))
-        rowNode(R.string.unanswered).assert(hasContentDescription(prayers(24)))
-        rowNode(R.string.active_cards).assert(hasContentDescription(cards(7)))
-        rowNode(R.string.answered_on_this_day).assert(hasContentDescription(prayers(2)))
+        rowNode(R.string.been_a_while).assert(hasContentDescription(speech(R.string.been_a_while, prayers(5))))
+        rowNode(R.string.unanswered).assert(hasContentDescription(speech(R.string.unanswered, prayers(24))))
+        rowNode(R.string.active_cards).assert(hasContentDescription(speech(R.string.active_cards, cards(7))))
+        rowNode(R.string.answered_on_this_day)
+            .assert(hasContentDescription(speech(R.string.answered_on_this_day, prayers(2))))
         titles.forEach {
             rowNode(it).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             assertTrue(bounds(rowNode(it)).height >= rowNode(it).px(48) - 1f)
@@ -268,9 +272,7 @@ class HomeViewTests {
 
         compose.onNodeWithText(string(R.string.today)).assertIsDisplayed()
         compose.onNodeWithText(formatted(READ_AT.toLocalDate(), "EEEEMMMMd")).assertIsDisplayed()
-        titles.take(3).forEach {
-            rowNode(it).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
-        }
+        titles.take(3).forEach { rowNode(it).assert(hasContentDescription(string(it))) }
         rowNode(R.string.answered_on_this_day).assertDoesNotExist()
         compose.onNodeWithText("0", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.not_prayed_yet)).assertDoesNotExist()
@@ -287,9 +289,9 @@ class HomeViewTests {
         show(loaded(NOTHING))
 
         compose.onNodeWithText(string(R.string.not_prayed_yet)).assertIsDisplayed()
-        rowNode(R.string.been_a_while).assert(hasContentDescription(prayers(0)))
-        rowNode(R.string.unanswered).assert(hasContentDescription(prayers(0)))
-        rowNode(R.string.active_cards).assert(hasContentDescription(cards(0)))
+        rowNode(R.string.been_a_while).assert(hasContentDescription(speech(R.string.been_a_while, prayers(0))))
+        rowNode(R.string.unanswered).assert(hasContentDescription(speech(R.string.unanswered, prayers(0))))
+        rowNode(R.string.active_cards).assert(hasContentDescription(speech(R.string.active_cards, cards(0))))
         rowNode(R.string.answered_on_this_day).assertDoesNotExist()
         quickAdd().assertIsDisplayed()
     }
@@ -488,8 +490,10 @@ class HomeViewTests {
         compose.waitForIdle()
     }
 
-    private fun awaitCount(title: Int, description: String) =
-        compose.waitUntilAtLeastOneExists(row(title) and hasContentDescription(description), TIMEOUT_MILLIS)
+    private fun awaitCount(title: Int, count: String) = compose.waitUntilAtLeastOneExists(
+        row(title) and hasContentDescription(speech(title, count)),
+        TIMEOUT_MILLIS,
+    )
 
     private fun startOnHome(services: AppServices) {
         compose.setContent { Themed { AppShell(services) } }

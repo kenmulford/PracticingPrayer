@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -273,9 +274,29 @@ private fun LastPrayedLine(lastPrayed: LastPrayed) {
     )
 }
 
+/** A row of the Today card, with what a screen reader says for it. */
+private class TodayRow(val title: String, val count: Int?, val speech: String)
+
+@Composable
+private fun todayRow(@StringRes title: Int, count: Int?, @PluralsRes unit: Int): TodayRow {
+    val words = stringResource(title)
+    val speech = if (count == null) {
+        words
+    } else {
+        stringResource(R.string.label_and_value, words, pluralStringResource(unit, count, count))
+    }
+    return TodayRow(words, count, speech)
+}
+
 /** A null [counts] draws the rows with no number, because a zero would say there is nothing. */
 @Composable
 private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (HomeRoute) -> Unit) {
+    val beenAWhile = todayRow(R.string.been_a_while, counts?.overdue, R.plurals.prayer_count)
+    val unanswered = todayRow(R.string.unanswered, counts?.unanswered, R.plurals.prayer_count)
+    val activeCards = todayRow(R.string.active_cards, counts?.activeCards, R.plurals.card_count)
+    val answeredOnThisDay = counts?.answeredOnThisDay?.takeIf { it > 0 }?.let {
+        todayRow(R.string.answered_on_this_day, it, R.plurals.prayer_count)
+    }
     IndexCardStack {
         IndexCard(
             header = {
@@ -291,38 +312,28 @@ private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (Hom
                 )
             },
         ) {
-            countLine(R.string.been_a_while, counts?.overdue, R.plurals.prayer_count) {
-                onOpen(HomeRoute.Overdue)
-            }
-            countLine(R.string.unanswered, counts?.unanswered, R.plurals.prayer_count) {
-                onOpen(HomeRoute.Unanswered)
-            }
-            countLine(R.string.active_cards, counts?.activeCards, R.plurals.card_count) {
-                onOpen(HomeRoute.ActiveCards)
-            }
-            if (counts != null && counts.answeredOnThisDay > 0) {
-                countLine(R.string.answered_on_this_day, counts.answeredOnThisDay, R.plurals.prayer_count) {
-                    onOpen(HomeRoute.AnsweredOnThisDay)
-                }
-            }
+            countLine(beenAWhile) { onOpen(HomeRoute.Overdue) }
+            countLine(unanswered) { onOpen(HomeRoute.Unanswered) }
+            countLine(activeCards) { onOpen(HomeRoute.ActiveCards) }
+            answeredOnThisDay?.let { row -> countLine(row) { onOpen(HomeRoute.AnsweredOnThisDay) } }
         }
     }
 }
 
-private fun IndexCardScope.countLine(
-    @StringRes title: Int,
-    count: Int?,
-    @PluralsRes unit: Int,
-    onClick: () -> Unit,
-) {
-    line(Modifier.focusRing(RectangleShape).clickable(role = Role.Button, onClick = onClick)) {
-        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        if (count != null) {
-            val countWithUnit = pluralStringResource(unit, count, count)
+private fun IndexCardScope.countLine(row: TodayRow, onClick: () -> Unit) {
+    line(
+        Modifier
+            .focusRing(RectangleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = row.speech },
+    ) {
+        // The row's description says both, so that neither is read a second time.
+        val unread = Modifier.semantics { hideFromAccessibility() }
+        Text(row.title, Modifier.weight(1f).then(unread), style = MaterialTheme.typography.bodyLarge)
+        if (row.count != null) {
             Text(
-                text = "%d".format(count),
-                // A screen reader hears the unit that the eye gets from the row's title.
-                modifier = Modifier.semantics { contentDescription = countWithUnit },
+                text = "%d".format(row.count),
+                modifier = unread,
                 color = PracticingPrayerTheme.colors.accentText,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
