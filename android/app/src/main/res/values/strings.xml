@@ -406,6 +406,7 @@
     <string name="started">Started</string>
     <string name="status">Status</string>
     <string name="system">System</string>
+    <string name="system_tag_note">This is a system-managed tag. You can change its color, but not its name.</string>
     <string name="tag_deleted">Tag deleted</string>
     <string name="tag_saved">Tag saved</string>
     <string name="tags">Tags</string>

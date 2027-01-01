@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -54,6 +53,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.ConfirmDialog
+import com.multithreadedllc.prayercards.DeleteButton
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
@@ -65,8 +65,8 @@ import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
-import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
@@ -200,7 +200,14 @@ private fun ColumnScope.TagFields(
 ) {
     val report by rememberUpdatedState(onNameChange)
     LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { report(it) } }
-    NameField(name, stringResource(R.string.name), enabled = !state.isSystem, imeAction = ImeAction.Done)
+    NameField(
+        state = name,
+        label = stringResource(R.string.name),
+        enabled = !state.isSystem,
+        imeAction = ImeAction.Done,
+        labelPosition = fieldLabelPosition(),
+        supportingText = if (state.isSystem) stringResource(R.string.system_tag_note) else null,
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -212,16 +219,7 @@ private fun ColumnScope.TagFields(
         Swatches(state, onSelectColor, colorActions)
     }
 
-    if (state.canDelete) {
-        TextButton(
-            onClick = onDelete,
-            modifier = Modifier.align(Alignment.Start).keepsFocus("delete").focusRing(CircleShape, 0.dp, TouchTargetMargin),
-            enabled = !state.isBusy,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) {
-            Text(stringResource(R.string.delete_tag))
-        }
-    }
+    if (state.canDelete) DeleteButton(R.string.delete_tag, enabled = !state.isBusy, onClick = onDelete)
 }
 
 @Composable

@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 /**
  * A field for a name, which wraps onto more lines but stays one line of text. Pass [ImeAction.Done] as
  * [imeAction] when no field follows. A stored name is left as it is until the person edits it.
+ * [supportingText] stands under the field, which TalkBack speaks it with.
  */
 @Composable
 fun NameField(
@@ -64,6 +66,7 @@ fun NameField(
     imeAction: ImeAction = ImeAction.Next,
     labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
     focusName: String = label,
+    supportingText: String? = null,
 ) {
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -82,6 +85,7 @@ fun NameField(
         enabled = enabled,
         labelPosition = labelPosition,
         label = { Text(label) },
+        supportingText = supportingText?.let { { Text(it) } },
         inputTransformation = InputTransformation {
             val edit = lineBreakEdit(originalText, asCharSequence()) ?: return@InputTransformation
             if (edit.replacement == null) revertAllChanges() else replace(edit.start, edit.end, edit.replacement)
@@ -91,16 +95,18 @@ fun NameField(
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
         onKeyboardAction = { runAction() },
         lineLimits = TextFieldLineLimits.MultiLine(),
-        colors = editorFieldColors(),
+        // A disabled field's note is still there to be read, and the disabled color is too faint for that.
+        colors = editorFieldColors().copy(disabledSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
     )
 }
 
 /**
  * Keeps all of a focused text field's box above the keyboard. The field alone keeps only its text there, which
  * leaves the lower edge of its box under the keyboard. The box must be no taller than the space above the
- * keyboard, because bringing a taller one into view can push the cursor out of it.
+ * keyboard, because bringing a taller one into view can push the cursor out of it. A caller whose space can be
+ * that low gives its height as [room], in pixels.
  */
-internal fun Modifier.boxAboveKeyboard(): Modifier = composed {
+internal fun Modifier.boxAboveKeyboard(room: () -> Int = { Int.MAX_VALUE }): Modifier = composed {
     val inView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     var height by remember { mutableIntStateOf(0) }
@@ -108,10 +114,10 @@ internal fun Modifier.boxAboveKeyboard(): Modifier = composed {
     val density = LocalDensity.current
     LaunchedEffect(focused) {
         if (!focused) return@LaunchedEffect
-        snapshotFlow { keyboard.getBottom(density) to height }.collectLatest {
+        snapshotFlow { Triple(keyboard.getBottom(density), height, room()) }.collectLatest {
             // The new size is not laid out until the next frame.
             withFrameNanos {}
-            inView.bringIntoView()
+            if (height <= room()) inView.bringIntoView()
         }
     }
     Modifier

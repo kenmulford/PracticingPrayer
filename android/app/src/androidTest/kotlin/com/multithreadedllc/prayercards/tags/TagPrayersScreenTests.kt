@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,11 +22,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -32,6 +37,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -64,6 +70,7 @@ import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.WithoutKeyboard
+import com.multithreadedllc.prayercards.assertUncut
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -170,6 +177,7 @@ class TagPrayersScreenTests {
     private val preferences = AppPreferences(MemoryStore())
     private var services: AppServices? = null
     private lateinit var navigator: Navigator
+    private var density = 0f
 
     private val directory: File
         get() = instrumentation.targetContext.cacheDir.resolve("TagPrayersScreenTests-${testName.methodName}")
@@ -196,6 +204,7 @@ class TagPrayersScreenTests {
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale),
             ) {
+                density = LocalDensity.current.density
                 Themed { TagPrayersContent(state, searchText = searchText, actions = actions) }
             }
         }
@@ -239,6 +248,33 @@ class TagPrayersScreenTests {
         compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
     private fun awaitDialogFocus() = compose.waitUntil(TIMEOUT_MILLIS) { !compose.activity.hasWindowFocus() }
+
+    private fun titleLayout(name: String): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(name, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single()
+    }
+
+    private fun heading(name: String) = compose.onNode(
+        hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+        useUnmergedTree = true,
+    )
+
+    /** The 14 dp dot and its ring fill 18 dp, which end 8 dp before the name, level with its first line. */
+    private fun assertDotBeforeFirstLine(name: String, layout: TextLayoutResult) {
+        val words = bounds(name)
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        val dot = pixels[(words.left - 17 * density).toInt(), (words.top + layout.getLineBottom(0) / 2).toInt()]
+        assertEquals(tagColor(FAMILY.color).toArgb(), dot.toArgb())
+    }
+
+    /** 16 dp of padding, under the 8 dp that Material's search bar keeps below its field. */
+    private fun assertSpaceUnderTheSearchBar() {
+        val field = searchField().fetchSemanticsNode().boundsInRoot
+        val choices = choice(R.string.active).fetchSemanticsNode().boundsInRoot
+        assertEquals(24f, (choices.top - field.bottom) / density, 0.5f)
+    }
 
     private fun assertNoFloatingOrPrayControls() {
         listOf("Prayer Time", "Pray", "Share", string(R.string.new_prayer)).forEach {
@@ -307,8 +343,23 @@ class TagPrayersScreenTests {
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
         assertHeaderShows()
         compose.onNodeWithText("Family").assertDoesNotExist()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), useUnmergedTree = true)
+            .assertDoesNotExist()
         editTag().assertIsDisplayed()
         moreOptions().assertDoesNotExist()
+    }
+
+    @Test
+    fun aNameOfOneLineStaysOnTheButtonsRowAsAHeadingAfterItsDot() {
+        show(page(ACTIVE))
+
+        heading("Family").assertIsDisplayed()
+        val layout = titleLayout("Family")
+        assertEquals(1, layout.lineCount)
+        val name = bounds("Family")
+        assertEquals(editTag().fetchSemanticsNode().boundsInRoot.center.y, name.center.y, 2f)
+        assertTrue(name.left > navigateUp().fetchSemanticsNode().boundsInRoot.right)
+        assertDotBeforeFirstLine("Family", layout)
     }
 
     @Test
@@ -321,6 +372,7 @@ class TagPrayersScreenTests {
         val active = choice(R.string.active).fetchSemanticsNode().boundsInRoot
         assertTrue(field.bottom <= active.top + 1f)
         assertTrue(active.bottom <= rowNode(ACTIVE.record.title).fetchSemanticsNode().boundsInRoot.top + 1f)
+        assertSpaceUnderTheSearchBar()
         assertNoFloatingOrPrayControls()
 
         choice(R.string.answered).performClick()
@@ -466,23 +518,29 @@ class TagPrayersScreenTests {
     }
 
     @Test
-    fun atTheLargestTextTheTitleTakesTwoLinesAndTheChoicesAreOneMenu() {
+    fun atTheLargestTextALongNameWrapsInFullAndTheChoicesAreOneMenu() {
         val name = "Unreached people groups of the world and the teams that serve among them"
         show(page(ACTIVE, tag = FAMILY.copy(name = name)), fontScale = 2f)
 
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(name, useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        val layout = layouts.single()
-        assertEquals(2, layout.lineCount)
-        assertTrue(layout.isLineEllipsized(1))
-        // Both lines are inside the bar, above the search field.
-        assertTrue(bounds(name).height >= layout.size.height - 1f)
-        assertTrue(bounds(name).bottom <= searchField().fetchSemanticsNode().boundsInRoot.top + 1f)
+        heading(name).assertExists()
+        val layout = titleLayout(name)
+        assertTrue(layout.lineCount > 2)
+        assertUncut(name, layout)
+        assertDotBeforeFirstLine(name, layout)
+        // The name is taller than the bar may grow, so it scrolls there and the page keeps the rest.
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(name)), useUnmergedTree = true).assertExists()
+        searchField().assertIsDisplayed()
         choice(R.string.active)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
             .assertIsDisplayed()
         compose.onNodeWithText(string(R.string.answered)).assertDoesNotExist()
+        assertSpaceUnderTheSearchBar()
+
+        navigateUp().assertIsDisplayed().performClick()
+        editTag().assertIsDisplayed().performClick()
+        moreOptions().assertIsDisplayed().performClick()
+        menuItem(R.string.delete_tag).performClick()
+        assertEquals(listOf("up", "editTag", "askTagDelete"), calls)
     }
 
     private fun openServices(): AppServices {

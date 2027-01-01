@@ -1,8 +1,6 @@
 package com.multithreadedllc.prayercards.tags
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,25 +10,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -57,13 +53,14 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.cards.TitleLeading
+import com.multithreadedllc.prayercards.cards.WrappingTopBar
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
-import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -84,7 +81,6 @@ import com.multithreadedllc.prayercards.row
 import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
-import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -260,7 +256,7 @@ internal fun TagPrayersContent(
                 selected = state.segment,
                 onSelect = actions.onSelectSegment,
                 label = { stringResource(it.label) },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
             )
         },
     ) { contentPadding ->
@@ -299,7 +295,6 @@ internal fun TagPrayersContent(
     ShareFailureDialog(state.share.failure, actions.onShareFailureShown)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TagTopBar(
     tag: PrayerTagRecord?,
@@ -307,35 +302,28 @@ private fun TagTopBar(
     actions: TagPrayersActions,
     showsNavigateUp: Boolean,
 ) {
-    val large = isLargeText()
-    val height = topBarHeight(large)
-    TopAppBar(
-        title = {
-            if (tag != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TagDot(tag.color, diameter = 14.dp)
-                    Text(tag.name, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
-                }
+    val navigationIcon: (@Composable () -> Unit)? = if (showsNavigateUp) {
+        {
+            IconButton(onClick = actions.onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
             }
-        },
-        navigationIcon = {
-            if (showsNavigateUp) {
-                IconButton(onClick = actions.onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
-                }
-            }
-        },
-        actions = {
-            IconButton(onClick = actions.onEditTag, modifier = Modifier.keepsFocus("edit-tag").focusRing(CircleShape, TouchTargetMargin)) {
-                Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.edit_tag))
-            }
-            if (canDelete) TagMenu(actions.onRequestTagDelete)
-        },
-        expandedHeight = height,
-    )
+        }
+    } else {
+        null
+    }
+    WrappingTopBar(
+        title = tag?.name.orEmpty(),
+        actionCount = if (canDelete) 2 else 1,
+        // No heading before the tag is read, because TalkBack would stop at an empty one.
+        titleModifier = if (tag != null) Modifier.semantics { heading() } else Modifier,
+        navigationIcon = navigationIcon,
+        titleLeading = tag?.let { TitleLeading(width = 18.dp) { TagDot(it.color, diameter = 14.dp) } },
+    ) {
+        IconButton(onClick = actions.onEditTag, modifier = Modifier.keepsFocus("edit-tag").focusRing(CircleShape, TouchTargetMargin)) {
+            Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.edit_tag))
+        }
+        if (canDelete) TagMenu(actions.onRequestTagDelete)
+    }
 }
 
 @Composable
