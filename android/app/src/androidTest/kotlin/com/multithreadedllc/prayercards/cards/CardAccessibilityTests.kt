@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.cards
 
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -39,6 +40,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -55,8 +57,11 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -623,15 +628,45 @@ class CardAccessibilityTests {
         field.performClick()
 
         compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(view) > 0 }
-        compose.waitUntil(TIMEOUT_MILLIS) {
-            val node = field.fetchSemanticsNode()
-            val bottom = node.positionInRoot.y + node.size.height
-            bottom <= screen - imeHeight(view) && node.boundsInRoot.height >= node.size.height - 1
-        }
+        awaitInSight(matcher, view, screen)
+
+        // Typed at the end until the name takes another line, which is when a box too tall to show whole
+        // could take the cursor out of sight.
+        val length = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].length
+        field.performTextInputSelection(TextRange(length))
+        field.performTextInput(" and for everyone who has moved away from the street since last spring")
+        instrumentation.uiAutomation.waitForIdle(1_500L, TIMEOUT_MILLIS)
+        awaitInSight(matcher, view, screen)
 
         // A keyboard left up would take the next test's Back.
         field.performImeAction()
         compose.waitUntil(TIMEOUT_MILLIS) { imeHeight(view) == 0 }
         instrumentation.uiAutomation.waitForIdle(SETTLE_MILLIS, TIMEOUT_MILLIS)
+    }
+
+    /**
+     * A field that fits between the top of its scrolling column and the keyboard shows whole. A taller one
+     * cannot, so the line with the cursor has to show.
+     */
+    private fun awaitInSight(matcher: SemanticsMatcher, view: View, screen: Int) {
+        val field = compose.onNode(matcher)
+        val column = compose.onNode(hasScrollAction() and hasAnyDescendant(matcher))
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            val node = field.fetchSemanticsNode()
+            val shown = column.fetchSemanticsNode().boundsInRoot
+            val keyboardTop = (screen - imeHeight(view)).toFloat()
+            val end = minOf(shown.bottom, keyboardTop)
+            if (node.size.height <= end - shown.top) {
+                node.positionInRoot.y + node.size.height <= keyboardTop &&
+                    node.boundsInRoot.height >= node.size.height - 1
+            } else {
+                val text = layout(field)
+                val cursor = text.getCursorRect(node.config[SemanticsProperties.TextSelectionRange].end)
+                // The text ends one content padding above the lower edge of the field.
+                val padding = with(node.layoutInfo.density) { 16.dp.toPx() }
+                val textTop = node.positionInRoot.y + node.size.height - padding - text.size.height
+                textTop + cursor.top >= shown.top - 1 && textTop + cursor.bottom <= end + 1
+            }
+        }
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,10 @@ class SearchBarTests {
 
     private var text by mutableStateOf("")
     private val changes = mutableListOf<String>()
+
+    // Out of touch mode, a field that gives up the focus takes it straight back as the first one.
+    @Before
+    fun enterTouchMode() = instrumentation.setInTouchMode(true)
 
     private val field = hasSetTextAction()
 

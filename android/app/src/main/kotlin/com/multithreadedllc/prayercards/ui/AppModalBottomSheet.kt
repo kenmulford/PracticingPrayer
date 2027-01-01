@@ -7,6 +7,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ internal fun AppModalBottomSheet(
         modifier = modifier,
         sheetState = sheetState,
         containerColor = containerColor,
+        // A tap on Material's handle closes the sheet, and the handle is only 32 dp wide.
+        dragHandle = { BottomSheetDefaults.DragHandle(Modifier.minimumInteractiveComponentSize()) },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !opensStill),
     ) {
         if (opensStill) {
