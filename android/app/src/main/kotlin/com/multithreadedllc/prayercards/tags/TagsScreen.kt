@@ -55,7 +55,10 @@ import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDetailPreview
 import com.multithreadedllc.prayercards.ListPaneContent
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.tagStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PanePlaceholder
@@ -202,6 +205,15 @@ internal fun TagsContent(
 
     ListScaffold(
         state = content,
+        talkBackRows = ListRows(
+            when (val shown = state.rows) {
+                TagRows.Loading -> null
+                TagRows.Failed -> emptyList()
+                is TagRows.Loaded -> shown.tags.map { tagStop(it.tag.id) }
+            },
+            list,
+            open = openTagId?.let(::tagStop),
+        ),
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             DestinationTopBar(stringResource(R.string.tags), scrollBehavior)
@@ -269,22 +281,24 @@ private fun TagRow(
     val editLabel = stringResource(R.string.edit_tag)
     val deleteLabel = stringResource(R.string.delete_tag)
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
-    val rowModifier = if (isSystem) {
-        Modifier.ignoreLongPress()
-    } else {
-        Modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction(editLabel) {
-                    onEdit()
-                    true
-                },
-                CustomAccessibilityAction(deleteLabel) {
-                    onDelete()
-                    true
-                },
-            )
-        }
-    }
+    val rowModifier = Modifier.talkBackStop(tagStop(tag.id)).then(
+        if (isSystem) {
+            Modifier.ignoreLongPress()
+        } else {
+            Modifier.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(editLabel) {
+                        onEdit()
+                        true
+                    },
+                    CustomAccessibilityAction(deleteLabel) {
+                        onDelete()
+                        true
+                    },
+                )
+            }
+        },
+    )
     Box {
         CountRow(
             name = tag.name,

@@ -103,6 +103,7 @@ fun ListScaffold(
     header: @Composable ColumnScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    talkBackRows: ListRows? = null,
     list: @Composable (contentPadding: PaddingValues) -> Unit,
 ) {
     var buttonHeight by remember { mutableIntStateOf(0) }
@@ -139,6 +140,7 @@ fun ListScaffold(
             }
         },
         contentWindowInsets = WindowInsets.safeDrawing,
+        talkBackRows = talkBackRows,
     ) { innerPadding ->
         val direction = LocalLayoutDirection.current
         val buttonRoom = if (buttonHeight > 0) {
@@ -301,7 +303,7 @@ private fun StateWords(
     )
 }
 
-/** The words of a state and its button, for a screen that scrolls them with other content. */
+/** The words of a state and its button, for a screen that scrolls them with other content. TalkBack can be sent to them. */
 @Composable
 internal fun StateMessage(
     title: String,
@@ -314,7 +316,12 @@ internal fun StateMessage(
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(
+            title,
+            Modifier.talkBackStop(STATE_WORDS),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
         if (description != null) {
             Text(
                 description,

@@ -60,7 +60,11 @@ import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListFocus
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.cardStop
+import com.multithreadedllc.prayercards.collectionStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
@@ -309,6 +313,15 @@ internal fun CardsContent(
 
     ListScaffold(
         state = content,
+        talkBackRows = ListRows(
+            if (state.rows == CardsState.Failed) emptyList() else loaded?.let(::talkBackItems),
+            if (loaded?.isNarrowed == true) results else collections,
+            open = if (loaded?.isNarrowed == true) {
+                openCardId?.let(::cardStop)
+            } else {
+                openCollectionId?.let(::collectionStop)
+            },
+        ),
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             DestinationTopBar(stringResource(R.string.collections), scrollBehavior) {
@@ -412,6 +425,23 @@ private fun rowKeys(loaded: CardsState.Loaded): List<Any> = if (loaded.isNarrowe
     (groups.user + groups.system).map(::collectionKey)
 }
 
+// One entry for each item of the lazy list on show, in its order, with null for an item that is no row.
+private fun talkBackItems(loaded: CardsState.Loaded): List<String?> = buildList {
+    if (loaded.isNarrowed) {
+        if (loaded.tagIds.isNotEmpty()) add(null)
+        loaded.list.sections.filter { it.cards.isNotEmpty() }.forEach { section ->
+            add(null)
+            section.cards.forEach { add(cardStop(it.card.id)) }
+        }
+    } else {
+        val groups = CollectionProtection.rootSections(loaded.list.sections, loaded.isSessionUnlocked)
+        (groups.user + groups.system).forEachIndexed { index, section ->
+            if (index > 0 && section.isArchived) add(null)
+            add(collectionStop(section.boxId))
+        }
+    }
+}
+
 private val CardSection.isArchived: Boolean get() = box?.systemKey == "archived"
 
 @Composable
@@ -432,7 +462,8 @@ private fun CollectionRow(
             // Compose reads the words inside a row after the row's own description, which holds the name.
             nameContent = { Text(name, Modifier.semantics { hideFromAccessibility() }) },
             onClick = { actions.onOpenLockedCollection(section.boxId) },
-            modifier = Modifier.semantics { contentDescription = lockedDescription },
+            modifier = Modifier.talkBackStop(collectionStop(section.boxId))
+                .semantics { contentDescription = lockedDescription },
             leading = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },
         )
     } else {
@@ -440,6 +471,7 @@ private fun CollectionRow(
         CountRow(
             name = name,
             onClick = { actions.onOpenCollection(section.boxId) },
+            modifier = Modifier.talkBackStop(collectionStop(section.boxId)),
             count = RowCount(section.cards.size, R.plurals.card_count),
             leading = { Icon(painterResource(icon), contentDescription = null) },
             isMarked = isMarked,
@@ -484,6 +516,7 @@ private fun ResultRows(
                     CardRow(
                         item,
                         onClick = { onOpen(item.card.id) },
+                        modifier = Modifier.talkBackStop(cardStop(item.card.id)),
                         isHidden = ProtectionPolicy.effectiveMode(item.card, section.box) == CardProtectionMode.Hidden,
                         isMarked = item.card.id == openCardId,
                     )

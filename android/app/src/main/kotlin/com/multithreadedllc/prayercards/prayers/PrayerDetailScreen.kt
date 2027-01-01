@@ -77,6 +77,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -397,7 +398,10 @@ private fun PrayerRows(page: PrayerPage.Loaded, onOpenCard: (Long) -> Unit) {
     DetailRow(
         label = stringResource(R.string.card),
         value = page.cardTitle,
-        modifier = Modifier.focusRing(RectangleShape).clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
+        modifier = Modifier
+            .focusRing(RectangleShape)
+            .talkBackStop("card-link")
+            .clickable(role = Role.Button) { onOpenCard(prayer.prayerCardId) },
         valueColor = PracticingPrayerTheme.colors.accentText,
         valueWeight = FontWeight.Medium,
     )
@@ -483,7 +487,14 @@ private fun Tags(tags: List<PrayerTagRecord>, onOpenTag: (Long) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         maxItemsInEachRow = if (isLargeText()) 1 else Int.MAX_VALUE,
     ) {
-        tags.forEach { tag -> TagChip(tag.name, tag.color, onClick = { onOpenTag(tag.id) }) }
+        tags.forEach { tag ->
+            TagChip(
+                tag.name,
+                tag.color,
+                onClick = { onOpenTag(tag.id) },
+                modifier = Modifier.talkBackStop("chip-${tag.id}"),
+            )
+        }
     }
 }
 

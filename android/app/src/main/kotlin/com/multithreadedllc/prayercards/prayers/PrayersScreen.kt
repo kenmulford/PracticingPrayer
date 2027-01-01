@@ -48,6 +48,7 @@ import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDetailPreview
 import com.multithreadedllc.prayercards.ListPaneContent
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.ReloadOnWrite
@@ -57,6 +58,7 @@ import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.listPaneMetadata
+import com.multithreadedllc.prayercards.prayerStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
@@ -256,6 +258,15 @@ internal fun PrayersContent(
 
     ListScaffold(
         state = contentState(state.rows, actions),
+        talkBackRows = ListRows(
+            when (val shown = state.rows) {
+                PrayerRows.Loading -> null
+                PrayerRows.Failed -> emptyList()
+                is PrayerRows.Loaded -> shown.items.map { prayerStop(it.record.id) }
+            },
+            list,
+            open = openPrayerId?.let(::prayerStop),
+        ),
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             DestinationTopBar(stringResource(R.string.prayers), scrollBehavior) {

@@ -68,7 +68,11 @@ import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.ListPaneWidth
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.LocalTalkBackPage
+import com.multithreadedllc.prayercards.cardStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
@@ -339,21 +343,33 @@ internal fun CollectionCardsContent(
         state.cards.isEmpty() -> ListContentState.Empty(stringResource(R.string.no_cards))
         else -> ListContentState.Content
     }
+    val selectionEnd = remember { SelectionEnd() }
+    val endSelection = {
+        selectionEnd.isClosed = true
+        selectionActions.onEnd()
+    }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = selection.isSelecting,
-        onBackCompleted = selectionActions.onEnd,
+        onBackCompleted = endSelection,
     )
     val rows = rememberListFocus(state.cards?.map { it.card.id })
 
     ListScaffold(
         state = content,
+        talkBackRows = ListRows(
+            if (state.hasFailed) emptyList() else state.cards?.map { cardStop(it.card.id) },
+            listState,
+            open = openCardId?.let(::cardStop),
+        ),
         modifier = modifier,
         topBar = {
+            // Here, because the top bar stays composed in every state of the list.
+            ReturnFromSelection(selectionEnd, selection, state.cards.orEmpty())
             if (selection.isSelecting) {
                 CardSelectionBar(
                     selection = selection,
-                    onClose = selectionActions.onEnd,
+                    onClose = endSelection,
                     onMoveTo = selectionActions.onOpenMoveTo,
                     onArchive = selectionActions.onArchive,
                     onDelete = selectionActions.onRequestDelete,
@@ -465,6 +481,43 @@ internal fun CollectionCardsContent(
     }
 }
 
+/** What the page keeps of a selection for where TalkBack goes as it ends. */
+private class SelectionEnd {
+    var isClosed = false
+    var started: String? = null
+    var selected = emptySet<Long>()
+
+    // The cards as they stood during the selection, which an action's own read may already have replaced.
+    var cards = emptyList<CardListItem>()
+}
+
+/**
+ * Puts TalkBack back as a selection ends: where it started after Close or back, and after an action on the row
+ * of the first card that was selected, which the replacement rule leaves if that card leaves the list.
+ */
+@Composable
+private fun ReturnFromSelection(end: SelectionEnd, selection: CardSelectionState, cards: List<CardListItem>) {
+    val page = LocalTalkBackPage.current ?: return
+    LaunchedEffect(selection.isSelecting, selection.selectedIds, cards) {
+        if (selection.isSelecting) {
+            if (end.started == null) {
+                end.started = selection.selectedIds.firstOrNull()?.let(::cardStop) ?: "collection-menu"
+                end.isClosed = false
+            }
+            end.selected = selection.selectedIds
+            end.cards = cards
+            return@LaunchedEffect
+        }
+        val started = end.started ?: return@LaunchedEffect
+        end.started = null
+        val first = end.cards.firstOrNull { it.card.id in end.selected }
+        page.returnTo(
+            if (end.isClosed || first == null) started else cardStop(first.card.id),
+            before = end.cards.map { cardStop(it.card.id) },
+        )
+    }
+}
+
 @Composable
 private fun DeleteCardsDialog(cardCount: Int, prayerCount: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     ConfirmDialog(
@@ -531,7 +584,7 @@ private fun CardRows(
                 isSelected = if (isSelecting && !item.isMasked) id in selection.selectedIds else null,
                 // While cards are being selected, only the selection is marked.
                 isMarked = !isSelecting && id == openCardId,
-                modifier = rows.row(id),
+                modifier = rows.row(id).talkBackStop(cardStop(id)),
             )
         }
     }

@@ -64,6 +64,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.formattedDay
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
 import com.multithreadedllc.prayercards.prayerkit.onboarding.OnboardingStage
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
@@ -312,18 +313,21 @@ private fun TodayCard(today: LocalDate, counts: HomeValues.Loaded?, onOpen: (Hom
                 )
             },
         ) {
-            countLine(beenAWhile) { onOpen(HomeRoute.Overdue) }
-            countLine(unanswered) { onOpen(HomeRoute.Unanswered) }
-            countLine(activeCards) { onOpen(HomeRoute.ActiveCards) }
-            answeredOnThisDay?.let { row -> countLine(row) { onOpen(HomeRoute.AnsweredOnThisDay) } }
+            countLine(beenAWhile, "today-overdue") { onOpen(HomeRoute.Overdue) }
+            countLine(unanswered, "today-unanswered") { onOpen(HomeRoute.Unanswered) }
+            countLine(activeCards, "today-active-cards") { onOpen(HomeRoute.ActiveCards) }
+            answeredOnThisDay?.let { row ->
+                countLine(row, "today-answered-on-this-day") { onOpen(HomeRoute.AnsweredOnThisDay) }
+            }
         }
     }
 }
 
-private fun IndexCardScope.countLine(row: TodayRow, onClick: () -> Unit) {
+private fun IndexCardScope.countLine(row: TodayRow, stop: String, onClick: () -> Unit) {
     line(
         Modifier
             .focusRing(RectangleShape)
+            .talkBackStop(stop)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = row.speech },
     ) {

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
@@ -103,6 +104,8 @@ internal fun AdaptiveDialog(
     val layout = LocalFoldLayout.current
     val isCentered = layout.hasRail
     val keptFocus = rememberSaveable { mutableStateOf<String?>(null) }
+    // A window of its own has its own place for TalkBack.
+    val talkBack = rememberTalkBackPage()
     val close by rememberUpdatedState(onCloseRequest)
     DialogSystemBars(overScrim = isCentered)
     // The scrim is drawn here, so that it can be tapped and each form has the same one.
@@ -159,11 +162,18 @@ internal fun AdaptiveDialog(
                     Modifier.widthIn(max = DialogMaxWidth).fillMaxWidth()
                 } else {
                     Modifier.fillMaxSize()
-                }.semantics { paneTitle = title },
+                }.semantics {
+                    paneTitle = title
+                    testTagsAsResourceId = true
+                },
                 shape = if (isCentered) MaterialTheme.shapes.extraLarge else RectangleShape,
                 color = page,
             ) {
-                CompositionLocalProvider(LocalKeptFocus provides keptFocus, LocalSnackbarInDialog provides true) {
+                CompositionLocalProvider(
+                    LocalKeptFocus provides keptFocus,
+                    LocalTalkBackPage provides talkBack,
+                    LocalSnackbarInDialog provides true,
+                ) {
                     Column {
                         topBar()
                         Box(
@@ -213,10 +223,16 @@ private fun FoldLayout.Fold.shifted(by: DpOffset): FoldLayout.Fold = copy(
 )
 
 /**
+ * [keptAfterRebuild], on a control that TalkBack can also be brought back to by [name], as after a dialog that it
+ * opened.
+ */
+internal fun Modifier.keepsFocus(name: String): Modifier = keptAfterRebuild(name).talkBackStop(name)
+
+/**
  * Gives a text field the focus again when it had it before the activity was rebuilt. [name] tells the fields of
  * one [AdaptiveDialog] apart. Outside one it does nothing.
  */
-internal fun Modifier.keepsFocus(name: String): Modifier = composed {
+internal fun Modifier.keptAfterRebuild(name: String): Modifier = composed {
     val kept = LocalKeptFocus.current ?: return@composed Modifier
     val requester = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }

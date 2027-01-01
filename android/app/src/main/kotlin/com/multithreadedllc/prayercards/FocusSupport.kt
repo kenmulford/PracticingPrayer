@@ -39,6 +39,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.window.DialogWindowProvider
 
 /**
@@ -53,6 +55,8 @@ internal fun PageScaffold(
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
+    /** The page's list, whose rows TalkBack's focus follows. */
+    talkBackRows: ListRows? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val keptFocus = rememberSaveable { mutableStateOf<String?>(null) }
@@ -64,9 +68,13 @@ internal fun PageScaffold(
         keptIn = host
         keptFocus
     }
-    CompositionLocalProvider(LocalKeptFocus provides restored) {
+    // A page that holds another, such as a screen with its list, keeps one place between them.
+    val talkBack = LocalTalkBackPage.current ?: rememberTalkBackPage()
+    talkBack.Rows(talkBackRows)
+    CompositionLocalProvider(LocalKeptFocus provides restored, LocalTalkBackPage provides talkBack) {
         Scaffold(
-            modifier = modifier,
+            // TalkBack's focused node is read back by its test tag.
+            modifier = modifier.semantics { testTagsAsResourceId = true },
             bottomBar = bottomBar,
             snackbarHost = snackbarHost,
             floatingActionButton = floatingActionButton,
@@ -146,9 +154,10 @@ internal class ListFocus {
         if (present == key) present = null
     }
 
-    fun settle(rows: List<Any>, focusManager: FocusManager) {
+    fun settle(rows: List<Any>, focusManager: FocusManager, moves: Boolean = true) {
         val before = settled
         settled = rows
+        if (!moves) return
         val held = focused ?: return
         if (held in rows) {
             // Asking a row that has focus would move it to the row's first control, away from a later field.
@@ -169,9 +178,11 @@ internal class ListFocus {
 internal fun rememberListFocus(keys: List<Any>?): ListFocus {
     val list = remember { ListFocus() }
     val focusManager = LocalFocusManager.current
+    val reader = screenReader()
     list.keys = keys ?: emptyList()
     LaunchedEffect(keys) {
-        if (keys != null) list.settle(keys, focusManager)
+        // TalkBack's own place moves the input focus where it is on, and the two would pull apart.
+        if (keys != null) list.settle(keys, focusManager, moves = !reader.isOn)
     }
     return list
 }
@@ -184,7 +195,8 @@ internal fun rememberListFocus(keys: List<Any>?): ListFocus {
 internal fun ListFocus.row(key: Any, keepsFocus: Boolean = true): Modifier {
     DisposableEffect(this, key) { onDispose { onRowGone(key) } }
     val row = Modifier.focusRequester(requester(key)).onFocusChanged { onRowFocus(key, it.hasFocus) }
-    return if (keepsFocus) row.keepsFocus("row-$key") else row
+    // A row's TalkBack stop goes on the node that takes its click, which is inside this one.
+    return if (keepsFocus) row.keptAfterRebuild("row-$key") else row
 }
 
 /**

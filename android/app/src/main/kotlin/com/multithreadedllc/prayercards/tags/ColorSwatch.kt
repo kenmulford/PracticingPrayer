@@ -38,6 +38,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.secondaryClick
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -83,6 +84,7 @@ internal fun ColorSwatch(
             modifier = Modifier
                 .size(48.dp)
                 .testTag(colorHex)
+                .talkBackStop(colorHex)
                 .clip(CircleShape)
                 .then(press)
                 .semantics { contentDescription = name },

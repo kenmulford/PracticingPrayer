@@ -108,7 +108,7 @@ fun EditorScaffold(
                 title = { Text(title, maxLines = titleLines, overflow = TextOverflow.Ellipsis) },
                 expandedHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, titleHeight),
                 navigationIcon = {
-                    IconButton(onClick = close, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                    IconButton(onClick = close, modifier = Modifier.talkBackStop("close").focusRing(CircleShape, TouchTargetMargin)) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close))
                     }
                 },
@@ -120,7 +120,7 @@ fun EditorScaffold(
                         )
                     } else {
                         TextButton(
-                            modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
+                            modifier = Modifier.talkBackStop("save").focusRing(CircleShape, 0.dp, TouchTargetMargin),
                             onClick = onSave,
                             enabled = saveEnabled && !isSaving,
                             colors = accentTextButtonColors(),

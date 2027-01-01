@@ -30,6 +30,7 @@ import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -69,6 +70,7 @@ fun CollectionField(
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
                 .fieldKeys()
                 .testTag("collection-field")
+                .talkBackStop("collection-field")
                 .semantics { spokenWhenLocked?.let { contentDescription = it } },
             enabled = enabled,
             readOnly = true,

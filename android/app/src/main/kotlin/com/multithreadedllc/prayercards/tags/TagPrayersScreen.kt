@@ -45,7 +45,9 @@ import com.multithreadedllc.prayercards.CardsRoute
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.HomeRoute
 import com.multithreadedllc.prayercards.ListContentState
+import com.multithreadedllc.prayercards.ListRows
 import com.multithreadedllc.prayercards.ListScaffold
+import com.multithreadedllc.prayercards.prayerStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
@@ -242,6 +244,14 @@ internal fun TagPrayersContent(
 
     ListScaffold(
         state = contentState(state.rows, actions.onRetry),
+        talkBackRows = ListRows(
+            when (val shown = state.rows) {
+                PrayerRows.Loading -> null
+                PrayerRows.Failed -> emptyList()
+                is PrayerRows.Loaded -> shown.items.map { prayerStop(it.record.id) }
+            },
+            list,
+        ),
         modifier = modifier,
         topBar = { TagTopBar(state.tag, state.canDelete, actions, showsNavigateUp) },
         header = {

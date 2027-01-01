@@ -53,9 +53,12 @@ class IndexCardScope internal constructor(private val side: Dp) {
 
     internal val lines = mutableListOf<Line>()
 
-    /** [modifier] wraps the line's padding, so a `clickable` in it covers the whole line. */
-    fun line(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-        lines += Line(key = null) {
+    /**
+     * [modifier] wraps the line's padding, so a `clickable` in it covers the whole line. A line with a [key]
+     * stays the same node when the lines above change, and so keeps its focus.
+     */
+    fun line(modifier: Modifier = Modifier, key: Any? = null, content: @Composable RowScope.() -> Unit) {
+        lines += Line(key) {
             Row(
                 modifier = modifier
                     .fillMaxWidth()

@@ -46,6 +46,8 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.chosenOutlineWidth
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.markedRow
+import com.multithreadedllc.prayercards.prayerStop
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.secondaryClick
@@ -138,6 +140,7 @@ fun PrayerRow(
                     .secondaryClick { menuOpen = true }
                     // Inside a marked row's outline, so that both show.
                     .focusRing(if (isMarked) MarkedRowShape else RectangleShape, outline)
+                    .talkBackStop(prayerStop(item.record.id))
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
                     .semantics {
                         customActions = choices.filter { it.isEnabled }.map { choice ->
