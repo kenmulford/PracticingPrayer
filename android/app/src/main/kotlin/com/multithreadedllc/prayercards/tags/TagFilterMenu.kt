@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards.tags
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.BoundOverlayWindow
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
@@ -75,7 +77,11 @@ internal fun TagFilterMenu(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             BoundOverlayWindow()
-            TagFilterContent(tags, selection, onSelectionChange)
+            // A box, so that the host takes no height from the sheet.
+            Box {
+                TagFilterContent(tags, selection, onSelectionChange)
+                HighPriorityAnnouncementHost()
+            }
         }
     }
 }

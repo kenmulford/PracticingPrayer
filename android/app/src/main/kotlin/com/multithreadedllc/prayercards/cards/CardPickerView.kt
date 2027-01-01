@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -46,13 +47,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.SavedStateHandle
+import com.multithreadedllc.prayercards.AnnounceResult
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ResultAnnouncement
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListFilter
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
@@ -124,7 +130,8 @@ private data class CardKey(val id: Long) : Serializable
  * The "Select Card" picker, in a full-screen dialog over its caller. A tap on a card calls [onSelect]
  * and then [onDismiss], and closing without a choice calls [onDismiss] alone. A tap on a masked card
  * calls [onMaskedSelect] alone, and [isPickFailed] says that its card could not be read after the
- * unlock. The caller holds whether the picker shows, in saveable state.
+ * unlock. The caller holds whether the picker shows, in saveable state. [announce] speaks how many cards a
+ * search leaves.
  */
 @Composable
 fun CardPickerView(
@@ -137,6 +144,7 @@ fun CardPickerView(
     isPickFailed: Boolean = false,
     onRetryPick: () -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     // Not tied to the lifecycle, because the lock comes as the app stops and no name may wait for the return.
     val isUnlocked by session.isUnlocked.collectAsState()
@@ -173,6 +181,14 @@ fun CardPickerView(
         state = result
     }
 
+    // Outside the dialog, so that what was said is saved with the search text.
+    AnnouncePickerResult(
+        state = if (isPickFailed) CardPickerState.Failed else state,
+        searchText = searchText,
+        isSessionUnlocked = isUnlocked,
+        announce = announce,
+    )
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -200,7 +216,33 @@ fun CardPickerView(
                 isSessionUnlocked = isUnlocked,
             )
         }
+        HighPriorityAnnouncementHost()
     }
+}
+
+@Composable
+private fun AnnouncePickerResult(
+    state: CardPickerState,
+    searchText: String,
+    isSessionUnlocked: Boolean,
+    announce: (message: String) -> Unit,
+) {
+    val search = searchText.trimmed()
+    val isNarrowed = state != CardPickerState.Failed && search.isNotEmpty()
+    // Not the rows of an earlier search, and not the names of an unlocked read after a lock.
+    val listed = (state as? CardPickerState.Loaded)
+        ?.takeIf { it.searchText == searchText && !(it.isSessionUnlocked && !isSessionUnlocked) }
+    val text = listed?.let {
+        val count = it.sections.sumOf { shown -> shown.section.cards.size }
+        ResultAnnouncement.text(
+            isNarrowed = isNarrowed,
+            count = count,
+            countText = pluralStringResource(R.plurals.card_count, count, count),
+            emptyTitle = stringResource(R.string.no_results_for, it.searchText),
+            filteredBy = null,
+        )
+    }
+    AnnounceResult(isNarrowed, search, text, announce)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

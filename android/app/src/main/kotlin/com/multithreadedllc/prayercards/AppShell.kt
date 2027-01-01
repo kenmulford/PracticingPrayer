@@ -738,6 +738,7 @@ fun AppShell(
                     if (phase == AppServices.Phase.Restoring) RestoringOverlay()
                 }
             }
+            HighPriorityAnnouncementHost()
         }
         beside()
     }

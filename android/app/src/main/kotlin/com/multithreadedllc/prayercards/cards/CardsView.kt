@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +48,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AnnounceResult
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.AppTab
@@ -54,6 +56,7 @@ import com.multithreadedllc.prayercards.CollectionsMarkedRowShape
 import com.multithreadedllc.prayercards.CountRow
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListFocus
 import com.multithreadedllc.prayercards.ListScaffold
@@ -62,6 +65,7 @@ import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
+import com.multithreadedllc.prayercards.ResultAnnouncement
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
@@ -90,6 +94,7 @@ import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.prayertime.AfterPrayerTime
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
 import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -184,6 +189,35 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
     )
 }
 
+@Composable
+private fun AnnounceCardsResult(
+    state: CardsUiState,
+    searchText: String,
+    loaded: CardsState.Loaded?,
+    announce: (message: String) -> Unit,
+) {
+    val isNarrowed = state.rows != CardsState.Failed &&
+        (searchText.trimmed().isNotEmpty() || state.selectedTagIds.isNotEmpty())
+    // Not the count of an earlier search or tag choice.
+    val listed = loaded?.takeIf { it.query == searchText && it.tagIds == state.selectedTagIds }
+    val text = listed?.let {
+        val count = it.list.totalMatchCount
+        val names = selectedNames(it.tagIds, state.tags).joinToString()
+        ResultAnnouncement.text(
+            isNarrowed = it.isNarrowed,
+            count = count,
+            countText = pluralStringResource(R.plurals.card_count, count, count),
+            emptyTitle = if (it.isSearch) {
+                stringResource(R.string.no_results_for, it.query)
+            } else {
+                stringResource(R.string.no_matching_cards)
+            },
+            filteredBy = if (names.isEmpty()) null else stringResource(R.string.filtered_by, names),
+        )
+    }
+    AnnounceResult(isNarrowed, "${state.selectedTagIds.sorted()}$searchText", text, announce)
+}
+
 /**
  * Picks the collection of the second pane again after each read of Collections, each write and each change to
  * Cards' stack. It reads for itself, because the rows can predate a delete in the other pane.
@@ -232,11 +266,13 @@ internal fun CardsContent(
     openCollectionId: Long? = null,
     /** The card that the other pane shows, whose search result is marked. */
     openCardId: Long? = null,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     // Restored tag choices wait for the tag read, so that the line naming them is there with the first
     // row, where a line added later would sit above the top of the list.
     val loaded = (state.rows as? CardsState.Loaded)?.takeIf { it.tagIds.isEmpty() || state.tags.isNotEmpty() }
+    AnnounceCardsResult(state, searchText, loaded, announce)
 
     // The list would otherwise hold on to its first row, with the rows of a wider search or filter
     // above it.

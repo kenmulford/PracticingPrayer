@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -37,17 +38,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
+import com.multithreadedllc.prayercards.AnnounceResult
 import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.DestinationTopBar
 import com.multithreadedllc.prayercards.DetailPaneContent
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDetailPreview
 import com.multithreadedllc.prayercards.ListPaneContent
 import com.multithreadedllc.prayercards.ListScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
 import com.multithreadedllc.prayercards.ReloadOnWrite
+import com.multithreadedllc.prayercards.ResultAnnouncement
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.detailPaneMetadata
@@ -79,6 +83,7 @@ import com.multithreadedllc.prayercards.sharing.ShareFailureDialog
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.tags.TagFilterMenu
+import com.multithreadedllc.prayercards.tags.selectedNames
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -223,6 +228,7 @@ internal fun PrayersContent(
     topBarState: TopAppBarState = rememberTopAppBarState(),
     /** The prayer whose page the other pane shows, which its row is marked for. */
     openPrayerId: Long? = null,
+    announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     val snackbar = LocalAppSnackbar.current
@@ -245,6 +251,8 @@ internal fun PrayersContent(
     }
 
     val rows = rememberListFocus((state.rows as? PrayerRows.Loaded)?.items?.map { it.record.id })
+
+    AnnouncePrayersResult(state, searchText, announce)
 
     ListScaffold(
         state = contentState(state.rows, actions),
@@ -324,6 +332,32 @@ internal val PrayerSegment.label: Int
         PrayerSegment.Answered -> R.string.answered
         PrayerSegment.All -> R.string.all
     }
+
+@Composable
+private fun AnnouncePrayersResult(state: PrayersUiState, searchText: String, announce: (message: String) -> Unit) {
+    val isNarrowed = state.rows != PrayerRows.Failed && (searchText.isNotBlank() || state.selectedTagIds.isNotEmpty())
+    // Not the count of an earlier search, tag choice or segment, and not before the tags have names.
+    val listed = (state.rows as? PrayerRows.Loaded)?.takeIf {
+        it.searchText == searchText && it.tagIds == state.selectedTagIds && it.segment == state.segment &&
+            (it.tagIds.isEmpty() || state.tags.isNotEmpty())
+    }
+    val text = listed?.let {
+        val count = it.items.size
+        val names = selectedNames(it.tagIds, state.tags).joinToString()
+        ResultAnnouncement.text(
+            isNarrowed = it.searchText.isNotBlank() || it.tagIds.isNotEmpty(),
+            count = count,
+            countText = pluralStringResource(R.plurals.prayer_count, count, count),
+            emptyTitle = if (it.searchText.isNotBlank()) {
+                stringResource(R.string.no_results_for, it.searchText)
+            } else {
+                stringResource(R.string.no_matching_prayers)
+            },
+            filteredBy = if (names.isEmpty()) null else stringResource(R.string.filtered_by, names),
+        )
+    }
+    AnnounceResult(isNarrowed, "${state.segment} ${state.selectedTagIds.sorted()}$searchText", text, announce)
+}
 
 @Composable
 private fun contentState(rows: PrayerRows, actions: PrayersActions): ListContentState = when (rows) {
