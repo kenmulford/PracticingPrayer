@@ -47,6 +47,8 @@ internal class CardSelectionModelTests {
     private val writes = mutableListOf<String>()
     private val failures = mutableMapOf<Long, Exception>()
     private val announced = mutableListOf<CardBulkAnnouncement>()
+    /** What TalkBack is told without its focus moving. */
+    private val spoken = mutableListOf<String>()
     private var reloads = 0
     /** The cards that a locked session hides. */
     private val hiddenCards = mutableSetOf<Long>()
@@ -142,6 +144,11 @@ internal class CardSelectionModelTests {
         reload = { reloads++ },
         session = session,
         hidesCard = { it in hiddenCards },
+        words = SelectionWords(
+            count = { if (it == 0) "None Selected" else "$it Selected" },
+            cancelled = { "Selection cancelled" },
+        ),
+        speak = { spoken += it },
         ioDispatcher = ioDispatcher,
     )
 
@@ -236,6 +243,85 @@ internal class CardSelectionModelTests {
         assertNull(model.state.value.moveChoices)
         assertEquals(emptyList<String>(), writes)
         assertEquals(emptyList<CardBulkAnnouncement>(), announced)
+    }
+
+    @Test
+    fun startingSpeaksTheCount() {
+        val pressed = model()
+        pressed.cardsRead(EVERY_CARD)
+        pressed.start(DAVID.card.id)
+        assertEquals(listOf("1 Selected"), spoken)
+        spoken.clear()
+
+        val chosen = model()
+        chosen.cardsRead(EVERY_CARD)
+        chosen.start()
+
+        assertEquals(listOf("None Selected"), spoken)
+    }
+
+    @Test
+    fun eachChangeOfTheCountIsSpoken() {
+        val model = selecting()
+        spoken.clear()
+
+        model.toggle(SARAH.card.id)
+        model.toggle(DAVID.card.id)
+        model.toggle(SARAH.card.id)
+        model.toggle(SECRET.card.id)
+        model.cardsRead(listOf(SARAH))
+
+        assertEquals(listOf("1 Selected", "2 Selected", "1 Selected", "None Selected"), spoken)
+    }
+
+    @Test
+    fun cancellingIsSpokenOnceAndOnlyWhileSelecting() {
+        val model = selecting(SARAH)
+        spoken.clear()
+
+        model.end()
+        model.end()
+
+        assertEquals(listOf("Selection cancelled"), spoken)
+    }
+
+    @Test
+    fun aMoveAnArchiveAndADeleteAreNotSpokenAsACancel() {
+        val changes = listOf<CardSelectionModel.() -> Unit>(
+            {
+                openMoveTo()
+                main.idle()
+                move(LOOSE_CARDS_ID)
+            },
+            { archive() },
+            {
+                requestDelete()
+                confirmDelete()
+            },
+        )
+
+        for (change in changes) {
+            val model = selecting(SARAH)
+            spoken.clear()
+
+            model.settle(change)
+
+            assertFalse(model.state.value.isSelecting)
+            assertEquals(emptyList<String>(), spoken)
+        }
+    }
+
+    @Test
+    fun aRestoredSelectionIsNotSpoken() {
+        val savedState = SavedStateHandle()
+        selecting(SARAH, DAVID, savedState = savedState)
+        spoken.clear()
+
+        val restored = model(savedState)
+        restored.cardsRead(EVERY_CARD)
+        main.idle()
+
+        assertEquals(emptyList<String>(), spoken)
     }
 
     @Test

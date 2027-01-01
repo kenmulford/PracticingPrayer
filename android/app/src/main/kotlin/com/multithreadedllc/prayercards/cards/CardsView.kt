@@ -40,6 +40,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -428,7 +429,8 @@ private fun CollectionRow(
     if (CollectionProtection.rootState(section.box, isSessionUnlocked) == CollectionRootState.Locked) {
         val lockedDescription = stringResource(R.string.name_locked, name)
         CountRow(
-            name = name,
+            // Compose reads the words inside a row after the row's own description, which holds the name.
+            nameContent = { Text(name, Modifier.semantics { hideFromAccessibility() }) },
             onClick = { actions.onOpenLockedCollection(section.boxId) },
             modifier = Modifier.semantics { contentDescription = lockedDescription },
             leading = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },

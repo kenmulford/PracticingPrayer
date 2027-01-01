@@ -160,4 +160,13 @@ class CollectionCardContentTests {
 
         assertEquals("Card, Favorite, No prayers yet", content.voiceOverLabel)
     }
+
+    @Test
+    fun aHiddenFavoriteWithNoActivePrayerIsReadWithBothMarks() {
+        val item = listItem("Card", hasAnswered = true, isFavorite = true)
+
+        val content = CollectionCardContent.of(item, words, isHidden = true)
+
+        assertEquals("Card, Hidden, Favorite, No active prayers", content.voiceOverLabel)
+    }
 }

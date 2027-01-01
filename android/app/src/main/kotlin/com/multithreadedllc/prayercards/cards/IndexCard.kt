@@ -24,9 +24,9 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -42,9 +42,9 @@ internal val IndexCardMaxWidth = 600.dp
 internal fun Modifier.indexCardWidth(max: Dp = IndexCardMaxWidth): Modifier =
     fillMaxWidth().wrapContentWidth().widthIn(max = max).fillMaxWidth()
 
-/** The space at each side of a card's header and lines, less with very large text. */
+/** The space at each side of a card's header and lines, less with large text. */
 @Composable
-internal fun indexCardSidePadding(): Dp = if (LocalDensity.current.fontScale >= 2f) 10.dp else 18.dp
+internal fun indexCardSidePadding(): Dp = if (isLargeText()) 10.dp else 18.dp
 
 /** Collects the lines of an [IndexCard], so that the card draws the rules between them. */
 @LayoutScopeMarker

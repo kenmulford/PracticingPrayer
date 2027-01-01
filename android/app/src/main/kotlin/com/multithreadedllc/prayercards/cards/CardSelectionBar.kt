@@ -11,7 +11,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,9 +19,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
@@ -45,27 +44,12 @@ internal fun CardSelectionBar(
 ) {
     val count = selection.selectedIds.size
     val content = MaterialTheme.colorScheme.onSecondaryContainer
-    TopAppBar(
-        title = {
-            Text(
-                if (count == 0) {
-                    stringResource(R.string.none_selected)
-                } else {
-                    stringResource(R.string.selected_count, count)
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
+    WrappingTopBar(
+        title = selectionWords(LocalResources.current).count(count),
+        actionCount = 4,
         modifier = modifier,
         navigationIcon = {
             BarAction(R.drawable.ic_close, R.string.close, !selection.isWorking, onClose)
-        },
-        actions = {
-            BarAction(R.drawable.ic_drive_file_move, R.string.move_to, selection.canMove, onMoveTo)
-            BarAction(R.drawable.ic_archive, R.string.archive, selection.canChange, onArchive)
-            BarAction(R.drawable.ic_delete, R.string.delete, selection.canChange, onDelete)
-            MoreMenu(selection.canMerge, onMerge)
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -73,7 +57,12 @@ internal fun CardSelectionBar(
             titleContentColor = content,
             actionIconContentColor = content,
         ),
-    )
+    ) {
+        BarAction(R.drawable.ic_drive_file_move, R.string.move_to, selection.canMove, onMoveTo)
+        BarAction(R.drawable.ic_archive, R.string.archive, selection.canChange, onArchive)
+        BarAction(R.drawable.ic_delete, R.string.delete, selection.canChange, onDelete)
+        MoreMenu(selection.canMerge, onMerge)
+    }
 }
 
 @Composable

@@ -159,7 +159,7 @@ internal fun CollectionCard(
             .semantics(mergeDescendants = true) {
                 contentDescription = content.voiceOverLabel
                 // While cards are being selected, "selected" speaks of the selection.
-                if (isSelected != null) selected = isSelected else if (isMarked) selected = true
+                if (isSelected != null) selected = isSelected else if (isMarked && !content.isLocked) selected = true
             },
     ) {
         // Cleared, or a screen reader would read every line again after the label.

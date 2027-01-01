@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -255,7 +257,11 @@ internal fun DestinationTopBar(
     val typography = MaterialTheme.typography
     // Material draws this bar's open title in headline small, and the design has headline medium.
     MaterialTheme(typography = typography.copy(headlineSmall = typography.headlineMedium)) {
-        MediumTopAppBar(title = { Text(title) }, actions = actions, scrollBehavior = scrollBehavior)
+        MediumTopAppBar(
+            title = { Text(title, Modifier.semantics { heading() }) },
+            actions = actions,
+            scrollBehavior = scrollBehavior,
+        )
     }
 }
 

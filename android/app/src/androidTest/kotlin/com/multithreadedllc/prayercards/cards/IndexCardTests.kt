@@ -59,6 +59,20 @@ class IndexCardTests {
     }
 
     @Test
+    fun textIsEighteenFromTheSidesJustBelowOneSixtyFive() {
+        showCardWithFullWidthText(fontScale = 1.64f)
+
+        assertTextInset(18f)
+    }
+
+    @Test
+    fun textIsTenFromTheSidesFromOneSixtyFive() {
+        showCardWithFullWidthText(fontScale = 1.65f)
+
+        assertTextInset(10f)
+    }
+
+    @Test
     fun textIsTenFromTheSidesAtTwoHundredPercent() {
         showCardWithFullWidthText(fontScale = 2f)
 

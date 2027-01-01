@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +43,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -80,7 +80,6 @@ import com.multithreadedllc.prayercards.collections.CollectionDeleteFlow
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
-import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.AddCardButton
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
@@ -100,7 +99,6 @@ import com.multithreadedllc.prayercards.prayertime.PrayerTimeStartDialog
 import com.multithreadedllc.prayercards.prayertime.prayerTimeStartModel
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
-import com.multithreadedllc.prayercards.topBarHeight
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -147,6 +145,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
     val state by model.state.collectAsStateWithLifecycle()
     val prayerTime = prayerTimeStartModel(services)
     val announce = rememberCardBulkAnnouncer()
+    val context = LocalContext.current.applicationContext
     val selectionModel = viewModel {
         CardSelectionModel(
             savedState = createSavedStateHandle(),
@@ -158,6 +157,7 @@ internal fun CollectionCardsView(services: AppServices, navigator: Navigator, co
             reload = model::reload,
             session = services.confidential,
             hidesCard = { ProtectedContent(services).hidesCard(it) },
+            words = selectionWords(context.resources),
         )
     }
     val selection by selectionModel.state.collectAsStateWithLifecycle()
@@ -540,20 +540,23 @@ private fun CardRows(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CollectionTopBar(title: String, onNavigateUp: (() -> Unit)?, menu: @Composable () -> Unit) {
-    val large = isLargeText()
-    val height = topBarHeight(large)
-    TopAppBar(
-        title = { Text(title, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = {
-            if (onNavigateUp != null) {
-                IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
-                }
+    val navigationIcon: (@Composable () -> Unit)? = if (onNavigateUp != null) {
+        {
+            IconButton(onClick = onNavigateUp, modifier = Modifier.focusRing(CircleShape, TouchTargetMargin)) {
+                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.navigate_up))
             }
-        },
-        actions = { menu() },
-        expandedHeight = height,
-    )
+        }
+    } else {
+        null
+    }
+    WrappingTopBar(
+        title = title,
+        actionCount = 2,
+        titleModifier = Modifier.semantics { heading() },
+        navigationIcon = navigationIcon,
+    ) {
+        menu()
+    }
 }
 
 /** A collection the person made can be edited and deleted too. */

@@ -558,18 +558,6 @@ class CollectionCardsViewTests {
     }
 
     @Test
-    fun theTitleTakesASecondLineAtLargeText() {
-        val name = "A collection with a name long enough to need more than two lines of the bar"
-        compose.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) {
-                Content(CollectionCardsState(name = name, cards = emptyList()))
-            }
-        }
-
-        assertEquals(2, layout(name).lineCount)
-    }
-
-    @Test
     fun theCountSitsAtTheEndOfTheNamesLine() {
         showFace(face("Count at end", count = 3), fontScale = 1f)
 
