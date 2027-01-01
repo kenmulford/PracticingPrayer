@@ -50,6 +50,7 @@ import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.EditorSidePadding
 import com.multithreadedllc.prayercards.prayers.overSidePadding
@@ -136,6 +137,7 @@ internal fun CollectionEditorContent(
         onClose = onClose,
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
+        titleLines = if (isLargeText()) 2 else 1,
     ) {
         when {
             state.isLoading -> AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally))

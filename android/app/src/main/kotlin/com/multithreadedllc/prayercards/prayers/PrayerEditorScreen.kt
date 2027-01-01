@@ -255,6 +255,7 @@ internal fun PrayerEditorContent(
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
         scrolls = false,
+        titleLines = if (isLargeText()) 2 else 1,
     ) {
         BoxWithConstraints {
             // A Details field no taller than this scrolls its own text, which keeps its cursor line in view.

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.InMemoryPinStore
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -55,6 +56,9 @@ internal const val TWO_PANE_DP = 840
 class SeededAppRule : TestRule {
     val compose = createAndroidComposeRule<MainActivity>()
 
+    // Readable and empty, so that a test can open Set PIN.
+    private val pinStore = InMemoryPinStore()
+
     lateinit var prayer: String
         private set
 
@@ -89,6 +93,7 @@ class SeededAppRule : TestRule {
                     diagnosticLog = DiagnosticLog(directory),
                     reminderCenter = { NoReminders },
                     isOnboardingSuppressed = true,
+                    pinStore = pinStore,
                     // Never the system's prompt, which no test can answer.
                     authenticator = StubDeviceOwnerAuthenticator(DeviceOwnerAuthOutcome.Success),
                 )

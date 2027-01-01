@@ -21,6 +21,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.fieldLabelPosition
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -65,6 +66,7 @@ internal fun SetPinForm(
         onSave = onSave,
         onClose = onClose,
         modifier = modifier,
+        titleLines = if (isLargeText()) 2 else 1,
     ) {
         PinField(pin, R.string.pin, ImeAction.Next, rule = R.string.choose_pin_message)
         PinField(confirmPin, R.string.confirm_pin, ImeAction.Done)

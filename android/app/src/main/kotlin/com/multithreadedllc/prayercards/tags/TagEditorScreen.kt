@@ -67,6 +67,7 @@ import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
 import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
@@ -165,6 +166,7 @@ internal fun TagEditorContent(
         onClose = onClose,
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
+        titleLines = if (isLargeText()) 2 else 1,
     ) {
         when {
             state.isLoading -> AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally))

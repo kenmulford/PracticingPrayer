@@ -63,6 +63,7 @@ import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
@@ -165,6 +166,7 @@ internal fun CardEditorContent(
         onClose = onClose,
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
+        titleLines = if (isLargeText()) 2 else 1,
     ) {
         if (state.phase == CardEditorPhase.Loading) {
             AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp))
