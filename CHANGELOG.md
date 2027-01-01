@@ -2,6 +2,29 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Accessibility
+
+- #735 Speak how many results a search or tag filter leaves
+- #736 Stack counts and turn connected buttons into a menu at large text
+- #737 Make Home and the navigation bar work with TalkBack and the largest text
+- #738 Make Quick Add and Confirm Import work with TalkBack and the largest text
+- #739 Make Collections and a collection's cards work with TalkBack and the largest text
+- #740 Make a card, its editors and Move To work with TalkBack and the largest text
+- #741 Make prayer rows and a prayer's page work with TalkBack and the largest text
+- #742 Make the prayer editor and card picker work with TalkBack and the largest text
+- #743 Make Tags, the tag editor and the tag filter work with TalkBack and the largest text
+- #744 Speak each Prayer Time move and keep TalkBack's place on the card
+- #745 Make Prayer Time and its choice sheets work at the largest text
+- #746 Make Settings, Welcome and the tips work with TalkBack and the largest text
+- #747 Make the PIN screens and locking work with TalkBack and the largest text
+- #748 Make backup and restore work with TalkBack and the largest text
+- #749 Meet the contrast limits and mark chosen items with more than color
+- #750 Stop movement across the app when animations are removed
+- #751 Keep TalkBack's place when a list reloads
+- #752 Make two panes and folded layouts work with TalkBack and the largest text
+- #753 Run the accessibility checks on every main screen in a UI test
+- #791 Keep typed text of protected new cards and Quick Add out of Android saved state
+
 ## 2.0.0 Android Foldables and tablets
 
 - #710 Add the tablet and foldable virtual devices and a fold helper for UI tests
