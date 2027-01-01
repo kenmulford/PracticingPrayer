@@ -16,6 +16,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +64,7 @@ import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -167,11 +169,20 @@ internal fun CardEditorContent(
         if (state.phase == CardEditorPhase.Loading) {
             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp))
         } else {
-            TitleField(title, takesCursor = state.isNew, clearings = state.clearings, imeAction = ImeAction.Done)
+            val labelPosition =
+                if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+            TitleField(
+                title = title,
+                takesCursor = state.isNew,
+                clearings = state.clearings,
+                imeAction = ImeAction.Done,
+                labelPosition = labelPosition,
+            )
             CollectionField(
                 choices = collectionChoices(state),
                 selectedId = state.boxId.takeIf { state.phase == CardEditorPhase.Ready },
                 onSelect = onCollectionChange,
+                labelPosition = labelPosition,
             )
             // Not for a card that could not be read, whose setting is unknown.
             if (state.phase == CardEditorPhase.Ready) ProtectionField(state.protection, onProtectionChange)
@@ -218,7 +229,11 @@ private fun collectionChoices(state: CardEditorState): List<CollectionChoice> = 
 @Composable
 private fun ProtectionField(selected: CardProtectionMode, onSelect: (CardProtectionMode) -> Unit) {
     val name = stringResource(R.string.protection)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // One group with the note, so that TalkBack reads it straight after the choices.
+    Column(
+        modifier = Modifier.semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         SegmentButtons(
             choices = CardProtectionMode.entries,
             selected = selected,
@@ -233,10 +248,7 @@ private fun ProtectionField(selected: CardProtectionMode, onSelect: (CardProtect
                 )
             },
             // The choices have no visible label, so this is what names them to TalkBack.
-            modifier = Modifier.semantics {
-                isTraversalGroup = true
-                contentDescription = name
-            },
+            modifier = Modifier.semantics { contentDescription = name },
         )
         Text(
             text = stringResource(

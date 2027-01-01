@@ -117,6 +117,7 @@ internal fun TitleField(
     takesCursor: Boolean,
     clearings: Int,
     imeAction: ImeAction = ImeAction.Next,
+    labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Attached(),
 ) {
     val focus = remember { FocusRequester() }
     val window = LocalWindowInfo.current
@@ -131,7 +132,13 @@ internal fun TitleField(
             focusedAt = clearings
         }
     }
-    NameField(title, stringResource(R.string.title), Modifier.focusRequester(focus), imeAction = imeAction)
+    NameField(
+        state = title,
+        label = stringResource(R.string.title),
+        modifier = Modifier.focusRequester(focus),
+        imeAction = imeAction,
+        labelPosition = labelPosition,
+    )
 }
 
 /** Puts [text] in the field with no undo history, because undo must not bring back what was there before. */

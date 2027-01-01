@@ -1,5 +1,7 @@
 package com.multithreadedllc.prayercards.collections
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,7 @@ import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayers.EditorSidePadding
@@ -165,7 +170,12 @@ private fun ColumnScope.CollectionFields(
 ) {
     val report by rememberUpdatedState(onNameChange)
     LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { report(it) } }
-    NameField(name, stringResource(R.string.name), imeAction = ImeAction.Done)
+    NameField(
+        state = name,
+        label = stringResource(R.string.name),
+        imeAction = ImeAction.Done,
+        labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached(),
+    )
 
     ListItem(
         headlineContent = { Text(stringResource(R.string.protect_all_cards)) },
@@ -175,21 +185,27 @@ private fun ColumnScope.CollectionFields(
             .toggleable(value = state.protectAllCards, role = Role.Switch, onValueChange = onProtectAllChange),
         trailingContent = { Switch(checked = state.protectAllCards, onCheckedChange = null) },
     )
-    if (state.protectAllCards) {
-        val protection = stringResource(R.string.protection)
-        SegmentButtons(
-            choices = listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden),
-            selected = state.protectionMode,
-            onSelect = onProtectionModeChange,
-            label = { stringResource(if (it == CardProtectionMode.Hidden) R.string.hidden else R.string.locked) },
-            modifier = Modifier.semantics { contentDescription = protection },
+    // One group with the note, so that TalkBack reads it straight after the choices.
+    Column(
+        modifier = Modifier.semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (state.protectAllCards) {
+            val protection = stringResource(R.string.protection)
+            SegmentButtons(
+                choices = listOf(CardProtectionMode.LockedVisible, CardProtectionMode.Hidden),
+                selected = state.protectionMode,
+                onSelect = onProtectionModeChange,
+                label = { stringResource(if (it == CardProtectionMode.Hidden) R.string.hidden else R.string.locked) },
+                modifier = Modifier.semantics { contentDescription = protection },
+            )
+        }
+        Text(
+            stringResource(R.string.inherited_protection_note),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
-    Text(
-        stringResource(R.string.inherited_protection_note),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
 
     if (!state.isNew) {
         TextButton(
