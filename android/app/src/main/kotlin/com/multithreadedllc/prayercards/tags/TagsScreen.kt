@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -62,6 +61,7 @@ import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PanePlaceholder
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.RowCount
@@ -69,7 +69,6 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
@@ -310,12 +309,7 @@ private fun TagRow(
             leading = { TagDot(tag.color) },
             isMarked = isMarked,
         )
-        DropdownMenu(
-            expanded = isMenuOpen,
-            onDismissRequest = { isMenuOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
+        FoldDropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(editLabel) },

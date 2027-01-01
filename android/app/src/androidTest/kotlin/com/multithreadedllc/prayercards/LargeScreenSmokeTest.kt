@@ -58,6 +58,9 @@ class SeededAppRule : TestRule {
     lateinit var prayer: String
         private set
 
+    var cardId = 0L
+        private set
+
     /** The running test's own services, which the activity reads. */
     lateinit var services: AppServices
         private set
@@ -94,6 +97,7 @@ class SeededAppRule : TestRule {
                     runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
                     val card = CardMutations(database, preferences)
                         .create(CardDraft("Card ${description.methodName}"), LocalDateTime.now())
+                    cardId = card.id
                     prayer = "Prayer ${description.methodName}"
                     PrayerStore(database).create(PrayerDraft(card.id, prayer), LocalDateTime.now())
                     emptySnackbarQueue()

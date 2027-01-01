@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +46,7 @@ import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.NamesPane
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
@@ -57,7 +57,6 @@ import com.multithreadedllc.prayercards.cards.TitleLeading
 import com.multithreadedllc.prayercards.cards.WrappingTopBar
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
@@ -333,12 +332,7 @@ private fun TagMenu(onDeleteTag: () -> Unit) {
         IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("tag-menu").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
         }
-        DropdownMenu(
-            expanded = isOpen,
-            onDismissRequest = { isOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
+        FoldDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.delete_tag)) },

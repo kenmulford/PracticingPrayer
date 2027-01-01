@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,16 +41,15 @@ import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.ConfirmDialog
 import com.multithreadedllc.prayercards.DialogAction
 import com.multithreadedllc.prayercards.MarkedRowShape
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.chosenOutlineWidth
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.markedRow
 import com.multithreadedllc.prayercards.prayerStop
 import com.multithreadedllc.prayercards.talkBackStop
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.secondaryClick
-import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -159,12 +157,7 @@ fun PrayerRow(
                         }
                     },
             )
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                containerColor = menuContainerColor,
-            ) {
-                SecureMenuWindow()
+            FoldDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 choices.forEach { choice ->
                     MenuItem(choice.label, choice.icon, choice.isEnabled) {
                         menuOpen = false

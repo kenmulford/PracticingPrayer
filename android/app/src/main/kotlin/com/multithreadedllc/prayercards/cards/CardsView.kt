@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -68,6 +67,7 @@ import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.ResultAnnouncement
@@ -77,7 +77,6 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.AddCardButton
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
@@ -553,12 +552,7 @@ private fun AddMenu(
                 Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_a_card_or_a_collection))
             }
         }
-        DropdownMenu(
-            expanded = isOpen,
-            onDismissRequest = { isOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
+        FoldDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.new_card)) },

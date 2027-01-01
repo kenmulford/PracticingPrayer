@@ -25,13 +25,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.multithreadedllc.prayercards.FoldExposedDropdownMenu
 import com.multithreadedllc.prayercards.R
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.talkBackStop
-import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -85,12 +84,7 @@ fun CollectionField(
             trailingIcon = { Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null) },
             colors = editorFieldColors(),
         )
-        ExposedDropdownMenu(
-            expanded = isOpen,
-            onDismissRequest = { isOpen = false },
-            containerColor = menuContainerColor,
-        ) {
-            SecureMenuWindow()
+        FoldExposedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             choices.forEach { choice ->
                 ChoiceItem(
                     choice = choice,

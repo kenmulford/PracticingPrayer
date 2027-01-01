@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.runtime.Composable
@@ -22,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -34,7 +31,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
+import com.multithreadedllc.prayercards.FoldDropdownMenu
+import com.multithreadedllc.prayercards.UnclippedMenu
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.halfStartAfter
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -130,13 +128,6 @@ internal fun NextCard(state: PrayerSessionState, move: CardMove?, maxWidth: Dp, 
 }
 
 /**
- * Material takes a place for a menu only where the menu ends inside the width it knows for the window. A
- * clipping popup's width leaves out the bars and cutout at the sides, while the button's place counts them,
- * so a button near the end would lose the place that [EndAlignedDropdownMenu]'s offset is for.
- */
-private val UnclippedMenu = PopupProperties(focusable = true, clippingEnabled = false)
-
-/**
  * A menu whose end edge is at its button's, so that it opens toward the start and a button beside the fold
  * keeps it on its own half. The button must be as wide as the smallest touch target.
  */
@@ -145,7 +136,6 @@ internal fun EndAlignedDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MenuDefaults.containerColor,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var width by remember { mutableIntStateOf(0) }
@@ -159,13 +149,13 @@ internal fun EndAlignedDropdownMenu(
     val maxHeight = with(density) {
         (windowHeight - 2 * max(insets.getTop(this), insets.getBottom(this))).coerceAtLeast(0).toDp()
     }
-    DropdownMenu(
+    FoldDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier.heightIn(max = maxHeight).onSizeChanged { width = it.width },
         offset = DpOffset(x, 0.dp),
         properties = UnclippedMenu,
-        containerColor = containerColor,
+        alignsEnd = true,
         content = content,
     )
 }

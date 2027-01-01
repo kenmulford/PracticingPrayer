@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -99,6 +98,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PrayersRoute
 import com.multithreadedllc.prayercards.NamesPane
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.SearchBar
@@ -107,7 +107,6 @@ import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.formattedDay
@@ -542,13 +541,7 @@ private fun MoreOptions(offered: List<CardRowAction>, isChanging: Boolean, actio
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
         BarButton(R.drawable.ic_more_vert, R.string.more_options, { open = true }, enabled = !isChanging)
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
-
+        FoldDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             @Composable
             fun item(label: Int, onClick: () -> Unit) {
                 DropdownMenuItem(

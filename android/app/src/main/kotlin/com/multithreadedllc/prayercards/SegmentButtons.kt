@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -39,8 +38,6 @@ import androidx.compose.ui.semantics.selected as isSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
-import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
@@ -136,12 +133,7 @@ private fun <T> ChoiceMenu(
             Spacer(Modifier.width(8.dp))
             Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null)
         }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = menuContainerColor,
-        ) {
-            SecureMenuWindow()
+        FoldDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEachIndexed { index, choice ->
                 val current = choice == selected
                 DropdownMenuItem(

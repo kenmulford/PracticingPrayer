@@ -29,9 +29,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.DateField
 import com.multithreadedllc.prayercards.PickerField
+import com.multithreadedllc.prayercards.FoldExposedDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TimeField
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
@@ -206,12 +206,7 @@ private fun <T> ChoiceField(
             trailingIcon = trailingIcon,
             role = Role.DropdownList,
         )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
+        FoldExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { choice ->
                 DropdownMenuItem(
                     modifier = Modifier.focusRing(RectangleShape),
