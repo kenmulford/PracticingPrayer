@@ -21,7 +21,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +66,7 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
@@ -238,7 +238,7 @@ internal fun PrayerEditorContent(
         derivedStateOf { state.isChanged(title.text, details.text) }
     }
     var isAskingDelete by rememberSaveable { mutableStateOf(false) }
-    val labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+    val labelPosition = fieldLabelPosition()
 
     EditorScaffold(
         title = stringResource(if (isNew) R.string.new_prayer else R.string.edit_prayer),

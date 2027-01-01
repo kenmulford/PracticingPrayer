@@ -15,7 +15,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,8 +61,8 @@ import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
-import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
@@ -169,8 +168,7 @@ internal fun CardEditorContent(
         if (state.phase == CardEditorPhase.Loading) {
             AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp))
         } else {
-            val labelPosition =
-                if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+            val labelPosition = fieldLabelPosition()
             TitleField(
                 title = title,
                 takesCursor = state.isNew,

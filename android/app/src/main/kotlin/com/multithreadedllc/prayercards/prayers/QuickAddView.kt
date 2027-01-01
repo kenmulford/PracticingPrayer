@@ -88,8 +88,8 @@ import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
-import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -220,7 +220,7 @@ internal fun QuickAddContent(
     val canSave by remember(state, cardTitle) { derivedStateOf { state.canSave(cardTitle.text) } }
     val isChanged by remember(state, cardTitle) { derivedStateOf { state.isChanged(cardTitle.text) } }
     val enabled = !state.isSaving
-    val labelPosition = if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+    val labelPosition = fieldLabelPosition()
 
     EditorScaffold(
         title = title,

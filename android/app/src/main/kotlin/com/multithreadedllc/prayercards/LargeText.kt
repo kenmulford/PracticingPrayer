@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalDensity
@@ -14,6 +15,12 @@ import androidx.compose.ui.unit.Dp
 @Composable
 @ReadOnlyComposable
 fun isLargeText(): Boolean = LocalDensity.current.fontScale >= 1.65f
+
+/** Where a text field's label stands, which at a large size is above the field. */
+@Composable
+@ReadOnlyComposable
+internal fun fieldLabelPosition(): TextFieldLabelPosition =
+    if (isLargeText()) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
 
 /**
  * Whether each of [labels] fits whole on one line of its button, where there is a button for each,
