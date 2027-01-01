@@ -58,6 +58,11 @@ object HighPriorityAnnouncement {
     fun post(message: String) {
         hosts.lastOrNull()?.post(message)
     }
+
+    /** Empties every host, because a posted message may say what is about to be withheld. */
+    fun clear() {
+        hosts.forEach { it.clear() }
+    }
 }
 
 /**

@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -42,6 +41,7 @@ import com.multithreadedllc.prayercards.ShortWindow
 import com.multithreadedllc.prayercards.WithoutKeyboard
 import com.multithreadedllc.prayercards.assertOnScreen
 import com.multithreadedllc.prayercards.imeHeight
+import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptStore
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptTracker
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinHasher
@@ -66,7 +66,7 @@ private const val TIMEOUT_MILLIS = 10_000L
 private const val RIGHT = "123456"
 private const val WRONG = "000000"
 
-private class InMemoryPinStore : SecItemStore {
+internal class InMemoryPinStore : SecItemStore {
     private val items = mutableMapOf<String, ByteArray>()
 
     @Volatile
@@ -111,7 +111,13 @@ class EnterPinSheetTests {
     private val record = PrayerKitPinRecord(store)
     private val tracker = PinAttemptTracker(PinAttemptStore(store), monotonic = { uptime }, bootCount = { 1 })
     private val scope = MainScope()
-    private val flow = PinFallbackFlow(record, tracker, scope, Dispatchers.IO)
+    private val flow = PinFallbackFlow(
+        record,
+        tracker,
+        scope,
+        words = { id, values -> instrumentation.targetContext.getString(id, *values.toTypedArray()) },
+        ioDispatcher = Dispatchers.IO,
+    )
 
     @After
     fun closeTheScreen() {
@@ -131,8 +137,6 @@ class EnterPinSheetTests {
     )
 
     private fun setPinField(label: Int) = compose.onNode(hasText(string(label)) and hasSetTextAction())
-
-    private val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     private val notLive = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
 
@@ -232,18 +236,17 @@ class EnterPinSheetTests {
     }
 
     @Test
-    fun talkBackHasTheFieldsNameAndCountAndTheWrongPinIsSpoken() {
+    fun talkBackHasTheFieldsNameAndCountAndNoTextSpeaksForItself() {
         openEnterPin()
 
         field().assert(digitsEntered(0))
         compose.onNodeWithContentDescription(string(R.string.close)).assert(hasClickAction())
-        compose.onNodeWithContentDescription(string(R.string.too_many_attempts)).assertDoesNotExist()
-        status().assert(polite)
+        status().assert(notLive)
 
         field().performTextInput(WRONG)
         awaitText(string(R.string.incorrect_pin, 4))
 
-        status().assert(polite).assertTextEquals(string(R.string.incorrect_pin, 4))
+        status().assert(notLive).assertTextEquals(string(R.string.incorrect_pin, 4))
     }
 
     @Test
@@ -253,18 +256,16 @@ class EnterPinSheetTests {
         open()
 
         awaitText(string(R.string.couldnt_verify_pin))
-        status().assert(polite).assertTextEquals(string(R.string.couldnt_verify_pin))
+        status().assertTextEquals(string(R.string.couldnt_verify_pin))
     }
 
     @Test
-    fun aLockoutIsSpokenOnceAndItsCountdownNever() {
+    fun aLockedFieldReadsDisabledOverACountdownThatIsNotSpoken() {
         lock()
 
         openEnterPin()
 
-        val spoken = hasContentDescription(string(R.string.too_many_attempts))
-        compose.waitUntilAtLeastOneExists(spoken, TIMEOUT_MILLIS)
-        compose.onNode(spoken).assert(polite)
+        compose.waitUntilAtLeastOneExists(countdown(), TIMEOUT_MILLIS)
         compose.onNode(countdown()).assert(notLive)
         field().assertIsNotEnabled()
     }
@@ -284,19 +285,6 @@ class EnterPinSheetTests {
     }
 
     @Test
-    fun setPinSpeaksTheMismatchAndNotTheRule() {
-        open()
-        val rule = compose.onNode(hasText(string(R.string.choose_pin_message)))
-        rule.assert(notLive)
-
-        setPinField(R.string.pin).performTextInput(RIGHT)
-        setPinField(R.string.confirm_pin).performTextInput(WRONG)
-
-        awaitText(string(R.string.pins_dont_match))
-        compose.onNode(hasText(string(R.string.pins_dont_match))).assert(polite)
-    }
-
-    @Test
     fun aFailedSaveKeepsSetPinOpenAndSaysSo() {
         store.isReadOnly = true
         open()
@@ -306,7 +294,6 @@ class EnterPinSheetTests {
         compose.onNode(hasText(string(R.string.save)) and hasClickAction()).performClick()
 
         awaitText(string(R.string.couldnt_verify_pin))
-        compose.onNode(hasText(string(R.string.couldnt_verify_pin))).assert(polite)
         setPinField(R.string.confirm_pin).assert(isEnabled())
     }
 

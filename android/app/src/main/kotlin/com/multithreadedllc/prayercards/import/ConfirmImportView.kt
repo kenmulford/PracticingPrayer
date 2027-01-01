@@ -48,6 +48,7 @@ import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.defaultAppSnackbar
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.focusRing
@@ -103,6 +104,7 @@ internal fun EntryProviderScope<NavKey>.confirmImportEntry(services: AppServices
 private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onClose: () -> Unit) {
     val database = checkNotNull(services.database)
     val announceSaved = rememberSavedAnnouncer()
+    val say = rememberAnnouncer()
     val form = viewModel {
         confirmImportForm(
             database = database,
@@ -111,6 +113,7 @@ private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onCl
             session = services.confidential,
             savedState = createSavedStateHandle(),
             announce = announceSaved,
+            announceUnlock = { say(R.string.confidential_cards_unlocked) },
         )
     }
     val model = viewModel {

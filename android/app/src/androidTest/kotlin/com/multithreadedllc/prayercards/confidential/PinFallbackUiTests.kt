@@ -186,7 +186,10 @@ class PinFallbackUiTests {
         }
         entry().performTextInput(WRONG)
 
-        val locked = hasContentDescription(string(R.string.too_many_attempts))
+        val locked = hasText(
+            string(R.string.too_many_attempts_wait, "").removeSuffix(".").trim(),
+            substring = true,
+        )
         compose.waitUntilAtLeastOneExists(locked, TIMEOUT_MILLIS)
         entry().assertIsNotEnabled()
         close()

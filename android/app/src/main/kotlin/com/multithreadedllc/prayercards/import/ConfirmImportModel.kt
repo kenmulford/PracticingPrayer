@@ -27,6 +27,7 @@ fun confirmImportForm(
     savedState: SavedStateHandle,
     announce: (savedCount: Int) -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    announceUnlock: () -> Unit = {},
 ): QuickAddModel {
     val resolver = ImportResolver(database, drafts.dateFormatter())
     return QuickAddModel(
@@ -53,6 +54,7 @@ fun confirmImportForm(
         },
         ioDispatcher = ioDispatcher,
         draftStore = drafts.formStore(draft),
+        announceUnlock = announceUnlock,
     )
 }
 

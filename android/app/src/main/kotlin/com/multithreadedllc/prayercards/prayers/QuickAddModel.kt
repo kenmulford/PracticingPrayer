@@ -198,6 +198,8 @@ class QuickAddModel(
     private val saver: (QuickAddRequest, LocalDateTime) -> Int = store::save,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val draftStore: QuickAddDraftStore? = null,
+    /** Says that a tap in the picker has unlocked the session, which the picker covers while it happens. */
+    announceUnlock: () -> Unit = {},
 ) : ViewModel() {
     /** The ended process saved only that this form closes. */
     private val wasClosed = draftStore == null && savedState.savedValues() == CloseMarker
@@ -247,6 +249,7 @@ class QuickAddModel(
         readTitle = { store.cardTitle(it, isSessionUnlocked = true) },
         onPick = ::selectCard,
         ioDispatcher = ioDispatcher,
+        onUnlock = announceUnlock,
     )
 
     init {

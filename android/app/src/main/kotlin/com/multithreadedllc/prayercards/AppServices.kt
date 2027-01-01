@@ -89,6 +89,8 @@ class AppServices(
     bootCount: () -> Int = { 0 },
     authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticating { DeviceOwnerAuthOutcome.Failed },
     announce: (message: Int) -> Unit = {},
+    /** The app passes its resources. With none, what a PIN screen speaks is empty. */
+    words: (id: Int, values: List<Any>) -> String = { _, _ -> "" },
     /** The queue of result messages, which a lock takes those that name a Hidden collection out of. */
     snackbar: AppSnackbar = defaultAppSnackbar,
     /** The app passes its no-backup folder, so that no backup carries shared text off the device. */
@@ -131,6 +133,7 @@ class AppServices(
         pinRecord,
         pinAttempts,
         CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        words,
         ioDispatcher,
     )
 
@@ -142,7 +145,13 @@ class AppServices(
 
     init {
         scope.launch(Dispatchers.Main.immediate) {
-            confidential.isUnlocked.collect { snackbar.sessionLocked(!it) }
+            var wasUnlocked = false
+            confidential.isUnlocked.collect {
+                snackbar.sessionLocked(!it)
+                // Only at a lock, so that the launch's locked state takes no message down.
+                if (wasUnlocked && !it) HighPriorityAnnouncement.clear()
+                wasUnlocked = it
+            }
         }
     }
 

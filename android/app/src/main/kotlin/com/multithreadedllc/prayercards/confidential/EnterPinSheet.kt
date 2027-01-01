@@ -53,9 +53,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -65,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.multithreadedllc.prayercards.AdaptiveDialog
+import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.fieldKeys
@@ -83,15 +82,15 @@ internal fun EnterPinSheet(flow: PinFallbackFlow, modifier: Modifier = Modifier)
         snapshotFlow { flow.entry.text.toString() }.collect { if (PinFallbackFlow.isWhole(it)) flow.submit(it) }
     }
     val secondsLeft = rememberSecondsLeft(flow.lockedUntil, onEnd = flow::refreshLockout)
-    val hadFocus = rememberHadWindowFocus()
+    AnnounceOpening(flow)
     EnterPinForm(
         entry = flow.entry,
-        message = flow.message.takeIf { hadFocus },
+        message = flow.message,
         secondsLeft = secondsLeft,
         onClose = flow::cancel,
         modifier = modifier,
-        announcesLock = hadFocus && secondsLeft != null,
     )
+    HighPriorityAnnouncementHost()
 }
 
 /**
@@ -106,7 +105,6 @@ internal fun EnterPinForm(
     secondsLeft: Int?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    announcesLock: Boolean = secondsLeft != null,
 ) {
     val isLocked = secondsLeft != null
     val focus = remember { FocusRequester() }
@@ -143,7 +141,7 @@ internal fun EnterPinForm(
                 focus.requestFocus()
             }
             PinEntry(entry, isLocked, Modifier.focusRequester(focus))
-            PinStatus(message, secondsLeft, announcesLock)
+            PinStatus(message, secondsLeft)
         }
     }
 }
@@ -212,21 +210,17 @@ private fun PinDot(isFilled: Boolean, size: Dp) {
 
 /** The message under the dots, or the countdown of a lockout in its place. */
 @Composable
-private fun PinStatus(message: PinFallbackFlow.Message?, secondsLeft: Int?, announcesLock: Boolean) {
+private fun PinStatus(message: PinFallbackFlow.Message?, secondsLeft: Int?) {
     val said = when (message) {
         is PinFallbackFlow.Message.Incorrect -> stringResource(R.string.incorrect_pin, message.attemptsLeft)
         PinFallbackFlow.Message.VerifyFailed -> stringResource(R.string.couldnt_verify_pin)
         null -> ""
     }
-    val locked = stringResource(R.string.too_many_attempts)
+    // Neither text is live: the flow speaks each failure, and a countdown is not spoken every second.
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        // Kept with no text, and as wide as the screen, so that TalkBack speaks each message that arrives.
         Text(
             text = if (secondsLeft == null) said else "",
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("enter-pin-status")
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.fillMaxWidth().testTag("enter-pin-status"),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
@@ -237,13 +231,6 @@ private fun PinStatus(message: PinFallbackFlow.Message?, secondsLeft: Int?, anno
                 textAlign = TextAlign.Center,
             )
         }
-        // Its words never change, so TalkBack speaks the lock once and no second of the countdown.
-        Spacer(
-            Modifier.size(1.dp).semantics {
-                liveRegion = LiveRegionMode.Polite
-                if (announcesLock) contentDescription = locked
-            },
-        )
     }
 }
 

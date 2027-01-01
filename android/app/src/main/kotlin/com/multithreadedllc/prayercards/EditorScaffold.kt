@@ -145,6 +145,7 @@ fun EditorScaffold(
             content = content,
         )
     }
+    HighPriorityAnnouncementHost()
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },

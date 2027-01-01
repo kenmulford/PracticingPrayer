@@ -933,6 +933,71 @@ class QuickAddModelTests {
         assertNull(model.current.pickedCardId)
     }
 
+    /** A form on a locked session, which notes whether the picker was up at each unlock it was told to speak. */
+    private fun spokenUnlocks(openAtEach: MutableList<Boolean>, sessionSpoke: MutableList<Int>): QuickAddModel {
+        val session = ConfidentialSession(
+            authenticator = { outcome ?: prompt.await() },
+            scope = CoroutineScope(dispatcher),
+            announce = { sessionSpoke += it },
+        )
+        lateinit var model: QuickAddModel
+        model = QuickAddModel(
+            store = store,
+            session = session,
+            savedState = SavedStateHandle(),
+            announce = { announced += it },
+            announceUnlock = { openAtEach += model.picker.isOpen.value },
+            ioDispatcher = dispatcher,
+        )
+        model.load()
+        settle()
+        model.picker.open()
+        return model
+    }
+
+    @Test
+    fun anUnlockFromThePickerIsSpokenOnceAfterThePickerCloses() {
+        store.cards[PICKED] = FakeCard("Private", CardProtectionMode.LockedVisible)
+        val openAtEach = mutableListOf<Boolean>()
+        val sessionSpoke = mutableListOf<Int>()
+        val model = spokenUnlocks(openAtEach, sessionSpoke)
+
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        assertEquals(listOf(false), openAtEach)
+        assertEquals(emptyList<Int>(), sessionSpoke)
+    }
+
+    @Test
+    fun anUnlockFromThePickerIsSpokenInsideItWhenTheCardCannotBeRead() {
+        val openAtEach = mutableListOf<Boolean>()
+        val model = spokenUnlocks(openAtEach, mutableListOf())
+        store.titleFailure = IOException("Unreadable")
+
+        model.picker.pickMasked(PICKED)
+        settle()
+        // The session is unlocked by now, so a second tap has no unlock to speak.
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        assertEquals(listOf(true), openAtEach)
+    }
+
+    @Test
+    fun aFailedUnlockFromThePickerSpeaksNothing() {
+        val openAtEach = mutableListOf<Boolean>()
+        val sessionSpoke = mutableListOf<Int>()
+        val model = spokenUnlocks(openAtEach, sessionSpoke)
+        outcome = DeviceOwnerAuthOutcome.Failed
+
+        model.picker.pickMasked(PICKED)
+        settle()
+
+        assertEquals(emptyList<Boolean>(), openAtEach)
+        assertEquals(emptyList<Int>(), sessionSpoke)
+    }
+
     @Test
     fun aCardReadThatFailsAfterTheUnlockShowsInThePickerUntilRetry() {
         val model = quickAdd()

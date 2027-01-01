@@ -9,11 +9,10 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
@@ -27,11 +26,15 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 @Composable
 internal fun SetPinSheet(flow: PinFallbackFlow, modifier: Modifier = Modifier) {
-    val hadFocus = rememberHadWindowFocus()
+    AnnounceOpening(flow)
+    LaunchedEffect(flow) {
+        snapshotFlow { PinFallbackFlow.isMismatch(flow.pin.text.toString(), flow.confirmPin.text.toString()) }
+            .collect(flow::noteMismatch)
+    }
     SetPinForm(
         pin = flow.pin,
         confirmPin = flow.confirmPin,
-        message = flow.message.takeIf { hadFocus },
+        message = flow.message,
         isSaving = flow.isSaving,
         onSave = { flow.save(flow.pin.text.toString()) },
         onClose = flow::cancel,
@@ -62,25 +65,32 @@ internal fun SetPinForm(
         onClose = onClose,
         modifier = modifier,
     ) {
-        PinField(pin, R.string.pin, ImeAction.Next)
+        PinField(pin, R.string.pin, ImeAction.Next, rule = R.string.choose_pin_message)
         PinField(confirmPin, R.string.confirm_pin, ImeAction.Done)
-        Text(
-            text = stringResource(footer),
-            modifier = Modifier.semantics {
-                if (footer != R.string.choose_pin_message) liveRegion = LiveRegionMode.Polite
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        // The rule stands under the first field already.
+        if (footer != R.string.choose_pin_message) {
+            Text(
+                text = stringResource(footer),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 
 @Composable
-private fun PinField(state: TextFieldState, @StringRes label: Int, imeAction: ImeAction) {
+private fun PinField(
+    state: TextFieldState,
+    @StringRes label: Int,
+    imeAction: ImeAction,
+    @StringRes rule: Int? = null,
+) {
     OutlinedSecureTextField(
         state = state,
         modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(label)).fieldKeys(),
         label = { Text(stringResource(label)) },
+        // Part of the field, so that TalkBack reads the rule with its name.
+        supportingText = rule?.let { { Text(stringResource(it)) } },
         inputTransformation = PinDigits,
         keyboardOptions = pinKeyboardOptions(imeAction),
         colors = editorFieldColors(),

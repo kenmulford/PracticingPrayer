@@ -83,6 +83,7 @@ import com.multithreadedllc.prayercards.cards.CollectionChoice
 import com.multithreadedllc.prayercards.cards.CollectionField
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
+import com.multithreadedllc.prayercards.collections.rememberAnnouncer
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.editorFieldColors
@@ -111,6 +112,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
     editorEntry<EditorRoute.QuickAdd> { key ->
         val database = checkNotNull(services.database)
         val announce = rememberSavedAnnouncer()
+        val say = rememberAnnouncer()
         val model = viewModel {
             QuickAddModel(
                 store = DatabaseQuickAddStore(database),
@@ -118,6 +120,7 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
                 savedState = createSavedStateHandle(),
                 announce = announce,
                 preselectsSystemCard = true,
+                announceUnlock = { say(R.string.confidential_cards_unlocked) },
             )
         }
         QuickAddView(

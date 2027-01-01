@@ -79,6 +79,16 @@ class ConfidentialSessionTests {
         ConfidentialSession(authenticator, this) { announcements += it }
 
     @Test
+    fun anUnlockWhoseCallerSpeaksItItselfAnnouncesNothing() = runTest {
+        val session = session(CountingAuthenticator(Success))
+
+        assertTrue(session.authenticate(OPEN, announces = false))
+
+        assertTrue(session.isUnlocked.value)
+        assertEquals(emptyList<Int>(), announcements)
+    }
+
+    @Test
     fun concurrentCallsShareOneAuthentication() = runTest {
         val authenticator = CountingAuthenticator(Success, delayMillis = 50)
         val session = session(authenticator)

@@ -388,7 +388,8 @@ internal suspend fun unlockedTitle(
     readTitle: (cardId: Long) -> String?,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): String? {
-    if (!session.authenticate(R.string.open_protected_card)) return null
+    // The picker's dialog covers every snackbar host now, so the caller says the unlock once it can be heard.
+    if (!session.authenticate(R.string.open_protected_card, announces = false)) return null
     val title = withContext(ioDispatcher) { readTitle(cardId) }
     // The app can have locked again while the prompt was ending or the card was being read.
     return title.takeIf { session.isUnlocked.value }
@@ -407,6 +408,8 @@ internal class FormCardPicker(
     private val readTitle: (cardId: Long) -> String?,
     private val onPick: (cardId: Long, title: String) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
+    /** Called after a tap here has unlocked the session, once the pick has closed the picker or has failed. */
+    private val onUnlock: () -> Unit = {},
 ) {
     val isOpen: StateFlow<Boolean> = savedState.getStateFlow(OPEN_KEY, false)
 
@@ -435,16 +438,20 @@ internal class FormCardPicker(
     fun pickMasked(cardId: Long) {
         if (asking?.isActive == true) return
         asking = scope.launch {
+            val wasLocked = !session.isUnlocked.value
             try {
-                val title = unlockedTitle(session, cardId, readTitle, ioDispatcher) ?: return@launch
-                onPick(cardId, title)
-                close()
+                val title = unlockedTitle(session, cardId, readTitle, ioDispatcher)
+                if (title != null) {
+                    onPick(cardId, title)
+                    close()
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
                 mutableHasFailed.value = true
             }
+            if (wasLocked && session.isUnlocked.value) onUnlock()
         }
     }
 }
