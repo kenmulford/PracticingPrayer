@@ -7,7 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.multithreadedllc.prayercards.notifications.cancelReminderSummary
+import android.service.notification.StatusBarNotification
+import com.multithreadedllc.prayercards.notifications.cancelReminderNotification
 import com.multithreadedllc.prayercards.notifications.postReminderNotification
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
@@ -78,9 +79,12 @@ class SystemReminderCenter(
     prayerIds: () -> List<Long>,
     private val recordName: String = "reminder_alarms",
     private val canScheduleExact: () -> Boolean = { exactAlarmsAllowed(context) },
+    // A seam for a test, which cannot make Android's list hold on to a cancelled notification.
+    private val activeNotifications: () -> Array<StatusBarNotification> = {
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+    },
 ) : ReminderCenter {
     private val alarms = context.getSystemService(AlarmManager::class.java)
-    private val notifications = context.getSystemService(NotificationManager::class.java)
     private val legacy = LegacyReminderCleanup(context, prayerIds)
 
     // Each alarm that was set, by prayer ID, because AlarmManager lists none: a Long of its fire time
@@ -136,18 +140,15 @@ class SystemReminderCenter(
     }
 
     // A reminder has no tag. The group's summary, and any that Android makes, is no prayer's.
-    override fun shownReminders(): List<ShownReminder> = notifications.activeNotifications
+    override fun shownReminders(): List<ShownReminder> = activeNotifications()
         .filter { it.tag == null && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
         .map { shown ->
             val body = shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT)
             ShownReminder(shown.id.toLong(), body?.toString())
         }
 
-    override fun removeShown(prayerId: Long) {
-        notifications.cancel(prayerId.toInt())
-        // Android can still list the one just cancelled.
-        if (shownReminders().none { it.prayerId != prayerId }) cancelReminderSummary(context)
-    }
+    override fun removeShown(prayerId: Long) =
+        cancelReminderNotification(context, prayerId) { shownReminders().map { it.prayerId } }
 
     private fun cancel(prayerId: Long) {
         cancel(pendingIntent(prayerId, PendingIntent.FLAG_NO_CREATE))

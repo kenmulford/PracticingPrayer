@@ -255,6 +255,37 @@ class ShownReminderTests {
     }
 
     @Test
+    fun noSummaryStaysBehindRemindersRemovedWhileAndroidStillListsThem() {
+        postBoth()
+        await("the summary") { notifications.activeNotifications.size == 3 }
+        // Android drops a cancelled one from its list a moment later, and this list never does.
+        val before = notifications.activeNotifications
+        val center = SystemReminderCenter(context, { emptyList() }, recordName, activeNotifications = { before })
+
+        center.removeShown(FIRST_ID)
+        center.removeShown(SECOND_ID)
+
+        await("an empty shade") { notifications.activeNotifications.isEmpty() }
+    }
+
+    @Test
+    fun aReminderPostedAgainAfterItsRemovalOutlastsTheNextRemoval() {
+        postBoth()
+        await("the summary") { notifications.activeNotifications.size == 3 }
+        center().removeShown(FIRST_ID)
+        await("the first notification's removal") { shown(FIRST_ID) == null }
+        post(FIRST_ID, firstTitle)
+
+        center().removeShown(SECOND_ID)
+
+        await("the second notification's removal") { shown(SECOND_ID) == null }
+        // Long enough for a removal that should not have been asked for.
+        Thread.sleep(2_000)
+        assertEquals(firstTitle, text(FIRST_ID))
+        assertEquals(2, notifications.activeNotifications.size)
+    }
+
+    @Test
     fun theShownRemindersAreListedWithoutTheirSummary() {
         postBoth()
         await("the summary") { notifications.activeNotifications.size == 3 }

@@ -13,6 +13,10 @@ private const val REMINDERS_GROUP_KEY = "com.multithreadedllc.prayercards.REMIND
 private const val SUMMARY_TAG = "reminder_group"
 private const val SUMMARY_ID = 0
 
+// The reminders cancelled and not posted since, which Android can still list for a moment. One set for the
+// process, whose lock also keeps a post out from between a look at the list and the summary's removal.
+private val cancelledReminders = mutableSetOf<Long>()
+
 /**
  * Shows the prayer's reminder under its ID, as 1.7.2 did, and the summary of the reminders' group. Android
  * drops both, without an error, while notifications are not allowed.
@@ -30,16 +34,25 @@ internal fun postReminderNotification(context: Context, prayerId: Long, body: St
         .setContentIntent(reminderGroupTapIntent(context))
         .build()
     val manager = context.getSystemService(NotificationManager::class.java)
-    manager.notify(prayerId.toInt(), reminder)
-    manager.notify(SUMMARY_TAG, SUMMARY_ID, summary)
+    synchronized(cancelledReminders) {
+        cancelledReminders.remove(prayerId)
+        manager.notify(prayerId.toInt(), reminder)
+        manager.notify(SUMMARY_TAG, SUMMARY_ID, summary)
+    }
 }
 
 /**
- * Takes the reminders' summary away, which Android keeps when the app cancels the last reminder. Android
- * cancels with it every reminder still in its group.
+ * Takes the prayer's reminder away, and the reminders' summary once [listed] holds no reminder still shown,
+ * because Android keeps the summary when the app cancels the last one. Android cancels with the summary
+ * every reminder still in its group.
  */
-internal fun cancelReminderSummary(context: Context) {
-    context.getSystemService(NotificationManager::class.java).cancel(SUMMARY_TAG, SUMMARY_ID)
+internal fun cancelReminderNotification(context: Context, prayerId: Long, listed: () -> List<Long>) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    synchronized(cancelledReminders) {
+        manager.cancel(prayerId.toInt())
+        cancelledReminders.add(prayerId)
+        if (cancelledReminders.containsAll(listed())) manager.cancel(SUMMARY_TAG, SUMMARY_ID)
+    }
 }
 
 private fun groupedNotification(context: Context) =
