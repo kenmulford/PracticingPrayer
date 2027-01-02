@@ -9,7 +9,7 @@ headings stable — they are citation anchors.
 
 ## Runtime & frameworks
 The platform/runtime and primary frameworks, with versions. (Mirror these into milestone-driver `nonNegotiables` where they're hard constraints.)
-> .NET MAUI 10 (TFMs `net10.0-android`, `net10.0-ios`); built against the iOS 27 SDK / Android API 36 (the native Android app compiles with API 37 and targets API 36); minimum supported iOS 16.0 (MAUI) / Android API 24. Native iOS app: Swift 6, minimum iOS 26.0. Hard constraint (milestone-driver `nonNegotiables`): MAUI .NET 10 + Community Toolkit for the Android app only; the iOS app is native Swift under `ios/`.
+> Native Android app (`android/`, the Android app from 2.0.0 on): Kotlin 2.5.0 and Jetpack Compose, compiled with API 37 and targeting API 36, minimum Android API 24. The 1.7.x app in `PrayerApp/`: .NET MAUI 10 (TFMs `net10.0-android`, `net10.0-ios`), built against the iOS 27 SDK / Android API 36, minimum supported iOS 16.0. Native iOS app: Swift 6, minimum iOS 26.0. Hard constraint (milestone-driver `nonNegotiables`): the Android app is native Kotlin and Jetpack Compose under `android/`; the iOS app is native Swift under `ios/`.
 
 ## Approved libraries (by purpose)
 One approved choice per purpose, so a redundant alternative is easy to spot.
@@ -44,3 +44,4 @@ A new dependency is a PAUSE, not an autonomous call. Record what it buys, its li
 ## Avoid / banned
 Libraries explicitly not to use, and why.
 > No analytics / telemetry SDKs, no account / auth / backend SDKs, no social-network SDKs (OS-native share sheets are fine — not a social feature), no cloud-sync libraries. Avoid obsolete MAUI APIs: `DisplayAlert` (use `DisplayAlertAsync`), `System.Timers.Timer` (use `IDispatcherTimer`), `Shell.PushModalAsync` (use `Shell.Current.Navigation.PushModalAsync`).
+> Native Android: no Room, DataStore, Hilt or other injection library, Firebase, analytics or crash SDK, WorkManager, Accompanist, image loading library or `material-icons-extended` (`docs/plans/2.0.0-android-native-brief.md#Decisions`).

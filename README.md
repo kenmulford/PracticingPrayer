@@ -42,6 +42,13 @@ Practicing Prayer is offline-first by design:
 
 ## Tech stack
 
+From 2.0.0 on, the apps that ship are `android/` and `ios/`:
+
+- **`android/`**: native Kotlin and Jetpack Compose with Material 3, Navigation 3, `androidx.sqlite`, and the domain logic in `android/prayerkit`
+- **`ios/`**: native Swift and SwiftUI with GRDB, and the domain logic in `ios/PrayerKit`
+
+The 1.7.x app in `PrayerApp/` uses:
+
 - **.NET MAUI 10** targeting `net10.0-android` and `net10.0-ios`
 - **CommunityToolkit.Mvvm** — `ObservableObject` + explicit `SetProperty` / `RelayCommand`
 - **CommunityToolkit.Maui** — popups and platform helpers
@@ -49,7 +56,41 @@ Practicing Prayer is offline-first by design:
 - **Plugin.LocalNotification** — local prayer reminders
 - **xUnit + NSubstitute** — unit tests
 
+`PrayerApp/` stays, unedited, until 2.0.0 is live on Play.
+
 ## Build and run
+
+From 2.0.0 on, `android/` and `ios/` are the apps that ship.
+
+### Android (`android/`)
+
+You'll need JDK 17 and the Android SDK with API 37, found through `ANDROID_HOME`. Run the build from `android/`:
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Run the tests from the repo root:
+
+```bash
+# JVM tests and Android lint
+bash android/scripts/unit-tests.sh
+
+# UI tests on the virtual devices pp_api36, pp_tablet_api36 and pp_fold_api36
+bash android/scripts/ui-tests.sh
+```
+
+The version code is `2_000_000 + git rev-list --count HEAD`, so the app builds only from a full clone. A release build is signed when `ANDROID_KEYSTORE_PATH`, `ANDROID_SIGNING_STORE_PASS` and `ANDROID_SIGNING_KEY_PASS` are all set.
+
+### iOS (`ios/`)
+
+Open `ios/PrayerApp.xcodeproj` with Xcode 27. Run the domain tests with:
+
+```bash
+swift test --package-path ios/PrayerKit
+```
+
+### The 1.7.x app (`PrayerApp/`)
 
 You'll need a .NET 10.0.4xx SDK (`global.json` pins the band) with the MAUI workloads at workload set 10.0.402, which `global.json` also pins. Run the install from the repo root so it picks up that pin:
 
@@ -69,12 +110,21 @@ dotnet build PrayerApp/PrayerApp.csproj -t:Run -f net10.0-ios
 # simulator native-lib slice; without it the link step fails (see issue #150).
 ```
 
-Release builds for Android are signed via environment variables — see the `AndroidSigningStorePass` / `AndroidSigningKeyPass` block in `PrayerApp/PrayerApp.csproj`.
+Release builds of `PrayerApp/` for Android are signed via environment variables — see the `AndroidSigningStorePass` / `AndroidSigningKeyPass` block in `PrayerApp/PrayerApp.csproj`.
 
 ## Project layout
 
 ```
-PrayerApp/              Main app (MAUI)
+android/                Native Android app (ships from 2.0.0 on)
+  app/                  Jetpack Compose app
+  prayerkit/            Domain logic, with no Compose or Android UI imports
+  processdeath/         Tests that end the app's process
+  scripts/              Test and release-check scripts
+ios/                    Native iOS app (ships from 2.0.0 on)
+  PrayerApp/            SwiftUI app
+  PrayerKit/            Domain logic, with no SwiftUI
+contracts/              Wire-format fixtures shared by the test suites
+PrayerApp/              The 1.7.x app (.NET MAUI)
   Models/               Active Record models (SQLite-backed)
   Services/             Singletons: DBService, PrayerService, etc.
   ViewModels/           MVVM layer (CommunityToolkit.Mvvm)

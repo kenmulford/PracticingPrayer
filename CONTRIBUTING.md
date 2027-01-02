@@ -30,7 +30,7 @@ This project follows a Gitflow-style model. **`master` and `dev` are protected**
 | `release/*` | `dev` | `master`, then `dev` | Release stabilization — maintainer only |
 | `hotfix/*` | `master` | `master`, then `dev` | Urgent production fixes — maintainer only |
 
-- `dev` is the integration branch; `master` reflects released (app-store) builds and is tagged per release. Release tags are the marketing version with a `v` prefix, e.g. `v1.7.2` (the version is set by `ApplicationDisplayVersion` in `Directory.Build.props`). The build number is auto-stamped into the binary from the commit count (`ApplicationVersion`) and is **not** part of the tag. The native iOS app sets its version as `MARKETING_VERSION` in `ios/Configuration/Shared.xcconfig`, and Xcode assigns its build number at upload (see `.project/conventions.md` Versioning).
+- `dev` is the integration branch; `master` reflects released (app-store) builds and is tagged per release. Release tags are the marketing version with a `v` prefix, e.g. `v1.7.2`, and the build number is **not** part of the tag. The native Android app sets its version name as `versionName` in `android/app/build.gradle.kts`, and its version code is `2_000_000 + git rev-list --count HEAD`. `Directory.Build.props` (`ApplicationDisplayVersion`) versions only `PrayerApp/`. The native iOS app sets its version as `MARKETING_VERSION` in `ios/Configuration/Shared.xcconfig`, and Xcode assigns its build number at upload (see `.project/conventions.md` Versioning).
 - Contributors work on `feature/*` or `fix/*` off `dev`. `release/*` and `hotfix/*` are maintainer-driven, and merge **twice** — into `master` (tagged) and back into `dev` so the fix carries forward.
 - **When to cut a `release/*`:** only when `dev` needs to keep taking new work while a build is frozen for stabilization or App Store review. For a straightforward release with nothing queued behind it, `dev → master` directly is equivalent.
 
@@ -40,7 +40,7 @@ This project follows a Gitflow-style model. **`master` and `dev` are protected**
 2. Branch from `dev` — name it `feature/<short-desc>` or `fix/<short-desc>`.
 3. Make your changes; keep commits focused and reviewable. One concern per branch.
 4. Run the test suite locally — see [Build and run](README.md#build-and-run) and the test layout below.
-5. Open the PR against `dev`. Link the issue with `Closes #<n>` if one exists. The `Unit Tests` check must pass before merge. The `Swift Tests` check runs `swift test --package-path ios/PrayerKit` on PRs that touch `ios/` or `contracts/`, and it is not a required check.
+5. Open the PR against `dev`. Link the issue with `Closes #<n>` if one exists. The `Unit Tests` check must pass before merge. The `Swift Tests` check runs `swift test --package-path ios/PrayerKit` on PRs that touch `ios/` or `contracts/`, and it is not a required check. The `Android Tests` check runs `bash android/scripts/unit-tests.sh` on PRs that touch `android/` or `contracts/`, and it is not a required check.
 
 PRs are squash-merged into `dev`, so your in-branch commit history is for review readability — the final history is one squashed commit per PR.
 
@@ -48,9 +48,14 @@ PRs are squash-merged into `dev`, so your in-branch commit history is for review
 
 | Surface | Command |
 |---|---|
-| Unit tests | `bash scripts/unit-tests.sh` (runs `dotnet test PrayerApp.Tests/PrayerApp.Tests.csproj`, then `swift test --package-path ios/PrayerKit`; the Swift suite needs macOS + Xcode) |
-| Build | `dotnet build PrayerApp/PrayerApp.csproj` for both `net10.0-android` and `net10.0-ios` (iOS requires macOS + Xcode). For an iOS-**simulator** Debug build, add `-r iossimulator-arm64` — it selects the simulator native-lib slice; without it the link step fails (see issue #150). |
-| UI tests | `PrayerApp.UITests/` — Appium-based, requires emulator/sim and `appium` running locally. Optional for small PRs; required for changes touching navigation, list virtualization, or share/import flows. |
+| Unit tests | `bash scripts/unit-tests.sh` (runs `dotnet test PrayerApp.Tests/PrayerApp.Tests.csproj`, then `swift test --package-path ios/PrayerKit`, then `bash android/scripts/unit-tests.sh`; the Swift suite needs macOS + Xcode) |
+| Build (`android/`) | `./gradlew :app:assembleDebug`, run from `android/` |
+| Unit tests (`android/`) | `bash android/scripts/unit-tests.sh` (JVM tests and Android lint of `app` and `prayerkit`) |
+| UI tests (`android/`) | `bash android/scripts/ui-tests.sh`, on the virtual devices `pp_api36`, `pp_tablet_api36` and `pp_fold_api36` |
+| Build (`PrayerApp/`) | `dotnet build PrayerApp/PrayerApp.csproj` for both `net10.0-android` and `net10.0-ios` (iOS requires macOS + Xcode). For an iOS-**simulator** Debug build, add `-r iossimulator-arm64` — it selects the simulator native-lib slice; without it the link step fails (see issue #150). |
+| UI tests (`PrayerApp/`) | `PrayerApp.UITests/` — Appium-based, requires emulator/sim and `appium` running locally. Optional for small PRs; required for changes touching navigation, list virtualization, or share/import flows. |
+
+`android/` is the native Kotlin and Jetpack Compose Android app. Its version code is `2_000_000 + git rev-list --count HEAD`, so it builds only from a full clone. `PrayerApp/` stays, unedited, until 2.0.0 is live on Play.
 
 ### Code review expectations
 

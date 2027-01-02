@@ -10,16 +10,19 @@ are citation anchors.
 
 ## Naming
 Files, types, functions, tests, branches.
-> PascalCase types; `*ViewModel` / `*Page` / `*Service` suffixes; SQLite table names via `[Table("…")]`. Tests mirror the unit name + `Tests`. Branches: `feature/*`, `fix/*`, `release/*` off `dev`; `hotfix/*` off `master` (see CONTRIBUTING.md). Source files are UTF-8 without a BOM.
+> PascalCase types; `*ViewModel` / `*Page` / `*Service` suffixes in `PrayerApp/`; SQLite table names via `[Table("…")]` in `PrayerApp/`. Tests mirror the unit name + `Tests`. Branches: `feature/*`, `fix/*`, `release/*` off `dev`; `hotfix/*` off `master` (see CONTRIBUTING.md). Source files are UTF-8 without a BOM.
+> Native Android (`android/`): PascalCase types and composables; state holders end in `ViewModel` or `Model`, screen files in `Screen` or `View`, test classes in `Tests`; a type ported from `ios/` keeps its Swift name; the package root is `com.multithreadedllc.prayercards`.
 
 ## File & folder layout
 Where things go, and the shape of a feature.
 > `PrayerApp/` holds `Views/`, `ViewModels/`, `Services/`, `Models/`, `Behaviors/`, `Converters/`, `Helpers/`, `Messages/`, `Resources/Styles/`, `Platforms/`. Views are grouped by feature (`Views/Prayer`, `Views/PrayerCard`, `Views/PrayerTime`, `Views/Tags`, `Views/Boxes`, `Views/Confidential`, `Views/Settings`, `Views/Onboarding`, `Views/Backup`, plus shared controls in `Views/Shared`). Unit tests in `PrayerApp.Tests/` (source linked via `<Compile Include>`); Appium E2E in `PrayerApp.UITests/`.
 > Native iOS tree: `ios/PrayerApp/` (app target, SwiftUI views grouped by feature: `Home`, `Prayers`, `Cards`, `Collections`, `Tags`, `PrayerTime`, `Reminders`, `Onboarding`, `Confidential`, `Backup`, `Sharing`, `Settings`), `ios/PrayerKit/` (local SwiftPM package, no SwiftUI; `Sources/PrayerKit/<domain>/`, `Tests/PrayerKitTests/`), `ios/PrayerAppTests/`, `ios/PrayerAppUITests/` (XCUITest), `ios/Configuration/` (`.xcconfig`, Info.plist), `ios/PrayerApp.xcodeproj`; domain folder names match on both sides of the package boundary and an empty domain folder holds a `.gitkeep`, never a stub; `contracts/` at the repo root holds wire-format fixtures shared by the .NET and Swift suites (`contracts/app-group/pending-import.golden.json`).
+> Native Android tree: `android/app/` (Jetpack Compose; `src/main/kotlin/com/multithreadedllc/prayercards/` holds the shell and shared components at its root, features in `backup`, `cards`, `collections`, `confidential`, `home`, `import`, `notifications`, `onboarding`, `prayers`, `prayertime`, `reminders`, `settings`, `sharing`, `tags`, and `ui/` with `ui/theme/`; `src/test/` JVM tests, `src/androidTest/` Compose UI tests), `android/prayerkit/` (Kotlin JVM module, no Compose or Android UI import; `src/main/kotlin/com/multithreadedllc/prayercards/prayerkit/<domain>/`, `src/test/`), `android/processdeath/` (tests that end the app's process), `android/scripts/`, `android/gradle/libs.versions.toml`. The Kotlin suites read the same `contracts/` fixtures.
 
 ## Test patterns
 Where tests live, how they're named, fixtures/factories, and what a good test looks like.
 > `PrayerApp.Tests` targets `net10.0` and LINKS source files from the main project (not a project reference — the main project targets mobile only); add a matching `<Compile Include>` for each new non-MAUI service or model. NSubstitute mocks `IDBService`; `SetDBService()` runs in each test constructor. xUnit, parallelization disabled. TDD red→green for new behavior. Run: `dotnet test PrayerApp.Tests/PrayerApp.Tests.csproj`.
+> Native Android (`android/`): JUnit 4 JVM tests with hand-written fakes and no mocking library, `kotlinx-coroutines-test` for coroutines and the bundled SQLite driver for databases. Compose UI tests are instrumented (`android/app/src/androidTest`), each seeds its own data, and one that launches the app starts on Home. Run: `bash android/scripts/unit-tests.sh` and `bash android/scripts/ui-tests.sh`.
 
 ## Canonical exemplars (mirror these)
 The reference implementations to copy when building something similar. Point at real code.
@@ -33,6 +36,11 @@ The reference implementations to copy when building something similar. Point at 
 | A native list screen + model | `ios/PrayerApp/Tags/TagsView.swift` + `TagsModel.swift` | `@Observable` model, actions in `TagsToolbar.swift` |
 | A native editor sheet | `ios/PrayerApp/Tags/TagEditorView.swift` + `TagEditorModel.swift` | Presented with `.sheet` |
 | A native store | `ios/PrayerKit/Sources/PrayerKit/Tags/TagStore.swift` | GRDB, no SwiftUI import |
+| An Android list screen + state holder | `android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagsScreen.kt` + `TagsViewModel.kt` | `StateFlow` state, injected dispatcher |
+| An Android editor screen | `android/app/src/main/kotlin/com/multithreadedllc/prayercards/tags/TagEditorScreen.kt` + `TagEditorModel.kt` | `EditorScaffold` |
+| An Android store | `android/prayerkit/src/main/kotlin/com/multithreadedllc/prayercards/prayerkit/tags/TagStore.kt` | `androidx.sqlite`, no Android UI import |
+| An Android JVM test | `android/app/src/test/kotlin/com/multithreadedllc/prayercards/tags/TagsViewModelTests.kt` | hand-written fakes |
+| An Android Compose UI test | `android/app/src/androidTest/kotlin/com/multithreadedllc/prayercards/tags/TagEditorScreenTests.kt` | its own database per test |
 
 ## Commits & PRs
 Message format and PR expectations.
@@ -40,7 +48,7 @@ Message format and PR expectations.
 
 ## Versioning
 Does the project follow semantic versioning? If so, **where the version lives** (e.g. `pyproject.toml`, `package.json`, `*.csproj`, a `VERSION` file) and the **bump cadence** (per feature / milestone). When semver is on, `milestone-driver` applies the bump per PR and `milestone-feeder` names milestones as versions so the driver can derive the target.
-> SemVer. Android: the display version lives in `Directory.Build.props` (`ApplicationDisplayVersion`) and is bumped manually at release milestones; the build number auto-stamps from `git rev-list --count HEAD` (a shallow clone fails loudly) into the binary (`ApplicationVersion`) and is **not** part of the tag. Release record is canonical in GitHub: tag the marketing version with a `v` prefix (e.g. `v1.7.2`; tags before `v1.7.1` are unprefixed) on `master`, publish a GitHub Release, and close the milestone. Note: milestone-driver's auto-bump targets `.claude-plugin/plugin.json`, which this app does not use — version bumps here are manual.
+> SemVer. Native Android (`android/`): the version name is `versionName` in `android/app/build.gradle.kts` and is bumped by hand at release milestones; the version code is `2_000_000 + git rev-list --count HEAD` (a shallow clone fails the build), is **not** part of the tag, and the offset keeps it above every MAUI build. `Directory.Build.props` still versions `PrayerApp/`. Release record is canonical in GitHub: tag the marketing version with a `v` prefix (e.g. `v1.7.2`; tags before `v1.7.1` are unprefixed) on `master`, publish a GitHub Release, and close the milestone. Note: milestone-driver's auto-bump targets `.claude-plugin/plugin.json`, which this app does not use — version bumps here are manual.
 >
 > Native iOS (`ios/`): `MARKETING_VERSION` in `ios/Configuration/Shared.xcconfig` is bumped by hand at release milestones. **Build number: Xcode manages it at upload.** `CURRENT_PROJECT_VERSION` stays `1` there, and the Organizer's "Manage version and build number" distribution option sets each upload's build number, so never bump it by hand (Apple, Preparing your app for distribution, "Set the version number and build string"). Read the build number on the Organizer's review screen before uploading: Xcode can keep `1` while App Store Connect holds higher builds of the same version, and TestFlight then lists the new build below them until they are expired. The app and the share extension both read it from `Shared.xcconfig`, so their build numbers always match.
 

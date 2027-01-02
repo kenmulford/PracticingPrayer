@@ -10,7 +10,14 @@ This file is committed and public. Machine-local, personal instructions (cross-m
 | `ios/` | Native SwiftUI, with domain logic in `ios/PrayerKit` | iPhone and iPad from 2.0.0 on (epic #441) |
 | `android/` | Native Kotlin and Jetpack Compose, with domain logic in `android/prayerkit` | Android from 2.0.0 on |
 
-The `prayer-app-*` skills, `ARCHITECTURE.md` and `.project/design-system.md` describe the MAUI app. For `ios/`, follow `.project/conventions.md#File & folder layout` and `.project/design-philosophy.md#Layering & boundaries`, and copy the nearest existing screen.
+`PrayerApp/` stays, unedited, until 2.0.0 is live on Play. The `prayer-app-*` skills describe only `PrayerApp/`. For `ios/`, follow `.project/conventions.md#File & folder layout` and `.project/design-philosophy.md#Layering & boundaries`, and copy the nearest existing screen. For `android/`, follow the same two sections and copy the nearest existing screen.
+
+`android/` is the native Kotlin and Jetpack Compose Android app:
+
+- Build: `./gradlew :app:assembleDebug`, run from `android/`.
+- Unit tests and lint: `bash android/scripts/unit-tests.sh`.
+- UI tests: `bash android/scripts/ui-tests.sh`, on the virtual devices `pp_api36`, `pp_tablet_api36` and `pp_fold_api36`.
+- Version code: `2_000_000 + git rev-list --count HEAD`.
 
 ## Branching & merge discipline
 
@@ -34,7 +41,7 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 
 - Read the file you're changing plus its direct callers/callees before editing.
 - New behavior lands with tests; pure refactors are fine under existing green coverage.
-- Before opening a PR, run the tests of the app the change touches. For epic #441 and any other change under `ios/`, run `swift test --package-path ios/PrayerKit` and no .NET tests, because they cover only the MAUI Android app. For a change under `android/`, run `bash android/scripts/unit-tests.sh`. For a change to `PrayerApp/` or the shared `contracts/`, run `bash scripts/unit-tests.sh`, which runs the .NET, Swift and Android suites.
+- Before opening a PR, run the tests of the app the change touches. For epic #441 and any other change under `ios/`, run `swift test --package-path ios/PrayerKit` and no .NET tests, because they cover only the MAUI app in `PrayerApp/`. For a change under `android/`, run `bash android/scripts/unit-tests.sh`. For a change to `PrayerApp/` or the shared `contracts/`, run `bash scripts/unit-tests.sh`, which runs the .NET, Swift and Android suites.
 - After a change in `ios/PrayerApp`, also run the app tests on `Test iPad`: `xcodebuild test -project ios/PrayerApp.xcodeproj -scheme PrayerApp -destination 'platform=iOS Simulator,name=Test iPad' -only-testing:PrayerAppTests`. The UI tests (`PrayerAppUITests`) run once at the end of the epic.
 - Architecture and naming conventions: [ARCHITECTURE.md](ARCHITECTURE.md).
 - Domain knowledge lives in **project skills** under [`.claude/skills/`](.claude/skills/) (`prayer-app-*`: database, viewmodels, views, services, navigation, theming, accessibility, ui-testing, unit-testing, platform, models). They auto-discover in Claude Code — consult the relevant one before working in that area.
@@ -42,11 +49,13 @@ The full branch model and contribution process are in [CONTRIBUTING.md](CONTRIBU
 
 ## E2E test isolation (non-negotiable)
 
-The UITest suite shares one Appium session and one seeded SQLite database (seeded **once** in `TestDataSeed.SeedAsync`, `noReset=true`, never re-seeded — see the `AppiumSetup` #164 block). A test that passes alone but fails inside the full suite ("in-suite drift") is almost always one of these two rules being broken — and the fix is the rule, **not** a longer timeout:
+The `PrayerApp.UITests` suite shares one Appium session and one seeded SQLite database (seeded **once** in `TestDataSeed.SeedAsync`, `noReset=true`, never re-seeded — see the `AppiumSetup` #164 block). A test that passes alone but fails inside the full suite ("in-suite drift") is almost always one of these two rules being broken — and the fix is the rule, **not** a longer timeout:
 
 1. **Namespaced, self-owned test data.** A test that needs a pre-existing card, request, or collection must seed its **own uniquely-named** fixture (suffix it with the test's name) in `TestDataSeed`, and touch only that data. Never read data another test can mutate, and never let a destructive test (delete / move) operate on a shared fixture — a deleted or moved shared card silently breaks every test that runs after it. Keep the one-time seed; do **not** re-seed per test, which would trade away the suite's speed.
 
 2. **Every test starts on Home.** Begin each test from a known nav root (the Home tab) so a prior test's deep navigation is never a precondition for the next. `ResetAppUIState` + `EnsureOnTab` must reliably land on Home first; nav-state must never leak between tests.
+
+Both rules apply to the Android UI tests too (`android/app/src/androidTest` and `android/processdeath`): a test touches only data it seeded itself, and starts on Home.
 
 ## Simulators (shared with ios-budget-app)
 
@@ -60,9 +69,9 @@ This Mac keeps exactly five iOS simulators, shared with the ios-budget-app repo.
 | `Test iPad` | iPad (A16) | PracticingPrayer tests only (`IOS_SIMULATOR` default) |
 | `Dev Duo` | iPhone Duo | Duo hand checks and screenshots |
 
-- The MAUI E2E suite needs an iPad: the iPhone keyboard has no dismiss button, so `DismissKeyboardIfPresent` fails.
+- The `PrayerApp.UITests` E2E suite needs an iPad: the iPhone keyboard has no dismiss button, so `DismissKeyboardIfPresent` fails.
 - Shut down any simulator you booted for hand checks when you finish.
-- The Android emulators `pp_api36`, `pp_tablet_api36` and `pp_fold_api36` are outside this set.
+- All three Android virtual devices, `pp_api36`, `pp_tablet_api36` and `pp_fold_api36`, are outside this set. `android/scripts/create-avds.sh` creates the tablet and the foldable where they are missing.
 
 ## Building issues (milestone-driver)
 

@@ -12,7 +12,9 @@ stable — they are citation anchors.
 
 ## Design tokens
 Canonical color, type, spacing, and radius scales. Source of truth is `tokens.json`; describe intent and usage here.
-> Source of truth is the live XAML resource dictionaries `PrayerApp/Resources/Styles/Colors.xaml` (color tokens) and `Styles.xaml` (named styles) — there is no separate `tokens.json`; the XAML *is* the token set. Warm Journal aesthetic. Full light + dark via `AppThemeBinding` — never hardcode hex in XAML or C#; reference `StaticResource` tokens. Brand primary `#6B7D5A` for primary actions only; semantic surfaces (`PageLight`/`PageDark`, `CardLight`/`CardDark`); an 8-hue tag palette (light + dark variants, white text).
+> Native Android (`android/app`): the theme files `android/app/src/main/kotlin/com/multithreadedllc/prayercards/ui/theme/Theme.kt`, `Color.kt` and `Type.kt` are the token set, so no color value is copied here. Screens read `MaterialTheme` and `PracticingPrayerTheme`, and dynamic color is off.
+>
+> In `PrayerApp/`, the source of truth is the live XAML resource dictionaries `PrayerApp/Resources/Styles/Colors.xaml` (color tokens) and `Styles.xaml` (named styles) — there is no separate `tokens.json`; the XAML *is* the token set. Warm Journal aesthetic. Full light + dark via `AppThemeBinding` — never hardcode hex in XAML or C#; reference `StaticResource` tokens. Brand primary `#6B7D5A` for primary actions only; semantic surfaces (`PageLight`/`PageDark`, `CardLight`/`CardDark`); an 8-hue tag palette (light + dark variants, white text).
 >
 > Native iOS (`ios/PrayerApp`): system text styles first. Colors are the index card palette below, as named colors in `ios/PrayerApp/Assets.xcassets`, beside `CoverBackground`, which stays the color of the launch screen and the privacy cover. Tag colors come from the database through `Color+Hex.swift`. Errors show in an `.alert`, and a failed or empty list shows `ContentUnavailableView`.
 
@@ -45,6 +47,21 @@ The canonical components and where they live. New UI reuses these before introdu
 | Color tokens | `PrayerApp/Resources/Styles/Colors.xaml` | all colors (`StaticResource` + `AppThemeBinding`) |
 | Form label | `Styles.xaml` (`FormLabel`) | label-above-field forms |
 | Reusable named styles | `PrayerApp/Resources/Styles/Styles.xaml` | buttons, chips, text styles |
+
+Native Android, under `android/app/src/main/kotlin/com/multithreadedllc/prayercards/`:
+
+| Component | Location | Use for |
+|---|---|---|
+| Index card and stack | `cards/IndexCard.kt`, `cards/IndexCardStack.kt` | cards on Home, in Cards and in Prayer Time |
+| List screen | `ListScaffold.kt` | loading, empty, no results, error and content |
+| Editor screen | `EditorScaffold.kt` | edit screens |
+| Dialogs | `AdaptiveDialog.kt`, `ConfirmDialog.kt` | a form or page in a window, and confirmations |
+| Bottom sheet | `ui/AppModalBottomSheet.kt` | choices |
+| Progress | `ui/AppProgressIndicator.kt` | work in progress |
+| Snackbar | `AppSnackbar.kt` | results of an action |
+| Tag | `tags/TagChip.kt`, `tags/TagDot.kt` | tags |
+| Fields and rows | `SearchBar.kt`, `NameField.kt`, `SegmentButtons.kt`, `CountRow.kt` | search, names, segmented choices and counts |
+| One pane | `OnePaneColumn.kt` | a screen that stays one column |
 
 ### The index card (native iOS)
 
@@ -85,7 +102,9 @@ One shared card view draws every card on Home, in Cards and in Prayer Time, so a
 
 ## Layout & responsive rules
 Grid, breakpoints, spacing rhythm, density.
-> Forms: label above field, both full-width (`VerticalStackLayout` with `FormLabel` above the input) — never side-by-side. Cards wrapped in `PrayerCardBorder`. Light / dark via `AppThemeBinding`. Prayer Time supports landscape. `SafeAreaEdges` for edge-to-edge layout. Spacing follows existing per-page rhythm (no formal token scale).
+> Native Android (`android/app`): the window is read once into `FoldLayout` (`FoldLayout.kt`). A navigation bar under 600 dp wide, a navigation rail from 600 dp. List and detail side by side from 840 dp, or across any fold that runs top to bottom, flat or half folded. A half-folded fold that runs left to right splits the screen above and below it. Home stays one pane, and Settings takes two only for a fold. Dialogs from `AdaptiveDialog` are full screen under 600 dp and centered from 600 dp. Choices are bottom sheets, confirmations are dialogs and results are snackbars. Nothing crosses a separating fold, and a resize or a fold keeps the selection and unsaved text. A device with a smallest width under 600 dp stays portrait except in Prayer Time with Landscape Mode on, and a larger one follows the device.
+>
+> In `PrayerApp/`: forms have the label above the field, both full-width (`VerticalStackLayout` with `FormLabel` above the input) — never side-by-side. Cards wrapped in `PrayerCardBorder`. Light / dark via `AppThemeBinding`. Prayer Time supports landscape. `SafeAreaEdges` for edge-to-edge layout. Spacing follows existing per-page rhythm (no formal token scale).
 
 ### iPad and iPhone Duo (native iOS)
 
@@ -105,6 +124,11 @@ Grid, breakpoints, spacing rhythm, density.
 
 ## Required states
 Every interactive surface must handle these explicitly.
+
+Native Android (`android/app`): loading, empty, empty search or filter, error with a retry (the `ListContentState` states in `ListScaffold.kt`), locked (a card under protection shows "Protected" until the owner unlocks it) and disabled.
+
+In `PrayerApp/`:
+
 - **Empty:** show an empty-state prompt (e.g. an "Add Prayer" affordance) — never a blank list.
 - **Loading:** an `ActivityIndicator` over the loading scrim (`LoadingScrim` tokens); `IsBusy` save-indicator on writes.
 - **Error:** surface via `DisplayAlertAsync`; never silently swallow a data error.
@@ -114,6 +138,8 @@ Every interactive surface must handle these explicitly.
 The standard you hold, plus contrast, focus, target size, and semantics expectations.
 > Screen-reader support via `SemanticProperties` (TalkBack / VoiceOver); heading levels; `AutomationId` on testable and interactive elements; suppress-on-load announcement guards; dynamic `Description` bindings. Honor light / dark contrast (Warm Journal tokens chosen for legibility). Touch targets sized for thumb reach. See the `prayer-app-accessibility` skill.
 >
+> Native Android (`android/app`): every control is at least 48 by 48 dp. Text has at least 4.5:1 contrast, and large text and icons at least 3:1. Screens work at 200% font with the largest display size, reflow from a font scale of 1.65, and the navigation labels stop growing at 130%. TalkBack names, actions and focus order are set, removed animations are respected, and color alone never carries meaning. `AccessibilityAuditTests` runs the accessibility checks on the screens.
+>
 > Native iOS: text up to 17 pt has at least 4.5:1 contrast, and 18 pt and up or bold at least 3:1 (Apple HIG, Accessibility). Accent text placed straight on the page color is bold, because the light accent there measures 4.40:1. Every screen is checked at `accessibility5`, the largest text size, in light and dark. Every control is at least 44 by 44 pt.
 
 ## Voice & microcopy
@@ -121,3 +147,5 @@ Tone for labels, errors, and empty states.
 > Warm, calm, and personal — a prayer-journaling companion, not a productivity app. Plain, gentle labels; no gamification or streak-pressure language. Empty states invite ("Add your first prayer"); errors reassure. No social or broadcast framing (OS share sheets are a convenience, not a feature).
 >
 > Native iOS: the word is "prayer", never "request".
+>
+> Native Android: the word is "prayer", never "request".
