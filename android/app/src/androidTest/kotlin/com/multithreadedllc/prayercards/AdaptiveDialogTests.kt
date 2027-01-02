@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -50,6 +51,24 @@ import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 10_000L
 private const val FADE_MILLIS = 1_000L
+
+/**
+ * Waits until the dialog pane [dialog] has made room for the keyboard. The keyboard rises on its own clock,
+ * which waitForIdle does not wait for, and shortens the dialog's list from below. A row scrolled to before then
+ * drops out of the tree or out of sight, where a tap on it lands on the scrim.
+ */
+internal fun ComposeTestRule.awaitDialogAboveKeyboard(dialog: SemanticsMatcher) {
+    val window = onNode(isDialog()).fetchSemanticsNode()
+    val view = (window.root as ViewRootForTest).view
+    // A centered dialog keeps a margin to the keyboard, and a full-screen one reaches it.
+    val isWide = view.resources.configuration.screenWidthDp >= 600
+    val margin = if (isWide) (16 * view.resources.displayMetrics.density).roundToInt() else 0
+    waitUntil(TIMEOUT_MILLIS) {
+        val keyboard = imeHeight(view)
+        val pane = onNode(dialog).fetchSemanticsNode()
+        keyboard > 0 && pane.positionOnScreen.y + pane.size.height <= window.size.height - keyboard - margin
+    }
+}
 
 /**
  * The editors as dialogs on the app's own activity: their form in a wide and a narrow window, which side of a
@@ -223,7 +242,7 @@ class AdaptiveDialogTests {
         openQuickAdd()
         val details = shownField(R.string.details)
         compose.onNode(details).performClick()
-        awaitDialogAboveKeyboard()
+        compose.awaitDialogAboveKeyboard(paneTitle())
 
         val add = hasText(app.string(R.string.add_prayer)) and hasClickAction() and inDialog
         compose.onNode(hasScrollToNodeAction() and inDialog).performScrollToNode(add)
@@ -353,6 +372,8 @@ class AdaptiveDialogTests {
         click(app.destination(R.string.prayers))
         click(hasContentDescription(app.string(R.string.new_prayer)) and hasClickAction())
         await(page(R.string.new_prayer))
+        // A new prayer takes the cursor, so its keyboard is still to come.
+        compose.awaitDialogAboveKeyboard(page(R.string.new_prayer))
     }
 
     private fun openTags() {
@@ -492,23 +513,6 @@ class AdaptiveDialogTests {
 
     private fun assumeWideWindow() {
         assumeTrue(isWide)
-    }
-
-    /**
-     * Waits until the dialog has made room for the keyboard. The keyboard rises on its own clock, which
-     * waitForIdle does not wait for, and shortens the dialog's list from below, so that a row scrolled to before
-     * then drops out of the tree.
-     */
-    private fun awaitDialogAboveKeyboard() {
-        val window = compose.onNode(isDialog()).fetchSemanticsNode()
-        val view = (window.root as ViewRootForTest).view
-        // A centered dialog keeps a margin to the keyboard, and a full-screen one reaches it.
-        val margin = if (isWide) (16 * compose.activity.resources.displayMetrics.density).roundToInt() else 0
-        compose.waitUntil(TIMEOUT_MILLIS) {
-            val keyboard = imeHeight(view)
-            val dialog = pane().fetchSemanticsNode()
-            keyboard > 0 && dialog.positionOnScreen.y + dialog.size.height <= window.size.height - keyboard - margin
-        }
     }
 
     /** Returns where the fold lies, in the window of the app. */

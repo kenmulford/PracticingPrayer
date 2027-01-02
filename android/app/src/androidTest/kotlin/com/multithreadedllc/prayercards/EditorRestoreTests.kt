@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
@@ -235,6 +236,10 @@ class EditorRestoreTests {
         compose.onNode(app.destination(R.string.prayers)).performClick()
         await(hasContentDescription(app.string(R.string.new_prayer)))
         compose.onNode(hasContentDescription(app.string(R.string.new_prayer))).performClick()
+        val dialog = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, app.string(R.string.new_prayer))
+        await(dialog)
+        // A new prayer takes the cursor, so its keyboard is still to come.
+        compose.awaitDialogAboveKeyboard(dialog)
         return typeTitleAndSearchTags()
     }
 

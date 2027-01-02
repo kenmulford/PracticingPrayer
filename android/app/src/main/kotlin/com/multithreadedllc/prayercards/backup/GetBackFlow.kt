@@ -53,6 +53,7 @@ internal class GetBackFlow(
     private val closeDatabase: (PrayerDatabase) -> Unit = PrayerDatabase::close,
     private val rename: (File, File) -> Boolean = File::renameTo,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val log: (String) -> Unit = { Log.w("GetBackFlow", it) },
 ) : ViewModel() {
     private val mutableStep = MutableStateFlow<GetBackStep>(GetBackStep.Idle)
     val step: StateFlow<GetBackStep> = mutableStep.asStateFlow()
@@ -87,12 +88,13 @@ internal class GetBackFlow(
     private suspend fun passesOwnerCheck(): Boolean {
         if (services.confidential.isUnlocked.value) return true
         cleanUp.join()
-        val isProtected = withContext(ioDispatcher) { holdsProtected() }
+        val isProtected = withContext(ioDispatcher) { mayHoldProtected() }
         return !isProtected || services.confidential.verifyOwner(R.string.get_back_earlier_data)
     }
 
-    // Every kept file counts, because older data can hold a card from before it was protected.
-    private fun holdsProtected(): Boolean {
+    // Every kept file counts, because older data can hold a card from before it was protected. One that was not
+    // read counts as protected, because nothing is known about it. A damaged one cannot be got back.
+    private fun mayHoldProtected(): Boolean {
         if (services.database?.let { KeptDatabase.holdsProtected(it) } == true) return true
         val kept = try {
             readKeptDatabases(File(services.databasePath), directory)
@@ -100,10 +102,10 @@ internal class GetBackFlow(
             throw error
         } catch (error: Exception) {
             // The class only, because an exception's message can name a path or quote a prayer.
-            Log.w("GetBackFlow", "Kept files unreadable: ${error.javaClass.simpleName}")
-            emptyList()
+            log("Kept files unreadable: ${error.javaClass.simpleName}")
+            return true
         }
-        return kept.any { it.holdsProtected }
+        return kept.any { it.holdsProtected || it.reading == KeptDatabase.Reading.Unread }
     }
 
     private suspend fun getBack(keptFile: File) {

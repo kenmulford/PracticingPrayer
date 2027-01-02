@@ -457,7 +457,7 @@ class GetBackFlowTests {
         assertEquals(listOf("Original"), services.cardTitles().filter { it == "Original" })
         assertArrayEquals(bytes, damaged.readBytes())
         assertEquals(listOf(damaged.name), keptFiles())
-        // A file that can't be read counts as holding nothing protected.
+        // A damaged file counts as holding nothing protected.
         assertEquals(emptyList<Int>(), reasons.toList())
     }
 
