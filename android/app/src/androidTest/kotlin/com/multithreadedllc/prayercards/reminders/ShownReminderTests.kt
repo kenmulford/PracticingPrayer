@@ -235,6 +235,26 @@ class ShownReminderTests {
     }
 
     @Test
+    fun noSummaryStaysBehindSeveralRemindersRemovedTogether() {
+        // Several, because Android drops a cancelled one from its list a moment later, and not always in time.
+        val ids = FIRST_ID until FIRST_ID + 8
+        PrayerDatabase.openOrCreate(file.path).use { database ->
+            SchemaUpkeep.runAtLaunch(database)
+            ids.forEach { database.seed(it, "$firstTitle $it") }
+        }
+        val services = services()
+        services.open().await()
+        ids.forEach { post(it, "$firstTitle $it") }
+        await("the summary") { notifications.activeNotifications.size == ids.count() + 1 }
+        val store = PrayerStore(checkNotNull(services.database))
+        ids.forEach { store.delete(it) }
+
+        services.rebuild()
+
+        await("an empty shade") { notifications.activeNotifications.isEmpty() }
+    }
+
+    @Test
     fun theShownRemindersAreListedWithoutTheirSummary() {
         postBoth()
         await("the summary") { notifications.activeNotifications.size == 3 }
