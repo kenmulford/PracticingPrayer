@@ -46,4 +46,11 @@ class ClipboardShareLinkTests {
             assertEquals(url, ClipboardShareLink.importableURL(url))
         }
     }
+
+    @Test
+    fun aZeroWidthSpaceIsText() {
+        assertNull(ClipboardShareLink.importableURL("\u200B$base/r?d=abc"))
+        val url = "$base/r?title=\u200B"
+        assertEquals(url, ClipboardShareLink.importableURL(url))
+    }
 }

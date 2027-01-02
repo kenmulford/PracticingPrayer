@@ -87,6 +87,19 @@ class SharePayloadClassifierTests {
     }
 
     @Test
+    fun zeroWidthSpacesAreEmptyText() {
+        assertEquals(emptyText, classify("\u200B"))
+        assertEquals(emptyText, classify(" \u200B\r\n\u200B\t"))
+    }
+
+    @Test
+    fun joinersAndAByteOrderMarkInAStringAreText() {
+        for (text in listOf("\u200C", "\u200D", "\u2060", "\uFEFF")) {
+            assertEquals(Result.Text(text), classify(text))
+        }
+    }
+
+    @Test
     fun blankTextOverTheLimitIsEmptyText() {
         assertEquals(emptyText, classify(" ".repeat(limit + 1)))
     }

@@ -234,7 +234,7 @@ private fun ListBody(
                     }
                 }
                 is ListContentState.NoResults -> StateWords(
-                    title = if (state.searchText.isBlank()) {
+                    title = if (state.searchText.trimmed().isEmpty()) {
                         stringResource(R.string.no_results)
                     } else {
                         stringResource(R.string.no_results_for, state.searchText)

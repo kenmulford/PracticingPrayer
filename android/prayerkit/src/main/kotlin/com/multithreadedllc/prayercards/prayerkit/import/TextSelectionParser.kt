@@ -4,6 +4,7 @@ import com.multithreadedllc.prayercards.prayerkit.sharing.SharedPrayer
 import com.multithreadedllc.prayercards.prayerkit.sharing.TextNormalization
 import com.multithreadedllc.prayercards.prayerkit.sharing.isAllWhitespace
 import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
+import com.multithreadedllc.prayercards.prayerkit.sharing.isWhiteSpaceProperty
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -167,7 +168,7 @@ object TextSelectionParser {
             cluster.value in clauseDelimiters && addresses.none { cluster.range.first in it }
         }?.range?.first ?: -1
         if (delimiter > 0) {
-            val head = text.substring(0, delimiter).trimEnd { it.isUnicodeWhitespace() }
+            val head = text.substring(0, delimiter).trimEnd { it.isWhiteSpaceProperty() }
             return SharedPrayer(capTitle(head), text)
         }
         val words = words(text)

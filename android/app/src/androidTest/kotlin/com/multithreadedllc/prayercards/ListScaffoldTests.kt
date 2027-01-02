@@ -120,6 +120,9 @@ class ListScaffoldTests {
         state = ListContentState.NoResults("   ")
         compose.onNodeWithText("No Results").assertIsDisplayed()
         compose.onNodeWithText("Check the spelling or try a new search.").assertIsDisplayed()
+
+        state = ListContentState.NoResults("\u200B")
+        compose.onNodeWithText("No Results").assertIsDisplayed()
     }
 
     @Test

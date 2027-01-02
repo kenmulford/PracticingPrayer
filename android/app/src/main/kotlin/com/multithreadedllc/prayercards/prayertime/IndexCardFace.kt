@@ -58,6 +58,7 @@ import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -255,7 +256,7 @@ internal fun FacePrayer(
                 if (isAnswered) {
                     AnsweredMark(Modifier.padding(top = 2.dp), part(PrayerCardFocus.AnsweredMark(id)))
                 }
-                item.record.details?.takeIf { it.isNotBlank() }?.let {
+                item.record.details?.takeIf { it.trimmed().isNotEmpty() }?.let {
                     Text(
                         it,
                         modifier = Modifier.padding(top = 2.dp).then(part(PrayerCardFocus.Details(id))),

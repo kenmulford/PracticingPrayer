@@ -12,6 +12,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionError
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
+import com.multithreadedllc.prayercards.prayerkit.sharing.isWhiteSpaceProperty
 import java.time.LocalDateTime
 
 // No error holds a collection's name, because a failure may be logged.
@@ -130,7 +131,7 @@ class CollectionStore(private val database: PrayerDatabase) {
             .map { it.value }
             .take(maxNameLength - suffix.length)
             .toList()
-            .dropLastWhile { it.first().isUnicodeWhitespace() }
+            .dropLastWhile { it.first().isWhiteSpaceProperty() }
         return kept.joinToString("") + suffix
     }
 

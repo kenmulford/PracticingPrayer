@@ -321,6 +321,11 @@ class TextSelectionParserTests {
     }
 
     @Test
+    fun aCutAtAClauseMarkKeepsAZeroWidthSpace() {
+        assertEquals(listOf("Mom\u200B"), titles(parse("Mom\u200B, surgery")))
+    }
+
+    @Test
     fun allCapsHeaderInFirstBlockStillExtracted() {
         val r = parse("MISSIONS OUTREACH\n\nPray for staff.")
         assertEquals("Missions Outreach", r.suggestedCardTitle)

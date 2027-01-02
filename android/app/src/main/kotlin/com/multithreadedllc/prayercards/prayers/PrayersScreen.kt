@@ -67,6 +67,7 @@ import com.multithreadedllc.prayercards.ScrollToTopEffect
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.StateAction
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.cards.ConfidentialButton
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.confidential.ProtectedContent
@@ -342,7 +343,8 @@ internal val PrayerSegment.label: Int
 
 @Composable
 private fun AnnouncePrayersResult(state: PrayersUiState, searchText: String, announce: (message: String) -> Unit) {
-    val isNarrowed = state.rows != PrayerRows.Failed && (searchText.isNotBlank() || state.selectedTagIds.isNotEmpty())
+    val isNarrowed = state.rows != PrayerRows.Failed &&
+        (searchText.trimmed().isNotEmpty() || state.selectedTagIds.isNotEmpty())
     // Not the count of an earlier search, tag choice or segment, and not before the tags have names.
     val listed = (state.rows as? PrayerRows.Loaded)?.takeIf {
         it.searchText == searchText && it.tagIds == state.selectedTagIds && it.segment == state.segment &&
@@ -352,10 +354,10 @@ private fun AnnouncePrayersResult(state: PrayersUiState, searchText: String, ann
         val count = it.items.size
         val names = selectedNames(it.tagIds, state.tags).joinToString()
         ResultAnnouncement.text(
-            isNarrowed = it.searchText.isNotBlank() || it.tagIds.isNotEmpty(),
+            isNarrowed = it.searchText.trimmed().isNotEmpty() || it.tagIds.isNotEmpty(),
             count = count,
             countText = pluralStringResource(R.plurals.prayer_count, count, count),
-            emptyTitle = if (it.searchText.isNotBlank()) {
+            emptyTitle = if (it.searchText.trimmed().isNotEmpty()) {
                 stringResource(R.string.no_results_for, it.searchText)
             } else {
                 stringResource(R.string.no_matching_prayers)
@@ -372,7 +374,7 @@ private fun contentState(rows: PrayerRows, actions: PrayersActions): ListContent
     PrayerRows.Failed -> ListContentState.Error(stringResource(R.string.cant_load_prayers), actions.onRetry)
     is PrayerRows.Loaded -> when {
         rows.items.isNotEmpty() -> ListContentState.Content
-        rows.searchText.isNotBlank() -> ListContentState.NoResults(rows.searchText)
+        rows.searchText.trimmed().isNotEmpty() -> ListContentState.NoResults(rows.searchText)
         rows.tagIds.isNotEmpty() -> ListContentState.Empty(
             title = stringResource(R.string.no_matching_prayers),
             description = stringResource(R.string.no_prayers_with_selected_tags),

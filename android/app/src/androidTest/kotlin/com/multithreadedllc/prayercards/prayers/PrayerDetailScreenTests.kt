@@ -335,6 +335,15 @@ class PrayerDetailScreenTests {
     }
 
     @Test
+    fun detailsOfOnlyZeroWidthSpacesAreNotShown() {
+        state = PrayerDetailState(page(sample(details = "\u200B")))
+        showContent()
+
+        compose.onNodeWithText(string(R.string.card)).assertIsDisplayed()
+        compose.onNodeWithText("\u200B", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun atTwiceTheFontScaleTheLoadingMissingAndFailedStatesShowInFull() {
         showContent(fontScale = 2f)
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()

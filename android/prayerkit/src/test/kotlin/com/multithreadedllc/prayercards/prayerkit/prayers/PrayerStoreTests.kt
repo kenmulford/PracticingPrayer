@@ -453,6 +453,17 @@ class PrayerStoreTests {
         assertEquals(before, database.storedRows())
     }
 
+    @Test
+    fun aTitleOfZeroWidthSpacesThrowsAndWritesNothing() = withDatabase("long-upgraded.db") { database ->
+        val store = PrayerStore(database)
+        val before = database.storedRows()
+        val draft = PrayerDraft(prayerCardId = 1, title = "\u200B \u200B", tagIds = listOf(1))
+
+        assertThrows(PrayerStoreError.EmptyTitle::class.java) { store.create(draft, now = now) }
+        assertThrows(PrayerStoreError.EmptyTitle::class.java) { store.update(5, draft, now = now) }
+        assertEquals(before, database.storedRows())
+    }
+
     // The JVM's own predicate counts the information separators, which Unicode and Swift do not.
     @Test
     fun aTitleOfInformationSeparatorsIsNotBlank(): Unit = withDatabase("fresh-install.db") { database ->

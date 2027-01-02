@@ -80,6 +80,7 @@ import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.talkBackStop
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -382,7 +383,7 @@ private fun TitleAndDetails(prayer: PrayerRequestRecord) {
             style = MaterialTheme.typography.headlineSmall,
         )
         val details = prayer.details
-        if (!details.isNullOrBlank()) {
+        if (details != null && details.trimmed().isNotEmpty()) {
             Text(
                 text = details,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

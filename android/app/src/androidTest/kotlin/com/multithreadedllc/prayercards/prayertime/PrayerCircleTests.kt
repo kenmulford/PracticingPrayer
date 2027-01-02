@@ -272,6 +272,14 @@ class PrayerCircleTests {
     }
 
     @Test
+    fun detailsOfOnlyZeroWidthSpacesAreNotShown() {
+        showPrayer(details = "\u200B")
+
+        checkbox().assertIsDisplayed()
+        compose.onNodeWithText("\u200B", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun theEndShowsNoCheckboxAndNoMoreButton() {
         showSession(sampleSessionState(faceIndex = 3))
 

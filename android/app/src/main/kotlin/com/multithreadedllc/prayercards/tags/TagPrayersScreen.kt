@@ -53,6 +53,7 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.SegmentButtons
 import com.multithreadedllc.prayercards.TagsRoute
 import com.multithreadedllc.prayercards.TouchTargetMargin
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.cards.TitleLeading
 import com.multithreadedllc.prayercards.cards.WrappingTopBar
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
@@ -351,7 +352,7 @@ private fun contentState(rows: PrayerRows, onRetry: () -> Unit): ListContentStat
     PrayerRows.Failed -> ListContentState.Error(stringResource(R.string.cant_load_prayers), onRetry)
     is PrayerRows.Loaded -> when {
         rows.items.isNotEmpty() -> ListContentState.Content
-        rows.searchText.isNotBlank() -> ListContentState.NoResults(rows.searchText)
+        rows.searchText.trimmed().isNotEmpty() -> ListContentState.NoResults(rows.searchText)
         else -> ListContentState.Empty(
             stringResource(
                 when (rows.segment) {
