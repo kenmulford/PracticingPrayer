@@ -251,8 +251,8 @@ class TagPrayersScreenTests {
 
     private fun titleLayout(name: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(name, useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        // By its heading, because the bar composes the title a second time, unseen.
+        heading(name).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
     }
 
@@ -263,17 +263,17 @@ class TagPrayersScreenTests {
 
     /** The 14 dp dot and its ring fill 18 dp, which end 8 dp before the name, level with its first line. */
     private fun assertDotBeforeFirstLine(name: String, layout: TextLayoutResult) {
-        val words = bounds(name)
+        val words = heading(name).fetchSemanticsNode().boundsInRoot
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val dot = pixels[(words.left - 17 * density).toInt(), (words.top + layout.getLineBottom(0) / 2).toInt()]
         assertEquals(tagColor(FAMILY.color).toArgb(), dot.toArgb())
     }
 
-    /** 16 dp of padding, under the 8 dp that Material's search bar keeps below its field. */
+    /** The 16 dp that the choices keep under the search bar's field. */
     private fun assertSpaceUnderTheSearchBar() {
         val field = searchField().fetchSemanticsNode().boundsInRoot
         val choices = choice(R.string.active).fetchSemanticsNode().boundsInRoot
-        assertEquals(24f, (choices.top - field.bottom) / density, 0.5f)
+        assertEquals(16f, (choices.top - field.bottom) / density, 0.5f)
     }
 
     private fun assertNoFloatingOrPrayControls() {
@@ -519,7 +519,8 @@ class TagPrayersScreenTests {
 
     @Test
     fun atTheLargestTextALongNameWrapsInFullAndTheChoicesAreOneMenu() {
-        val name = "Unreached people groups of the world and the teams that serve among them"
+        val name = "Unreached people groups of the world and the teams that serve among them, " +
+            "with the translators, doctors and pilots who go beside them"
         show(page(ACTIVE, tag = FAMILY.copy(name = name)), fontScale = 2f)
 
         heading(name).assertExists()

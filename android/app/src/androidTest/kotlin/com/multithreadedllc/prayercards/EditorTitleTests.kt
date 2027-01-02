@@ -1,7 +1,5 @@
 package com.multithreadedllc.prayercards
 
-import android.content.res.Resources
-import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -255,28 +253,13 @@ private class TextSizeRule : TestRule {
         override fun evaluate() {
             if (description.getAnnotation(TwiceTheTextSize::class.java) == null) return base.evaluate()
 
-            val scale = shell("settings get system font_scale").trim()
+            val scale = textSizeSetting()
             try {
-                shell("settings put system font_scale 2.0")
-                awaitFontScale(2f)
+                setTextSize("2.0")
                 base.evaluate()
             } finally {
-                shell(
-                    if (scale == "null") "settings delete system font_scale"
-                    else "settings put system font_scale $scale",
-                )
-                // Or the next test's change can be lost behind this one.
-                awaitFontScale(scale.toFloatOrNull() ?: 1f)
+                setTextSize(scale)
             }
-        }
-    }
-
-    // The system applies the setting after the command has ended.
-    private fun awaitFontScale(scale: Float) {
-        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MILLIS
-        while (Resources.getSystem().configuration.fontScale != scale) {
-            check(SystemClock.elapsedRealtime() < deadline) { "The text size did not become $scale" }
-            SystemClock.sleep(100)
         }
     }
 }

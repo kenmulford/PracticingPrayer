@@ -557,7 +557,10 @@ class GetBackFlowTests {
     @Test
     fun getBackIsDisabledWhileABackupOrARestoreRuns() {
         val kept = kept("a", daysAgo = 1)
-        show(openServices())
+        val services = openServices()
+        // So that Back Up Now stops at its question, and opens no system save picker.
+        addLockedCard(checkNotNull(services.database))
+        show(services)
         compose.waitUntilAtLeastOneExists(getBackLabel(kept), TIMEOUT_MILLIS)
 
         button(R.string.restore_from_backup_ellipsis).performScrollTo().performClick()

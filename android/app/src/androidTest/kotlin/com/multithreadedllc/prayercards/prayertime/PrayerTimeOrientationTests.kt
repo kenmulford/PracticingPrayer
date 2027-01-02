@@ -58,16 +58,15 @@ private const val LOCKED_ROTATION = "user_rotation"
  */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeTestRule.assertMenuEndsAtItsButton(button: SemanticsMatcher, row: SemanticsMatcher): Float {
-    fun end(matcher: SemanticsMatcher) =
-        onNode(matcher).fetchSemanticsNode().let { it.positionOnScreen.x + it.size.width }
-
     onNode(button).performClick()
     waitUntilAtLeastOneExists(row, TIMEOUT_MILLIS)
     // A window that just opened takes keys, and is where it will stay, only once it has settled.
     instrumentation.uiAutomation.waitForIdle(300, TIMEOUT_MILLIS)
     waitForIdle()
-    val end = end(button)
-    assertEquals(end, end(row), 1f)
+    // A menu aligns to the 48 dp of its button that takes a touch, which is wider than what is drawn.
+    val end = onNode(button).fetchSemanticsNode()
+        .let { it.positionOnScreen.x - it.positionInRoot.x + it.touchBoundsInRoot.right }
+    assertEquals(end, onNode(row).fetchSemanticsNode().let { it.positionOnScreen.x + it.size.width }, 1f)
     pressSystemBack()
     waitUntilDoesNotExist(row, TIMEOUT_MILLIS)
     return end

@@ -479,12 +479,12 @@ class AdaptiveDialogTests {
     }
 
     private fun atLargeText(test: () -> Unit) {
-        val before = shell("settings get system font_scale").trim()
-        shell("settings put system font_scale 2.0")
+        val before = textSizeSetting()
         try {
+            setTextSize("2.0")
             test()
         } finally {
-            shell("settings put system font_scale ${before.takeUnless { it == "null" } ?: "1.0"}")
+            setTextSize(before)
         }
     }
 

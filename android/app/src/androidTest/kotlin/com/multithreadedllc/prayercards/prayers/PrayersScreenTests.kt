@@ -213,11 +213,11 @@ class PrayersScreenTests {
 
     private fun choice(id: Int) = compose.onNode(hasText(string(id)) and hasClickAction())
 
-    /** 16 dp of padding, under the 8 dp that Material's search bar keeps below its field. */
+    /** The 16 dp that the choices keep under the search bar's field. */
     private fun assertSpaceUnderTheSearchBar(shown: Int) {
         val field = searchField().fetchSemanticsNode().boundsInRoot
         val choices = choice(shown).fetchSemanticsNode().boundsInRoot
-        assertEquals(24f, (choices.top - field.bottom) / density, 0.5f)
+        assertEquals(16f, (choices.top - field.bottom) / density, 0.5f)
     }
 
     private fun customActions(title: String) =

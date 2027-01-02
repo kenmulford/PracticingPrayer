@@ -1,6 +1,8 @@
 package com.multithreadedllc.prayercards.prayers
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.View
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -572,11 +574,17 @@ class QuickAddViewTests {
         val view = assertStaysAboveTheKeyboard(DETAILS)
 
         // A keyboard left up would take the next test's Back.
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         compose.runOnUiThread {
             val window = (view.parent as DialogWindowProvider).window
             WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
         }
-        compose.waitUntil(TIMEOUT) { imeHeight(view) == 0 }
+        // Its window and not its inset, which is gone while the keyboard is still leaving the screen. A test that
+        // ends then leaves the system holding it as asked for.
+        compose.waitUntil(TIMEOUT) { automation.windows.none { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
     }
 
     /** Puts the cursor in the field [label] and waits for all of its box to be over the keyboard. */

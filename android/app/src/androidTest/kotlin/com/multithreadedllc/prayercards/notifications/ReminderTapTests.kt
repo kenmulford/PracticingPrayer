@@ -42,6 +42,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeLauncher
 import com.multithreadedllc.prayercards.prayertime.PrayerTimeScope
+import com.multithreadedllc.prayercards.shell
 import java.time.LocalDateTime
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -62,6 +63,7 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 private const val TIMEOUT_MILLIS = 15_000L
+private const val HEADS_UP = "heads_up_notifications_enabled"
 
 /** Leaves no tap and no question in the app's own services, which later tests share. */
 internal fun dropReminderTap(services: AppServices) {
@@ -99,6 +101,9 @@ class ReminderTapTests {
     private var prayerId = 0L
     private var cardId = 0L
     private var otherPrayerId: Long? = null
+
+    /** The device's heads-up setting, which a test that turns it off leaves here to be put back. */
+    private var headsUpBefore: String? = null
 
     // The titles of the seeded prayers, because a rebuild removes a notification with any other text.
     private val body get() = "Heal ${testName.methodName}"
@@ -225,6 +230,9 @@ class ReminderTapTests {
     fun removeWhatTheTestMade() {
         // A test that failed leaves the shade down, over every window of the tests after it.
         instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        headsUpBefore?.let {
+            shell(if (it == "null") "settings delete global $HEADS_UP" else "settings put global $HEADS_UP $it")
+        }
         val open = alive()
         instrumentation.runOnMainSync { open.forEach { it.finishAndRemoveTask() } }
         await("the app's end") { alive().isEmpty().takeIf { it } }
@@ -313,6 +321,10 @@ class ReminderTapTests {
     @Test
     fun aTapOnTheGroupOfTwoRemindersAsksAndPrayNowPraysForBoth() {
         val other = seedPrayer(otherBody).also { otherPrayerId = it }
+        // A reminder shown as a heads-up stands outside its group, and an open shade that shows it expanded
+        // keeps it there, so this test's two go straight to the shade.
+        headsUpBefore = shell("settings get global $HEADS_UP").trim()
+        shell("settings put global $HEADS_UP 0")
         postReminderNotification(context, prayerId, body)
         postReminderNotification(context, other, otherBody)
         await("both notifications") {

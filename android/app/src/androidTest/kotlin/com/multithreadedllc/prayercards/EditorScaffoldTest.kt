@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import android.content.res.Resources
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -631,10 +632,10 @@ internal class DeviceSettingsRule : TestRule {
             val densitySet = overridden("density")
             val (width, height) = (sizeSet ?: physical("size")).split("x").map { it.toInt() }
             val density = (densitySet ?: physical("density")).toInt()
-            val fontScale = shell("settings get system font_scale").trim()
+            val fontScale = textSizeSetting()
             try {
                 if (largest) {
-                    shell("settings put system font_scale 2.0")
+                    setTextSize("2.0")
                     // The largest step Settings offers: 1.5 times the default, but never under 320 dp wide.
                     shell("wm density ${minOf(density * 3 / 2, minOf(width, height) / 2)}")
                 }
@@ -647,13 +648,9 @@ internal class DeviceSettingsRule : TestRule {
                 base.evaluate()
             } finally {
                 if (largest || wide) shell("wm density ${densitySet ?: "reset"}")
-                if (largest) {
-                    shell(
-                        if (fontScale == "null") "settings delete system font_scale"
-                        else "settings put system font_scale $fontScale",
-                    )
-                }
                 if (short != null || wide) shell("wm size ${sizeSet ?: "reset"}")
+                // Last, because a change of size or density stores the text size that is in use at that moment.
+                if (largest) setTextSize(fontScale)
             }
         }
     }
@@ -675,6 +672,28 @@ internal val instrumentation get() = InstrumentationRegistry.getInstrumentation(
 internal fun shell(command: String): String =
     ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
         .use { it.readBytes().decodeToString() }
+
+/** The stored text size: a number, or `null` where none is set. */
+internal fun textSizeSetting(): String = shell("settings get system font_scale").trim()
+
+/** Stores [setting], as [textSizeSetting] reads it, and returns once the configuration shows it. */
+internal fun setTextSize(setting: String) {
+    shell(
+        if (setting == "null") "settings delete system font_scale"
+        else "settings put system font_scale $setting",
+    )
+    awaitTextSize(setting)
+}
+
+/** The system applies the setting after the command that stores it has ended. */
+internal fun awaitTextSize(setting: String = textSizeSetting()) {
+    val scale = setting.toFloatOrNull() ?: 1f
+    val deadline = SystemClock.elapsedRealtime() + 10_000
+    while (Resources.getSystem().configuration.fontScale != scale) {
+        check(SystemClock.elapsedRealtime() < deadline) { "The text size did not become $scale" }
+        SystemClock.sleep(100)
+    }
+}
 
 internal fun imeHeight(view: View): Int {
     var height = 0

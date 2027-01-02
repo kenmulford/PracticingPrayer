@@ -53,7 +53,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
@@ -683,12 +682,11 @@ class BackupAccessibilityTests {
         assertWhole(words(last), string(last))
     }
 
-    /** One line, cut where it does not fit, and all of it for a screen reader. */
+    /** All of it, on as many lines as it takes. */
     private fun assertBarTitle(title: Int) {
         val layouts = mutableListOf<TextLayoutResult>()
         words(title).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
-        assertEquals(1, layouts.single().lineCount)
-        assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
+        assertUncut(string(title), layouts.single())
     }
 
     private fun thePassphraseDialogsAndTheOverlayShowInFull(dark: Boolean) {

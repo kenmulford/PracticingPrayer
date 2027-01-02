@@ -17,6 +17,7 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,6 +44,8 @@ import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
@@ -62,6 +65,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -222,7 +226,24 @@ class PrayerTimeLargeTextTests {
     fun inLandscapeAllThreeShareARowUnderThePrayerWhileEachWordFitsItsThird() {
         size = LANDSCAPE_PHONE
         state = sampleSessionState(faceIndex = 1).copy(isAuto = true)
-        showSession()
+        // A landscape window's insets, because ForcedSize keeps those of the screen it is drawn on.
+        val density = compose.density.density
+        val forced = minOf(density, compose.activity.resources.displayMetrics.widthPixels / LANDSCAPE_PHONE.width.value)
+        val top = (24 * forced).roundToInt()
+        val side = (48 * forced).roundToInt()
+        show {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.WindowInsets(
+                    WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
+                        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, side, top))
+                        .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(side, 0, 0, 0))
+                        .build(),
+                ),
+            ) {
+                PrayerSessionContent(state, PrayerSessionActions(), windowWidth = size.width)
+            }
+        }
         val prayer = "Safe travel for the retreat"
 
         listOf(false to R.string.pause, true to R.string.resume).forEach { (isPaused, middle) ->

@@ -372,7 +372,7 @@ class ConfirmImportViewTests {
         show()
         unlock()
         open(share(named("Family"), named("Healing")))
-        chooseCollection(box = named("Box"))
+        chooseCollection(box = named("Box"), isLocked = false)
 
         compose.onNodeWithText(SAVE).performClick()
 
@@ -599,11 +599,11 @@ class ConfirmImportViewTests {
         compose.waitUntil(TIMEOUT) { services.confidential.isUnlocked.value }
     }
 
-    /** Puts the new card in [box], which the menu names as locked. */
-    private fun chooseCollection(box: String) {
+    /** Puts the new card in [box], which the menu names as locked while it [isLocked]. */
+    private fun chooseCollection(box: String, isLocked: Boolean = true) {
         compose.scrollTo("target")
         compose.onNodeWithTag("collection-field").performClick()
-        val item = hasContentDescription("$box, locked") and hasClickAction()
+        val item = (if (isLocked) hasContentDescription("$box, locked") else hasText(box)) and hasClickAction()
         compose.waitUntilAtLeastOneExists(item, TIMEOUT)
         compose.onNode(item).performClick()
         compose.waitForIdle()

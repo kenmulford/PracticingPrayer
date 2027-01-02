@@ -417,7 +417,7 @@ class DateTimeFieldsTest {
             isDark = dark
             timeField().performClick()
 
-            val title = compose.onNodeWithText("Select time").captureToImage().toPixelMap()
+            val title = compose.onNodeWithText("Select Time").captureToImage().toPixelMap()
             assertColor(colors.surfaceContainerHigh, title[1, title.height - 2])
             assertColor(colors.surface, boxColor(compose.onNodeWithContentDescription("Select minutes")))
             // A number's side towards the middle of the dial, which the hand to 2 o'clock does not cross.
@@ -438,12 +438,12 @@ class DateTimeFieldsTest {
 
         timeField().performClick()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
-        assertHeightFromTitleToButtons("Select time")
+        assertHeightFromTitleToButtons("Select Time")
         val foot = if (DateFormat.is24HourFormat(compose.activity)) "6 hours" else "6 o'clock"
         compose.assertOnScreen(compose.onNodeWithContentDescription(foot))
 
         toggle().performClick()
-        assertHeightFromTitleToButtons("Enter time")
+        assertHeightFromTitleToButtons("Enter Time")
         compose.assertOnScreen(compose.onNodeWithText("OK"))
         compose.assertOnScreen(compose.onNodeWithText("Cancel"))
     }

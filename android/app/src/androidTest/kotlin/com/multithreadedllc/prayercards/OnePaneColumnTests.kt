@@ -202,9 +202,9 @@ class OnePaneColumnTests {
     @Test
     fun atTwiceTheTextSizeTheUpperHalfReachesEveryRowAndButton() {
         awaitHome()
-        val scale = shell("settings get system font_scale").trim()
+        val scale = textSizeSetting()
         try {
-            shell("settings put system font_scale 2.0")
+            setTextSize("2.0")
             val fold = checkNotNull(foldable.hold(Posture.Level).fold).bounds
             val limit = upperHalfEnd(fold)
             compose.waitUntil(TIMEOUT_MILLIS) { compose.activity.resources.configuration.fontScale == 2f }
@@ -213,10 +213,7 @@ class OnePaneColumnTests {
 
             (homeButtons + line + words(R.string.today)).forEach { assertReachableOver(it, limit) }
         } finally {
-            shell(
-                if (scale == "null") "settings delete system font_scale"
-                else "settings put system font_scale $scale",
-            )
+            setTextSize(scale)
         }
     }
 
