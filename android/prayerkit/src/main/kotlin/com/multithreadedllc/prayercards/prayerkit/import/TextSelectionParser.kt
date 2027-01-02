@@ -9,7 +9,11 @@ import java.time.format.DateTimeFormatter
 
 data class ParseResult(val prayers: List<SharedPrayer>, val suggestedCardTitle: String)
 
-/** Turns selected or shared text into prayers and a card title, rule for rule as the iOS parser does. */
+/**
+ * Turns selected or shared text into prayers and a card title, rule for rule as the iOS parser does,
+ * except for web addresses: no delimiter inside one splits a line, and a line holding one that is cut
+ * for its title stays whole in the details.
+ */
 object TextSelectionParser {
     private const val TITLE_MAX_LENGTH = 100
     private const val SENTENCE_SHAPE_WORD_THRESHOLD = 6
@@ -19,6 +23,12 @@ object TextSelectionParser {
     private const val UPPERCASE_RATIO_THRESHOLD = 0.8
     private const val MAX_ACRONYM_LENGTH = 3
     private val clauseDelimiters = setOf(",", ";", ":", "\u2014", "-")
+
+    // Every line searched has its white space collapsed to spaces, so a space is what ends an address.
+    private val webAddress = Regex("""(?:https?://|(?<=^|[ (])www\.)[^ ]*""", RegexOption.IGNORE_CASE)
+
+    // No hyphen, because an address can end in one.
+    private const val ADDRESS_END_PUNCTUATION = ",;:\u2014"
 
     private val lineSplitter = Regex("""\r\n|\r|\n""")
     private val blockSplitter = Regex("""(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)+""")
@@ -56,8 +66,12 @@ object TextSelectionParser {
             }
 
             if (contentLines.size >= 2 && isSentenceShaped(contentLines[1].content) && !contentLines[1].hadMarker) {
-                val details = contentLines.drop(1).joinToString("\n") { it.content }
-                entries += SharedPrayer(capTitle(contentLines[0].content), details)
+                val first = contentLines[0].content
+                val title = capTitle(first)
+                // A cut address would otherwise survive nowhere.
+                val keptLines = if (title != first && webAddress.containsMatchIn(first)) 0 else 1
+                val details = contentLines.drop(keptLines).joinToString("\n") { it.content }
+                entries += SharedPrayer(title, details)
             } else {
                 contentLines.mapTo(entries) { buildPrayer(it.content) }
             }
@@ -141,20 +155,28 @@ object TextSelectionParser {
         }
     }
 
+    private fun webAddressRanges(text: String): List<IntRange> = webAddress.findAll(text).map { match ->
+        val address = match.value.trimEnd { it in ADDRESS_END_PUNCTUATION }
+        match.range.first until match.range.first + address.length
+    }.toList()
+
     /** Splits at the first clause delimiter, or takes the first 5 words past 6; the 100 limit applies on top. */
     private fun buildPrayer(text: String): SharedPrayer {
-        val characters = characters(text)
-        val delimiter = characters.indexOfFirst { it in clauseDelimiters }
+        val addresses = webAddressRanges(text)
+        val delimiter = graphemeCluster.findAll(text).firstOrNull { cluster ->
+            cluster.value in clauseDelimiters && addresses.none { cluster.range.first in it }
+        }?.range?.first ?: -1
         if (delimiter > 0) {
-            val head = characters.take(delimiter).joinToString("").trimEnd { it.isUnicodeWhitespace() }
+            val head = text.substring(0, delimiter).trimEnd { it.isUnicodeWhitespace() }
             return SharedPrayer(capTitle(head), text)
         }
         val words = words(text)
         if (words.size > SENTENCE_SHAPE_WORD_THRESHOLD) {
             return SharedPrayer(capTitle(words.take(TITLE_WORDS).joinToString(" ")), text)
         }
-        val overflow = characters.drop(TITLE_MAX_LENGTH).joinToString("")
-        return SharedPrayer(capTitle(text), overflow.ifEmpty { null })
+        val overflow = characters(text).drop(TITLE_MAX_LENGTH).joinToString("")
+        val details = if (overflow.isEmpty() || addresses.isEmpty()) overflow else text
+        return SharedPrayer(capTitle(text), details.ifEmpty { null })
     }
 
     private fun capTitle(title: String): String = characters(title).take(TITLE_MAX_LENGTH).joinToString("")

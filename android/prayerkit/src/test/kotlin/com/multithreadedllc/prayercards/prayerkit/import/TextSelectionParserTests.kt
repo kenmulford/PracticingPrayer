@@ -504,4 +504,85 @@ class TextSelectionParserTests {
     fun aSingleCrLfSeparatesBlocksSoNothingFolds() {
         assertEquals(2, parse("Frank\r\nWife is due this week with their third child.").prayers.size)
     }
+
+    // web addresses
+    @Test
+    fun addressAloneIsTitledWhole() {
+        val address = "https://example.com/some/page?x=1"
+        assertEquals(SharedPrayer(address, null), parse(address).prayers.single())
+    }
+
+    @Test
+    fun wordsBeforeAnAddressStayInTheTitle() {
+        val line = "Great article https://example.com/a"
+        assertEquals(SharedPrayer(line, null), parse(line).prayers.single())
+    }
+
+    @Test
+    fun noDelimiterInsideAnAddressSplitsTheLine() {
+        val lines = listOf(
+            "http://example.com:8080/a-b,c;d",
+            "HTTPS://example.com/a-b",
+            "www.my-site.com/a-b",
+            "https://youtu.be/abc-",
+            "https://example.com/a\u2014b",
+            "see www.my-site.com/a-b",
+            "see (WWW.my-site.com/a-b)",
+            "(https://example.com/a-b)",
+        )
+        for (line in lines) {
+            assertEquals(SharedPrayer(line, null), parse(line).prayers.single())
+        }
+    }
+
+    @Test
+    fun wwwInsideAWordDoesNotStartAnAddress() {
+        val line = "awww.so-cute"
+        assertEquals(SharedPrayer("awww.so", line), parse(line).prayers.single())
+    }
+
+    @Test
+    fun punctuationAtTheEndOfAnAddressSplitsTheLine() {
+        for (delimiter in listOf(",", ";", ":", "\u2014")) {
+            val line = "See https://example.com/a$delimiter please pray"
+            assertEquals(SharedPrayer("See https://example.com/a", line), parse(line).prayers.single())
+        }
+    }
+
+    @Test
+    fun delimiterOutsideAnAddressStillSplitsTheLine() {
+        val before = "Great article: https://example.com/a"
+        assertEquals(SharedPrayer("Great article", before), parse(before).prayers.single())
+        val after = "https://example.com/a - worth reading"
+        assertEquals(SharedPrayer("https://example.com/a", after), parse(after).prayers.single())
+    }
+
+    @Test
+    fun longLineWithAnAddressTakesFirstFiveWords() {
+        val line = "please read this good article today https://example.com/a"
+        assertEquals(SharedPrayer("please read this good article", line), parse(line).prayers.single())
+    }
+
+    @Test
+    fun cutAddressIsKeptWholeInTheDetails() {
+        val address = "https://example.com/" + "a".repeat(100)
+        assertEquals(SharedPrayer(address.take(100), address), parse(address).prayers.single())
+    }
+
+    @Test
+    fun cutAddressOnTheFirstLineOfAFoldedBlockLeadsTheDetails() {
+        val address = "https://example.com/" + "a".repeat(100)
+        val second = "Wife is due this week with their third child."
+        val third = "They are nervous and tired."
+        val r = parse("$address\n$second\n$third")
+        assertEquals(SharedPrayer(address.take(100), "$address\n$second\n$third"), r.prayers.single())
+    }
+
+    @Test
+    fun addressLineUnderANameLineFolds() {
+        for (address in listOf("http://example.com/a", "https://example.com/a")) {
+            val r = parse("Great article\n$address")
+            assertEquals(SharedPrayer("Great article", address), r.prayers.single())
+        }
+    }
 }
