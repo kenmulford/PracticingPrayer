@@ -333,6 +333,8 @@ private class CardsSplitScene<T : Any>(
 
     override val content: @Composable () -> Unit = {
         CompositionLocalProvider(LocalIsInCardsSplit provides true) {
+            // The lower pane's height comes from the area and the fold alone, so the keyboard covers that pane
+            // unless it is moved up.
             RaisesLowerPane(lowerHeight, Modifier.fillMaxSize().padding(bottom = bottom)) {
                 Column {
                     Box(Modifier.weight(1f).fillMaxWidth(), propagateMinConstraints = true) {
