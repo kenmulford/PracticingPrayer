@@ -34,7 +34,7 @@ The exported activity, the activity alias, the receivers, and incoming links, fi
 - `unverified:`: what was not run and why.
 - An empty "Device and steps" cell means `pp_api36` with the native app. Screenshots that a row names are not in the repository.
 
-Rows with a run result: 625. `same` 513, `differs` 57, `changed by brief` 50, `unverified` 5. No row reads `missing`. The iOS 2.0.1 rows are counted apart, below.
+Rows with a run result: 625. `same` 513, `differs` 54, `missing` 3, `changed by brief` 50, `unverified` 5. The three `missing` rows are features of 1.7.2 that both native apps dropped (backlog #793, #794 and #795). The iOS 2.0.1 rows are counted apart, below.
 
 ## Findings
 
@@ -69,6 +69,18 @@ The maintainer decided on 2027-01-01 that the findings are built before the rele
 | run-12 | other | Counts over 999 show without the thousands separator | PDET-3 | #829 |
 | run-13 | other | A tag filter with no matching card does not show which tags filter the page | COLL-17 | #831 |
 | INTE-20 | other | Device to device copy of the app's data (already filed when the review was made) | INTE-20 | #773 |
+| kept-1 | other | A failed first read offers Retry, iOS shows an error only | PDET-11 | none: kept, because Android offers a retry |
+| kept-2 | other | A reminder that is switched off keeps its stored values | PEDT-11 | none: kept, because stored values are kept |
+| kept-3 | other | A Monthly or Yearly reminder with no stored day shows the day it fires on | PEDT-14 | none: kept, because the day it fires on is shown |
+| kept-4 | other | The editor of a deleted prayer closes, iOS opens an empty form | PEDT-24 | none: kept, because Android says more or closes, iOS opens an empty form |
+| kept-5 | other | Quick Add says why the collections cannot be read | QADD-13 | none: kept, because Android says more |
+| kept-6 | other | Archiving the card that is open beside its list closes its page | CPAG-21 | none: kept, because the closed page is the archived card |
+| kept-7 | other | A save that fails halfway can be tried again, iOS would report a duplicate name | BEDT-11 | none: kept, because Android keeps more |
+| kept-8 | other | Delete in the collection editor is announced, iOS announces it only from the list | BEDT-18 | none: kept, because Android says more |
+| kept-9 | other | The auto advance timer waits behind the list of cards and behind an error | PTAA-10 | none: kept, because nothing is recorded behind a dialog |
+| kept-10 | other | A backup holds no deleted text, an iOS backup can | BACK-10 | none: kept, because no deleted text leaves the phone |
+| kept-11 | other | A backup that holds a trigger or a view is refused, iOS accepts it | REST-11 | none: kept, because a stricter check |
+| kept-12 | other | A backup with a huge round count is refused, iOS refuses only 0 or less | REST-15 | none: kept, because a stricter check |
 
 ## Fixes checked in the app
 
@@ -167,7 +179,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | PDET-8 | Delete closes the page | iOS | same | Deleted: list without it, ['Prayer deleted'] |  |
 | PDET-9 | Archived card's prayer still opens | iOS | same | An archived card's prayer opens |  |
 | PDET-10 | Gone prayer | iOS | same | Shows: ['Navigate up', 'Prayer Not Found', 'Prayer deleted']. A restored page is closed and the list shows | Knee open in Prayers, deleted from its card in Cards, back to Prayers; and a page restored after its prayer went |
-| PDET-11 | First read fails | iOS | differs (no finding: Android offers a retry) | The list says "Can't Load Prayers" with Retry | A row the app cannot read (CreatedAt null) |
+| PDET-11 | First read fails | iOS | differs (kept-1) | The list says "Can't Load Prayers" with Retry | A row the app cannot read (CreatedAt null) |
 | PDET-12 | Lock with a protected prayer open | iOS | same | Lena's page closed, Mom's page stays open |  |
 | PDET-13 | Protected page after process death | iOS | same | See PRIV-14: page did not return after the process ended |  |
 
@@ -185,10 +197,10 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | PEDT-8 | Reminder defaults | iOS | same | Remind Me on: Never, 1/1/27, 7:30 AM; Weekly: Friday |  |
 | PEDT-9 | Past one-time reminder refused | iOS | same | 'Pick a future date and time for this reminder.', editor stays |  |
 | PEDT-10 | Old past reminder left alone saves | iOS | same | Prayer with a past one-time reminder: title changed and saved |  |
-| PEDT-11 | Stored values of a switched-off reminder | iOS | differs (no finding: stored values are kept) | 1.7.2 row Weekly 6:00 off, title changed: columns kept Knee7//0/2/6/0/3///0//2 |  |
+| PEDT-11 | Stored values of a switched-off reminder | iOS | differs (kept-2) | 1.7.2 row Weekly 6:00 off, title changed: columns kept Knee7//0/2/6/0/3///0//2 |  |
 | PEDT-12 | Turning a stored reminder on again restores it | 1.7.2 only | same | Saved Weekly 6:00, off, saved, on again: Weekly, Wednesday, 6:00 AM (code-7, #798 holds) |  |
 | PEDT-13 | Weekly with no stored weekday in the editor | 1.7.2 | changed by brief (Reminders) | Weekly, weekday -1, made on a Saturday: editor ['Sunday'], next alarm [('2027-01-03 06:00:00', '+1h0m0s0ms')] |  |
-| PEDT-14 | Yearly with no date, Monthly with no day | iOS | differs (no finding: the day it fires on is shown) | Monthly with day -1, made on Dec 5: shows ['Monthly', 'Day of Month', '5', 'Time', '6:00 AM'], alarm [('2027-01-05 06:00:00', '+1h0m0s0ms')] |  |
+| PEDT-14 | Yearly with no date, Monthly with no day | iOS | differs (kept-3) | Monthly with day -1, made on Dec 5: shows ['Monthly', 'Day of Month', '5', 'Time', '6:00 AM'], alarm [('2027-01-05 06:00:00', '+1h0m0s0ms')] |  |
 | PEDT-15 | Yearly to Never with a past date | 1.7.2 only | same | Yearly Mar 3 2024 to Never: date moves to 2027-03-03 and it saves (code-8, #798 holds) |  |
 | PEDT-16 | How that past date is drawn | iOS | same | Date shows ['3/3/24'] | Yearly reminder dated March 3, 2024 in the editor |
 | PEDT-17 | Permission asked when the reminder is turned on | iOS | same | Refused: the switch is off again, ['Notifications are turned off in Settings.'] |  |
@@ -198,7 +210,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | PEDT-21 | Save messages | iOS | same | ['Prayer saved. Reminder on.'] |  |
 | PEDT-22 | Tags are saved with the prayer | 1.7.2 | changed by brief (Prayers and a prayer) | Tag checked, closed with Discard Changes: 0 links stored |  |
 | PEDT-23 | Retry after a failed save makes no second prayer | iOS | same | "Couldn't Save" each time and one prayer in the database | Save of an answered prayer with a write that fails, twice |
-| PEDT-24 | Editor opened on a gone prayer | iOS | differs (no finding: Android says more or closes, iOS opens an empty form) | The editor closes and the list shows | Prayer deleted under its open editor, process restarted |
+| PEDT-24 | Editor opened on a gone prayer | iOS | differs (kept-4) | The editor closes and the list shows | Prayer deleted under its open editor, process restarted |
 | PEDT-25 | Lock with a protected prayer in the editor | iOS | same | Editor of a protected prayer is closed after a lock |  |
 | PEDT-26 | Draft after process death | iOS | same | Process ended: title and tag still in the editor |  |
 | PEDT-27 | Editor left open over midnight | iOS | same | Answered On 1/1/27 on 2027-01-02 | Editor open at 23:58, Answered at 00:02 |
@@ -219,7 +231,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | QADD-10 | No reminder, no interaction | iOS | same | No Prayed row, reminder Off | Quick Add prayer opened |
 | QADD-11 | Unsaved changes check | iOS | same | Nothing or only spaces closes with no question, 'A' asks |  |
 | QADD-12 | Picking only a collection asks nothing | iOS | same | Only a collection chosen: closes with no question |  |
-| QADD-13 | Collections cannot be read | iOS | differs (no finding: Android says more) | Dialog "Can't Load Cards" with the reason and OK | Collections with an unreadable row |
+| QADD-13 | Collections cannot be read | iOS | differs (kept-5) | Dialog "Can't Load Cards" with the reason and OK | Collections with an unreadable row |
 | QADD-14 | Protected pick is cleared at lock | iOS | same | After a lock the pick is gone and 'A' stays |  |
 | QADD-15 | Masked card in the picker | iOS | same | Locked card shows 'Protected', unlock asked, cancel changes nothing |  |
 
@@ -306,7 +318,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | CPAG-18 | One owner check for the whole selection, only when protection drops | iOS archiveRequiresOwnerVerification | same | Two cards Work to Family: one check; cancelled nothing moved, passed both moved. Mom into Work: no check |  |
 | CPAG-19 | Merge… in the selection menu | not in iOS 2.0.0, not in 1.7.2 | differs (decided by #760) | Menu: ['Merge…'] |  |
 | CPAG-20 | Count and "Selection cancelled" are spoken | iOS selectionTitle | same | '1 Selected', '2 Selected', then 'Selection cancelled' | TalkBack on, two cards selected, Back, words read from TalkBack's log |
-| CPAG-21 | Bulk archive with the card open beside the list | iOS archiveSelected | differs (no finding: the closed page is the archived card) | Ben's page closes, the two panes show Collections and Church, 'Archived 1 card' [CPAG-21.png] | pp_tablet_api36. Tablet, Church beside Ben, Ben selected, Archive |
+| CPAG-21 | Bulk archive with the card open beside the list | iOS archiveSelected | differs (kept-6) | Ben's page closes, the two panes show Collections and Church, 'Archived 1 card' [CPAG-21.png] | pp_tablet_api36. Tablet, Church beside Ben, Ben selected, Archive |
 | CPAG-22 | Selection after process death | no iOS rule | same | After the process ended Mom is still selected: ['Close', '1 Selected', 'Move To']; the Protected card is not |  |
 
 ### A card's page
@@ -363,14 +375,14 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | BEDT-8 | Cards take the collection's setting only with no own setting | iOS PK/Confidential ProtectionPolicy | same | Family Hidden: gone while locked. Lena's own Locked stays: ['Locked', 'The card shows as “Protected” until you unlock with your fingerprint, face or screen lock.', 'Confidential cards unlocked'] |  |
 | BEDT-9 | Lowering collection protection asks for the owner | iOS CollectionEditorModel.swift | same | The phone's check; cancelled: nothing saved, editor open |  |
 | BEDT-10 | A lock closes the editor of a Hidden collection only | iOS CollectionEditorView.swift | same | Editor of Work stays after a lock, that of Secret closes |  |
-| BEDT-11 | Retry after a name saved but protection failed | iOS would report a duplicate name | differs (no finding: Android keeps more) | ["Couldn't Save", 'Error code: 1811, message: disk'], then Save again: 1 collection 'Fresh', ['Fresh, locked', 'Work, locked', 'Collection saved'] |  |
+| BEDT-11 | Retry after a name saved but protection failed | iOS would report a duplicate name | differs (kept-7) | ["Couldn't Save", 'Error code: 1811, message: disk'], then Save again: 1 collection 'Fresh', ['Fresh, locked', 'Work, locked', 'Collection saved'] |  |
 | BEDT-12 | Delete choices | iOS deleteCollectionDialog | same | ['Delete “Family”?', 'Delete All Cards & Prayers', 'Cancel', 'Unassign Cards'] |  |
 | BEDT-13 | Unassign Cards | iOS CollectionStore.delete | same | Loose Cards: ['Navigate up', 'Loose Cards', 'Pray', 'More options', 'Dad, No prayers yet', 'Mom, 3 active prayers, Momone, Momthree', 'Collection deleted', 'New Card'] |  |
 | BEDT-14 | Unassign from a protected collection drops that protection | iOS CollectionStore.delete | same | Work deleted with Unassign after the check, locked: ['Navigate up', 'Loose Cards', 'Pray', 'More options', 'Boss, 1 active prayer, Bossprayer', 'New Card'] |  |
 | BEDT-15 | Delete All removes cards and prayers, not archived cards from it | iOS CollectionStore.delete | same | Cards left Quick Add,Dad,Kay, Mom's prayers 0, Dad unarchived to Loose Cards |  |
 | BEDT-16 | Delete All with a protected card inside, while locked | iOS CollectionDeleteFlow.swift delete | differs (decided by #662 and #699) | Locked, Hugo inside: the phone's check first; cancelled: all stays |  |
 | BEDT-17 | Protected collection asks for the owner before a delete | iOS requiresOwnerVerificationToDelete | same | The phone's check; cancelled: Work stays |  |
-| BEDT-18 | "Collection deleted" from the editor's Delete | iOS announces only in CollectionDeleteFlow | differs (no finding: Android says more) | Delete in the editor says ['Collection deleted'] |  |
+| BEDT-18 | "Collection deleted" from the editor's Delete | iOS announces only in CollectionDeleteFlow | differs (kept-8) | Delete in the editor says ['Collection deleted'] |  |
 | BEDT-19 | System and Archived cannot be edited or deleted | iOS CollectionRowMenu.actions | same | Long press and tap on System: no menu, no editor |  |
 
 ### Move To and card picker
@@ -411,9 +423,9 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 
 | Id | Behavior | Source | Result | What was seen | Device and steps |
 | --- | --- | --- | --- | --- | --- |
-| OLDC-1 | "Imported" mark on a card | 1.7.2 PrayerCardsPage.xaml, AccessibleCardHeader | differs (code-4, backlog #794) | No 'Imported' mark. Backlog #794 | Import a shared card, open its collection |
+| OLDC-1 | "Imported" mark on a card | 1.7.2 PrayerCardsPage.xaml, AccessibleCardHeader | missing (code-4, backlog #794) | No 'Imported' mark. Backlog #794 | Import a shared card, open its collection |
 | OLDC-2 | "System" badge on a card | 1.7.2 PrayerCardsPage.xaml | changed by brief (What the app does) | No 'System' badge; the title 'System' and a note stand there. Left out by decision (#805: only the tag note is added) | Open System > Quick Add |
-| OLDC-3 | Select cards from several collections at once | 1.7.2 PrayerCardsViewModel | differs (code-5, backlog #795) | Selection is inside one collection. Backlog #795 | Collections: select cards |
+| OLDC-3 | Select cards from several collections at once | 1.7.2 PrayerCardsViewModel | missing (code-5, backlog #795) | Selection is inside one collection. Backlog #795 | Collections: select cards |
 | OLDC-4 | Question before archiving | 1.7.2 "Archive Card?", "Archive Cards?" | differs (decided by #665) | Archives at once, no question | Archive Mom |
 | OLDC-5 | Cards open in place, sections fold | 1.7.2 PrayerCardsPage.xaml | changed by brief (Collections, a collection, a card) | Each opens a page | Tap Family, then Mom |
 | OLDC-6 | Sharing an unlocked protected card | 1.7.2 CanShare | changed by brief (Protected cards) | No Share on a protected card | Unlocked, open Lena |
@@ -505,7 +517,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | PTAA-7 | Leaving the app pauses it, returning leaves it paused | iOS scenePhase | same | After Home for a while: Zoe, ['Resume'] |  |
 | PTAA-8 | Rotation does not pause it | iOS | same | After a turn: ['Pause'] |  |
 | PTAA-9 | A failed recording pauses it | iOS `isPaused` | same | One dialog after 30 seconds: ["Couldn't Record Prayer", 'Error code: 1811, message: disk', 'Try Again']. Then ['Resume'] |  |
-| PTAA-10 | The timer waits while the list of cards or a mark error is open | iOS has no hold for a mark error | differs (no finding: nothing is recorded behind a dialog) | No move and no record behind the list | Auto advance on, list of cards open 40 seconds |
+| PTAA-10 | The timer waits while the list of cards or a mark error is open | iOS has no hold for a mark error | differs (kept-9) | No move and no record behind the list | Auto advance on, list of cards open 40 seconds |
 | PTAA-11 | Seconds left on screen | 1.7.2 `CountdownDisplay` only | changed by brief (What the app does; design spec, Gap resolution 14) | No seconds shown: ['Close Prayer Time', 'Church', 'Auto advance', 'Ben', 'Exams', 'More options, Exams', 'I Prayed, Exams', 'I Prayed', 'Previous', 'Pause', 'Next'] |  |
 
 ### Reminders: times
@@ -740,9 +752,9 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | BACK-5 | Unencrypted holds everything readable | Brief, 1.7.2 | same | Continue Unencrypted, unzipped: the database holds [('Quick Add,Mom,Dad,Boss,Alex,Lena,Hugo',)] |  |
 | BACK-6 | Second warning before a plain backup | 1.7.2 `ExportAsync` | differs (code-6, no issue: kept as iOS by decision) | Continue Unencrypted goes straight to the picker, with no second question. Kept equal to iOS by decision (code-6) |  |
 | BACK-7 | Passphrase of 12 or more | iOS PassphrasePolicy | same | 11 characters: Save False, 12: Save True |  |
-| BACK-8 | Passphrase strength words | 1.7.2 PassphrasePromptPopup | differs (code-2, backlog #793) | 12 letters: no strength words, only the length rule. Decided, backlog #793 |  |
+| BACK-8 | Passphrase strength words | 1.7.2 PassphrasePromptPopup | missing (code-2, backlog #793) | 12 letters: no strength words, only the length rule. Decided, backlog #793 |  |
 | BACK-9 | Encrypted backup holds no protected text | iOS ScrubbedDatabase | same | No protected text in the file | as PRIV-19 |
-| BACK-10 | Plain backup holds no deleted text | iOS archives the live file | differs (no finding: no deleted text leaves the phone) | ZEBRA88 added and deleted: not in the file |  |
+| BACK-10 | Plain backup holds no deleted text | iOS archives the live file | differs (kept-10) | ZEBRA88 added and deleted: not in the file |  |
 | BACK-11 | Cancel at the choice, passphrase or picker | iOS | same | Cancel at the choice, Close at the passphrase and Back at the picker: page idle, no file, cache empty |  |
 | BACK-12 | Write fails | iOS alert | same | A drive that stops taking bytes after 64 KB: ['Backup failed', 'OK']. Left on the drive: total 0 [BACK-12.png] |  |
 | BACK-13 | A card protected after the check | iOS re-check | unverified: the time between the check and the export is a few milliseconds and cannot be hit by hand |  |  |
@@ -763,11 +775,11 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | REST-8 | Protected cards fail to insert | iOS | same | Prayers of the protected part share one id: ['Restore Complete', "Your passphrase is correct, but the protected cards couldn't be restored. Everything else was restored. Keep this backup file.", 'OK'], cards Mom,Dad |  |
 | REST-9 | Corrupt file | iOS InvalidBackup | same | This file doesn't appear to be a valid Practicing Prayer backup. Data unchanged |  |
 | REST-10 | Foreign database in the ZIP | iOS `check` | same | This file doesn't appear to be a valid Practicing Prayer backup. Data unchanged |  |
-| REST-11 | Backup with a trigger or view | iOS accepts | differs (no finding: a stricter check) | A backup with a view is refused: This file doesn't appear to be a valid Practicing Prayer backup. |  |
+| REST-11 | Backup with a trigger or view | iOS accepts | differs (kept-11) | A backup with a view is refused: This file doesn't appear to be a valid Practicing Prayer backup. |  |
 | REST-12 | Backup from a newer version | iOS accepts extra columns | same | Two spare columns: ['Restore Complete', 'Everything in this backup was restored.', 'OK'], cards Sarah,Ben,Anna,Zoe |  |
 | REST-13 | Zip-slip name | iOS reads two names only | same | Names ../../slip.txt: ['Restore Complete', 'Everything in this backup was restored.', 'OK'], no such file written anywhere in the app's folder ('') |  |
 | REST-14 | More than 16 entries, over 256 MB | iOS | same | 17 entries: This file doesn't appear to be a valid Practicing Prayer backup. |  |
-| REST-15 | Encrypted part with a huge round count | iOS only refuses 0 or less | differs (no finding: a stricter check) | 2,000,000,000 rounds: This file doesn't appear to be a valid Practicing Prayer backup. in under 10 s |  |
+| REST-15 | Encrypted part with a huge round count | iOS only refuses 0 or less | differs (kept-12) | 2,000,000,000 rounds: This file doesn't appear to be a valid Practicing Prayer backup. in under 10 s |  |
 | REST-16 | Too little storage | iOS | same | About 10 MB free, a 10.7 MB database in a small file: ['Restore Failed', "Your data wasn't changed. Free up some storage, then try again.", 'OK']. Data unchanged, files ['prayer_app.db', 'prayer_app_kept_junk.db', 'prayer_app_kept_24d07a15-aa4e-4a38-b55a-cd9001c84fd8.db', 'prayer_app_kept_e6433169-5d8d-4e26-b123-bd4a1a80824a.db', 'prayer_app_kept_64ed7ffb-787a-45fc-9a2b-519110fdfd3c.db'] |  |
 | REST-17 | Storage fills while the picked file is copied | iOS same | same | About 8 MB free, a 30 MB file: ['Restore Failed', "This file doesn't appear to be a valid Practicing Prayer backup.", 'OK']. Data unchanged. Words as iOS |  |
 | REST-18 | Settings stay | iOS | same | It's Been a While set to 28 days and Landscape Mode turned over before the restore: ['It’s Been a While After 28 Days'] after it |  |
