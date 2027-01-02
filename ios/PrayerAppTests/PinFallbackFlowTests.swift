@@ -28,7 +28,7 @@ private struct Harness {
         let store = store
         let now = clock.now
         let announcements = announcements
-        tracker = PinAttemptTracker(store: PinAttemptStore(store: store), now: { now })
+        tracker = PinAttemptTracker(store: PinAttemptStore(store: store), now: { now }, uptime: { 5_000 })
         flow = PinFallbackFlow(
             record: PinRecord(store: store), tracker: tracker, presenter: presenter,
             announce: { announcements.record($0) })

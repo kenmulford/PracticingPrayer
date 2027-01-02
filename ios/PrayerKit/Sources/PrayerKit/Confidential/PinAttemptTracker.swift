@@ -23,22 +23,30 @@ public struct PinAttemptTracker {
     }
 
     public func state() throws(PinAttemptStoreError) -> PinAttemptState {
-        try store.read()
+        var state = try store.read()
+        if let lockedUntil = state.lockedUntil, let seconds = state.lockSeconds, let armed = state.armedMonotonic {
+            let uptime = monotonic()
+            let latestEnd = now().addingTimeInterval(seconds)
+            // Saved against this boot's uptime, or the capped end would slide forward on every read.
+            if uptime < armed, lockedUntil > latestEnd {
+                state.lockedUntil = latestEnd
+                state.armedMonotonic = uptime
+                try store.write(state)
+            }
+        }
+        return state
     }
 
     public func activeLockout(in state: PinAttemptState) -> Date? {
         guard let lockedUntil = state.lockedUntil else { return nil }
         let current = now()
-        var until: Date? = current < lockedUntil ? lockedUntil : nil
-        // A smaller reading means a reboot; the wall clock is then the only record.
-        if let seconds = state.lockSeconds, let armed = state.armedMonotonic {
-            let elapsed = monotonic() - armed
-            if elapsed >= 0, elapsed < seconds {
-                let monotonicEnd = current.addingTimeInterval(seconds - elapsed)
-                until = max(until ?? monotonicEnd, monotonicEnd)
-            }
-        }
-        return until
+        let wallEnd = current < lockedUntil ? lockedUntil : nil
+        guard let seconds = state.lockSeconds, let armed = state.armedMonotonic else { return wallEnd }
+        let elapsed = monotonic() - armed
+        // A smaller reading proves a restart; the wall clock is then the only record.
+        if elapsed < 0 { return wallEnd.map { min($0, current.addingTimeInterval(seconds)) } }
+        // A later boot past the armed reading looks like a clock set forward, so uptime decides there too.
+        return elapsed < seconds ? current.addingTimeInterval(seconds - elapsed) : nil
     }
 
     public func attemptsLeft(in state: PinAttemptState) -> Int {
