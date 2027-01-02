@@ -22,7 +22,10 @@ data class ReminderRepeat(
  */
 data class ReminderRequest(val prayerId: Long, val fireAt: Instant, val repeat: ReminderRepeat? = null)
 
-/** The device's alarms. Every call blocks. */
+/** A reminder that the device shows, with the text it was posted with. */
+data class ShownReminder(val prayerId: Long, val body: String?)
+
+/** The device's alarms and shown reminders. Every call blocks. */
 interface ReminderCenter {
     /**
      * Clears what 1.7.2 left pending, and throws when it fails so that a later rebuild tries again.
@@ -39,4 +42,10 @@ interface ReminderCenter {
 
     /** Shows the prayer's notification, and then forgets its alarm. */
     fun post(prayerId: Long, body: String)
+
+    /** The reminders shown and not yet dismissed. */
+    fun shownReminders(): List<ShownReminder>
+
+    /** Takes the prayer's shown notification away, and does nothing when it has none. */
+    fun removeShown(prayerId: Long)
 }

@@ -34,6 +34,14 @@ internal fun postReminderNotification(context: Context, prayerId: Long, body: St
     manager.notify(SUMMARY_TAG, SUMMARY_ID, summary)
 }
 
+/**
+ * Takes the reminders' summary away, which Android keeps when the app cancels the last reminder. Android
+ * cancels with it every reminder still in its group.
+ */
+internal fun cancelReminderSummary(context: Context) {
+    context.getSystemService(NotificationManager::class.java).cancel(SUMMARY_TAG, SUMMARY_ID)
+}
+
 private fun groupedNotification(context: Context) =
     NotificationCompat.Builder(context, REMINDERS_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_notification)

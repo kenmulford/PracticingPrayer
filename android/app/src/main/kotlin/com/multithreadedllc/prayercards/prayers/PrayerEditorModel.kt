@@ -229,7 +229,8 @@ private fun <T> readable(read: () -> T): T? = try {
  * The editor of a new prayer, or of the prayer [prayerId]. [cardId] is the card a new prayer starts
  * on. The calls of [store] block, so they run on [ioDispatcher]. [announce] shows a result message.
  * A new reminder starts at the default time of [preferences]. [reconcile] sets the alarms again after
- * a write, and its failure shows as the write's own would.
+ * a write, and its failure shows as the write's own would. [removeShownReminder] takes a saved prayer's
+ * shown notification away.
  */
 class PrayerEditorModel(
     private val prayerId: Long?,
@@ -242,6 +243,7 @@ class PrayerEditorModel(
     private val announce: (message: Int) -> Unit,
     private val preferences: AppPreferences,
     private val reconcile: suspend () -> Unit,
+    private val removeShownReminder: suspend (id: Long) -> Unit,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -660,6 +662,8 @@ class PrayerEditorModel(
             withContext(ioDispatcher) { store.markActive(id, now) }
             originalAnswered = false
         }
+        // The rebuild keeps a notification whose text still matches, and a save takes that one away too.
+        if (storedId != null) removeShownReminder(storedId)
         reconcile()
     }
 

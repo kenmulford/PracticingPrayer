@@ -100,8 +100,9 @@ class ReminderTapTests {
     private var cardId = 0L
     private var otherPrayerId: Long? = null
 
-    /** Not the prayer's title, so that no node of the app's own is taken for the notification. */
-    private val body get() = "Tap ${testName.methodName}"
+    // The titles of the seeded prayers, because a rebuild removes a notification with any other text.
+    private val body get() = "Heal ${testName.methodName}"
+    private val otherBody get() = "Comfort ${testName.methodName}"
 
     private fun string(id: Int) = context.getString(id)
 
@@ -208,7 +209,7 @@ class ReminderTapTests {
         cardId = CardMutations(checkNotNull(services.database), services.preferences)
             .create(CardDraft("Card ${testName.methodName}"), LocalDateTime.now())
             .id
-        prayerId = seedPrayer("Heal ${testName.methodName}")
+        prayerId = seedPrayer(body)
     }
 
     private fun seedPrayer(title: String): Long {
@@ -256,10 +257,10 @@ class ReminderTapTests {
         val app = launch()
         val delivered = LinkedBlockingQueue<Intent>()
         instrumentation.runOnMainSync { app.addOnNewIntentListener(Consumer { delivered.add(it) }) }
-        val other = prayerId + 1_000
+        val other = seedPrayer(otherBody).also { otherPrayerId = it }
         assertNotEquals(reminderTapIntent(context, prayerId), reminderTapIntent(context, other))
         postReminderNotification(context, prayerId, body)
-        postReminderNotification(context, other, "$body other")
+        postReminderNotification(context, other, otherBody)
         try {
             listOf(prayerId, other).forEach { id ->
                 val shown = await("the notification of $id") {
@@ -311,15 +312,15 @@ class ReminderTapTests {
 
     @Test
     fun aTapOnTheGroupOfTwoRemindersAsksAndPrayNowPraysForBoth() {
-        val other = seedPrayer("Comfort ${testName.methodName}").also { otherPrayerId = it }
+        val other = seedPrayer(otherBody).also { otherPrayerId = it }
         postReminderNotification(context, prayerId, body)
-        postReminderNotification(context, other, "$body other")
+        postReminderNotification(context, other, otherBody)
         await("both notifications") {
             val shown = notifications.activeNotifications.map { it.id }
             shown.containsAll(listOf(prayerId.toInt(), other.toInt())).takeIf { it }
         }
 
-        tapInShade("$body other")
+        tapInShade(otherBody)
 
         awaitQuestion()
         compose.onNode(inDialog(R.string.cancel) and hasClickAction()).assertIsDisplayed()

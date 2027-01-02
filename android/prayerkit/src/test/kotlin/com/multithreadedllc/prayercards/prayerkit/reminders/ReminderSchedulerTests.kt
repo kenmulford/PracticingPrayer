@@ -1319,4 +1319,153 @@ class ReminderSchedulerTests {
 
         assertEquals(emptyList<String>(), store.writtenKeys)
     }
+
+    @Test
+    fun aShownTitleGoesOnceItsCardIsProtectedAndTheOtherStays() {
+        val protections = listOf(
+            "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1",
+            "UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 1",
+            "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = 1 WHERE Id = 1",
+            "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = 2 WHERE Id = 1",
+        )
+        for (sql in protections) {
+            withCopy(FRESH) {
+                val protected = insertPrayer()
+                // On no card, which protects nothing.
+                val other = insertPrayer(cardId = 99)
+                center.shown[protected] = "Heal"
+                center.shown[other] = "Heal"
+                execute(sql)
+
+                reconcile()
+
+                assertEquals(sql, mapOf<Long, String?>(other to "Heal"), center.shown)
+            }
+        }
+    }
+
+    @Test
+    fun aShownReminderGoesOnceItsPrayerGetsNoneOrHasAnotherText() {
+        val changes = listOf(
+            "DELETE FROM PrayerRequest WHERE Id = %d",
+            "UPDATE PrayerRequest SET IsAnswered = 1 WHERE Id = %d",
+            "UPDATE PrayerRequest SET CanNotify = 0 WHERE Id = %d",
+            "UPDATE PrayerRequest SET Title = 'Healed' WHERE Id = %d",
+            "UPDATE PrayerCard SET BoxId = 2 WHERE Id = 1",
+        )
+        for (change in changes) {
+            for (text in listOf("Heal", ReminderScheduler.protectedBody)) {
+                // A Time to pray notification of a prayer that only has a new title stays.
+                if (text == ReminderScheduler.protectedBody && "Title" in change) continue
+                withCopy(FRESH) {
+                    val case = "$change, $text"
+                    store.values["ArchivedFolderId"] = 2
+                    val id = insertPrayer()
+                    val other = insertPrayer(cardId = 99)
+                    center.shown[id] = text
+                    center.shown[other] = "Heal"
+                    execute(change.format(id))
+
+                    reconcile()
+
+                    assertEquals(case, mapOf<Long, String?>(other to "Heal"), center.shown)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aTimeToPrayNotificationOfAPrayerThatKeepsItsReminderStays() = withCopy(FRESH) {
+        val id = insertPrayer()
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 1")
+        center.shown[id] = ReminderScheduler.protectedBody
+
+        reconcile()
+        reconcile()
+
+        assertEquals(emptyList<Long>(), center.removed)
+    }
+
+    @Test
+    fun aShownReminderOfAPrayerThatCannotBeDecodedGoes() {
+        for ((damage, _) in damages) {
+            withCopy(FRESH) {
+                val damaged = insertPrayer()
+                val other = insertPrayer()
+                center.shown[damaged] = "Heal"
+                center.shown[other] = "Heal"
+                execute("UPDATE PrayerRequest SET $damage WHERE Id = $damaged")
+
+                reconcile()
+
+                assertEquals(damage, mapOf<Long, String?>(other to "Heal"), center.shown)
+            }
+        }
+    }
+
+    @Test
+    fun aRebuildThatCannotReadTheDatabaseRemovesNoShownReminder() {
+        val damage = listOf(
+            "ALTER TABLE PrayerRequest RENAME TO Renamed",
+            "ALTER TABLE PrayerRequest RENAME COLUMN Title TO Renamed",
+            "ALTER TABLE CardBox RENAME TO Renamed",
+        )
+        for (sql in damage) {
+            withCopy(FRESH) {
+                val id = insertPrayer()
+                center.shown[id] = "Old"
+                execute(sql)
+
+                assertThrows(sql, Exception::class.java) { reconcile() }
+
+                assertEquals(sql, emptyList<Long>(), center.removed)
+            }
+        }
+    }
+
+    @Test
+    fun aFailedRemovalOrListingIsLoggedByClassAndEveryAlarmIsStillSet() = withCopy(FRESH) {
+        val first = insertPrayer()
+        val second = insertPrayer()
+        center.shown[first] = "Old"
+        center.shown[second] = "Old"
+        center.unremovableIds += first
+
+        reconcile()
+
+        assertEquals(listOf("Removing the notification of prayer $first failed: IllegalStateException"), messages)
+        assertEquals(listOf(second), center.removed)
+        assertEquals(listOf(first, second), center.pending.map { it.prayerId })
+
+        messages.clear()
+        center.pending.clear()
+        center.listingFailure = IOException("Heal")
+
+        reconcile()
+
+        assertEquals(listOf("Listing the shown reminders failed: IOException"), messages)
+        assertEquals(listOf(first, second), center.pending.map { it.prayerId })
+    }
+
+    @Test
+    fun aDueReminderPostsItsCurrentTextAfterItsOldNotificationGoes() = withCopy(FRESH) {
+        val id = insertPrayer()
+        center.pending += request(id, date(2025, 3, 1, 9))
+        center.shown[id] = "Old"
+
+        reconcile()
+
+        assertEquals(listOf(id to "Heal"), center.posted)
+        assertEquals(mapOf<Long, String?>(id to "Heal"), center.shown)
+    }
+
+    @Test
+    fun withNoReminderShownNoneIsRemoved() = withCopy(FRESH) {
+        val id = insertPrayer()
+
+        reconcile()
+
+        assertEquals(emptyList<Long>(), center.removed)
+        assertEquals(listOf(id), center.pending.map { it.prayerId })
+    }
 }

@@ -22,6 +22,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
@@ -52,6 +53,10 @@ private const val TIMEOUT_MILLIS = 10_000L
 private class LeftoverReminderCenter : ReminderCenter {
     /** The prayers that a rebuild set an alarm for. */
     val added = CopyOnWriteArrayList<Long>()
+
+    override fun shownReminders(): List<ShownReminder> = emptyList()
+
+    override fun removeShown(prayerId: Long) = Unit
 
     override fun removeLegacyRequests() = Unit
 

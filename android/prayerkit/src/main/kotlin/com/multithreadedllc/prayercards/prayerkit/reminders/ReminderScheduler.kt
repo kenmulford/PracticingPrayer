@@ -21,9 +21,9 @@ import java.time.ZoneId
 import java.util.logging.Logger
 
 /**
- * Posts the reminders that came due, and rebuilds the pending alarms and the Recently Notified links
- * from the database; safe to run on every launch. Every call blocks, and the caller runs one rebuild
- * at a time.
+ * Posts the reminders that came due, removes the shown ones that no longer match their prayers, and
+ * rebuilds the pending alarms and the Recently Notified links from the database; safe to run on every
+ * launch. Every call blocks, and the caller runs one rebuild at a time.
  */
 class ReminderScheduler(
     private val database: PrayerDatabase,
@@ -46,6 +46,8 @@ class ReminderScheduler(
         recomputeRecentlyNotified(records, now)
         val requests = plan(records, now)
         val due = dueReminders(now)
+        // Before the due ones are posted, so that a fresh post is never judged by an old text.
+        for (prayerId in staleReminders()) removeShown(prayerId)
         // Before the removal, which forgets the alarms that came due.
         for ((prayerId, body) in due) post(center, prayerId, body, log)
         removePendingRequests()
@@ -105,6 +107,34 @@ class ReminderScheduler(
     } catch (error: RecordDecodingError) {
         logFailure("Reading prayer $prayerId", error)
         null
+    }
+
+    // A shown notification keeps its text until it is taken away, so it can name a prayer protected or
+    // removed since. Every one is read before any is removed, so that a failed read removes none.
+    private fun staleReminders(): List<Long> = shownReminders().filter(::isStale).map { it.prayerId }
+
+    private fun shownReminders(): List<ShownReminder> = try {
+        center.shownReminders()
+    } catch (error: Exception) {
+        logFailure("Listing the shown reminders", error)
+        emptyList()
+    }
+
+    // A Time to pray text names nothing, so it stays as long as its prayer gets a reminder.
+    private fun isStale(shown: ShownReminder): Boolean = try {
+        val body = notificationBody(shown.prayerId)
+        body == null || (shown.body != body && shown.body != protectedBody)
+    } catch (error: RecordDecodingError) {
+        logFailure("Reading prayer ${shown.prayerId}", error)
+        true
+    }
+
+    private fun removeShown(prayerId: Long) {
+        try {
+            center.removeShown(prayerId)
+        } catch (error: Exception) {
+            logFailure("Removing the notification of prayer $prayerId", error)
+        }
     }
 
     // One transaction, so that a failure keeps the links as they were.

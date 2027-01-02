@@ -1,15 +1,19 @@
 package com.multithreadedllc.prayercards.reminders
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.multithreadedllc.prayercards.notifications.cancelReminderSummary
 import com.multithreadedllc.prayercards.notifications.postReminderNotification
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRepeat
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import java.time.Instant
 import java.time.YearMonth
 
@@ -65,7 +69,7 @@ private fun isDate(year: Int, month: Int, day: Int): Boolean =
     month in 1..12 && day in 1..YearMonth.of(year, month).lengthOfMonth()
 
 /**
- * One alarm for each prayer, which [AlarmManager] keys by the prayer's ID, and its notification.
+ * One alarm for each prayer, which [AlarmManager] keys by the prayer's ID, and its shown notification.
  * Android deletes exact alarms when their access is turned off, so one inexact backup for the whole
  * record waits at its earliest time, and the rebuild that it starts sets every alarm again.
  */
@@ -76,6 +80,7 @@ class SystemReminderCenter(
     private val canScheduleExact: () -> Boolean = { exactAlarmsAllowed(context) },
 ) : ReminderCenter {
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val notifications = context.getSystemService(NotificationManager::class.java)
     private val legacy = LegacyReminderCleanup(context, prayerIds)
 
     // Each alarm that was set, by prayer ID, because AlarmManager lists none: a Long of its fire time
@@ -126,6 +131,20 @@ class SystemReminderCenter(
         // A late alarm can still be pending, and with no record no rebuild would cancel it.
         cancel(prayerId)
         forget(prayerId)
+    }
+
+    // A reminder has no tag. The group's summary, and any that Android makes, is no prayer's.
+    override fun shownReminders(): List<ShownReminder> = notifications.activeNotifications
+        .filter { it.tag == null && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+        .map { shown ->
+            val body = shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT)
+            ShownReminder(shown.id.toLong(), body?.toString())
+        }
+
+    override fun removeShown(prayerId: Long) {
+        notifications.cancel(prayerId.toInt())
+        // Android can still list the one just cancelled.
+        if (shownReminders().none { it.prayerId != prayerId }) cancelReminderSummary(context)
     }
 
     private fun cancel(prayerId: Long) {

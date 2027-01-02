@@ -42,6 +42,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
@@ -102,6 +103,10 @@ private class RecordingReminderCenter : ReminderCenter {
     /** While set, a removal waits for it. */
     @Volatile
     var hold: CountDownLatch? = null
+
+    override fun shownReminders(): List<ShownReminder> = emptyList()
+
+    override fun removeShown(prayerId: Long) = Unit
 
     override fun removeLegacyRequests() = Unit
 

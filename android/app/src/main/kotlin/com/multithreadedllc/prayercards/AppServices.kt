@@ -580,6 +580,22 @@ class AppServices(
     }
 
     /**
+     * Takes the prayer's shown notification away. A failure is only logged, so that the save that asks
+     * still succeeds.
+     */
+    suspend fun removeShownReminder(prayerId: Long): Unit = withContext(ioDispatcher) {
+        // Not beside a rebuild, whose post the removal of the group's summary could take with it.
+        reconciler.withoutRebuild {
+            try {
+                center.removeShown(prayerId)
+            } catch (error: Exception) {
+                // The class only, because an exception's message can quote a prayer.
+                Log.e("AppServices", "Removing the notification failed: ${error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /**
      * Stores Allow Notifications off and removes every pending alarm and, by [clearShown], every shown
      * notification. It runs in the app's scope, so that leaving the page does not stop it.
      */

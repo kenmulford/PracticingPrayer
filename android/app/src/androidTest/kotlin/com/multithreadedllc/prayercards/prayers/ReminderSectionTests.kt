@@ -621,7 +621,9 @@ class ReminderSectionTests {
     private val entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = { current ->
         navigator = current
         entry(AppTab.Home) { HomeStandIn() }
-        prayerEditorEntry(current, reconcile = {}, session, preferences, notifications) { database }
+        prayerEditorEntry(current, reconcile = {}, removeShownReminder = {}, session, preferences, notifications) {
+            database
+        }
     }
 
     @Composable

@@ -854,6 +854,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     prayerEditorEntry(
         navigator,
         reconcile,
+        services::removeShownReminder,
         services.confidential,
         notifications = services.notificationAuthorization,
     ) {

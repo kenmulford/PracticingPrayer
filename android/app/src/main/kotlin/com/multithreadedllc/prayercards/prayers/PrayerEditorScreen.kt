@@ -104,6 +104,7 @@ private val FieldPadding = 12.dp
 internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
     navigator: Navigator,
     reconcile: suspend () -> Unit,
+    removeShownReminder: suspend (id: Long) -> Unit,
     session: ConfidentialSession,
     preferences: AppPreferences? = null,
     notifications: NotificationAuthorization? = null,
@@ -118,6 +119,7 @@ internal fun EntryProviderScope<NavKey>.prayerEditorEntry(
             // Only while the editor is on top, so that a second close never takes the screen under it.
             onClose = { navigator.goBack(key) },
             reconcile = reconcile,
+            removeShownReminder = removeShownReminder,
             preferences = preferences,
             notifications = notifications,
         )
@@ -133,6 +135,7 @@ fun PrayerEditorScreen(
     cardId: Long?,
     onClose: () -> Unit,
     reconcile: suspend () -> Unit,
+    removeShownReminder: suspend (id: Long) -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     preferences: AppPreferences? = null,
     notifications: NotificationAuthorization? = null,
@@ -152,6 +155,7 @@ fun PrayerEditorScreen(
             announce = announce,
             preferences = preferences ?: AppPreferences(SharedPreferencesKeyValueStore.defaultFile(context)),
             reconcile = reconcile,
+            removeShownReminder = removeShownReminder,
             ioDispatcher = ioDispatcher,
         )
     }

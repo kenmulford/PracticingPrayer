@@ -166,6 +166,7 @@ class ReminderEditorModelTests {
         announce = { announced += it },
         preferences = preferences,
         reconcile = { rebuilds++ },
+        removeShownReminder = {},
         clock = clockAt(now),
         ioDispatcher = dispatcher,
     ).also {

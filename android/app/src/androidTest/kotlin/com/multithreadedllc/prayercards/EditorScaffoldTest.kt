@@ -66,6 +66,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -118,6 +119,10 @@ internal fun assertUncut(text: String, layout: TextLayoutResult) {
 
 /** So that no test sets an alarm. */
 internal object NoReminders : ReminderCenter {
+    override fun shownReminders(): List<ShownReminder> = emptyList()
+
+    override fun removeShown(prayerId: Long) = Unit
+
     override fun removeLegacyRequests() = Unit
 
     override fun removeAllPendingRequests() = Unit
