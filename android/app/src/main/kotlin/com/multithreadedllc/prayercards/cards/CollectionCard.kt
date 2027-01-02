@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -26,6 +27,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.chosenOutline
 import com.multithreadedllc.prayercards.chosenOutlineWidth
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.groupedCount
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.secondaryClick
@@ -226,7 +228,7 @@ private fun ColumnScope.CardHeader(content: CollectionCardContent) {
         }
         if (!large && content.count != null) {
             Text(
-                text = "%d".format(content.count),
+                text = groupedCount(content.count, LocalConfiguration.current.locales[0]),
                 color = secondary,
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.alignByBaseline(),

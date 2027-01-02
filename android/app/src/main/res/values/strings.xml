@@ -6,45 +6,45 @@
     <string name="cant_open_title">Can\'t Open Your Prayers</string>
     <string name="try_again">Try Again</string>
     <plurals name="card_count">
-        <item quantity="one">%1$d card</item>
-        <item quantity="other">%1$d cards</item>
+        <item quantity="one">%1$,d card</item>
+        <item quantity="other">%1$,d cards</item>
     </plurals>
     <plurals name="prayer_count">
-        <item quantity="one">%1$d prayer</item>
-        <item quantity="other">%1$d prayers</item>
+        <item quantity="one">%1$,d prayer</item>
+        <item quantity="other">%1$,d prayers</item>
     </plurals>
     <plurals name="tag_count">
-        <item quantity="one">%1$d tag</item>
-        <item quantity="other">%1$d tags</item>
+        <item quantity="one">%1$,d tag</item>
+        <item quantity="other">%1$,d tags</item>
     </plurals>
     <plurals name="collection_count">
-        <item quantity="one">%1$d collection</item>
-        <item quantity="other">%1$d collections</item>
+        <item quantity="one">%1$,d collection</item>
+        <item quantity="other">%1$,d collections</item>
     </plurals>
     <plurals name="more_prayers">
-        <item quantity="one">… and %1$d more prayer</item>
-        <item quantity="other">… and %1$d more prayers</item>
+        <item quantity="one">… and %1$,d more prayer</item>
+        <item quantity="other">… and %1$,d more prayers</item>
     </plurals>
-    <string name="name_and_count">%1$s · %2$d</string>
-    <string name="name_position_of_total">%1$s %2$d of %3$d</string>
+    <string name="name_and_count">%1$s · %2$,d</string>
+    <string name="name_position_of_total">%1$s %2$,d of %3$,d</string>
     <string name="name_marked_active">%1$s marked as active</string>
     <string name="name_marked_answered">%1$s marked as answered</string>
     <string name="name_locked">%1$s, locked</string>
     <string name="label_and_value">%1$s, %2$s</string>
     <plurals name="active_prayer_count">
-        <item quantity="one">%1$d active prayer</item>
-        <item quantity="other">%1$d active prayers</item>
+        <item quantity="one">%1$,d active prayer</item>
+        <item quantity="other">%1$,d active prayers</item>
     </plurals>
-    <string name="answered_count">%1$d Answered</string>
+    <string name="answered_count">%1$,d Answered</string>
     <string name="card_and_prayer_counts">%1$s, %2$s</string>
-    <string name="position_of_total">%1$d of %2$d</string>
+    <string name="position_of_total">%1$,d of %2$,d</string>
     <string name="pin_digits_entered">%1$d of 6 digits entered</string>
-    <string name="prayers_saved">%1$d prayers saved</string>
-    <string name="choose_cards_selected_count">%1$d selected</string>
-    <string name="selected_count">%1$d Selected</string>
+    <string name="prayers_saved">%1$,d prayers saved</string>
+    <string name="choose_cards_selected_count">%1$,d selected</string>
+    <string name="selected_count">%1$,d Selected</string>
     <plurals name="times_since">
-        <item quantity="one">%1$d time since %2$s</item>
-        <item quantity="other">%1$d times since %2$s</item>
+        <item quantity="one">%1$,d time since %2$s</item>
+        <item quantity="other">%1$,d times since %2$s</item>
     </plurals>
     <string name="one_minute">1 Minute</string>
     <string name="two_minutes">2 Minutes</string>
@@ -74,7 +74,7 @@
     <string name="all_prayers">All Prayers</string>
     <string name="allow_notifications">Allow Notifications</string>
     <string name="already_on_this_card">Already on this card</string>
-    <string name="already_on_this_card_count">Already on This Card (%1$d)</string>
+    <string name="already_on_this_card_count">Already on This Card (%1$,d)</string>
     <string name="answered">Answered</string>
     <string name="answered_date">Answered %1$s</string>
     <string name="answered_on">Answered On</string>
@@ -84,8 +84,8 @@
     <string name="archive">Archive</string>
     <string name="archive_card">Archive Card</string>
     <plurals name="archived_cards">
-        <item quantity="one">Archived %1$d card</item>
-        <item quantity="other">Archived %1$d cards</item>
+        <item quantity="one">Archived %1$,d card</item>
+        <item quantity="other">Archived %1$,d cards</item>
     </plurals>
     <string name="archived_cards">Archived Cards</string>
     <string name="passphrase_length_hint">At least 12 characters.</string>
@@ -112,8 +112,8 @@
     <string name="cant_load_tags">Can\'t Load Tags</string>
     <string name="cancel">Cancel</string>
     <string name="card">Card</string>
-    <string name="card_position_description">Card %1$d of %2$d. %3$s</string>
-    <string name="card_position_face_description">Card %1$d of %2$d. %3$s. %4$d of %5$d</string>
+    <string name="card_position_description">Card %1$,d of %2$,d. %3$s</string>
+    <string name="card_position_face_description">Card %1$,d of %2$,d. %3$s. %4$,d of %5$,d</string>
     <string name="card_favorited">Card favorited</string>
     <string name="card_saved">Card saved</string>
     <string name="card_title">Card Title</string>
@@ -171,13 +171,13 @@
     <string name="default_reminder_time">Default Reminder Time</string>
     <string name="delete">Delete</string>
     <plurals name="delete_named_with_prayers">
-        <item quantity="one">Delete “%1$s” and its %2$d prayer?</item>
-        <item quantity="other">Delete “%1$s” and its %2$d prayers?</item>
+        <item quantity="one">Delete “%1$s” and its %2$,d prayer?</item>
+        <item quantity="other">Delete “%1$s” and its %2$,d prayers?</item>
     </plurals>
     <string name="delete_named">Delete “%1$s”?</string>
     <plurals name="delete_cards_title">
-        <item quantity="one">Delete %1$d Card?</item>
-        <item quantity="other">Delete %1$d Cards?</item>
+        <item quantity="one">Delete %1$,d Card?</item>
+        <item quantity="other">Delete %1$,d Cards?</item>
     </plurals>
     <string name="delete_all_cards_and_prayers">Delete All Cards &amp; Prayers</string>
     <string name="delete_card">Delete Card</string>
@@ -186,14 +186,14 @@
     <string name="delete_collection_ellipsis">Delete Collection…</string>
     <string name="delete_color">Delete Color</string>
     <string name="delete_prayer">Delete Prayer</string>
-    <string name="delete_prayer_number">Delete Prayer %1$d</string>
+    <string name="delete_prayer_number">Delete Prayer %1$,d</string>
     <string name="delete_protected_cards">Delete protected cards</string>
     <string name="delete_protected_collection">Delete protected collection</string>
     <string name="delete_tag">Delete Tag</string>
     <string name="delete_ellipsis">Delete…</string>
     <plurals name="deleted_cards">
-        <item quantity="one">Deleted %1$d card</item>
-        <item quantity="other">Deleted %1$d cards</item>
+        <item quantity="one">Deleted %1$,d card</item>
+        <item quantity="other">Deleted %1$,d cards</item>
     </plurals>
     <string name="details">Details</string>
     <string name="diagnostic_log">Diagnostic Log</string>
@@ -239,13 +239,13 @@
     <string name="import_action">Import</string>
     <string name="import_from_clipboard">Import it from your clipboard.</string>
     <string name="imported">Imported</string>
-    <string name="incorrect_pin">Incorrect PIN. %1$d attempts left.</string>
+    <string name="incorrect_pin">Incorrect PIN. %1$,d attempts left.</string>
     <string name="interval">Interval</string>
     <string name="removed_from_all_prayers">It will be removed from all prayers.</string>
     <string name="been_a_while">It’s Been a While</string>
     <plurals name="been_a_while_after_days">
-        <item quantity="one">It’s Been a While After %1$d Day</item>
-        <item quantity="other">It’s Been a While After %1$d Days</item>
+        <item quantity="one">It’s Been a While After %1$,d Day</item>
+        <item quantity="other">It’s Been a While After %1$,d Days</item>
     </plurals>
     <string name="fewer_days">Fewer days</string>
     <string name="more_days">More days</string>
@@ -263,13 +263,13 @@
     <string name="mark_answered">Mark Answered</string>
     <string name="merge">Merge</string>
     <plurals name="merge_cards">
-        <item quantity="one">Merge %1$d Card</item>
-        <item quantity="other">Merge %1$d Cards</item>
+        <item quantity="one">Merge %1$,d Card</item>
+        <item quantity="other">Merge %1$,d Cards</item>
     </plurals>
     <string name="merge_ellipsis">Merge…</string>
     <plurals name="merged_cards_into">
-        <item quantity="one">Merged %1$d card into %2$s</item>
-        <item quantity="other">Merged %1$d cards into %2$s</item>
+        <item quantity="one">Merged %1$,d card into %2$s</item>
+        <item quantity="other">Merged %1$,d cards into %2$s</item>
     </plurals>
     <string name="monthly">Monthly</string>
     <string name="monthly_at">Monthly at %1$s</string>
@@ -279,8 +279,8 @@
     <string name="move_to">Move To</string>
     <string name="move_to_ellipsis">Move To…</string>
     <plurals name="moved_cards_to">
-        <item quantity="one">Moved %1$d card to %2$s</item>
-        <item quantity="other">Moved %1$d cards to %2$s</item>
+        <item quantity="one">Moved %1$,d card to %2$s</item>
+        <item quantity="other">Moved %1$,d cards to %2$s</item>
     </plurals>
     <string name="name">Name</string>
     <string name="never">Never</string>
@@ -339,7 +339,7 @@
     <string name="pray_one_by_one">Pray through your prayers one by one.</string>
     <string name="prayed">Prayed</string>
     <string name="prayed_date">Prayed %1$s</string>
-    <string name="prayer_number">Prayer %1$d</string>
+    <string name="prayer_number">Prayer %1$,d</string>
     <string name="prayer_deleted">Prayer deleted</string>
     <string name="prayer_marked_active">Prayer marked as active</string>
     <string name="prayer_marked_answered">Prayer marked as answered</string>
@@ -430,12 +430,12 @@
     <string name="no_text_to_save">There\'s no text to save. Try again with a longer selection.</string>
     <string name="wont_be_added">These won\'t be added.</string>
     <plurals name="also_deletes_prayers">
-        <item quantity="one">This also deletes its %1$d prayer.</item>
-        <item quantity="other">This also deletes its %1$d prayers.</item>
+        <item quantity="one">This also deletes its %1$,d prayer.</item>
+        <item quantity="other">This also deletes its %1$,d prayers.</item>
     </plurals>
     <plurals name="also_deletes_active_prayers">
-        <item quantity="one">This also deletes its %1$d active prayer.</item>
-        <item quantity="other">This also deletes their %1$d active prayers.</item>
+        <item quantity="one">This also deletes its %1$,d active prayer.</item>
+        <item quantity="other">This also deletes their %1$,d active prayers.</item>
     </plurals>
     <string name="backup_includes_confidential_cards">This backup includes confidential cards</string>
     <string name="backup_needs_passphrase">This backup includes protected cards. Enter its passphrase to restore everything.</string>
@@ -458,8 +458,8 @@
     <string name="unarchive">Unarchive</string>
     <string name="unarchive_card">Unarchive Card</string>
     <plurals name="unarchived_cards">
-        <item quantity="one">Unarchived %1$d card</item>
-        <item quantity="other">Unarchived %1$d cards</item>
+        <item quantity="one">Unarchived %1$,d card</item>
+        <item quantity="other">Unarchived %1$,d cards</item>
     </plurals>
     <string name="unassign_cards">Unassign Cards</string>
     <string name="unfavorite">Unfavorite</string>
@@ -476,8 +476,8 @@
     <string name="yearly_on_date_at">Yearly on %1$s at %2$s</string>
     <string name="yellow">Yellow</string>
     <plurals name="not_prayed_in_days">
-        <item quantity="one">You haven\'t prayed for these in more than %1$d day.</item>
-        <item quantity="other">You haven\'t prayed for these in more than %1$d days.</item>
+        <item quantity="one">You haven\'t prayed for these in more than %1$,d day.</item>
+        <item quantity="other">You haven\'t prayed for these in more than %1$,d days.</item>
     </plurals>
     <string name="prayed_through_all_cards">You\'ve prayed through all your cards</string>
     <string name="reached_end_of_cards">You\'ve reached the end of your cards</string>

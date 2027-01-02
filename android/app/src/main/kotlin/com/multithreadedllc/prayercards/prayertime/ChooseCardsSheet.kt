@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,6 +37,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.cards.CollectionHeader
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.groupedCount
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.cards.CardListItem
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
@@ -195,7 +197,7 @@ private fun ChooseCardRow(item: CardListItem, isChecked: Boolean, onCheckedChang
             ) {
                 if (!large) {
                     Text(
-                        text = "%d".format(count),
+                        text = groupedCount(count, LocalConfiguration.current.locales[0]),
                         // A screen reader hears the unit, which the eye does without.
                         modifier = Modifier.semantics { contentDescription = countWithUnit },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

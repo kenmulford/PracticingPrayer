@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -23,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.cards.CollectionNameLabel
+import com.multithreadedllc.prayercards.groupedCount
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.tags.TagDot
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -66,7 +68,7 @@ internal fun ScopeOptionRow(
         }
         if (!large && !isLocked) {
             Text(
-                text = "%d".format(activeCount),
+                text = groupedCount(activeCount, LocalConfiguration.current.locales[0]),
                 // A screen reader hears the unit that the eye gets from the screen.
                 modifier = Modifier.semantics { contentDescription = countWithUnit },
                 color = secondaryColor,
