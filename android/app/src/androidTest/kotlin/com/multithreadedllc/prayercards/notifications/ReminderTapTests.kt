@@ -98,6 +98,7 @@ class ReminderTapTests {
 
     private var prayerId = 0L
     private var cardId = 0L
+    private var otherPrayerId: Long? = null
 
     /** Not the prayer's title, so that no node of the app's own is taken for the notification. */
     private val body get() = "Tap ${testName.methodName}"
@@ -163,6 +164,11 @@ class ReminderTapTests {
     private fun postAndTap() {
         postReminderNotification(context, prayerId, body)
         await("the notification") { notifications.activeNotifications.firstOrNull { it.id == prayerId.toInt() } }
+        tapInShade()
+    }
+
+    /** Taps the nearest row that shows [body] and each of [others], which is the group's row when any are given. */
+    private fun tapInShade(vararg others: String) {
         val automation = instrumentation.uiAutomation
         assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS))
         await("the notification in the shade") {
@@ -170,7 +176,7 @@ class ReminderTapTests {
             // Not the app's own window, which shows the body where a test typed it.
             val named = automation.rootInActiveWindow?.takeIf { it.packageName != context.packageName }?.withText(body)
             generateSequence(named) { it.parent }
-                .firstOrNull { it.isClickable }
+                .firstOrNull { row -> row.isClickable && others.all { row.withText(it) != null } }
                 ?.takeIf { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         }
     }
@@ -199,16 +205,18 @@ class ReminderTapTests {
         services.notificationAuthorization = FakeNotificationAuthorization()
         notifications.cancelAll()
         dropReminderTap(services)
-        val database = checkNotNull(services.database)
-        val now = LocalDateTime.now()
-        cardId = CardMutations(database, services.preferences)
-            .create(CardDraft("Card ${testName.methodName}"), now)
+        cardId = CardMutations(checkNotNull(services.database), services.preferences)
+            .create(CardDraft("Card ${testName.methodName}"), LocalDateTime.now())
             .id
+        prayerId = seedPrayer("Heal ${testName.methodName}")
+    }
+
+    private fun seedPrayer(title: String): Long {
         // Daily, and older than a day, so that it came due in the last 24 hours at any time of day.
         val reminder = PrayerReminder(canNotify = true, frequency = PrayerFrequency.Daily, hour = 9, minute = 0)
-        prayerId = PrayerStore(database).create(
-            PrayerDraft(prayerCardId = cardId, title = "Heal ${testName.methodName}", reminder = reminder),
-            now.minusMonths(2),
+        return PrayerStore(checkNotNull(services.database)).create(
+            PrayerDraft(prayerCardId = cardId, title = title, reminder = reminder),
+            LocalDateTime.now().minusMonths(2),
         )
     }
 
@@ -222,8 +230,10 @@ class ReminderTapTests {
         dropReminderTap(services)
         services.closePrayerTime()
         val database = checkNotNull(services.database)
-        notifications.cancel(prayerId.toInt())
+        // Every one, because a reminder that the app cancels leaves its group's summary.
+        notifications.cancelAll()
         PrayerStore(database).delete(prayerId)
+        otherPrayerId?.let { PrayerStore(database).delete(it) }
         database.write { it.execSQL("DELETE FROM PrayerCard WHERE Id = $cardId") }
         services.reconcileReminders().await()
         services.notificationAuthorization = authorization
@@ -291,13 +301,33 @@ class ReminderTapTests {
         awaitQuestion()
         compose.onNode(inDialog(R.string.prayer_time)).assertIsDisplayed()
         compose.onNode(inDialog(R.string.cancel) and hasClickAction()).assertIsDisplayed()
-        await("the notification's removal") {
-            notifications.activeNotifications.none { it.id == prayerId.toInt() }.takeIf { it }
-        }
+        // No summary stays behind the last reminder either.
+        await("the notification's removal") { notifications.activeNotifications.isEmpty().takeIf { it } }
         choose(R.string.pray_now)
         compose.waitUntilAtLeastOneExists(closePrayerTime, TIMEOUT_MILLIS)
         val session = checkNotNull(services.prayerSession.value)
         assertTrue(session.items.any { it.record.id == prayerId })
+    }
+
+    @Test
+    fun aTapOnTheGroupOfTwoRemindersAsksAndPrayNowPraysForBoth() {
+        val other = seedPrayer("Comfort ${testName.methodName}").also { otherPrayerId = it }
+        postReminderNotification(context, prayerId, body)
+        postReminderNotification(context, other, "$body other")
+        await("both notifications") {
+            val shown = notifications.activeNotifications.map { it.id }
+            shown.containsAll(listOf(prayerId.toInt(), other.toInt())).takeIf { it }
+        }
+
+        tapInShade("$body other")
+
+        awaitQuestion()
+        compose.onNode(inDialog(R.string.cancel) and hasClickAction()).assertIsDisplayed()
+        await("the group's removal") { notifications.activeNotifications.isEmpty().takeIf { it } }
+        choose(R.string.pray_now)
+        compose.waitUntilAtLeastOneExists(closePrayerTime, TIMEOUT_MILLIS)
+        val session = checkNotNull(services.prayerSession.value)
+        assertTrue(session.items.map { it.record.id }.containsAll(listOf(prayerId, other)))
     }
 
     @Test

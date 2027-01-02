@@ -42,6 +42,9 @@ class NotificationTapHandler(private val ioDispatcher: CoroutineDispatcher = Dis
         it.copy(hasPendingTap = true, tappedPrayerId = prayerId ?: it.tappedPrayerId)
     }
 
+    /** For a new tap that names no prayer. A waiting one goes, because the latest tap decides. */
+    fun receiveTapWithNoPrayer() = mutableState.update { it.copy(hasPendingTap = true, tappedPrayerId = null) }
+
     /** Gives the tapped prayer's ID and forgets it, so that a later tap cannot change what this one opens. */
     fun takeTap(isImportOnScreen: Boolean): Long? =
         mutableState.getAndUpdate { State(holdsImports = !isImportOnScreen) }.tappedPrayerId

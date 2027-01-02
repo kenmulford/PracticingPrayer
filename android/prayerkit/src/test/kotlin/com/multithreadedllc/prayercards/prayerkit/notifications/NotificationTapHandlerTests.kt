@@ -558,6 +558,22 @@ class NotificationTapHandlerTests {
     }
 
     @Test
+    fun `A group tap forgets a waiting prayer, which a tap that waits again keeps`() {
+        val handler = NotificationTapHandler()
+        handler.receiveTap(3)
+        handler.receiveTap()
+        assertEquals(
+            NotificationTapHandler.State(hasPendingTap = true, tappedPrayerId = 3),
+            handler.state.value,
+        )
+
+        handler.receiveTapWithNoPrayer()
+
+        assertEquals(NotificationTapHandler.State(hasPendingTap = true), handler.state.value)
+        assertNull(handler.takeTap(isImportOnScreen = false))
+    }
+
+    @Test
     fun recentlyNotifiedPrayersOfAClosedDatabaseIsEmpty() = withRig {
         val closed = reopen()
         closed.close()

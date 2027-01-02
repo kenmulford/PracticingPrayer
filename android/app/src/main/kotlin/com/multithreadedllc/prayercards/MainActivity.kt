@@ -62,7 +62,14 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun receive(intent: Intent) {
-        if (intent.isReminderTap) services.tapHandler.receiveTap(intent.tappedPrayerId)
+        if (intent.isReminderTap) {
+            val prayerId = intent.tappedPrayerId
+            if (prayerId == null) {
+                services.tapHandler.receiveTapWithNoPrayer()
+            } else {
+                services.tapHandler.receiveTap(prayerId)
+            }
+        }
         receiveShare(intent)
         receiveText(intent)
     }
