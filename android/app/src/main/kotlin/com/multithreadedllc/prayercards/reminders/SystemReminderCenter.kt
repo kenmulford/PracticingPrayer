@@ -115,6 +115,8 @@ class SystemReminderCenter(
             forget(request.prayerId)
             throw error
         }
+        // Set here, ahead of any revocation, because turning "Alarms & reminders" off deletes the exact
+        // alarms and sends the app nothing that it could set another one from.
         keepBackup()
     }
 

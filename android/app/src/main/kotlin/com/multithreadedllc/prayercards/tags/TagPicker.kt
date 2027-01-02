@@ -56,6 +56,7 @@ import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
 import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import com.multithreadedllc.prayercards.confidential.LocalIsProtected
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 
 private const val CREATE_ROW_KEY = "create"
@@ -87,6 +88,8 @@ fun TagPicker(
     var searchText by rememberSaveable { mutableStateOf("") }
     val snackbar = LocalAppSnackbar.current
     val resources = LocalResources.current
+    // The messages name tags of what the editor edits, so a lock that would close it takes them down.
+    val isProtected = LocalIsProtected.current
 
     LaunchedEffect(model, isOpen) {
         model.onOpenChange(isOpen)
@@ -99,7 +102,7 @@ fun TagPicker(
         for ((tag, isNew, isFromCreateRow) in tagsToCheck) {
             if (isNew || tag.id !in checked) {
                 val message = if (isNew) R.string.created_tag else R.string.added_tag
-                snackbar.show(resources.getString(message, tag.name))
+                snackbar.show(resources.getString(message, tag.name), namesHidden = isProtected())
             }
             checked = checked + tag.id
             // Only while the field still holds the name, or text typed after the tap would be lost.
@@ -116,7 +119,8 @@ fun TagPicker(
             searchText = returnedNames.joinToString("") { "$it, " } + searchText
         } else {
             val names = returnedNames.joinToString()
-            snackbar.show(resources.getQuantityString(R.plurals.couldnt_add_tags, returnedNames.size, names))
+            val message = resources.getQuantityString(R.plurals.couldnt_add_tags, returnedNames.size, names)
+            snackbar.show(message, namesHidden = isProtected())
         }
         model.onNamesReturned(returnedNames.size)
     }

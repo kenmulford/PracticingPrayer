@@ -50,6 +50,7 @@ private const val TAG = "Title tag"
 /**
  * The title of each editor, in the app's own activity over a database of one test's own. A foldable is held
  * flat, where a dialog keeps to one side of the fold and so is narrower than a phone's window.
+ * A tablet shows these titles in full with or without the second title line.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)

@@ -678,19 +678,30 @@ internal fun textSizeSetting(): String = shell("settings get system font_scale")
 
 /** Stores [setting], as [textSizeSetting] reads it, and returns once the configuration shows it. */
 internal fun setTextSize(setting: String) {
-    shell(
-        if (setting == "null") "settings delete system font_scale"
-        else "settings put system font_scale $setting",
-    )
-    awaitTextSize(setting)
+    val store = {
+        shell(
+            if (setting == "null") "settings delete system font_scale"
+            else "settings put system font_scale $setting",
+        )
+        Unit
+    }
+    store()
+    // Stored again until it shows, because Android writes each new size back to the setting after the app
+    // has heard of it, and that late write can undo a size stored right after another.
+    awaitTextSize(setting, again = store)
 }
 
 /** The system applies the setting after the command that stores it has ended. */
-internal fun awaitTextSize(setting: String = textSizeSetting()) {
+internal fun awaitTextSize(setting: String = textSizeSetting(), again: () -> Unit = {}) {
     val scale = setting.toFloatOrNull() ?: 1f
     val deadline = SystemClock.elapsedRealtime() + 10_000
+    var asked = SystemClock.elapsedRealtime()
     while (Resources.getSystem().configuration.fontScale != scale) {
         check(SystemClock.elapsedRealtime() < deadline) { "The text size did not become $scale" }
+        if (SystemClock.elapsedRealtime() - asked >= 1_000) {
+            asked = SystemClock.elapsedRealtime()
+            again()
+        }
         SystemClock.sleep(100)
     }
 }

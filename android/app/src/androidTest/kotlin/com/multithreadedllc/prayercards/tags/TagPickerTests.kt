@@ -47,6 +47,7 @@ import com.multithreadedllc.prayercards.LargestSizes
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.WithoutKeyboard
+import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.SchemaUpkeep
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
@@ -88,6 +89,7 @@ class TagPickerTests {
 
     private var isOpen by mutableStateOf(true)
     private var selection by mutableStateOf(emptySet<Long>())
+    private val snackbar = AppSnackbar()
 
     @Before
     fun makeTheDatabase() {
@@ -125,22 +127,24 @@ class TagPickerTests {
         release?.countDown()
     }
 
-    private fun showPicker(checkAccessibility: Boolean = true) {
+    /** With [isProtected] the picker is in an editor that a lock would close. */
+    private fun showPicker(checkAccessibility: Boolean = true, isProtected: Boolean = false) {
         if (checkAccessibility) compose.enableAccessibilityChecks()
-        val snackbar = AppSnackbar()
         compose.setContent {
             WithoutKeyboard {
                 PracticingPrayerTheme {
                     CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
                         // The host of the screen under the picker, which outlives it.
                         Surface { AppSnackbarHost() }
-                        TagPicker(
-                            isOpen = isOpen,
-                            selection = selection,
-                            onSelectionChange = { selection = it },
-                            onClose = { isOpen = false },
-                            database = database,
-                        )
+                        ProtectedSavedState(isProtected = { isProtected }) {
+                            TagPicker(
+                                isOpen = isOpen,
+                                selection = selection,
+                                onSelectionChange = { selection = it },
+                                onClose = { isOpen = false },
+                                database = database,
+                            )
+                        }
                     }
                 }
             }
@@ -470,6 +474,53 @@ class TagPickerTests {
     }
 
     @Test
+    fun aProtectedEditorsTagMessagesStayOffTheScreenAfterALock() {
+        seed("Family")
+        showPicker(isProtected = true)
+        awaitTag("Family")
+        compose.runOnIdle { snackbar.sessionLocked(true) }
+
+        field().performTextInput("${named("Family")},${named("Grief")},")
+
+        compose.waitUntil(TIMEOUT_MILLIS) { selection.size == 2 }
+        compose.onNodeWithText(string(R.string.added_tag, named("Family"))).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.created_tag, named("Grief"))).assertDoesNotExist()
+    }
+
+    @Test
+    fun aLockTakesDownTheMessageThatNamesAProtectedEditorsTagsNotAdded() {
+        showPicker(checkAccessibility = false, isProtected = true)
+        await(string(R.string.no_tags))
+        holdDatabase()
+        field().performTextInput("${TagStore.recentlyNotifiedName},${named("Hope")},")
+        compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
+        title().assertDoesNotExist()
+        releaseDatabase()
+        val message = "Couldn't add tags ${TagStore.recentlyNotifiedName}, ${named("Hope")}"
+        await(message)
+
+        // Stepped by hand, so that the message can't leave by its own time limit.
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { snackbar.sessionLocked(true) }
+        // The queue hears of the lock on the main looper, apart from the clock.
+        instrumentation.waitForIdleSync()
+        compose.mainClock.advanceTimeBy(LEAVE_MILLIS)
+
+        compose.onNodeWithText(message).assertDoesNotExist()
+    }
+
+    @Test
+    fun aLockLeavesTheTagMessagesOfAnEditorThatItDoesNotClose() {
+        showPicker()
+        await(string(R.string.no_tags))
+        compose.runOnIdle { snackbar.sessionLocked(true) }
+
+        field().performTextInput("${named("Grief")},")
+
+        await(string(R.string.created_tag, named("Grief")))
+    }
+
+    @Test
     fun aRecreatedScreenKeepsTheTextAndHandlesEveryName() {
         seed("Family")
         val snackbar = AppSnackbar()
@@ -602,6 +653,7 @@ class TagPickerTests {
 
     private companion object {
         const val HOLD_SECONDS = 30L
+        const val LEAVE_MILLIS = 500L
         const val SETTLE_MILLIS = 300L
         const val TIMEOUT_MILLIS = 10_000L
     }
