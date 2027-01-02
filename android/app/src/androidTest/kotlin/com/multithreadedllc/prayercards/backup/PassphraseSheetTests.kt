@@ -83,7 +83,9 @@ private const val TOO_SHORT = "At least 12 characters."
 private const val RESTORE_NOTE =
     "This backup includes protected cards. Enter its passphrase to restore everything."
 private const val WRONG = "That passphrase isn't right. Nothing was replaced. Try again."
-private const val WITHOUT = "Restore Without Protected Cards"
+private const val RENAMES_NOTE = "Restoring this backup on an Apple device or in app version 1.7 renames each " +
+    "Hidden collection, for example to \"Protected\"."
+private const val WITHOUT ="Restore Without Protected Cards"
 private const val WITHOUT_NOTE =
     "Replaces all your current data, including protected cards, with everything else in this backup."
 
@@ -290,6 +292,20 @@ class PassphraseSheetTests {
         compose.onNodeWithText(WITHOUT).assertDoesNotExist()
         compose.onNodeWithText(WITHOUT_NOTE).assertDoesNotExist()
         progress().assertDoesNotExist()
+    }
+
+    @Test
+    fun protectBackupSaysWhereARestoreRenamesAHiddenCollection() {
+        show(Use.ProtectBackup, withKeyboard = false)
+
+        message(RENAMES_NOTE).assertIsDisplayed()
+    }
+
+    @Test
+    fun enterPassphraseSaysNothingOfRenamedCollections() {
+        showRestore()
+
+        message(RENAMES_NOTE).assertDoesNotExist()
     }
 
     @Test

@@ -238,6 +238,17 @@ internal fun PassphraseForm(
             onKeyboardAction = { onConfirm() },
             colors = editorFieldColors(),
         )
+        // The iOS and 1.7 importers skip the payload's `Collections`. Shown whatever the database holds,
+        // because a note tied to a Hidden collection would say while locked that one exists.
+        if (use == Use.ProtectBackup) {
+            Text(
+                stringResource(R.string.protect_backup_renames_note),
+                // In line with the field's supporting text.
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (onRestoreWithoutProtected != null) {
             RestoreWithoutProtected(enabled = !isChecking, onClick = onRestoreWithoutProtected)
         }

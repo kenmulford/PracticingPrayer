@@ -359,6 +359,7 @@
     <string name="privacy_policy">Privacy Policy</string>
     <string name="protect_all_cards">Protect All Cards</string>
     <string name="protect_backup">Protect Backup</string>
+    <string name="protect_backup_renames_note">Restoring this backup on an Apple device or in app version 1.7 renames each Hidden collection, for example to \"Protected\".</string>
     <string name="protect_with_passphrase">Protect with a Passphrase</string>
     <string name="protected_label">Protected</string>
     <string name="protected_locked">Protected, locked</string>
