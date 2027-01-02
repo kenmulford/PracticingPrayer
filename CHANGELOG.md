@@ -2,6 +2,51 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Release
+
+- #726 Turn on the full UI suite and make it pass on all three virtual devices
+- #727 Review every screen on the three virtual devices against the design set
+- #728 Review every behavior of 1.7.2 and iOS 2.0.0 against the native app
+- #729 Shrink the release build with R8 and pass the upgrade gate on it
+- #730 Set the version code and check the release bundle before upload
+- #731 Build and upload the native Android bundle from fastlane and release.yml
+- #732 Capture the Play Store screenshots of the native app
+- #733 Write the Play listing text, release notes and data safety answers
+- #734 Describe the native Android app in the standing docs and prepare the merge into dev
+- #797 Keep repeating reminders going without the database and date Recently Notified by the day a reminder fired
+- #798 Keep a saved reminder's schedule when it is turned on again or changed from Yearly to Never
+- #799 Unlock and open the prayer when the reminder of a protected prayer is tapped
+- #800 List the earlier data that recovery kept in Backup & Restore
+- #801 Get back earlier data from Backup & Restore
+- #802 Open the card after an import is saved
+- #803 Return a deleted added-back prayer to Already on This Card
+- #804 Add several tags by typing commas in the tag picker
+- #805 Fix the tag pages: fixed name note, long names, color dialog, labels and spacing
+- #806 Fix Prayer Time's landscape buttons, menu position and group names
+- #807 Fix Take the Tour Again after a share link and the Prayer Time tip that covers its button
+- #808 Give every menu the menu color and fix section labels and spacing on Cards
+- #809 Make the words on the 56 dp buttons 16 sp
+- #810 Fix the time picker, dialogs and field labels at large text
+- #811 Show the tag picker and Select Card in the editor's own dialog on wide windows
+- #812 Draw Default Reminder Time as a row on Android App Settings
+- #813 Stop the app closing when a foldable goes to the table posture with a collection open
+- #814 Keep every menu and tour tip on one side of a separating fold on Android
+- #815 Dim the whole screen behind a sheet and keep messages 16 dp from the edges on a half-folded device
+- #816 Keep the search field and its results above the keyboard on a half-folded table
+- #821 Show every editor title in full at 200% text
+- #822 Keep a shared web address whole in the prayer title on Android
+- #823 Count Enter PIN's lockout down on the boot clock on Android
+- #824 Ask Pray Now after a tap on a group of reminders
+- #826 Keep Hidden collection names out of the readable database of a passphrase backup
+- #827 Bound the read of a shared file so a provider that does not answer cannot block later links and files
+- #828 Count a zero-width space as empty in shared text and every title field
+- #829 Write every count with the locale's digit grouping in the Android app
+- #830 Remove a shown Android reminder when its prayer is protected, deleted, answered, turned off or set again
+- #831 Show the Filtered by line on Cards when a tag filter matches no card
+- #833 Match ss and ß in every Android search
+- #834 Keep reminders coming after Alarms & reminders is turned off on Android
+- #835 Keep launch extras out of saved state and delete only the app's own export files
+
 ## 2.0.0 Android Accessibility
 
 - #735 Speak how many results a search or tag filter leaves

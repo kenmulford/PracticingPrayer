@@ -34,7 +34,7 @@ The exported activity, the activity alias, the receivers, and incoming links, fi
 - `unverified:`: what was not run and why.
 - An empty "Device and steps" cell means `pp_api36` with the native app. Screenshots that a row names are not in the repository.
 
-Rows with a run result: 625. `same` 512, `differs` 57, `changed by brief` 50, `unverified` 6. No row reads `missing`. The iOS 2.0.1 rows are counted apart, below.
+Rows with a run result: 625. `same` 513, `differs` 57, `changed by brief` 50, `unverified` 5. No row reads `missing`. The iOS 2.0.1 rows are counted apart, below.
 
 ## Findings
 
@@ -807,7 +807,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | PINS-12 | Clock set forward during a lock | iOS, by uptime | same | Clock a day ahead: still ['Too many attempts. Try again in 0:46.'] |  |
 | PINS-13 | Reboot during a lock | iOS uses the clock | same | Lock of 116 s left before the restart, ['Too many attempts. Try again in 1:14.'] after 36 s |  |
 | PINS-14 | 1.7.2 PIN works after the update | D8 | same | the PIN set in 1.7.2 opened the protected card and a wrong PIN did not | release APK of `669a5fe2` installed over 1.7.2 by `android/scripts/upgrade-gate.sh` |
-| PINS-15 | Old PIN file kept | D8 | unverified: needs the in-place update of the upgrade gate run of #729, because the kit's 1.7.2 and native builds have different signers |  |  |
+| PINS-15 | Old PIN file kept | D8 | same | the 1.7.2 PIN file was in place after the PIN had moved to the app's own record | `UpgradeGateTests` on the install that `android/scripts/upgrade-gate.sh` updated from 1.7.2, at `669a5fe2` |
 | PINS-16 | PIN record unreadable | Brief PIN | same | Enter PIN opens with "Couldn't verify PIN. Try again." The right PIN 135790 gives the same words and nothing unlocks. Set PIN never shows | PIN record in the app's folder cut to 7 bytes, without reading it |
 | PINS-17 | Record that is not valid text | iOS reads it as no PIN | unverified: the record is sealed with the app's own key, so a record with other text cannot be made from outside |  |  |
 | PINS-18 | Cancel the PIN screen | iOS `cancel` | same | Back closes Set PIN, cards stay locked |  |
