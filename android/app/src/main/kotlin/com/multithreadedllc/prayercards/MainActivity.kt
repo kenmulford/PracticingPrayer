@@ -8,6 +8,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DEFAULT_ARGS_KEY
+import androidx.lifecycle.SavedStateViewModelFactory
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import com.multithreadedllc.prayercards.confidential.ActivityPromptHost
 import com.multithreadedllc.prayercards.confidential.setSecureContent
 import com.multithreadedllc.prayercards.notifications.isReminderTap
@@ -26,6 +31,17 @@ class MainActivity : FragmentActivity() {
     private lateinit var promptHost: ActivityPromptHost
 
     private lateinit var services: AppServices
+
+    // The two defaults would hand every intent extra to a `SavedStateHandle` as one of the app's own saved
+    // values, and a value of a class that the app cannot load would end the app as the handle is made.
+    override val defaultViewModelCreationExtras: CreationExtras
+        get() = MutableCreationExtras(super.defaultViewModelCreationExtras).apply {
+            set(DEFAULT_ARGS_KEY, Bundle())
+        }
+
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory by lazy {
+        SavedStateViewModelFactory(application, this, null)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,8 +78,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun receive(intent: Intent) {
-        if (intent.isReminderTap) {
-            val prayerId = intent.tappedPrayerId
+        if (readExtra { intent.isReminderTap } == true) {
+            val prayerId = readExtra { intent.tappedPrayerId }
             if (prayerId == null) {
                 services.tapHandler.receiveTapWithNoPrayer()
             } else {
@@ -81,7 +97,7 @@ class MainActivity : FragmentActivity() {
             else -> return
         }
         // Not `getStringExtra`, which returns nothing for styled text.
-        services.receiveSharedText(intent.getCharSequenceExtra(extra))
+        services.receiveSharedText(readExtra { intent.getCharSequenceExtra(extra) })
     }
 
     private fun receiveShare(intent: Intent) {
