@@ -166,6 +166,7 @@ class ReminderEditorModelTests {
         announce = { announced += it },
         preferences = preferences,
         reconcile = { rebuilds++ },
+        removeShownReminder = {},
         clock = clockAt(now),
         ioDispatcher = dispatcher,
     ).also {
@@ -227,13 +228,193 @@ class ReminderEditorModelTests {
     }
 
     @Test
-    fun aPrayerWithItsReminderOffOpensWithTheValuesOfANewOne() {
-        val model = opened(
-            record(canNotify = false, frequency = PrayerFrequency.Daily, hour = 7, weekday = 4, date = PAST),
-        )
+    fun aTurnedOffReminderOpensWithItsValuesAndTurningItOnBringsThemBack() {
+        val seven = LocalTime.of(7, 15)
+        listOf(
+            record(canNotify = false, frequency = PrayerFrequency.Daily, hour = 7, minute = 15) to
+                values(isOn = false, frequency = PrayerFrequency.Daily, time = seven),
+            record(canNotify = false, hour = 7, minute = 15, weekday = 0) to
+                values(isOn = false, frequency = PrayerFrequency.Weekly, time = seven, weekday = 0),
+            record(canNotify = false, frequency = PrayerFrequency.Monthly, dayOfMonth = 20) to
+                values(isOn = false, frequency = PrayerFrequency.Monthly, dayOfMonth = 20),
+            record(canNotify = false, frequency = PrayerFrequency.Yearly, date = PAST) to
+                values(isOn = false, frequency = PrayerFrequency.Yearly, date = PAST),
+            // Weekly with no weekday, which its day of month or its date tells from a never-set one.
+            record(canNotify = false, dayOfMonth = 20) to
+                values(isOn = false, frequency = PrayerFrequency.Weekly, weekday = 4, dayOfMonth = 20),
+            record(canNotify = false, date = PAST) to
+                values(isOn = false, frequency = PrayerFrequency.Weekly, date = PAST, weekday = 4),
+        ).forEach { (stored, expected) ->
+            val model = opened(stored)
 
-        assertEquals(values(isOn = false), model.reminder)
+            assertEquals(expected, model.reminder)
+            assertFalse(model.isChanged)
+
+            model.setRemindMe(true, NotificationPermissionStatus.Authorized)
+
+            assertEquals(expected.copy(isOn = true), model.reminder)
+        }
+    }
+
+    @Test
+    fun aStoredReminderThatWasNeverSetOpensAsANewOneWhateverItsTime() {
+        preferences.defaultNotifyHour = 18
+        preferences.defaultNotifyMinute = 30
+        listOf(null, -1L, 7L).forEach { weekday ->
+            listOf(null, -1L, 0L).forEach { day ->
+                val model = opened(
+                    record(canNotify = false, hour = 7, minute = 15, weekday = weekday, dayOfMonth = day),
+                )
+
+                assertEquals(values(isOn = false, time = LocalTime.of(18, 30)), model.reminder)
+                assertFalse(model.isChanged)
+            }
+        }
+    }
+
+    @Test
+    fun savingOtherEditsLeavesATurnedOffReminderAsStored() {
+        val model = opened(record(canNotify = false, frequency = PrayerFrequency.Daily))
+        model.title.setTextAndPlaceCursorAtEnd("Edited")
+
+        model.saveAndSettle()
+
+        assertNull(sent)
+        assertEquals(listOf(R.string.prayer_saved), announced)
+    }
+
+    @Test
+    fun whileRefusedATurnedOffReminderStaysOffAndAsStored() {
+        val model = opened(record(canNotify = false, frequency = PrayerFrequency.Daily))
+
+        model.setRemindMe(true, NotificationPermissionStatus.Denied)
+        assertFalse(model.reminder.isOn)
+        model.saveAndSettle()
+
+        assertNull(sent)
+    }
+
+    @Test
+    fun aPassedNeverReminderThatIsOffShowsTheNextDayItsTimeIsAhead() {
+        listOf(
+            Triple(PAST, 11L, TODAY),
+            Triple(PAST, 10L, TODAY.plusDays(1)),
+            Triple(TODAY, 8L, TODAY.plusDays(1)),
+            Triple(null, 8L, TODAY.plusDays(1)),
+            // Still ahead, so the date stays.
+            Triple(TODAY, 11L, TODAY),
+            Triple(TODAY.plusDays(4), 8L, TODAY.plusDays(4)),
+        ).forEach { (stored, hour, shown) ->
+            val model = opened(
+                record(canNotify = false, frequency = PrayerFrequency.OneTime, hour = hour, date = stored),
+            )
+            assertFalse(model.isChanged)
+
+            model.setRemindMe(true, NotificationPermissionStatus.Authorized)
+            model.saveAndSettle()
+
+            assertFalse(model.state.value.isRefused)
+            assertEquals(LocalTime.of(hour.toInt(), 0), model.reminder.time)
+            assertEquals(shown, model.reminder.date)
+        }
+    }
+
+    @Test
+    fun aTurnedOffReminderWhoseDateCannotBeReadShowsTheDefaultDate() {
+        listOf(
+            Triple(PrayerFrequency.OneTime, 11L, TODAY),
+            Triple(PrayerFrequency.OneTime, 8L, TODAY.plusDays(1)),
+            Triple(PrayerFrequency.Yearly, 8L, TODAY),
+            Triple(PrayerFrequency.Weekly, 8L, TODAY),
+        ).forEach { (frequency, hour, shown) ->
+            val model = opened(
+                record(canNotify = false, frequency = frequency, hour = hour, dateTicks = UNREADABLE),
+            )
+
+            assertEquals(shown, model.reminder.date)
+            assertNull(model.state.value.failure)
+        }
+    }
+
+    private fun yearly(date: LocalDate, hour: Long = 9) =
+        record(frequency = PrayerFrequency.Yearly, hour = hour, date = date)
+
+    private fun PrayerEditorModel.repeat(frequency: PrayerFrequency) = change { it.copy(frequency = frequency) }
+
+    @Test
+    fun yearlyToNeverMovesAPassedDateToItsNextComingOne() {
+        listOf(
+            Triple(LocalDate.of(2020, 1, 2), 9L, LocalDate.of(2027, 1, 2)),
+            Triple(LocalDate.of(2020, 6, 15), 9L, LocalDate.of(2026, 6, 15)),
+            Triple(LocalDate.of(2020, 3, 9), 9L, LocalDate.of(2027, 3, 9)),
+            Triple(LocalDate.of(2020, 3, 9), 11L, TODAY),
+            Triple(LocalDate.of(2024, 2, 29), 9L, LocalDate.of(2027, 2, 28)),
+        ).forEach { (stored, hour, moved) ->
+            val model = opened(yearly(stored, hour))
+
+            model.repeat(PrayerFrequency.OneTime)
+            model.saveAndSettle()
+
+            assertEquals(moved, model.reminder.date)
+            assertFalse(model.state.value.isRefused)
+            assertEquals(moved.atStartOfDay().ticks, sent?.dateTicks)
+        }
+    }
+
+    @Test
+    fun aDatePickedWhileYearlyMovesAsRepeatBecomesNever() {
+        val model = editor()
+        model.change { it.copy(isOn = true, frequency = PrayerFrequency.Yearly, epochDay = PAST.toEpochDay()) }
+
+        model.repeat(PrayerFrequency.OneTime)
+
+        assertEquals(LocalDate.of(2027, 1, 2), model.reminder.date)
+    }
+
+    @Test
+    fun aReminderOpenedAsYearlyMovesWhenRepeatReachesNeverThroughAnother() {
+        listOf(PrayerFrequency.Daily, PrayerFrequency.Weekly, PrayerFrequency.Monthly).forEach { between ->
+            val model = opened(yearly(PAST))
+
+            model.repeat(between)
+            assertEquals(PAST, model.reminder.date)
+            model.repeat(PrayerFrequency.OneTime)
+
+            assertEquals(LocalDate.of(2027, 1, 2), model.reminder.date)
+        }
+    }
+
+    @Test
+    fun changingToNeverKeepsAComingDate() {
+        val model = opened(yearly(TODAY.plusDays(4)))
+
+        model.repeat(PrayerFrequency.OneTime)
+
+        assertEquals(TODAY.plusDays(4), model.reminder.date)
+    }
+
+    @Test
+    fun aNeverReminderThatWasOnKeepsItsDateThroughYearlyAndBack() {
+        val model = opened(record(frequency = PrayerFrequency.OneTime, date = PAST))
+
+        model.repeat(PrayerFrequency.Yearly)
+        model.repeat(PrayerFrequency.OneTime)
+
+        assertEquals(PAST, model.reminder.date)
         assertFalse(model.isChanged)
+    }
+
+    @Test
+    fun aPassedDatePickedForANeverReminderStaysAndIsRefused() {
+        val model = opened(yearly(PAST))
+        model.repeat(PrayerFrequency.OneTime)
+
+        model.change { it.copy(epochDay = PAST.toEpochDay()) }
+        model.saveAndSettle()
+
+        assertEquals(PAST, model.reminder.date)
+        assertTrue(model.state.value.isRefused)
+        assertEquals(emptyList<String>(), store.calls)
     }
 
     @Test
@@ -329,10 +510,10 @@ class ReminderEditorModelTests {
     }
 
     @Test
-    fun aNewPrayerLeftAloneStoresItsReminderAsOff() {
+    fun aNewPrayerLeftAloneSendsNoReminder() {
         editor().saveAndSettle()
 
-        assertEquals(false, sent?.canNotify)
+        assertNull(sent)
         assertEquals(listOf(R.string.prayer_saved), announced)
     }
 

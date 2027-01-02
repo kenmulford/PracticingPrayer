@@ -2,6 +2,51 @@
 
 Release notes for Practicing Prayer, newest first.
 
+## 2.0.0 Android Release
+
+- #726 Turn on the full UI suite and make it pass on all three virtual devices
+- #727 Review every screen on the three virtual devices against the design set
+- #728 Review every behavior of 1.7.2 and iOS 2.0.0 against the native app
+- #729 Shrink the release build with R8 and pass the upgrade gate on it
+- #730 Set the version code and check the release bundle before upload
+- #731 Build and upload the native Android bundle from fastlane and release.yml
+- #732 Capture the Play Store screenshots of the native app
+- #733 Write the Play listing text, release notes and data safety answers
+- #734 Describe the native Android app in the standing docs and prepare the merge into dev
+- #797 Keep repeating reminders going without the database and date Recently Notified by the day a reminder fired
+- #798 Keep a saved reminder's schedule when it is turned on again or changed from Yearly to Never
+- #799 Unlock and open the prayer when the reminder of a protected prayer is tapped
+- #800 List the earlier data that recovery kept in Backup & Restore
+- #801 Get back earlier data from Backup & Restore
+- #802 Open the card after an import is saved
+- #803 Return a deleted added-back prayer to Already on This Card
+- #804 Add several tags by typing commas in the tag picker
+- #805 Fix the tag pages: fixed name note, long names, color dialog, labels and spacing
+- #806 Fix Prayer Time's landscape buttons, menu position and group names
+- #807 Fix Take the Tour Again after a share link and the Prayer Time tip that covers its button
+- #808 Give every menu the menu color and fix section labels and spacing on Cards
+- #809 Make the words on the 56 dp buttons 16 sp
+- #810 Fix the time picker, dialogs and field labels at large text
+- #811 Show the tag picker and Select Card in the editor's own dialog on wide windows
+- #812 Draw Default Reminder Time as a row on Android App Settings
+- #813 Stop the app closing when a foldable goes to the table posture with a collection open
+- #814 Keep every menu and tour tip on one side of a separating fold on Android
+- #815 Dim the whole screen behind a sheet and keep messages 16 dp from the edges on a half-folded device
+- #816 Keep the search field and its results above the keyboard on a half-folded table
+- #821 Show every editor title in full at 200% text
+- #822 Keep a shared web address whole in the prayer title on Android
+- #823 Count Enter PIN's lockout down on the boot clock on Android
+- #824 Ask Pray Now after a tap on a group of reminders
+- #826 Keep Hidden collection names out of the readable database of a passphrase backup
+- #827 Bound the read of a shared file so a provider that does not answer cannot block later links and files
+- #828 Count a zero-width space as empty in shared text and every title field
+- #829 Write every count with the locale's digit grouping in the Android app
+- #830 Remove a shown Android reminder when its prayer is protected, deleted, answered, turned off or set again
+- #831 Show the Filtered by line on Cards when a tag filter matches no card
+- #833 Match ss and ß in every Android search
+- #834 Keep reminders coming after Alarms & reminders is turned off on Android
+- #835 Keep launch extras out of saved state and delete only the app's own export files
+
 ## 2.0.0 Android Accessibility
 
 - #735 Speak how many results a search or tag filter leaves
@@ -199,29 +244,35 @@ Release notes for Practicing Prayer, newest first.
 - #759 Merge several cards into one
 - #766 Draw the "I Prayed" checkbox as praying hands
 
-## v2.0.0 - Native iPhone and iPad app
+## v2.0.0 - Native iPhone, iPad and Android apps
 
-**Theme:** The iPhone and iPad app is rebuilt in Swift and SwiftUI under `ios/` (epic #441). It installs over the previous version and keeps the person's data. Android stays on the .NET MAUI app.
+**Theme:** The app is rebuilt natively, in Swift and SwiftUI under `ios/` for iPhone and iPad (epic #441) and in Kotlin and Jetpack Compose under `android/` for Android. Each installs over the previous version and keeps the person's data.
 
 | Area | What |
 |---|---|
-| Home and Cards | Cards open by collection and are drawn as index cards. iPad and an open iPhone Duo show the list beside the open page |
+| Home and Cards | Cards open by collection and are drawn as index cards. iPad, an open iPhone Duo and wide Android screens show the list beside the open page |
 | Prayer Time | A session moves through a stack of index cards, by scope, tag or collection |
 | Prayers and Tags | Each tag has a ringed dot in its color and opens to its prayers |
-| Privacy | Locked and Hidden cards and collections ask for Face ID or the PIN on every screen |
+| Privacy | Locked and Hidden cards and collections stay protected on every screen. iPhone and iPad ask for Face ID or the PIN. Android asks for a fingerprint, face or screen lock, or for the PIN on a device with no screen lock |
 | Backup and restore | A backup is checked on a separate copy before the current data is replaced, and a failed restore puts the current data back |
-| Share and import | Links, `.prayercard` files, the share extension, Shortcuts and the clipboard open the same Confirm Import page |
+| Share and import | Links, `.prayercard` files and the clipboard open the same Confirm Import page. So do the share extension and Shortcuts on iPhone and iPad, and selected or shared text on Android |
 | Reminders | Monthly reminders for day 29, 30 or 31 fire on the last day of shorter months |
-| Accessibility | VoiceOver announcements, Voice Control names, layouts for the largest text sizes, and shapes beside color |
+| Accessibility | VoiceOver and Voice Control on iPhone and iPad, TalkBack on Android, layouts for the largest text sizes, and shapes beside color |
 
-### Consumer notes (upgrading from 1.7.2, or from 1.7.0 on the App Store)
+### iPhone and iPad consumer notes (upgrading from 1.7.2, or from 1.7.0 on the App Store)
 
 - The last App Store version is 1.7.0, so iPad rotation from 1.7.2 is also new to iPhone and iPad users.
 - On iPhone, Prayer Time still opens in landscape while Landscape Mode is on, and can now be turned to portrait.
 - The minimum is iOS 26.0 and iPadOS 26.0.
-- Android is unchanged.
 - **No schema changes** to the app database.
 - The update keeps the data, PIN, settings and finished onboarding.
+
+### Android consumer notes (upgrading from 1.7.2)
+
+- The update keeps the data, PIN, settings, reminders and finished onboarding.
+- **No schema changes** to the app database.
+- The minimum stays Android 7.0 (API 24).
+- The app no longer has the `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `VIBRATE` and `USE_FINGERPRINT` permissions.
 
 ## v1.7.2 - Android Play Console fixes and iPad rotation
 

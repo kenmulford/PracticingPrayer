@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -63,6 +64,7 @@ import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.formattedDay
+import com.multithreadedllc.prayercards.groupedCount
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.talkBackStop
@@ -357,7 +359,7 @@ private fun IndexCardScope.countLine(row: TodayRow, stop: String, onClick: () ->
         Text(row.title, Modifier.weight(1f).then(unread), style = MaterialTheme.typography.bodyLarge)
         if (row.count != null) {
             Text(
-                text = "%d".format(row.count),
+                text = groupedCount(row.count, LocalConfiguration.current.locales[0]),
                 modifier = unread,
                 color = PracticingPrayerTheme.colors.accentText,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),

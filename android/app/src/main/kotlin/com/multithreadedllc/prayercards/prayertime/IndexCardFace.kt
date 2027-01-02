@@ -53,12 +53,13 @@ import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardHeaderTopPadding
 import com.multithreadedllc.prayercards.cards.IndexCardShape
 import com.multithreadedllc.prayercards.cards.indexCardSidePadding
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayers.samplePrayer
+import com.multithreadedllc.prayercards.trimmed
+import com.multithreadedllc.prayercards.ui.menuContainerColor
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -255,7 +256,7 @@ internal fun FacePrayer(
                 if (isAnswered) {
                     AnsweredMark(Modifier.padding(top = 2.dp), part(PrayerCardFocus.AnsweredMark(id)))
                 }
-                item.record.details?.takeIf { it.isNotBlank() }?.let {
+                item.record.details?.takeIf { it.trimmed().isNotEmpty() }?.let {
                     Text(
                         it,
                         modifier = Modifier.padding(top = 2.dp).then(part(PrayerCardFocus.Details(id))),
@@ -359,7 +360,6 @@ private fun MoreButton(
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options_for, title))
         }
         EndAlignedDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            SecureMenuWindow()
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered)) },

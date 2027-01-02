@@ -129,7 +129,6 @@ import com.multithreadedllc.prayercards.accentTextButtonColors
 import com.multithreadedllc.prayercards.cards.IndexCardBorderWidth
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.dialogFold
 import com.multithreadedllc.prayercards.fitOnOneLine
 import com.multithreadedllc.prayercards.focusRing
@@ -142,6 +141,7 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.screenReader
 import com.multithreadedllc.prayercards.stepFocus
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.delay
@@ -385,6 +385,8 @@ internal fun PrayerSessionContent(
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         BoxWithConstraints {
+            // From the content's own shape, so that a wide tablet or a resized window counts as a turned phone.
+            val isLandscape = maxWidth > maxHeight
             val direction = LocalLayoutDirection.current
             val book = bookFold?.let {
                 PrayerTimeBook.of(
@@ -488,6 +490,7 @@ internal fun PrayerSessionContent(
                             state = state,
                             actions = spoken,
                             heldFocus = heldFocus,
+                            isLandscape = isLandscape,
                             maxWidth = layout.maxButtonsWidth(windowWidth),
                             startPadding = if (book == null) 16.dp else BookMargin,
                             endPadding = book?.foldMargin ?: 16.dp,
@@ -872,9 +875,7 @@ private fun AutoAdvanceMenu(
             expanded = isOpen,
             onDismissRequest = { isOpen = false },
             modifier = Modifier.heightIn(max = menuMaxHeight),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            SecureMenuWindow()
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.auto_advance)) },
                 onClick = {
@@ -929,6 +930,7 @@ private fun MoveButtons(
     state: PrayerSessionState,
     actions: PrayerSessionActions,
     heldFocus: () -> PrayerCardFocus?,
+    isLandscape: Boolean,
     maxWidth: Dp,
     startPadding: Dp,
     endPadding: Dp,
@@ -949,12 +951,14 @@ private fun MoveButtons(
             .widthIn(max = maxWidth)
             .fillMaxWidth(),
     ) {
-        // A row of its own at large text, or where a third of the width cannot hold a word whole.
-        val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
-        val isPauseAbove = !fits || isLargeText()
+        // A row of its own where a third of the width cannot hold a word whole, and at large text too,
+        // except in landscape, where a second row would leave no height to read the prayer.
+        val fits = fitOnOneLine(words, constraints.maxWidth, MoveButtonGap, MoveButtonPadding, ButtonTextStyle)
+        val isPauseAbove = !fits || (isLargeText() && !isLandscape)
         // By fit alone, because at the largest display size half the width can be too narrow for a word.
         val moveWords = listOf(words.first(), words.last())
-        val isSideBySide = fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding)
+        val isSideBySide =
+            fitOnOneLine(moveWords, constraints.maxWidth, MoveButtonGap, MoveButtonPadding, ButtonTextStyle)
         val (previousFocus, nextFocus) = stepFocus(state.isFirst)
         val onPrevious = { actions.onPrevious(heldFocus()) }
         val onNext = { actions.onNext(heldFocus()) }
@@ -1045,7 +1049,7 @@ private fun ButtonLabel(@DrawableRes symbol: Int, @StringRes word: Int, isSymbol
             Icon(painterResource(symbol), contentDescription = null, Modifier.size(22.dp))
         }
         if (!isSymbolLast) icon()
-        Text(stringResource(word), textAlign = TextAlign.Center)
+        Text(stringResource(word), textAlign = TextAlign.Center, style = ButtonTextStyle)
         if (isSymbolLast) icon()
     }
 }
@@ -1095,7 +1099,7 @@ private fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .focusRing(CircleShape)
             .testTag(PrayerCardFocus.Done.tag),
     ) {
-        Text(stringResource(R.string.done))
+        Text(stringResource(R.string.done), style = ButtonTextStyle)
     }
 }
 
@@ -1213,6 +1217,12 @@ private fun FirstCardPreview() = SessionPreview(sampleSessionState())
 @Preview(name = "Phone landscape largest text", device = "spec:width=891dp,height=411dp,dpi=420", fontScale = 2f)
 @Composable
 private fun LandscapeCardPreview() = SessionPreview(sampleSessionState())
+
+@Preview(name = "Phone landscape light", device = "spec:width=891dp,height=411dp,dpi=420")
+@Preview(name = "Phone landscape largest text", device = "spec:width=891dp,height=411dp,dpi=420", fontScale = 2f)
+@Composable
+private fun LandscapeAutoAdvancePreview() =
+    SessionPreview(sampleSessionState(faceIndex = 1).copy(isAuto = true))
 
 @FormFactorPreviews
 @Composable

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -535,6 +536,15 @@ class CollectionEditorScreenTests {
 
         compose.onNodeWithText(SAVE).assertIsNotEnabled()
         compose.onNodeWithText(DELETE).assertIsNotEnabled()
+    }
+
+    @Test
+    fun theDeleteCollectionButtonIsCentered() {
+        showContent(read("Church"))
+
+        val button = compose.onNodeWithText(DELETE).performScrollTo().fetchSemanticsNode().boundsInRoot
+
+        assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x, button.center.x, 1f)
     }
 
     @LargestSizes

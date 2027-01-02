@@ -99,6 +99,8 @@ data class QuickAddState(
     val entries: List<QuickAddEntry>,
     /** The prayers set aside from the form because the chosen card has them, which no save writes. */
     val alreadyOnCard: List<QuickAddEntry> = emptyList(),
+    /** The IDs of the entries that were put back from [alreadyOnCard], which deleting one returns it to. */
+    val addedBack: Set<Int> = emptySet(),
     /** The card that the prayers were last compared with, and null before that and after its answer is dropped. */
     val matchedCardId: Long? = null,
     /** What the form opened with, which the entries and Card Title are compared with. */
@@ -169,6 +171,7 @@ data class KeptQuickAdd(
     val startingCardTitle: String,
     val alreadyOnCard: List<QuickAddText> = emptyList(),
     val matchedCardId: Long? = null,
+    val addedBack: Set<Int> = emptySet(),
 )
 
 /** A form's own place for what has to survive process death, instead of the saved state. */
@@ -226,6 +229,7 @@ class QuickAddModel(
                 ?: if (preselectsSystemCard) QuickAddTo.ExistingCard else QuickAddTo.NewCard,
             entries = (restored?.entries ?: starting).map { it.entry() },
             alreadyOnCard = restored?.alreadyOnCard.orEmpty().map { it.entry() },
+            addedBack = restored?.addedBack.orEmpty(),
             matchedCardId = restored?.matchedCardId,
             startingEntries = starting,
             startingCardTitle = restored?.startingCardTitle ?: startingCardTitle,
@@ -400,7 +404,7 @@ class QuickAddModel(
         val (onCard, rest) = (current.entries + current.alreadyOnCard)
             .sortedBy(QuickAddEntry::id)
             .partition { isOnCard(it.title.text.toString()) }
-        current.copy(entries = rest, alreadyOnCard = onCard, matchedCardId = cardId)
+        current.copy(entries = rest, alreadyOnCard = onCard, addedBack = emptySet(), matchedCardId = cardId)
     }
 
     /** Puts a prayer that was set aside back as the last one of the form. */
@@ -408,7 +412,11 @@ class QuickAddModel(
         if (state.value.isSaving) return
         mutableState.update { current ->
             val entry = current.alreadyOnCard.firstOrNull { it.id == id } ?: return@update current
-            current.copy(entries = current.entries + entry, alreadyOnCard = current.alreadyOnCard - entry)
+            current.copy(
+                entries = current.entries + entry,
+                alreadyOnCard = current.alreadyOnCard - entry,
+                addedBack = current.addedBack + id,
+            )
         }
     }
 
@@ -467,13 +475,21 @@ class QuickAddModel(
         mutableState.update { it.copy(entries = it.entries + entry) }
     }
 
-    /** The last entry stays. */
-    fun removePrayer(id: Int) {
-        if (state.value.isSaving) return
-        mutableState.update { current ->
-            if (current.entries.size == 1) return@update current
-            current.copy(entries = current.entries.filterNot { it.id == id })
+    /**
+     * Takes the entry [id] out of the form. One that was added back goes back to the ones set aside and is
+     * returned. Any other one is dropped, unless it is the last entry, which stays, and the result is null.
+     */
+    fun removePrayer(id: Int): QuickAddEntry? {
+        val current = state.value
+        if (current.isSaving) return null
+        val entry = current.entries.firstOrNull { it.id == id } ?: return null
+        val returns = id in current.addedBack
+        if (!returns && current.entries.size == 1) return null
+        mutableState.update {
+            val setAside = if (returns) (it.alreadyOnCard + entry).sortedBy(QuickAddEntry::id) else it.alreadyOnCard
+            it.copy(entries = it.entries - entry, alreadyOnCard = setAside, addedBack = it.addedBack - id)
         }
+        return entry.takeIf { returns }
     }
 
     fun save() {
@@ -555,6 +571,7 @@ class QuickAddModel(
         startingEntries = current.startingEntries,
         startingCardTitle = current.startingCardTitle,
         alreadyOnCard = current.alreadyOnCard.map { it.text() },
+        addedBack = current.addedBack,
         matchedCardId = current.matchedCardId,
     )
 }

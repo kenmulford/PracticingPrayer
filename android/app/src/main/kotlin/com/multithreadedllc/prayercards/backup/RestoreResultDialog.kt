@@ -21,9 +21,11 @@ internal fun RestoreResultDialog(result: RestoreResult, onDismiss: () -> Unit) {
         RestoreFailure.General -> R.string.restart_and_try_again
         RestoreFailure.InsufficientStorage -> R.string.free_up_storage
         RestoreFailure.InvalidBackup -> R.string.invalid_backup_file
+        RestoreFailure.DamagedEarlierData -> R.string.earlier_data_damaged
         RestoreCompletion.Everything -> R.string.everything_restored
         RestoreCompletion.ProtectedCardsLeftOut -> R.string.protected_cards_not_restored
         RestoreCompletion.ProtectedCardsNotAdded -> R.string.protected_cards_restore_failed
+        RestoreCompletion.EarlierData -> R.string.earlier_data_is_back
     }
     CollectionErrorDialog(stringResource(title), stringResource(message), onDismiss)
 }
@@ -59,3 +61,11 @@ private fun ProtectedCardsLeftOutPreview() = ResultPreview(RestoreCompletion.Pro
 @FormFactorPreviews
 @Composable
 private fun ProtectedCardsNotAddedPreview() = ResultPreview(RestoreCompletion.ProtectedCardsNotAdded)
+
+@FormFactorPreviews
+@Composable
+private fun DamagedEarlierDataPreview() = ResultPreview(RestoreFailure.DamagedEarlierData)
+
+@FormFactorPreviews
+@Composable
+private fun EarlierDataBackPreview() = ResultPreview(RestoreCompletion.EarlierData)

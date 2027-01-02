@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.prayerkit.confidential
 
 import java.io.IOException
+import java.time.Duration
 import java.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -348,6 +349,38 @@ class PinAttemptTrackerTests {
         assertEquals(clock.current.plusSeconds(20), tracker.activeLockout(state))
         clock.advance(21)
         assertNull(tracker.activeLockout(state))
+    }
+
+    @Test
+    fun theTimeLeftStaysOnTheBootClockWhenTheTimeOfDayIsSetBackOrForward() {
+        val clock = Clock()
+        val (tracker, state) = locked(clock)
+        val armed = clock.current
+
+        clock.uptime += 10
+        for (timeOfDay in listOf(armed.minusSeconds(86_400), armed.plusSeconds(31_536_000))) {
+            clock.current = timeOfDay
+            assertEquals(Duration.ofSeconds(20), tracker.lockoutTimeLeft(state))
+        }
+
+        clock.uptime += 21
+        assertNull(tracker.lockoutTimeLeft(state))
+    }
+
+    @Test
+    fun afterARestartAClockSetBackLeavesAtMostOneLockOfTimeLeft() {
+        val clock = Clock()
+        val (tracker, _) = locked(clock)
+        clock.current = clock.current.plusSeconds(10)
+        clock.uptime = 3.0
+        clock.bootCount++
+        assertEquals(Duration.ofSeconds(20), tracker.lockoutTimeLeft(tracker.state()))
+
+        clock.current = clock.current.minusSeconds(86_400)
+        assertEquals(Duration.ofSeconds(30), tracker.lockoutTimeLeft(tracker.state()))
+
+        clock.advance(10)
+        assertEquals(Duration.ofSeconds(20), tracker.lockoutTimeLeft(tracker.state()))
     }
 
     @Test

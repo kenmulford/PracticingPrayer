@@ -3,8 +3,15 @@ package com.multithreadedllc.prayercards.tags
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,6 +26,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -33,6 +42,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -43,6 +53,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
@@ -59,7 +70,9 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
+import com.multithreadedllc.prayercards.WithFontScale
 import com.multithreadedllc.prayercards.assertOnScreen
+import com.multithreadedllc.prayercards.imeHeight
 import com.multithreadedllc.prayercards.instrumentation
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -79,6 +92,7 @@ import com.multithreadedllc.prayercards.tapOutside
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.File
 import java.time.LocalDateTime
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -287,6 +301,79 @@ class TagEditorScreenTests {
         compose.waitUntilDoesNotExist(hasText(EDIT), TIMEOUT)
         assertEquals(UserColorStore.defaultPaletteHexValues[3], storedById(id)?.color)
         assertEquals(TagStore.recentlyNotifiedName, storedById(id)?.name)
+    }
+
+    @Test
+    fun theSystemTagsNoteIsItsNameFieldsSupportingText() {
+        val id = checkNotNull(TagStore(database).recentlyNotifiedTagId())
+        show()
+        open(id)
+
+        compose.onNode(hasText(SYSTEM) and hasText(NOTE)).assertIsNotEnabled()
+        compose.onNodeWithText("System").assertDoesNotExist()
+    }
+
+    @Test
+    fun theSystemTagsNoteIsNotFadedWithItsDisabledField() {
+        var muted = Color.Unspecified
+        compose.setContent {
+            PracticingPrayerTheme {
+                muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Editor(read(SYSTEM).copy(isSystem = true))
+            }
+        }
+
+        val pixels = compose.onNodeWithText(NOTE, useUnmergedTree = true).captureToImage().toPixelMap()
+
+        val drawn = (0 until pixels.width).any { x ->
+            (0 until pixels.height).any { y ->
+                val pixel = pixels[x, y]
+                listOf(pixel.red - muted.red, pixel.green - muted.green, pixel.blue - muted.blue)
+                    .all { abs(it) <= 2f / 255f }
+            }
+        }
+        assertTrue("the note is not drawn in $muted", drawn)
+    }
+
+    @Test
+    fun aNewTagAnOrdinaryTagAndATagBeingReadShowNoNote() {
+        var state by mutableStateOf(TagEditorState(isNew = false))
+        compose.setContent { PracticingPrayerTheme { Editor(state) } }
+
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText(NOTE).assertDoesNotExist()
+        listOf(TagEditorState(isNew = true, isRead = true), read("Church")).forEach {
+            state = it
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+            compose.onNodeWithText(NOTE, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun theDeleteTagButtonIsCentered() {
+        showContent(read("Centered"))
+
+        val button = compose.onNodeWithText(DELETE).performScrollTo().fetchSemanticsNode().boundsInRoot
+
+        assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x, button.center.x, 1f)
+    }
+
+    @Test
+    fun atLargeTextTheNameAndHexLabelsStandAboveTheirFields() {
+        showEditorAndColorDialog(fontScale = 1.65f)
+
+        listOf("Name", "Hex").forEach { label ->
+            assertTrue("$label is not above its field", labelInset(label) < 8.dp)
+        }
+    }
+
+    @Test
+    fun belowLargeTextTheNameAndHexLabelsStayOnTheOutline() {
+        showEditorAndColorDialog(fontScale = 1.5f)
+
+        listOf("Name", "Hex").forEach { label ->
+            assertTrue("$label is not on its outline", labelInset(label) >= 12.dp)
+        }
     }
 
     @Test
@@ -523,6 +610,80 @@ class TagEditorScreenTests {
     }
 
     @Test
+    fun aTypedColorMovesTheSlidersAndAMovedSliderIsNotReadBackFromTheText() {
+        show()
+        open(null)
+        openCustom()
+
+        typeHex("#0000ff")
+        assertEquals("0000ff", hexText())
+        assertEquals(240f, slider("Hue"), 0.01f)
+        assertEquals(1f, slider("Saturation"), 0.01f)
+        assertEquals(1f, slider("Brightness"), 0.01f)
+
+        typeHex("B84040")
+        // A hue that six hex digits cannot hold, so that reading the text back would move the slider.
+        compose.onNodeWithContentDescription("Hue")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(101.3f) }
+        compose.waitForIdle()
+
+        assertEquals("65B840", hexText())
+        assertEquals(101.3f, slider("Hue"), 0.01f)
+    }
+
+    @Test
+    fun anUnfinishedHexOutlivesARebuiltActivity() {
+        show()
+        open(null)
+        openCustom()
+        typeHex("12ab")
+
+        compose.activityRule.scenario.recreate()
+        show()
+
+        compose.waitUntilAtLeastOneExists(hasText(SHADE), TIMEOUT)
+        assertEquals("12ab", hexText())
+        compose.onNodeWithText(OK).assertIsNotEnabled()
+    }
+
+    @Test
+    fun theColorDialogStandsAboveTheKeyboardAndATapBesideItSavesNoColor() = assertStandsAboveTheKeyboard()
+
+    @LargestSizes
+    @Test
+    fun atTheLargestTextAndDisplaySizeTheColorDialogStandsAboveTheKeyboard() = assertStandsAboveTheKeyboard()
+
+    @Test
+    fun aTapOnTheColorDialogsCardKeepsItOpen() {
+        show()
+        open(null)
+        openCustom()
+
+        compose.onNodeWithText("Custom").performTouchInput { click() }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(SHADE).assertIsDisplayed()
+    }
+
+    @Test
+    fun theColorDialogStaysWithItsButtonsOffWhileItsColorIsSaved() {
+        var dismissals = 0
+        compose.setContent {
+            PracticingPrayerTheme {
+                CustomColorDialog(startHex = RED, isSaving = true, onConfirm = {}, onDismiss = { dismissals++ })
+            }
+        }
+
+        compose.onNodeWithText(OK).assertIsNotEnabled()
+        compose.onNodeWithText("Cancel").assertIsNotEnabled()
+        back()
+        compose.tapOutside()
+
+        compose.onNodeWithText(SHADE).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, dismissals) }
+    }
+
+    @Test
     fun aColorOutsideTheSwatchesShowsOnTheChosenCustomControl() {
         val id = tag("Custom color in the editor test", "#0A7E8C")
         show()
@@ -744,6 +905,50 @@ class TagEditorScreenTests {
         compose.waitForIdle()
     }
 
+    private fun slider(name: String): Float = compose.onNodeWithContentDescription(name)
+        .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+
+    /** The Hex field and both buttons stand over the keyboard, and a tap in the margin beside the card closes. */
+    private fun assertStandsAboveTheKeyboard() {
+        show()
+        open(null)
+        val before = colors()
+        openCustom()
+
+        hexField().performScrollTo().performClick()
+        val view = (hexField().fetchSemanticsNode().root as ViewRootForTest).view
+        compose.waitUntil(TIMEOUT) { imeHeight(view) > 0 }
+        compose.waitUntil(TIMEOUT) {
+            val keyboardTop = view.height - imeHeight(view)
+            listOf(hexField(), compose.onNodeWithText(OK), compose.onNodeWithText("Cancel")).all {
+                val node = it.fetchSemanticsNode()
+                node.positionInRoot.y + node.size.height <= keyboardTop &&
+                    node.boundsInRoot.height >= node.size.height - 1
+            }
+        }
+        compose.tapOutside(heightFraction = 0.3f, widthFraction = 0.02f)
+
+        compose.waitUntilDoesNotExist(hasText(SHADE), TIMEOUT)
+        assertEquals(before, colors())
+    }
+
+    private fun showEditorAndColorDialog(fontScale: Float) {
+        compose.setContent {
+            WithFontScale(fontScale) {
+                PracticingPrayerTheme { Editor(read("Church").copy(isColorDialogOpen = true, selectedHex = RED)) }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** How far in from its field's start edge the label [label] starts: 4 dp above the field, 16 dp on it. */
+    private fun labelInset(label: String): Dp {
+        val box = compose.onNode(hasSetTextAction() and hasText(label)).fetchSemanticsNode()
+        val words = compose.onNode(hasText(label) and hasAnyAncestor(hasSetTextAction()), useUnmergedTree = true)
+            .fetchSemanticsNode()
+        return with(box.layoutInfo.density) { (words.positionInRoot.x - box.positionInRoot.x).toDp() }
+    }
+
     private fun chooseDeleteColor(hex: String) {
         compose.onNodeWithTag(hex).performScrollTo().performTouchInput { longClick() }
         compose.waitUntilAtLeastOneExists(hasText(DELETE_COLOR), TIMEOUT)
@@ -765,20 +970,21 @@ class TagEditorScreenTests {
     }
 
     private fun showContent(state: TagEditorState) = compose.setContent {
-        PracticingPrayerTheme {
-            TagEditorContent(
-                state = state,
-                onNameChange = {},
-                onSelectColor = {},
-                onSave = {},
-                onClose = {},
-                onDelete = {},
-                onConfirmDelete = {},
-                onDismissDelete = {},
-                onDismissError = {},
-            )
-        }
+        PracticingPrayerTheme { Editor(state) }
     }
+
+    @Composable
+    private fun Editor(state: TagEditorState) = TagEditorContent(
+        state = state,
+        onNameChange = {},
+        onSelectColor = {},
+        onSave = {},
+        onClose = {},
+        onDelete = {},
+        onConfirmDelete = {},
+        onDismissDelete = {},
+        onDismissError = {},
+    )
 
     private fun read(name: String) = TagEditorState(isNew = false, name = name, openedName = name, isRead = true)
 
@@ -848,6 +1054,7 @@ class TagEditorScreenTests {
         const val SAVED = "Tag saved"
         const val OK = "OK"
         const val DELETE = "Delete Tag"
+        const val NOTE = "This is a system-managed tag. You can change its color, but not its name."
         const val REMOVED = "It will be removed from all prayers."
         const val DISCARD = "Discard Changes"
         const val SYSTEM = TagStore.recentlyNotifiedName

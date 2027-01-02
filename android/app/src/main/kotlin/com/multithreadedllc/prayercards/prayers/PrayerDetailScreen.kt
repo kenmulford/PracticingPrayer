@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -79,6 +80,7 @@ import com.multithreadedllc.prayercards.isInTwoPanes
 import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.talkBackStop
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
@@ -94,6 +96,7 @@ import com.multithreadedllc.prayercards.sharing.ShareIconButton
 import com.multithreadedllc.prayercards.sharing.ShareLauncher
 import com.multithreadedllc.prayercards.sharing.ShareSheetEffect
 import com.multithreadedllc.prayercards.tags.TagChip
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDateTime
@@ -380,7 +383,7 @@ private fun TitleAndDetails(prayer: PrayerRequestRecord) {
             style = MaterialTheme.typography.headlineSmall,
         )
         val details = prayer.details
-        if (!details.isNullOrBlank()) {
+        if (details != null && details.trimmed().isNotEmpty()) {
             Text(
                 text = details,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -436,9 +439,12 @@ private fun DetailRow(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    valueColor: Color = Color.Unspecified,
     valueWeight: FontWeight? = null,
 ) {
+    // At large text the label stands over its value, so size and color are what tell the two apart.
+    val isStacked = isLargeText()
+    val colors = MaterialTheme.colorScheme
     val row = modifier
         .semantics(mergeDescendants = true) {}
         .fillMaxWidth()
@@ -448,15 +454,15 @@ private fun DetailRow(
         Text(
             text = value,
             modifier = valueModifier,
-            color = valueColor,
+            color = valueColor.takeOrElse { if (isStacked) colors.onSurface else colors.onSurfaceVariant },
             fontWeight = valueWeight,
             textAlign = align,
             style = MaterialTheme.typography.bodyLarge,
         )
     }
-    if (isLargeText()) {
+    if (isStacked) {
         Column(row, verticalArrangement = Arrangement.Center) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             valueText(Modifier, TextAlign.Start)
         }
     } else {
@@ -525,6 +531,7 @@ private fun PrayerButtons(
             Text(
                 text = stringResource(if (isAnswered) R.string.mark_active else R.string.mark_answered),
                 textAlign = TextAlign.Center,
+                style = ButtonTextStyle,
             )
         }
         TextButton(
@@ -533,7 +540,7 @@ private fun PrayerButtons(
             enabled = enabled,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
-            Text(stringResource(R.string.delete_prayer), textAlign = TextAlign.Center)
+            Text(stringResource(R.string.delete_prayer), textAlign = TextAlign.Center, style = ButtonTextStyle)
         }
     }
 }

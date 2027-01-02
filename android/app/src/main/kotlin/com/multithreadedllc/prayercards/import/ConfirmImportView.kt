@@ -41,6 +41,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.HighPriorityAnnouncement
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.Navigator
@@ -54,6 +55,7 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayers.QuickAddContent
 import com.multithreadedllc.prayercards.prayers.QuickAddEntry
+import com.multithreadedllc.prayercards.prayers.QuickAddModel
 import com.multithreadedllc.prayercards.prayers.QuickAddState
 import com.multithreadedllc.prayercards.prayers.QuickAddTo
 import com.multithreadedllc.prayercards.prayers.QuickAddView
@@ -62,10 +64,12 @@ import com.multithreadedllc.prayercards.prayers.rememberSavedAnnouncer
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 internal sealed interface DraftRead {
     data object Reading : DraftRead
@@ -86,23 +90,59 @@ internal fun EntryProviderScope<NavKey>.confirmImportEntry(services: AppServices
     editorEntry<EditorRoute.ConfirmImport> { key ->
         val reader = viewModel { ConfirmImportReader(services.importDrafts, key.draftId) }
         val read by reader.draft.collectAsStateWithLifecycle()
+        val announceSaved = rememberSavedAnnouncer(isSpoken = true)
+        val saved = viewModel { ConfirmImportSaved(announceSaved) }
         val close: () -> Unit = {
+            // A save can end after the person closed the form, and its close then opens nothing.
+            val isOpen = navigator.holds { it == key }
             services.importDrafts.close(key.draftId)
             // Only while the screen is on top, so that a second close never takes the screen under it.
             navigator.goBack(key)
+            // In the same step as the close: after it, because no page opens over an editor, and before the
+            // next shared item's form, which goes over the card.
+            val card = saved.card
+            if (isOpen && card != null && (!card.isHidden || services.confidential.isUnlocked.value)) {
+                navigator.openSavedCard(card.cardId, card.collectionId)
+            }
         }
         when (val current = read) {
             DraftRead.Reading -> ConfirmImportLoading(close)
             DraftRead.Missing -> LaunchedEffect(Unit) { navigator.goBack(key) }
-            is DraftRead.Found -> ConfirmImport(services, current.draft, close)
+            is DraftRead.Found -> ConfirmImport(services, current.draft, saved, close)
         }
     }
 }
 
+/**
+ * What a save leaves for the close of its form, kept past a rotation. It says the saved message with [say]
+ * once the form has left for good, because the announcer of the form's window would take the message with it.
+ */
+internal class ConfirmImportSaved(private val say: (savedCount: Int) -> Unit) : ViewModel() {
+    var card: SavedImportCard? = null
+    private var savedCount: Int? = null
+    private var hasLeft = false
+
+    fun announce(count: Int) {
+        // The person can close the form while its save runs.
+        if (hasLeft) say(count) else savedCount = count
+    }
+
+    override fun onCleared() {
+        hasLeft = true
+        val count = savedCount ?: return
+        // Posted to a later turn of the main thread, by which the window is gone.
+        MainScope().launch { say(count) }
+    }
+}
+
 @Composable
-private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onClose: () -> Unit) {
+private fun ConfirmImport(
+    services: AppServices,
+    draft: ConfirmImportDraft,
+    saved: ConfirmImportSaved,
+    onClose: () -> Unit,
+) {
     val database = checkNotNull(services.database)
-    val announceSaved = rememberSavedAnnouncer()
     val say = rememberAnnouncer()
     val form = viewModel {
         confirmImportForm(
@@ -111,8 +151,9 @@ private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onCl
             drafts = services.importDrafts,
             session = services.confidential,
             savedState = createSavedStateHandle(),
-            announce = announceSaved,
+            announce = saved::announce,
             announceUnlock = { say(R.string.confidential_cards_unlocked) },
+            onSaved = { saved.card = it },
         )
     }
     val model = viewModel {
@@ -125,12 +166,14 @@ private fun ConfirmImport(services: AppServices, draft: ConfirmImportDraft, onCl
 
     val snackbar = LocalAppSnackbar.current
     val addedName = stringResource(R.string.added_name)
+    val returnedName = stringResource(R.string.returned_name)
     QuickAddView(
         database = database,
         session = services.confidential,
         title = stringResource(R.string.confirm_import),
         model = form,
         onClose = onClose,
+        onRemovePrayer = { id -> removePrayer(id, form, returnedName) },
         extra = { shown ->
             alreadyOnCardItems(shown) { entry -> addBack(entry, model, addedName, snackbar) }
         },
@@ -159,6 +202,18 @@ internal fun addBack(
 ) {
     model.addBack(entry.id)
     announce(addedName.format(entry.title.text))
+}
+
+/** Deletes the prayer [id], and says so with [returnedName] when it went back to the ones set aside. */
+internal fun removePrayer(
+    id: Int,
+    form: QuickAddModel,
+    returnedName: String,
+    // Nothing on screen names the return, so it is spoken with no snackbar.
+    announce: (String) -> Unit = HighPriorityAnnouncement::post,
+) {
+    val returned = form.removePrayer(id) ?: return
+    announce(returnedName.format(returned.title.text))
 }
 
 internal fun LazyListScope.alreadyOnCardItems(state: QuickAddState, onAdd: (QuickAddEntry) -> Unit) {

@@ -529,6 +529,59 @@ class BackupExportFlowTests {
     }
 
     @Test
+    fun anAwaitedPathThatIsNotInTheExportFolderIsForgotten() {
+        val database = database()
+        val live = directory.resolve("live.db")
+        val paths = listOf(
+            live.path,
+            exports.resolve("../live.db").path,
+            exports.path,
+            exports.resolve(".").path,
+        )
+        for (path in paths) {
+            val leftover = leftover()
+            val savedState = SavedStateHandle(mapOf("awaitedFile" to path, "pickerOpened" to true))
+            val target = picked()
+
+            val flow = flow(database, savedState = savedState)
+
+            assertIdle(flow)
+            assertNull(path, flow.takePickerName())
+            assertEquals(path, emptySet<String>(), savedState.keys())
+            flow.settle { pickerFailed() }
+            flow.settle { onPickerResult(Uri.fromFile(target)) }
+            assertIdle(flow)
+            assertEquals(path, 0L, target.length())
+            assertTrue(path, live.exists())
+            assertTrue(path, exports.isDirectory)
+            // As with nothing awaited, the copies that an ended process left are deleted.
+            runBlocking { withTimeout(TIMEOUT_MILLIS) { while (leftover.exists()) delay(20) } }
+        }
+    }
+
+    @Test
+    fun aPathSavedAfterTheFlowWasMadeIsNeitherCopiedOutNorDeleted() {
+        val database = database()
+        val live = directory.resolve("live.db")
+        val savedState = SavedStateHandle()
+        val flow = flow(database, savedState = savedState)
+        val target = picked()
+
+        savedState["awaitedFile"] = live.path
+        flow.settle { onPickerResult(Uri.fromFile(target)) }
+
+        assertIdle(flow)
+        assertEquals(0L, target.length())
+        assertTrue(live.exists())
+
+        savedState["awaitedFile"] = live.path
+        flow.settle { pickerFailed() }
+
+        assertIdle(flow)
+        assertTrue(live.exists())
+    }
+
+    @Test
     fun aCopyThatAPickerResultIsAwaitedForStays() {
         val savedState = SavedStateHandle()
         val database = database()

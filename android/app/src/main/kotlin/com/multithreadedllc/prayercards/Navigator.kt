@@ -153,6 +153,22 @@ class Navigator internal constructor(
         stacks.getValue(AppTab.Cards).add(CardsRoute.Card(id))
     }
 
+    /**
+     * Selects Cards and shows the saved card [cardId] over its collection [collectionId], in place of every
+     * page of Cards.
+     */
+    internal fun openSavedCard(cardId: Long, collectionId: Long) {
+        if (isEditing(AppTab.Cards)) return
+        // Not through select, which cuts the stack of a destination that shows already.
+        selected.value = AppTab.Cards
+        closeAllCardsPages()
+        hold(collectionId)
+        cardsTapped()
+        val stack = stacks.getValue(AppTab.Cards)
+        stack.add(CardsRoute.Collection(collectionId))
+        stack.add(CardsRoute.Card(cardId))
+    }
+
     /** Takes the open card's page off Cards, with every page that was opened from it. */
     internal fun closeCardPages() {
         val pages = cardsPages()

@@ -171,8 +171,17 @@ class CardsPanesTests : CardsPaneTest {
         startWithTwoPanes()
         chooseUnusedTag()
         val none = hasText(string(R.string.no_matching_cards))
+        val line = hasText(string(R.string.filtered_by, "Unused ${testName.methodName}"))
 
         assertShown(none)
+        assertShown(line)
+        val field = bounds(hasSetTextAction())
+        val drawn = bounds(line)
+        val words = bounds(none)
+        assertTrue(
+            "The line is not between the search bar and the words: $field, $drawn, $words",
+            field.bottom <= drawn.top && drawn.bottom <= words.top,
+        )
         compose.onNode(hasText(string(R.string.no_cards_with_selected_tags))).assertIsDisplayed()
         compose.onNode(button(R.string.clear_filter)).assertIsDisplayed()
         compose.onNode(paneCard(looseCard)).assertIsDisplayed()
@@ -182,6 +191,7 @@ class CardsPanesTests : CardsPaneTest {
         click(navigateUp)
 
         assertShown(none)
+        compose.onNode(line).assertIsDisplayed()
         compose.onNode(paneCard(looseCard)).assertIsDisplayed()
     }
 

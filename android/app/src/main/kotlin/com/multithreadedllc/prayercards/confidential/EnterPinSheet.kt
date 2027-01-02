@@ -35,11 +35,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,8 +65,6 @@ import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
-import java.time.Duration
-import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -80,12 +74,20 @@ internal fun EnterPinSheet(flow: PinFallbackFlow, modifier: Modifier = Modifier)
     LaunchedEffect(flow) {
         snapshotFlow { flow.entry.text.toString() }.collect { if (PinFallbackFlow.isWhole(it)) flow.submit(it) }
     }
-    val secondsLeft = rememberSecondsLeft(flow.lockedUntil, onEnd = flow::refreshLockout)
+    val timeLeft = flow.lockoutTimeLeft
+    LaunchedEffect(flow, timeLeft != null) {
+        while (true) {
+            val millis = flow.lockoutTimeLeft?.toMillis() ?: break
+            // To the next whole second, and never longer: a delay does not count the time that the device sleeps.
+            delay((millis - 1) % 1000 + 1)
+            flow.refreshLockout()
+        }
+    }
     AnnounceOpening(flow)
     EnterPinForm(
         entry = flow.entry,
         message = flow.message,
-        secondsLeft = secondsLeft,
+        secondsLeft = timeLeft?.let { ((it.toMillis() + 999) / 1000).toInt() },
         onClose = flow::cancel,
         modifier = modifier,
     )
@@ -231,28 +233,6 @@ private fun PinStatus(message: PinFallbackFlow.Message?, secondsLeft: Int?) {
         }
     }
 }
-
-/** The whole seconds until [until], counted down while it is not null, with [onEnd] called at the end. */
-@Composable
-private fun rememberSecondsLeft(until: Instant?, onEnd: () -> Unit): Int? {
-    val end by rememberUpdatedState(onEnd)
-    var millis by remember(until) { mutableLongStateOf(until?.let(::millisUntil) ?: 0) }
-    LaunchedEffect(until) {
-        if (until == null) return@LaunchedEffect
-        var left = millisUntil(until)
-        while (left > 0) {
-            millis = left
-            // A delay does not count the time that the device sleeps, so the clock is read each second.
-            delay((left - 1) % 1000 + 1)
-            left = millisUntil(until)
-        }
-        millis = 0
-        end()
-    }
-    return until?.let { ((millis.coerceAtLeast(0) + 999) / 1000).toInt() }
-}
-
-private fun millisUntil(instant: Instant): Long = Duration.between(Instant.now(), instant).toMillis()
 
 /** Minutes and seconds, as in "1:05". */
 internal fun countdownText(seconds: Int): String =

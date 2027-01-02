@@ -65,12 +65,14 @@ abstract class InboundIntentTest {
 
     protected val services: AppServices get() = application.services
 
+    protected val databasePath: String get() = directory.resolve("prayer_app.db").path
+
     protected fun string(id: Int) = context.getString(id)
 
     /** Puts new services over this test's database in the app's place, as a new process would have. */
     protected fun useServices(suppressesOnboarding: Boolean = true) {
         val new = AppServices(
-            databasePath = directory.resolve("prayer_app.db").path,
+            databasePath = databasePath,
             scope = scope,
             preferences = AppPreferences(store),
             diagnosticLog = DiagnosticLog(directory),
@@ -90,11 +92,15 @@ abstract class InboundIntentTest {
         useServices()
     }
 
-    @After
-    fun closeTheAppAndGiveItsServicesBack() {
+    protected fun closeTheApp() {
         val open = alive()
         instrumentation.runOnMainSync { open.forEach { it.finishAndRemoveTask() } }
         await("the app's end") { alive().isEmpty().takeIf { it } }
+    }
+
+    @After
+    fun closeTheAppAndGiveItsServicesBack() {
+        closeTheApp()
         application.replacement = null
         scope.cancel()
         made.forEach { it.database?.close() }

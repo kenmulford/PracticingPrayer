@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.confidential.DeviceOwnerAuthOutcome
+import com.multithreadedllc.prayercards.confidential.InMemoryPinStore
 import com.multithreadedllc.prayercards.confidential.StubDeviceOwnerAuthenticator
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
@@ -55,7 +56,13 @@ internal const val TWO_PANE_DP = 840
 class SeededAppRule : TestRule {
     val compose = createAndroidComposeRule<MainActivity>()
 
+    // Readable and empty, so that a test can open Set PIN.
+    private val pinStore = InMemoryPinStore()
+
     lateinit var prayer: String
+        private set
+
+    var cardId = 0L
         private set
 
     /** The running test's own services, which the activity reads. */
@@ -86,6 +93,7 @@ class SeededAppRule : TestRule {
                     diagnosticLog = DiagnosticLog(directory),
                     reminderCenter = { NoReminders },
                     isOnboardingSuppressed = true,
+                    pinStore = pinStore,
                     // Never the system's prompt, which no test can answer.
                     authenticator = StubDeviceOwnerAuthenticator(DeviceOwnerAuthOutcome.Success),
                 )
@@ -94,6 +102,7 @@ class SeededAppRule : TestRule {
                     runBlocking { withTimeout(TIMEOUT_MILLIS) { services.openIfNeeded().join() } }
                     val card = CardMutations(database, preferences)
                         .create(CardDraft("Card ${description.methodName}"), LocalDateTime.now())
+                    cardId = card.id
                     prayer = "Prayer ${description.methodName}"
                     PrayerStore(database).create(PrayerDraft(card.id, prayer), LocalDateTime.now())
                     emptySnackbarQueue()

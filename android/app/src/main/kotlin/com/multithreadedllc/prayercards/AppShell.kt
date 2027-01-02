@@ -50,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -105,6 +107,8 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.multithreadedllc.prayercards.backup.BackupExportFlow
 import com.multithreadedllc.prayercards.backup.BackupPresentation
+import com.multithreadedllc.prayercards.backup.GetBackFlow
+import com.multithreadedllc.prayercards.backup.GetBackPresentation
 import com.multithreadedllc.prayercards.backup.RestoreFlow
 import com.multithreadedllc.prayercards.backup.RestorePresentation
 import com.multithreadedllc.prayercards.backup.RestoreResultDialog
@@ -164,6 +168,7 @@ import com.multithreadedllc.prayercards.tags.tagPrayersEntries
 import com.multithreadedllc.prayercards.tags.tagsEntry
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
 import com.multithreadedllc.prayercards.ui.animationsRemoved
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.io.IOException
@@ -197,6 +202,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
     val navigator = rememberNavigator()
     val backup = rememberBackupExportFlow(services)
     val restore = rememberRestoreFlow(services)
+    val getBack = rememberGetBackFlow(services)
     // Outside the launch states, so that what it saves is kept while the database opens again.
     val keptPrayerTime = rememberKeptPrayerTime(services)
     val appSettings = rememberAppSettingsHeld()
@@ -231,6 +237,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
             )
             BackupPresentation(backup)
             RestorePresentation(restore)
+            GetBackPresentation(getBack)
             // Here, so that a fold that takes the default App Settings page away closes neither one.
             AppSettingsPresentation(
                 appSettings,
@@ -257,7 +264,7 @@ fun AppShell(services: AppServices, modifier: Modifier = Modifier) {
             }
             PinSheetHost(services.pinFlow)
         },
-        entries = { current -> screenEntries(services, backup, restore, appSettings, current) },
+        entries = { current -> screenEntries(services, backup, restore, getBack, appSettings, current) },
     )
 }
 
@@ -290,6 +297,14 @@ private fun rememberRestoreFlow(services: AppServices): RestoreFlow {
             savedState = createSavedStateHandle(),
         )
     }
+}
+
+// Owned by the activity, so that a rotation or a fold keeps the question and a get-back under way.
+@Composable
+private fun rememberGetBackFlow(services: AppServices): GetBackFlow {
+    val context = LocalContext.current.applicationContext
+    // A folder of its own, because the page's read of the kept files empties its folder.
+    return viewModel { GetBackFlow(services, context.cacheDir.resolve("GetBack")) }
 }
 
 /** Takes what a lock may not leave on screen off the stacks and out of Prayer Time. */
@@ -509,6 +524,8 @@ private fun PrayerTime(
     )
     ReminderTapQuestion(
         services = services,
+        navigator = navigator,
+        isCutPending = isCutPending,
         isScreenClear = isClear(holdsReminderTap = false) && isUncovered(),
         hasPendingTap = tapState.hasPendingTap,
         tap = reminderTap,
@@ -621,17 +638,29 @@ private val InboundShareHandler.Failure.message: Int
         InboundShareHandler.Failure.PayloadTooLarge -> R.string.text_too_long_to_save
     }
 
-/** Asks about the prayers of a tapped reminder, once nothing covers the screen. */
+/** Opens a tapped reminder's unlocked page, or asks about its prayers, once nothing covers the screen. */
 @Composable
 private fun ReminderTapQuestion(
     services: AppServices,
+    navigator: Navigator,
+    isCutPending: Boolean,
     isScreenClear: Boolean,
     hasPendingTap: Boolean,
     tap: AppServices.ReminderTap,
     isImportIdle: Boolean,
 ) {
     // Again as the queue empties, which can change nothing else on the screen.
-    LaunchedEffect(isScreenClear, hasPendingTap, tap, isImportIdle) { services.advanceReminderTap(isScreenClear) }
+    LaunchedEffect(isScreenClear, isCutPending, hasPendingTap, tap, isImportIdle) {
+        services.advanceReminderTap(isScreenClear)
+        // A pending cut would take the protected page off again.
+        if (isScreenClear && !isCutPending && tap is AppServices.ReminderTap.Page) {
+            services.openTappedPage { prayerId ->
+                // Only from another destination, because choosing the one that shows cuts its stack.
+                if (navigator.tab != AppTab.Home) navigator.select(AppTab.Home)
+                navigator.open(HomeRoute.Prayer(prayerId))
+            }
+        }
+    }
     when (tap) {
         is AppServices.ReminderTap.Asking -> NotifiedPrayersDialog(
             onPrayNow = { services.prayForTappedReminder() },
@@ -789,6 +818,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     services: AppServices,
     backup: BackupExportFlow,
     restore: RestoreFlow,
+    getBack: GetBackFlow,
     appSettings: AppSettingsHeld,
     navigator: Navigator,
 ) {
@@ -810,7 +840,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
             showsNavigateUp = false,
         )
     }
-    backupEntry(backup, restore, navigator)
+    backupEntry(services, backup, restore, getBack, navigator)
     appSettingsEntry(
         services.preferences,
         navigator,
@@ -824,6 +854,7 @@ private fun EntryProviderScope<NavKey>.screenEntries(
     prayerEditorEntry(
         navigator,
         reconcile,
+        services::removeShownReminder,
         services.confidential,
         notifications = services.notificationAuthorization,
     ) {
@@ -884,26 +915,30 @@ private fun Destinations(navigator: Navigator, entries: List<NavEntry<NavKey>>, 
             }
             CompositionLocalProvider(LocalFoldLayout provides panes) {
                 val isRemoved = animationsRemoved()
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    NavDisplay(
-                        entries = entries,
-                        modifier = Modifier.fillMaxSize(),
-                        sceneStrategies = listOf(
-                            remember { DialogSceneStrategy() },
-                            rememberCardsSplitScene(maxHeight) {
-                                UpperCardsPlaceholder(navigator.hasNoCollectionToOpen)
+                // A page moves between scenes as the window changes, and Compose crashes as it measures one that
+                // left a lookahead scope, as the two panes' is. So every scene is in this one.
+                LookaheadScope {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        NavDisplay(
+                            entries = entries,
+                            modifier = Modifier.fillMaxSize(),
+                            sceneStrategies = listOf(
+                                remember { DialogSceneStrategy() },
+                                rememberCardsSplitScene(maxHeight) {
+                                    UpperCardsPlaceholder(navigator.hasNoCollectionToOpen)
+                                },
+                                rememberListDetailScene(maxHeight),
+                            ),
+                            // A held back gesture drives this transition itself, so a duration scale of 0
+                            // does not stop its movement.
+                            predictivePopTransitionSpec = if (isRemoved) {
+                                { EnterTransition.None togetherWith ExitTransition.None }
+                            } else {
+                                defaultPredictivePopTransitionSpec()
                             },
-                            rememberListDetailScene(maxHeight),
-                        ),
-                        // A held back gesture drives this transition itself, so a duration scale of 0
-                        // does not stop its movement.
-                        predictivePopTransitionSpec = if (isRemoved) {
-                            { EnterTransition.None togetherWith ExitTransition.None }
-                        } else {
-                            defaultPredictivePopTransitionSpec()
-                        },
-                        onBack = navigator::goBack,
-                    )
+                            onBack = navigator::goBack,
+                        )
+                    }
                 }
             }
         }
@@ -1030,10 +1065,10 @@ private fun rememberShellEntries(
                 val panes = if (destination == AppTab.Cards) cardsPanes(keys, arrangement) else null
                 keys.map { navKey ->
                     val entry = provider(navKey).withPrefix(navKey, prefix)
-                    val paned = if (panes == null) {
-                        entry
-                    } else {
+                    val paned = if (destination == AppTab.Cards) {
                         entry.inCardsPanes(navKey, keys, navigator, panes, arrangement)
+                    } else {
+                        entry
                     }
                     paned.asPage(navKey, navigator)
                 }
@@ -1080,18 +1115,20 @@ private fun NavEntry<NavKey>.asPage(key: NavKey, navigator: Navigator): NavEntry
     }
 }
 
-// The pane of a page of Cards changes with what is open, so its entry gets its pane here and not where it is
-// registered.
+// The pane of a page of Cards changes with the window and with what is open, so its entry gets its pane here
+// and not where it is registered. The page is movable content, or a dialog or menu that it holds would close as
+// its pane changes.
 private fun NavEntry<NavKey>.inCardsPanes(
     key: NavKey,
     stack: List<NavKey>,
     navigator: Navigator,
-    panes: CardsPanes,
+    panes: CardsPanes?,
     arrangement: FoldLayout.Arrangement,
 ): NavEntry<NavKey> {
     if (key is EditorRoute) return this
-    val isFirst = key == panes.first
+    val isFirst = key == panes?.first
     val paneMetadata: Map<String, Any> = when {
+        panes == null -> emptyMap()
         arrangement == FoldLayout.Arrangement.SplitAboveAndBelow -> cardsSplitMetadata(key)
         isFirst -> listPaneMetadata(AppTab.Cards) { CardsPlaceholder(navigator.hasNoCollectionToOpen) }
         key != AppTab.Cards -> detailPaneMetadata(AppTab.Cards)
@@ -1099,10 +1136,20 @@ private fun NavEntry<NavKey>.inCardsPanes(
         else -> emptyMap()
     }
     // The collection directly on Collections is part of that screen for system back.
-    val backMetadata =
-        if (stack.size == 2 && key is CardsRoute.Collection) BackLeavesPanesMetadata else emptyMap()
+    val backMetadata = if (panes != null && stack.size == 2 && key is CardsRoute.Collection) {
+        BackLeavesPanesMetadata
+    } else {
+        emptyMap()
+    }
+    val entry = this
     return NavEntry(key = key, contentKey = contentKey, metadata = metadata + paneMetadata + backMetadata) {
-        if (isFirst) ListPaneContent { Content() } else DetailPaneContent { Content() }
+        val latest by rememberUpdatedState(entry)
+        val page = remember { movableContentOf { latest.Content() } }
+        when {
+            panes == null -> page()
+            isFirst -> ListPaneContent(page)
+            else -> DetailPaneContent(page)
+        }
     }
 }
 
@@ -1175,7 +1222,7 @@ private fun FailedState(onTryAgain: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Button(onClick = onTryAgain, modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape)) {
-            Text(stringResource(R.string.try_again))
+            Text(stringResource(R.string.try_again), style = ButtonTextStyle)
         }
     }
 }

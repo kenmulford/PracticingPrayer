@@ -93,7 +93,8 @@ private fun Window.setSecure(isSecure: Boolean) {
 
 /**
  * Keeps a menu's window as secure as the main one. A menu reads its parent's flag only as it opens,
- * so call this in the content of every `DropdownMenu` and `ExposedDropdownMenu`.
+ * so call this in the content of every `DropdownMenu` and `ExposedDropdownMenu`. `FoldDropdownMenu` and
+ * `FoldExposedDropdownMenu` call it for theirs.
  */
 @Composable
 internal fun SecureMenuWindow() {

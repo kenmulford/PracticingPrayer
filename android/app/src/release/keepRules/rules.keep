@@ -1,0 +1,17 @@
+# The source is public under GPL-3.0 (README.md#License), so renaming would hide nothing.
+-dontobfuscate
+# A diagnostic log entry holds the exception's class and stack, which must stay readable.
+-keepattributes SourceFile,LineNumberTable
+
+# R8 "Missing class": Tink, under security-crypto, names this compile-only Error Prone annotation.
+-dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
+# R8 "Missing class": Tink, under security-crypto, names this compile-only Error Prone annotation.
+-dontwarn com.google.errorprone.annotations.CheckReturnValue
+# R8 "Missing class": Tink, under security-crypto, names this compile-only Error Prone annotation.
+-dontwarn com.google.errorprone.annotations.Immutable
+# R8 "Missing class": Tink, under security-crypto, names this compile-only Error Prone annotation.
+-dontwarn com.google.errorprone.annotations.RestrictedApi
+# R8 "Missing class": Tink, under security-crypto, names this compile-only JSR-305 annotation.
+-dontwarn javax.annotation.Nullable
+# R8 "Missing class": Tink, under security-crypto, names this compile-only JSR-305 annotation.
+-dontwarn javax.annotation.concurrent.GuardedBy

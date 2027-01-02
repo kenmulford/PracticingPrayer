@@ -12,6 +12,7 @@ import com.multithreadedllc.prayercards.prayerkit.backup.BackupExporter
 import com.multithreadedllc.prayercards.prayerkit.backup.BackupExporterError
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,9 +58,14 @@ internal class BackupExportFlow(
     private val deletePicked: (Uri) -> Unit = { DocumentsContract.deleteDocument(resolver, it) },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
-    private val mutablePhase = MutableStateFlow(
-        savedState.get<String>(AWAITED_FILE)?.let { BackupPhase.Saving(File(it)) } ?: BackupPhase.Idle,
-    )
+    private val awaited = savedState.get<String>(AWAITED_FILE)?.let(::ownFile)
+
+    init {
+        // A refused path is forgotten too, so that the flow is left as one that awaits nothing.
+        if (awaited == null) takeAwaited()
+    }
+
+    private val mutablePhase = MutableStateFlow(awaited?.let { BackupPhase.Saving(it) } ?: BackupPhase.Idle)
     val phase: StateFlow<BackupPhase> = mutablePhase.asStateFlow()
 
     private val mutableShowsFailure = MutableStateFlow(false)
@@ -69,7 +75,7 @@ internal class BackupExportFlow(
     val passphrase = TextFieldState()
 
     // A process that ended with a copy on disk left every prayer in it, and only an awaited copy is wanted.
-    private val cleanUp = if (savedState.contains(AWAITED_FILE)) {
+    private val cleanUp = if (awaited != null) {
         null
     } else {
         viewModelScope.launch(ioDispatcher) { directory.listFiles()?.forEach { it.delete() } }
@@ -152,7 +158,15 @@ internal class BackupExportFlow(
     // Forgotten before the write, so that a process ended during it does not wait for a second result.
     private fun takeAwaited(): File? {
         savedState.remove<Boolean>(PICKER_OPENED)
-        return savedState.remove<String>(AWAITED_FILE)?.let(::File)
+        return savedState.remove<String>(AWAITED_FILE)?.let(::ownFile)
+    }
+
+    // The export writes straight into its folder, so a path anywhere else is no copy of this flow's, and
+    // writing it out or deleting it could lose the database.
+    private fun ownFile(path: String): File? = try {
+        File(path).takeIf { it.canonicalFile.parentFile == directory.canonicalFile }
+    } catch (_: IOException) {
+        null
     }
 
     private suspend fun export(passphrase: String? = null, acknowledgingPlaintext: Boolean = false) {

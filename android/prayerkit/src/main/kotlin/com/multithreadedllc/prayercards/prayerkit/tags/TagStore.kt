@@ -120,8 +120,12 @@ class TagStore(private val database: PrayerDatabase) {
             )
         }
 
+        // A person's tag may differ from the system tag only in case, so the system tag comes first. Another tag
+        // is taken only when there is no system tag, because 1.7.2 data may need that.
         internal fun recentlyNotifiedId(connection: SQLiteConnection): Long? =
-            connection.prepare("SELECT Id FROM PrayerTag WHERE LOWER(Name) = LOWER(?)").use {
+            connection.prepare(
+                "SELECT Id FROM PrayerTag WHERE LOWER(Name) = LOWER(?) ORDER BY IsSystem DESC, Id LIMIT 1",
+            ).use {
                 it.bindText(1, recentlyNotifiedName)
                 if (it.step()) it.getLong(0) else null
             }

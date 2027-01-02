@@ -10,6 +10,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.ticks
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
+import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerReminder
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerSegment
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -63,7 +64,32 @@ private class Rig(private val file: File, val database: PrayerDatabase) {
     ): Long = store.create(PrayerDraft(cardId, title, tagIds = tagIds, reminder = reminder), created)
 
     suspend fun offer(handler: NotificationTapHandler = NotificationTapHandler()): List<Long> =
-        handler.prayersToOffer(rebuild = { rebuild() }, openDatabase = { database }).map { it.record.id }
+        handler.answerTap(
+            prayerId = null,
+            rebuild = { rebuild() },
+            openDatabase = { database },
+            unlock = { error("A tap with no prayer asked to unlock") },
+            mayOpen = { true },
+        ).offeredIds()
+
+    var unlocks = 0
+
+    /** As [offer], for a tap on [prayerId]'s reminder whose unlock, when asked, answers [passes]. */
+    suspend fun answer(
+        prayerId: Long?,
+        passes: Boolean = true,
+        mayOpen: Boolean = true,
+        handler: NotificationTapHandler = NotificationTapHandler(),
+    ): NotificationTapHandler.Answer = handler.answerTap(
+        prayerId = prayerId,
+        rebuild = { rebuild() },
+        openDatabase = { database },
+        unlock = {
+            unlocks += 1
+            passes
+        },
+        mayOpen = { mayOpen },
+    )
 
     fun recentlyNotified(): List<Long> =
         NotificationTapHandler.recentlyNotifiedPrayers(database).map { it.record.id }
@@ -79,6 +105,23 @@ private class Rig(private val file: File, val database: PrayerDatabase) {
     /** A second connection, as the app's after a launch from a tap. */
     fun reopen(): PrayerDatabase = PrayerDatabase(file.path)
 }
+
+private fun NotificationTapHandler.Answer.offeredIds(): List<Long> =
+    (this as NotificationTapHandler.Answer.Offer).prayers.map { it.record.id }
+
+/** [NotificationTapHandler.answerTap] for a tap whose notification carries no prayer. */
+private suspend fun NotificationTapHandler.offerOf(
+    rebuild: suspend () -> Unit,
+    openDatabase: () -> PrayerDatabase?,
+): List<PrayerListItem> = (
+    answerTap(
+        prayerId = null,
+        rebuild = rebuild,
+        openDatabase = openDatabase,
+        unlock = { error("A tap with no prayer asked to unlock") },
+        mayOpen = { true },
+    ) as NotificationTapHandler.Answer.Offer
+    ).prayers
 
 /** Records whether a block of its own is running. */
 private class RecordingDispatcher : CoroutineDispatcher() {
@@ -108,7 +151,7 @@ class NotificationTapHandlerTests {
         val due = addPrayer("tapLaunch")
         var opened: PrayerDatabase? = null
         try {
-            val offered = NotificationTapHandler().prayersToOffer(
+            val offered = NotificationTapHandler().offerOf(
                 rebuild = {
                     opened = reopen()
                     ReminderScheduler(checkNotNull(opened), preferences, FakeReminderCenter(), ZoneOffset.UTC)
@@ -214,7 +257,7 @@ class NotificationTapHandlerTests {
         val release = CompletableDeferred<Unit>()
         var opens = 0
         val offer = scope.async {
-            handler.prayersToOffer(rebuild = { release.await() }, openDatabase = { opens += 1; open })
+            handler.offerOf(rebuild = { release.await() }, openDatabase = { opens += 1; open })
         }
         scope.runCurrent()
         assertTrue(handler.state.value.holdsImports)
@@ -234,7 +277,7 @@ class NotificationTapHandlerTests {
         handler.takeTap(isImportOnScreen = false)
         var opens = 0
         val failure = runCatching {
-            handler.prayersToOffer(rebuild = { error("rebuild") }, openDatabase = { opens += 1; database })
+            handler.offerOf(rebuild = { error("rebuild") }, openDatabase = { opens += 1; database })
         }.exceptionOrNull()
         assertNotNull(failure)
         assertEquals("rebuild", failure?.message)
@@ -247,7 +290,7 @@ class NotificationTapHandlerTests {
         val handler = NotificationTapHandler(StandardTestDispatcher(scope.testScheduler))
         handler.takeTap(isImportOnScreen = false)
         val offer = scope.launch {
-            handler.prayersToOffer(rebuild = { awaitCancellation() }, openDatabase = { database })
+            handler.offerOf(rebuild = { awaitCancellation() }, openDatabase = { database })
         }
         scope.runCurrent()
         assertTrue(handler.state.value.holdsImports)
@@ -262,7 +305,7 @@ class NotificationTapHandlerTests {
         val dispatcher = RecordingDispatcher()
         val handler = NotificationTapHandler(dispatcher)
         var openedOnIo: Boolean? = null
-        handler.prayersToOffer(
+        handler.offerOf(
             rebuild = {},
             openDatabase = { database.also { openedOnIo = dispatcher.isRunning } },
         )
@@ -274,7 +317,7 @@ class NotificationTapHandlerTests {
         rebuild()
         assertEquals(listOf(7L), recentlyNotified())
         execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
-        val offered = NotificationTapHandler().prayersToOffer(rebuild = {}, openDatabase = { database })
+        val offered = NotificationTapHandler().offerOf(rebuild = {}, openDatabase = { database })
         assertEquals(emptyList<Any>(), offered)
     }
 
@@ -345,6 +388,189 @@ class NotificationTapHandlerTests {
         assertEquals(1L, count("SELECT COUNT(*) FROM PrayerInteraction WHERE PrayerId = $first"))
         assertEquals(0L, tagLinks(first))
         assertEquals(1L, tagLinks(second))
+    }
+
+    @Test
+    fun `A tap on a protected prayer unlocks and gives its page`() {
+        val protections = listOf(
+            listOf("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2"),
+            listOf("UPDATE PrayerCard SET ProtectionMode = 2 WHERE Id = 2"),
+            listOf(
+                "UPDATE CardBox SET ProtectAllCards = 1, CardProtectionMode = 1 WHERE Id = 1",
+                "UPDATE PrayerCard SET BoxId = 1 WHERE Id = 2",
+            ),
+            listOf(
+                "UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2",
+                "UPDATE PrayerCard SET BoxId = (SELECT Id FROM CardBox WHERE SystemKey = 'archived') WHERE Id = 2",
+            ),
+        )
+        for (setup in protections) {
+            withRig {
+                val id = addPrayer("tapPage")
+                setup.forEach(::execute)
+
+                assertEquals("$setup", NotificationTapHandler.Answer.Page(id), answer(id))
+                assertEquals("$setup", 1, unlocks)
+            }
+        }
+    }
+
+    @Test
+    fun `A tap on a prayer that is not protected asks no unlock`() = withRig {
+        val id = addPrayer("tapPlain", cardId = 1)
+
+        assertTrue(id in answer(id).offeredIds())
+        assertEquals(0, unlocks)
+    }
+
+    @Test
+    fun `A tap on a prayer that is gone asks no unlock`() = withRig {
+        val due = addPrayer("tapOther", cardId = 1)
+
+        assertTrue(due in answer(999_999).offeredIds())
+        assertEquals(0, unlocks)
+    }
+
+    @Test
+    fun `A tap on a prayer that cannot be read asks no unlock`() = withRig {
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        execute("UPDATE PrayerRequest SET PrayerFrequency = 9 WHERE Id = 7")
+
+        val answer = NotificationTapHandler().answerTap(
+            prayerId = 7,
+            rebuild = {},
+            openDatabase = { database },
+            unlock = { error("An unreadable prayer asked to unlock") },
+            mayOpen = { true },
+        )
+
+        assertEquals(NotificationTapHandler.Answer.Offer(emptyList()), answer)
+    }
+
+    @Test
+    fun `A cancelled unlock offers only unprotected prayers`() = withRig {
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        val locked = addPrayer("tapCancelled")
+        val unprotected = addPrayer("tapOpen", cardId = 1)
+
+        val offered = answer(locked, passes = false).offeredIds()
+
+        assertEquals(1, unlocks)
+        assertTrue(unprotected in offered)
+        assertFalse(locked in offered)
+    }
+
+    @Test
+    fun `A cancelled unlock with no unprotected prayer tagged offers nothing`() = withRig {
+        execute("UPDATE PrayerRequest SET CanNotify = 0")
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        val locked = addPrayer("tapCancelled")
+
+        assertEquals(emptyList<Long>(), answer(locked, passes = false).offeredIds())
+    }
+
+    @Test
+    fun `A passed unlock that may no longer open offers nothing`() = withRig {
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        val locked = addPrayer("tapTooLate")
+        addPrayer("tapOpen", cardId = 1)
+
+        val answer = answer(locked, mayOpen = false)
+
+        assertEquals(NotificationTapHandler.Answer.Offer(emptyList()), answer)
+        assertEquals(1, unlocks)
+    }
+
+    @Test
+    fun `The unlock comes after the rebuild and holds imports until it ends`() = withRig { scope ->
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        val locked = addPrayer("tapHeld")
+        val handler = NotificationTapHandler(StandardTestDispatcher(scope.testScheduler))
+        handler.takeTap(isImportOnScreen = false)
+        val order = mutableListOf<String>()
+        val release = CompletableDeferred<Boolean>()
+        val answer = scope.async {
+            handler.answerTap(
+                prayerId = locked,
+                rebuild = { order += "rebuild" },
+                openDatabase = { database },
+                unlock = {
+                    order += "unlock"
+                    release.await()
+                },
+                mayOpen = { true },
+            )
+        }
+        scope.runCurrent()
+        assertEquals(listOf("rebuild", "unlock"), order)
+        assertTrue(handler.state.value.holdsImports)
+
+        release.complete(true)
+
+        assertEquals(NotificationTapHandler.Answer.Page(locked), answer.await())
+        assertFalse(handler.state.value.holdsImports)
+    }
+
+    @Test
+    fun `Nothing is offered when the database stops being open during the unlock`() = withRig {
+        execute("UPDATE PrayerCard SET ProtectionMode = 1 WHERE Id = 2")
+        val locked = addPrayer("tapClosed")
+        addPrayer("tapOpen", cardId = 1)
+        var open: PrayerDatabase? = database
+
+        val answer = NotificationTapHandler().answerTap(
+            prayerId = locked,
+            rebuild = { rebuild() },
+            openDatabase = { open },
+            unlock = {
+                open = null
+                false
+            },
+            mayOpen = { false },
+        )
+
+        assertEquals(NotificationTapHandler.Answer.Offer(emptyList()), answer)
+    }
+
+    @Test
+    fun `A taken tap gives the latest prayer once`() {
+        val handler = NotificationTapHandler()
+        handler.receiveTap(3)
+        handler.receiveTap(4)
+
+        assertEquals(4L, handler.takeTap(isImportOnScreen = false))
+
+        handler.receiveTap()
+        assertTrue(handler.state.value.hasPendingTap)
+        assertNull(handler.takeTap(isImportOnScreen = false))
+    }
+
+    @Test
+    fun `A tap that waits again keeps the prayer of a later tap`() {
+        val handler = NotificationTapHandler()
+        handler.receiveTap(3)
+        handler.takeTap(isImportOnScreen = false)
+        handler.receiveTap(4)
+
+        handler.receiveTap()
+
+        assertEquals(4L, handler.takeTap(isImportOnScreen = false))
+    }
+
+    @Test
+    fun `A group tap forgets a waiting prayer, which a tap that waits again keeps`() {
+        val handler = NotificationTapHandler()
+        handler.receiveTap(3)
+        handler.receiveTap()
+        assertEquals(
+            NotificationTapHandler.State(hasPendingTap = true, tappedPrayerId = 3),
+            handler.state.value,
+        )
+
+        handler.receiveTapWithNoPrayer()
+
+        assertEquals(NotificationTapHandler.State(hasPendingTap = true), handler.state.value)
+        assertNull(handler.takeTap(isImportOnScreen = false))
     }
 
     @Test

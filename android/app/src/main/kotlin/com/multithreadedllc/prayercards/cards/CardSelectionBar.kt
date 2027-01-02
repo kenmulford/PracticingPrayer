@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -22,9 +21,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
@@ -84,12 +83,7 @@ private fun MoreMenu(canMerge: Boolean, onMerge: () -> Unit) {
         IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus("selection-more").focusRing(CircleShape, TouchTargetMargin)) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.more_options))
         }
-        DropdownMenu(
-            expanded = isOpen,
-            onDismissRequest = { isOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
+        FoldDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.merge_ellipsis)) },

@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.HighPriorityAnnouncementHost
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
@@ -76,7 +75,6 @@ internal fun TagFilterMenu(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            BoundOverlayWindow()
             // A box, so that the host takes no height from the sheet.
             Box {
                 TagFilterContent(tags, selection, onSelectionChange)

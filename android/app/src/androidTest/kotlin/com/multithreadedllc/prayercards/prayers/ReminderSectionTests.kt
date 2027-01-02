@@ -28,6 +28,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -337,6 +338,36 @@ class ReminderSectionTests {
     }
 
     @Test
+    fun atLargeTextEachReminderLabelSitsAboveItsFieldAndBelowItStaysOnTheOutline() {
+        show()
+
+        listOf(
+            PrayerFrequency.OneTime to R.string.date,
+            PrayerFrequency.Weekly to R.string.day,
+            PrayerFrequency.Monthly to R.string.day_of_month,
+        ).forEach { (frequency, dayOrDate) ->
+            listOf(1.64f, 1.65f).forEach { scale ->
+                compose.runOnIdle {
+                    reminder = reminder.copy(frequency = frequency)
+                    fontScale = scale
+                }
+                listOf(R.string.repeat, dayOrDate, R.string.time).forEach { label ->
+                    field(label)
+                        .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Role))
+                        .assertHasClickAction()
+                    val box = field(label).fetchSemanticsNode()
+                    val words = compose.onNodeWithText(string(label), useUnmergedTree = true).fetchSemanticsNode()
+                    val inset = with(box.layoutInfo.density) {
+                        (words.boundsInRoot.left - box.boundsInRoot.left).toDp()
+                    }
+                    // A label above the field starts 4 dp in, and one on the outline 16 dp in.
+                    assert((inset < 8.dp) == (scale >= 1.65f)) { "${string(label)} at $scale starts $inset in" }
+                }
+            }
+        }
+    }
+
+    @Test
     fun atLargeTextTheDayOrDateSitsAboveTheTimeAtFullWidth() {
         show()
 
@@ -590,7 +621,9 @@ class ReminderSectionTests {
     private val entries: EntryProviderScope<NavKey>.(Navigator) -> Unit = { current ->
         navigator = current
         entry(AppTab.Home) { HomeStandIn() }
-        prayerEditorEntry(current, reconcile = {}, session, preferences, notifications) { database }
+        prayerEditorEntry(current, reconcile = {}, removeShownReminder = {}, session, preferences, notifications) {
+            database
+        }
     }
 
     @Composable

@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -28,15 +29,19 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -45,10 +50,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,9 +67,11 @@ import com.multithreadedllc.prayercards.AppShell
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.AppTab
 import com.multithreadedllc.prayercards.LocalAppSnackbar
+import com.multithreadedllc.prayercards.LocalScreenReader
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.ScreenReader
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.PermissionRequests
@@ -85,6 +96,14 @@ private val KEYS = listOf(
     "OverdueDayThreshold",
     "PrayerTimeLandscape",
 )
+
+/** Stands in for TalkBack, which no test turns on. */
+private class TalkBack : ScreenReader {
+    override val isOn = true
+    var focused: String? = null
+
+    override fun focusedName(): String? = focused
+}
 
 /** App Settings over Settings, in the app's shell, reading and writing the app's own settings file. */
 @OptIn(ExperimentalTestApi::class)
@@ -230,7 +249,7 @@ class AppSettingsViewTests {
         compose.waitForIdle()
     }
 
-    private fun timeField() = compose.onNode(hasText(string(R.string.default_reminder_time)) and hasClickAction())
+    private fun timeRow() = compose.onNode(hasText(string(R.string.default_reminder_time)) and hasClickAction())
 
     private fun shown(hour: Int, minute: Int) =
         DateFormat.getTimeFormat(compose.activity).format(GregorianCalendar(2026, 0, 1, hour, minute).time)
@@ -277,7 +296,7 @@ class AppSettingsViewTests {
 
         compose.onNodeWithContentDescription(string(R.string.navigate_up)).assertIsDisplayed()
         switchRow(R.string.allow_notifications).assertIsOn()
-        timeField().assertTextContains(shown(9, 0))
+        timeRow().assertTextContains(shown(9, 0))
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertIsDisplayed()
         compose.onNodeWithText(countLabel(30)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.been_a_while_days_note)).assertIsDisplayed()
@@ -301,7 +320,7 @@ class AppSettingsViewTests {
         show()
 
         switchRow(R.string.allow_notifications).assertIsOn()
-        timeField().assertTextContains(shown(7, 30))
+        timeRow().assertTextContains(shown(7, 30))
         compose.onNodeWithText(countLabel(14)).assertIsDisplayed()
         switchRow(R.string.landscape_mode).assertIsOff()
     }
@@ -320,7 +339,7 @@ class AppSettingsViewTests {
         show()
 
         switchRow(R.string.allow_notifications).assertIsOn()
-        timeField().assertTextContains(shown(9, 0))
+        timeRow().assertTextContains(shown(9, 0))
         compose.onNodeWithText(countLabel(30)).assertIsDisplayed()
         switchRow(R.string.landscape_mode).assertIsOn()
         assertEquals(wrong, settings())
@@ -334,13 +353,13 @@ class AppSettingsViewTests {
         toggle(R.string.allow_notifications)
 
         switchRow(R.string.allow_notifications).assertIsOff()
-        timeField().assertDoesNotExist()
+        timeRow().assertDoesNotExist()
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertDoesNotExist()
         assertEquals(false, settings()["AllowNotifications"])
 
         toggle(R.string.allow_notifications)
 
-        timeField().assertTextContains(shown(7, 30))
+        timeRow().assertTextContains(shown(7, 30))
         compose.onNodeWithText(string(R.string.default_reminder_time_note)).assertIsDisplayed()
         assertEquals(true, settings()["AllowNotifications"])
         compose.runOnIdle { assertEquals(listOf(false, true), notificationRebuilds) }
@@ -536,21 +555,91 @@ class AppSettingsViewTests {
 
         listOf<() -> Unit>({ compose.onNodeWithText(string(R.string.cancel)).performClick() }, ::pressBack)
             .forEach { leave ->
-                timeField().performClick()
+                timeRow().performClick()
                 pickTime()
                 leave()
                 compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
             }
-        timeField().assertTextContains(shown(9, 0))
+        timeRow().assertTextContains(shown(9, 0))
         assertEquals(emptyMap<String, Any>(), settings())
 
-        timeField().performClick()
+        timeRow().performClick()
         pickTime()
         compose.onNodeWithText(string(R.string.ok)).performClick()
         compose.waitForIdle()
 
-        timeField().assertTextContains(shown(3, 15))
+        timeRow().assertTextContains(shown(3, 15))
         assertEquals(mapOf("DefaultNotifyHour" to 3, "DefaultNotifyMinute" to 15), settings())
+    }
+
+    private fun awaitNoDialog() =
+        compose.waitUntil(TIMEOUT_MILLIS) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+
+    @Test
+    fun theDefaultReminderTimeIsARowWithItsTimeAtTheRightAtTheDefaultAndTheLargestText() {
+        var fontScale by mutableStateOf(1f)
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) { Shell() }
+        }
+        openFromHome()
+
+        listOf(1f, 2f).forEach { scale ->
+            compose.runOnIdle { fontScale = scale }
+            compose.waitForIdle()
+            val switch = switchRow(R.string.allow_notifications).performScrollTo().fetchSemanticsNode().boundsInRoot
+            val row = timeRow().performScrollTo().fetchSemanticsNode().boundsInRoot
+            assertEquals(switch.left, row.left, 1f)
+            assertEquals(switch.right, row.right, 1f)
+            val words = compose.onNodeWithText(string(R.string.default_reminder_time), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val time = compose.onNodeWithText(shown(9, 0), useUnmergedTree = true)
+            val bounds = time.fetchSemanticsNode().boundsInRoot
+            assertTrue("The time $bounds is not right of the words $words", bounds.left >= words.right)
+            val layouts = mutableListOf<TextLayoutResult>()
+            time.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(FontWeight.Medium, layouts.single().layoutInput.style.fontWeight)
+
+            listOf(0.02f, 0.98f).forEach { x ->
+                timeRow().performTouchInput { click(percentOffset(x, 0.5f)) }
+                compose.onNodeWithText(string(R.string.ok)).assertIsDisplayed()
+                compose.onNodeWithText(string(R.string.cancel)).performClick()
+                awaitNoDialog()
+            }
+        }
+    }
+
+    @Test
+    fun talkBackComesBackToTheTimeRowAfterTheTimePickerCloses() {
+        val talkBack = TalkBack()
+        compose.setContent {
+            CompositionLocalProvider(LocalScreenReader provides talkBack) { Shell() }
+        }
+        openFromHome()
+        val name = "reminder-time"
+
+        talkBack.focused = name
+        timeRow().performClick()
+        compose.waitUntil(TIMEOUT_MILLIS) { !compose.activity.hasWindowFocus() }
+        talkBack.focused = null
+        compose.onNodeWithText(string(R.string.cancel)).performClick()
+
+        compose.waitUntil(TIMEOUT_MILLIS) {
+            compose.onAllNodes(hasTestTag(name) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun enterOpensTheTimePickerFromTheRowThatHasTheFocus() {
+        show()
+        // A key takes the window out of touch mode, in which a row takes no focus.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        compose.waitForIdle()
+
+        timeRow().performSemanticsAction(SemanticsActions.RequestFocus)
+        timeRow().assertIsFocused()
+        timeRow().performKeyInput { pressKey(Key.Enter) }
+
+        compose.onNodeWithText(string(R.string.ok)).assertIsDisplayed()
     }
 
     @Test
@@ -660,7 +749,7 @@ class AppSettingsViewTests {
         val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         compose.onNodeWithText(countLabel(30), useUnmergedTree = true).assert(polite)
         // One item, which reads its label and its time.
-        timeField().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        timeRow().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertTextContains(shown(9, 0))
 
         step(::more)
@@ -718,7 +807,7 @@ class AppSettingsViewTests {
 
         assertEquals(scrolled, top(R.string.been_a_while), 1f)
 
-        timeField().performScrollTo().performClick()
+        timeRow().performScrollTo().performClick()
         compose.waitForIdle()
         compose.runOnIdle { navigator.select(AppTab.Home) }
         compose.waitForIdle()
@@ -777,7 +866,7 @@ class AppSettingsViewTests {
             assertTrue(text.positionInRoot.x + text.size.width <= row.right - 68 * density + 1f)
             assertTrue(row.right <= page.right + 1f)
         }
-        timeField().performScrollTo().assertIsDisplayed()
+        timeRow().performScrollTo().assertIsDisplayed()
         listOf(fewer(), more()).forEach { button ->
             val node = button.performScrollTo().assertIsDisplayed().fetchSemanticsNode()
             assertTrue("${node.size}", node.size.width >= 48 * density - 1f)
@@ -806,7 +895,7 @@ class AppSettingsViewTests {
         val row = switchRow(R.string.allow_notifications).fetchSemanticsNode()
         assertEquals(600 * density, row.size.width.toFloat(), 2f)
         assertEquals(page.center.x, row.boundsInRoot.center.x, 2f)
-        val field = timeField().fetchSemanticsNode()
+        val field = timeRow().fetchSemanticsNode()
         assertTrue(field.boundsInRoot.left >= row.boundsInRoot.left)
         assertTrue(field.boundsInRoot.right <= row.boundsInRoot.right)
     }

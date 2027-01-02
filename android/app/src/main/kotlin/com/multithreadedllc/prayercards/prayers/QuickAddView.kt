@@ -71,6 +71,7 @@ import com.multithreadedllc.prayercards.AppServices
 import com.multithreadedllc.prayercards.AppSnackbarHost
 import com.multithreadedllc.prayercards.EditorRoute
 import com.multithreadedllc.prayercards.EditorScaffold
+import com.multithreadedllc.prayercards.FormUnderPage
 import com.multithreadedllc.prayercards.LocalAppSnackbar
 import com.multithreadedllc.prayercards.NameField
 import com.multithreadedllc.prayercards.Navigator
@@ -91,12 +92,16 @@ import com.multithreadedllc.prayercards.fieldKeys
 import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
+import com.multithreadedllc.prayercards.keptAfterRebuild
+import com.multithreadedllc.prayercards.opensPage
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.rememberListFocus
 import com.multithreadedllc.prayercards.row
+import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.CoroutineDispatcher
@@ -134,12 +139,18 @@ internal fun EntryProviderScope<NavKey>.quickAddEntry(services: AppServices, nav
     }
 }
 
-// The model keeps this past the screen, so it holds no activity.
+// The model keeps this past the screen, so it holds no activity. With [isSpoken] the announcer says the
+// message too, for a save after which TalkBack's focus moves.
 @Composable
-internal fun rememberSavedAnnouncer(): (Int) -> Unit {
+internal fun rememberSavedAnnouncer(isSpoken: Boolean = false): (Int) -> Unit {
     val context = LocalContext.current.applicationContext
     val snackbar = LocalAppSnackbar.current
-    return remember(context, snackbar) { { count -> snackbar.show(savedMessage(context, count)) } }
+    return remember(context, snackbar, isSpoken) {
+        { count ->
+            val message = savedMessage(context, count)
+            if (isSpoken) snackbar.showAndSpeak(message) else snackbar.show(message)
+        }
+    }
 }
 
 private fun savedMessage(context: Context, count: Int): String = if (count == 1) {
@@ -150,7 +161,7 @@ private fun savedMessage(context: Context, count: Int): String = if (count == 1)
 
 /**
  * The form of [model] under [title], in the window its caller gives it. [extra] adds items between the last
- * prayer and "Add Prayer".
+ * prayer and "Add Prayer". [onRemovePrayer] takes the place of the delete button's call into [model].
  */
 @Composable
 internal fun QuickAddView(
@@ -160,6 +171,7 @@ internal fun QuickAddView(
     model: QuickAddModel,
     onClose: () -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    onRemovePrayer: (Int) -> Unit = { model.removePrayer(it) },
     extra: LazyListScope.(QuickAddState) -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -169,21 +181,23 @@ internal fun QuickAddView(
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(state.isSaved) { if (state.isSaved) onClose() }
 
-    QuickAddContent(
-        title = title,
-        state = state,
-        cardTitle = model.cardTitle,
-        onAddToChange = model::chooseAddTo,
-        onCollectionChange = model::chooseCollection,
-        onPickCard = model.picker::open,
-        onAddPrayer = model::addPrayer,
-        onRemovePrayer = model::removePrayer,
-        onSave = model::save,
-        onDismissSaveFailure = model::dismissSaveFailure,
-        onDismissReadFailure = model::dismissReadFailure,
-        onClose = onClose,
-        extra = extra,
-    )
+    FormUnderPage(isPageOpen = isPickingCard) {
+        QuickAddContent(
+            title = title,
+            state = state,
+            cardTitle = model.cardTitle,
+            onAddToChange = model::chooseAddTo,
+            onCollectionChange = model::chooseCollection,
+            onPickCard = model.picker::open,
+            onAddPrayer = model::addPrayer,
+            onRemovePrayer = onRemovePrayer,
+            onSave = model::save,
+            onDismissSaveFailure = model::dismissSaveFailure,
+            onDismissReadFailure = model::dismissReadFailure,
+            onClose = onClose,
+            extra = extra,
+        )
+    }
     if (isPickingCard) {
         CardPickerView(
             database = database,
@@ -288,7 +302,7 @@ internal fun QuickAddContent(
                             enabled = enabled,
                             labelPosition = labelPosition,
                             detailsMaxHeight = detailsMaxHeight,
-                            onRemove = if (state.entries.size > 1) {
+                            onRemove = if (state.entries.size > 1 || entry.id in state.addedBack) {
                                 { onRemovePrayer(entry.id) }
                             } else {
                                 null
@@ -361,13 +375,15 @@ internal fun CardField(
     val spoken = stringResource(R.string.label_and_value, label, name)
     val interactions = remember { MutableInteractionSource() }
     val text = remember(name) { TextFieldState(name) }
+    val open = opensPage("card", onClick)
     Box(
-        Modifier.fillMaxWidth().clearAndSetSemantics {
+        // The TalkBack stop is here, because these semantics clear those of the button over the field.
+        Modifier.fillMaxWidth().talkBackStop("card").clearAndSetSemantics {
             contentDescription = spoken
             role = Role.Button
             if (!enabled) disabled()
             onClick {
-                if (enabled) onClick()
+                if (enabled) open()
                 true
             }
         },
@@ -386,18 +402,18 @@ internal fun CardField(
         )
         // Over the field, which would otherwise take the tap for itself.
         Box(
-            Modifier.matchParentSize().keepsFocus("card").focusRing(RoundedCornerShape(4.dp)).clickable(
+            Modifier.matchParentSize().keptAfterRebuild("card").focusRing(RoundedCornerShape(4.dp)).clickable(
                 interactionSource = interactions,
                 indication = LocalIndication.current,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = open,
             ),
         )
     }
 }
 
-/** The heading and fields of one prayer, with [onRemove] null for the only one. */
+/** The heading and fields of one prayer, with [onRemove] null for one that cannot be deleted. */
 @Composable
 private fun ColumnScope.PrayerFields(
     entry: QuickAddEntry,
@@ -472,7 +488,7 @@ private fun AddPrayerButton(enabled: Boolean, onClick: () -> Unit) {
     ) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(stringResource(R.string.add_prayer), textAlign = TextAlign.Center)
+        Text(stringResource(R.string.add_prayer), textAlign = TextAlign.Center, style = ButtonTextStyle)
     }
 }
 

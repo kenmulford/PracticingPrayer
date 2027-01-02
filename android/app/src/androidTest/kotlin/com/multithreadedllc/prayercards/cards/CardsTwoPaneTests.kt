@@ -1,20 +1,26 @@
 package com.multithreadedllc.prayercards.cards
 
+import android.app.UiAutomation
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.FoldHelper
 import com.multithreadedllc.prayercards.MemoryStore
@@ -29,7 +35,9 @@ import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerDraft
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.pressSystemBack
+import com.multithreadedllc.prayercards.turnTo
 import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -147,6 +155,10 @@ class CardsTwoPaneTests : CardsPaneTest {
         compose.onNode(marked(string(R.string.loose_cards))).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
+        val gap = 8 * compose.activity.resources.displayMetrics.density
+        val field = bounds(hasSetTextAction())
+        val first = bounds(marked(string(R.string.loose_cards)))
+        assertEquals("$first is not 8 dp under $field", gap, first.top - field.bottom, 1f)
 
         compose.openPaneCollection(church, sarah)
 
@@ -154,6 +166,7 @@ class CardsTwoPaneTests : CardsPaneTest {
         compose.onNode(row(work)).assertIsDisplayed()
         compose.onNode(placeholder).assertDoesNotExist()
         assertNavigateUps(0)
+        assertEquals("The rows moved", first.top, bounds(row(string(R.string.loose_cards))).top, 1f)
 
         compose.openPaneCollection(work, ruth)
 
@@ -338,6 +351,143 @@ class CardsTwoPaneTests : CardsPaneTest {
         await(row(church))
         compose.onNode(paneCardHeader(david)).assertDoesNotExist()
         assertNavigateUps(0)
+    }
+
+    // Flat first, because a fold that is already level when Collections opens never moves a page between the
+    // two arrangements.
+    private fun openChurchUnfolded() {
+        app.awaitHome()
+        foldable.hold(Posture.Flat)
+        openCollections()
+        compose.openPaneCollection(church, david)
+    }
+
+    /** Folds to the table posture, and checks that [upper] is above the fold and [lower] below it. */
+    private fun holdTable(upper: SemanticsMatcher, lower: SemanticsMatcher) {
+        val fold = checkNotNull(foldable.hold(Posture.Level).fold)
+        val margin = 20 * compose.activity.resources.displayMetrics.density
+        val above = fold.bounds.exactCenterY() - margin + 1
+        val below = fold.bounds.exactCenterY() + margin - 1
+        val top = bounds(upper)
+        val bottom = bounds(lower)
+        assertTrue("The upper half's is at the fold: $top, $above", top.bottom <= above)
+        assertTrue("The lower half's is at the fold: $bottom, $below", bottom.top >= below)
+    }
+
+    @Test
+    fun theTableFoldKeepsTheOpenCollectionAboveAndCollectionsBelow() {
+        openChurchUnfolded()
+
+        holdTable(upper = paneCard(david), lower = marked(church))
+    }
+
+    @Test
+    fun theTableFoldKeepsTheCollectionFromABookFoldFromFlatLandscapeAndFromClosed() {
+        openChurchUnfolded()
+        foldable.hold(Posture.Upright)
+        await(paneCard(david))
+
+        holdTable(upper = paneCard(david), lower = marked(church))
+
+        foldable.hold(Posture.Flat)
+        turnTo(UiAutomation.ROTATION_FREEZE_90)
+        await(paneCard(david))
+
+        holdTable(upper = paneCard(david), lower = marked(church))
+
+        foldable.hold(Posture.Closed)
+        await(paneCard(david))
+
+        holdTable(upper = paneCard(david), lower = marked(church))
+    }
+
+    @Test
+    fun theTableFoldKeepsTheOpenCardBelowItsCollection() {
+        openChurchUnfolded()
+        compose.openPaneCard(sarah)
+
+        holdTable(upper = markedPaneCard(sarah), lower = paneCardHeader(sarah))
+    }
+
+    @Test
+    fun theTableFoldKeepsTheOpenPrayerBelowItsCollection() {
+        openChurchUnfolded()
+        compose.openPaneCard(sarah)
+        click(row(knee))
+        await(pageTitle(knee))
+
+        holdTable(upper = markedPaneCard(sarah), lower = pageTitle(knee))
+    }
+
+    @Test
+    fun theTableFoldKeepsTheSelectedCards() {
+        openChurchUnfolded()
+        compose.onNode(paneCard(david)).performTouchInput { longClick() }
+        await(selected(1))
+        click(paneCard(sarah))
+        await(selected(2))
+
+        holdTable(upper = selected(2), lower = row(work))
+
+        compose.onNode(paneCard(david) and isSelected()).assertIsDisplayed()
+        compose.onNode(paneCard(sarah) and isSelected()).assertIsDisplayed()
+    }
+
+    @Test
+    fun theTableFoldKeepsTheDeleteCollectionDialogAndDeletesNothing() {
+        openChurchUnfolded()
+        click(hasContentDescription(string(R.string.more_options)) and hasClickAction())
+        click(row(string(R.string.delete_collection_ellipsis)))
+        val question = hasText(string(R.string.delete_named, church))
+        await(question)
+
+        foldable.hold(Posture.Level)
+
+        await(question)
+        compose.onNode(row(string(R.string.delete_all_cards_and_prayers))).assertIsDisplayed()
+        assertTrue(CollectionStore(app.database).collections().any { it.name == church })
+    }
+
+    @Test
+    fun theTableFoldKeepsNewPrayerAndItsTypedText() {
+        openChurchUnfolded()
+        compose.openPaneCard(sarah)
+        click(hasContentDescription(string(R.string.new_prayer)) and hasClickAction())
+        val title = hasSetTextAction() and hasText(string(R.string.title)) and hasAnyAncestor(isDialog())
+        await(title)
+        val typed = "Typed ${testName.methodName}"
+        // With no focus, so that no keyboard covers the screen.
+        compose.onNode(title).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(typed)) }
+
+        foldable.hold(Posture.Level)
+
+        await(hasSetTextAction() and hasText(typed) and hasAnyAncestor(isDialog()))
+    }
+
+    @Test
+    fun theTableFoldKeepsPrayerTimeStartedFromACollection() {
+        openChurchUnfolded()
+        click(hasContentDescription(string(R.string.pray)) and hasClickAction())
+        val close = hasContentDescription(string(R.string.close_prayer_time))
+        await(close)
+
+        foldable.hold(Posture.Level)
+
+        await(close)
+        await(hasText(knee))
+    }
+
+    @Test
+    fun theTableFoldKeepsTheTextOfTheCollectionsSearch() {
+        openChurchUnfolded()
+        val search = hasSetTextAction()
+        compose.onNode(search).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ruth")) }
+        await(row(ruth))
+
+        foldable.hold(Posture.Level)
+
+        await(search and hasText("Ruth"))
+        await(row(ruth))
     }
 
     @Test

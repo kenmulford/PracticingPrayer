@@ -110,6 +110,22 @@ class PrayerTimeBookTests : PrayerTimeAppTest {
     }
 
     @Test
+    fun eachMenuOpensAtItsButtonAndStaysOnItsHalf() {
+        app.awaitHome()
+        foldable.hold(Posture.Flat)
+        app.startPrayerTime()
+        val middle = holdUpright()
+
+        listOf(
+            hasContentDescription(string(R.string.auto_advance_description)) to R.string.thirty_seconds,
+            hasContentDescription(string(R.string.more_options_for, app.prayer)) to R.string.mark_answered,
+        ).forEach { (button, row) ->
+            val end = compose.assertMenuEndsAtItsButton(button, hasText(string(row)) and hasClickAction())
+            assertTrue("The menu crosses the fold: $end, $middle", end <= middle)
+        }
+    }
+
+    @Test
     fun aSwipeThatStartsOnTheOtherHalfMovesTheCard() {
         app.awaitHome()
         foldable.hold(Posture.Flat)

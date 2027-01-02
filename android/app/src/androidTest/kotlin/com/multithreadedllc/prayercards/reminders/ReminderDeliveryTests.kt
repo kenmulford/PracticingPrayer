@@ -24,6 +24,7 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.notifications.FakeNotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.dropReminderTap
 import com.multithreadedllc.prayercards.notifications.isReminderTap
+import com.multithreadedllc.prayercards.notifications.postReminderNotification
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -35,6 +36,7 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
@@ -142,10 +144,9 @@ class ReminderDeliveryTests {
         // A tap that a test sent would otherwise be asked about on a later test's screen.
         dropReminderTap(services)
         val database = checkNotNull(services.database)
-        for (prayerId in prayers) {
-            notifications.cancel(prayerId.toInt())
-            PrayerStore(database).delete(prayerId)
-        }
+        // Every one, because a reminder that the app cancels leaves its group's summary.
+        notifications.cancelAll()
+        for (prayerId in prayers) PrayerStore(database).delete(prayerId)
         database.write { connection -> cards.forEach { connection.execSQL("DELETE FROM PrayerCard WHERE Id = $it") } }
         // Removes the alarms that were set for the prayers.
         services.reconcileReminders().await()
@@ -177,6 +178,25 @@ class ReminderDeliveryTests {
     }
 
     @Test
+    fun aDueTimeDeliveredTwicePostsNothingTheSecondTime() {
+        val prayerId = seed()
+        dueInSeconds(prayerId)
+        awaitPosted(prayerId)
+        fun shown() = notifications.activeNotifications.any { it.id == prayerId.toInt() }
+        notifications.cancel(prayerId.toInt())
+        awaitDelivery("the notification's removal") { Unit.takeUnless { shown() } }
+
+        // As the backup alarm delivers a time that the exact alarm already did.
+        val finished = CountDownLatch(1)
+        ReminderAlarmReceiver().handle(services, prayerId, finished::countDown)
+
+        assertTrue("the delivery did not finish", finished.await(DELIVERY_MILLIS, TimeUnit.MILLISECONDS))
+        // Android lists a notification a moment after it is posted.
+        Thread.sleep(2_000)
+        assertFalse(shown())
+    }
+
+    @Test
     fun aProtectedCardsReminderSaysTimeToPrayAndNamesNothing() {
         val prayerId = seed(CardProtectionMode.LockedVisible)
 
@@ -189,6 +209,35 @@ class ReminderDeliveryTests {
         @Suppress("DEPRECATION")
         val shown = notification.extras.keySet().joinToString { "${notification.extras.get(it)}" }
         assertFalse(shown, testName.methodName in shown)
+    }
+
+    @Test
+    fun twoRemindersShareTheAppsGroupUnderOneSilentSummaryThatNamesNoPrayer() {
+        val ids = listOf(900_001L, 900_002L)
+        ids.forEach { postReminderNotification(context, it, "${testName.methodName} $it") }
+
+        val reminders = ids.map { awaitPosted(it).notification }
+        val summary = awaitDelivery("the summary") {
+            notifications.activeNotifications.singleOrNull {
+                it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+            }
+        }.notification
+
+        assertNotNull(summary.group)
+        reminders.forEach { assertEquals(summary.group, it.group) }
+        assertEquals("Practicing Prayer", summary.text(Notification.EXTRA_TITLE))
+        assertNull(summary.text(Notification.EXTRA_TEXT))
+        @Suppress("DEPRECATION")
+        val shown = summary.extras.keySet().joinToString { "${summary.extras.get(it)}" }
+        assertFalse(shown, testName.methodName in shown)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            assertEquals("prayer_reminders", summary.channelId)
+            assertEquals(Notification.GROUP_ALERT_CHILDREN, summary.groupAlertBehavior)
+        }
+        @Suppress("DEPRECATION")
+        assertNull(summary.sound)
+        @Suppress("DEPRECATION")
+        assertNull(summary.vibrate)
     }
 
     @Test

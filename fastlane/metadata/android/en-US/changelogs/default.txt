@@ -1,1 +1,7 @@
-A smaller, faster app. Screens now stay clear of the navigation bar, the keyboard and the camera cutout on newer Android phones. Tablets and foldables can rotate to landscape. Reminders now arrive when the Alarms & reminders permission is off. Fixes a crash, and several PIN prompts opening at once, when you tap a locked card.
+Practicing Prayer has been rebuilt for Android. Your cards, prayers, tags, reminders, settings and PIN stay when you update.
+
+- Home has a new Today card with your unanswered prayers and the ones you haven't prayed in a while.
+- On wide screens, your list shows beside the open page.
+- Tap a tag on a prayer to see every prayer with that tag.
+- Backups are checked before a restore, and your current data is kept if a restore fails.
+- Better support for TalkBack and larger text.

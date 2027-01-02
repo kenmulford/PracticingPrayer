@@ -35,9 +35,14 @@ import kotlinx.coroutines.withContext
 /** What a restore came to, which shows until the person closes it. */
 internal sealed interface RestoreResult
 
-internal enum class RestoreFailure : RestoreResult { General, InsufficientStorage, InvalidBackup }
+internal enum class RestoreFailure : RestoreResult { General, InsufficientStorage, InvalidBackup, DamagedEarlierData }
 
-internal enum class RestoreCompletion : RestoreResult { Everything, ProtectedCardsLeftOut, ProtectedCardsNotAdded }
+internal enum class RestoreCompletion : RestoreResult {
+    Everything,
+    ProtectedCardsLeftOut,
+    ProtectedCardsNotAdded,
+    EarlierData,
+}
 
 /** A checked copy beside the database, and what to say once it has taken the database's place. */
 internal class PreparedRestore(val copy: File, val completion: RestoreCompletion)

@@ -9,11 +9,16 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,8 +43,8 @@ class InboundShareHandlerTests {
     @After
     fun cancelReads() = scope.cancel()
 
-    private fun handler(readFile: (String) -> ByteArray = ::readFromDisk) =
-        InboundShareHandler(scope, readFile = readFile)
+    private fun handler(readLimit: Duration = 10.seconds, readFile: (String) -> ByteArray = ::readFromDisk) =
+        InboundShareHandler(scope, readLimit = readLimit, readFile = readFile)
 
     private fun InboundShareHandler.receive(
         link: String,
@@ -319,5 +324,62 @@ class InboundShareHandlerTests {
         assertTrue("${head(handler)}", payload(handler) is SharePayload.Request)
         handler.dismissHead()
         assertTrue(handler.isIdle)
+    }
+
+    @Test
+    fun aFileReadThatDoesNotAnswerIsAnInvalidFileAndLaterItemsFollow() {
+        val release = CountDownLatch(1)
+        val readers = ConcurrentLinkedQueue<Thread>()
+        val card = shareDirectory.resolve("oversize.prayercard").readBytes()
+        val handler = handler(readLimit = 500.milliseconds) {
+            readers += Thread.currentThread()
+            release.await(10, TimeUnit.SECONDS)
+            card
+        }
+
+        val jobs = listOf(
+            handler.handle("file:///tmp/hung.prayercard"),
+            handler.handle("file:///tmp/also-hung.prayercard"),
+            handler.handle(fixtureLink("request.url")),
+        )
+        runBlocking { jobs.joinAll() }
+
+        assertEquals(2, readers.count { it.isAlive })
+        assertEquals(0, handler.pendingReads.value)
+
+        release.countDown()
+        readers.forEach { it.join() }
+
+        assertEquals(2, handler.queue.value.size)
+        assertEquals(failed(InboundShareHandler.Failure.InvalidFile), head(handler))
+        handler.dismissHead()
+        assertTrue("${head(handler)}", payload(handler) is SharePayload.Request)
+    }
+
+    @Test
+    fun aNameQueryThatDoesNotAnswerIsAnInvalidFileAndALaterLinkFollows() {
+        val release = CountDownLatch(1)
+        val queries = ConcurrentLinkedQueue<Thread>()
+        val card = shareDirectory.resolve("oversize.prayercard").readBytes()
+        val handler = handler(readLimit = 500.milliseconds) { card }
+
+        val file = handler.handle("content://mail/attachment/7", "application/octet-stream") {
+            queries += Thread.currentThread()
+            release.await(10, TimeUnit.SECONDS)
+            "a.prayercard"
+        }
+        val link = handler.handle(fixtureLink("request.url"))
+        runBlocking { joinAll(file, link) }
+
+        assertEquals(1, queries.count { it.isAlive })
+        assertEquals(0, handler.pendingReads.value)
+
+        release.countDown()
+        queries.forEach { it.join() }
+
+        assertEquals(2, handler.queue.value.size)
+        assertEquals(failed(InboundShareHandler.Failure.InvalidFile), head(handler))
+        handler.dismissHead()
+        assertTrue("${head(handler)}", payload(handler) is SharePayload.Request)
     }
 }

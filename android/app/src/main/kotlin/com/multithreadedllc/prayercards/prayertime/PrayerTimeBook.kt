@@ -3,12 +3,13 @@ package com.multithreadedllc.prayercards.prayertime
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.runtime.Composable
@@ -19,10 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.tooling.preview.Preview
@@ -30,9 +31,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import com.multithreadedllc.prayercards.FoldDropdownMenu
+import com.multithreadedllc.prayercards.UnclippedMenu
 import com.multithreadedllc.prayercards.cards.IndexCardStack
 import com.multithreadedllc.prayercards.halfStartAfter
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlin.math.max
 
 /** The margin of the card, the buttons and the next card from the sides of their half. */
 internal val BookMargin = 20.dp
@@ -132,18 +136,26 @@ internal fun EndAlignedDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MenuDefaults.containerColor,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var width by remember { mutableIntStateOf(0) }
     val button = LocalMinimumInteractiveComponentSize.current
-    val x = button - with(LocalDensity.current) { width.toDp() }
-    DropdownMenu(
+    val density = LocalDensity.current
+    val x = button - with(density) { width.toDp() }
+    // Nothing keeps an unclipped popup off the system bars, so a menu as tall as the window has to stop
+    // short of them, by the larger one at both ends because Material centers it.
+    val insets = WindowInsets.safeDrawing
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val maxHeight = with(density) {
+        (windowHeight - 2 * max(insets.getTop(this), insets.getBottom(this))).coerceAtLeast(0).toDp()
+    }
+    FoldDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier.onSizeChanged { width = it.width },
+        modifier = modifier.heightIn(max = maxHeight).onSizeChanged { width = it.width },
         offset = DpOffset(x, 0.dp),
-        containerColor = containerColor,
+        properties = UnclippedMenu,
+        alignsEnd = true,
         content = content,
     )
 }

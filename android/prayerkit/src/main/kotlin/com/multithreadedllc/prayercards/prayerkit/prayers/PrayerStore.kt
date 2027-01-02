@@ -7,6 +7,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
+import com.multithreadedllc.prayercards.prayerkit.data.TextSearch
 import com.multithreadedllc.prayercards.prayerkit.data.execute
 import com.multithreadedllc.prayercards.prayerkit.data.lastInsertedRowId
 import com.multithreadedllc.prayercards.prayerkit.data.requiredLong
@@ -133,7 +134,7 @@ class PrayerStore(private val database: PrayerDatabase) {
         isSessionUnlocked: Boolean,
         includesArchived: Boolean,
     ): List<PrayerListItem> {
-        val query = TextOrder.composed(search.trim { it.isUnicodeWhitespace() })
+        val query = search.trim { it.isUnicodeWhitespace() }
         // One block, so that no write lands between the protection check and the list.
         val (items, leftOutCardIds) = database.read { connection ->
             val blocked = if (isSessionUnlocked) {
@@ -159,8 +160,8 @@ class PrayerStore(private val database: PrayerDatabase) {
                 (tagIds.isEmpty() || item.tagIds.any { it in tagIds }) &&
                 (
                     query.isEmpty() ||
-                        TextOrder.composed(item.record.title).contains(query, ignoreCase = true) ||
-                        TextOrder.composed(item.cardTitle).contains(query, ignoreCase = true)
+                        TextSearch.contains(item.record.title, query) ||
+                        TextSearch.contains(item.cardTitle, query)
                     )
         }
     }

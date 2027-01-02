@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -105,7 +106,10 @@ class PinAccessibilityTests {
 
     private val store = InMemoryPinStore()
     private val record = PrayerKitPinRecord(store)
-    private val tracker = PinAttemptTracker(PinAttemptStore(store), monotonic = { 0.0 }, bootCount = { 1 })
+
+    @Volatile
+    private var uptime = 0.0
+    private val tracker = PinAttemptTracker(PinAttemptStore(store), monotonic = { uptime }, bootCount = { 1 })
     private val scope = MainScope()
     private val said = CopyOnWriteArrayList<String>()
     private val flow = PinFallbackFlow(
@@ -408,8 +412,8 @@ class PinAccessibilityTests {
         )
         compose.onNode(countdown).assert(notLive)
         assertFalse(elements().single { it.isPassword }.isEnabled)
-        // Long enough for the countdown to have changed.
-        Thread.sleep(2_000)
+        uptime = 2.0
+        awaitText(string(R.string.too_many_attempts_wait, countdownText(28)))
         rebuild()
 
         assertSaid(string(R.string.too_many_attempts))
@@ -505,6 +509,35 @@ class PinAccessibilityTests {
         awaitText(string(R.string.incorrect_pin, 4))
 
         assertReachable(compose.onNode(hasText(string(R.string.incorrect_pin, 4))))
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesEachPinLabelStandsAboveItsFieldBeforeAndAfterTypingAndWithAMessage() {
+        store.isReadOnly = true
+        openSetPin()
+        val labels = listOf(R.string.pin, R.string.confirm_pin)
+        labels.forEach(::assertPinLabelAbove)
+
+        labels.forEach { setPinField(it).performScrollTo().performTextInput(RIGHT) }
+        labels.forEach(::assertPinLabelAbove)
+
+        save().performClick()
+        awaitText(string(R.string.couldnt_verify_pin))
+        assertReachable(compose.onNode(hasText(string(R.string.couldnt_verify_pin))))
+        labels.forEach(::assertPinLabelAbove)
+    }
+
+    private fun assertPinLabelAbove(label: Int) {
+        setPinField(label).performScrollTo()
+        val box = setPinField(label).fetchSemanticsNode()
+        val words = compose.onNode(
+            hasText(string(label)) and hasAnyAncestor(hasSetTextAction()),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        // A label above the field starts 4 dp in, and one on the field's own line 16 dp in.
+        val limit = with(box.layoutInfo.density) { 8.dp.toPx() }
+        assertTrue(string(label), words.positionInRoot.x - box.positionInRoot.x < limit)
     }
 
     private fun assertReachable(node: SemanticsNodeInteraction) {

@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import android.content.res.Resources
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -66,6 +67,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -118,6 +120,10 @@ internal fun assertUncut(text: String, layout: TextLayoutResult) {
 
 /** So that no test sets an alarm. */
 internal object NoReminders : ReminderCenter {
+    override fun shownReminders(): List<ShownReminder> = emptyList()
+
+    override fun removeShown(prayerId: Long) = Unit
+
     override fun removeLegacyRequests() = Unit
 
     override fun removeAllPendingRequests() = Unit
@@ -607,37 +613,44 @@ internal annotation class LargestSizes
 @Target(AnnotationTarget.FUNCTION)
 internal annotation class ShortWindow(val heightDp: Int = 280)
 
+/** A test in a tablet's window, held wide. */
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.FUNCTION)
+internal annotation class WideWindow
+
 /** Sets the device up as a test asks before its activity launches, and puts it back. */
 internal class DeviceSettingsRule : TestRule {
     override fun apply(base: Statement, description: Description) = object : Statement() {
         override fun evaluate() {
             val largest = description.getAnnotation(LargestSizes::class.java) != null
             val short = description.getAnnotation(ShortWindow::class.java)
-            if (!largest && short == null) return base.evaluate()
+            val wide = description.getAnnotation(WideWindow::class.java) != null
+            if (!largest && short == null && !wide) return base.evaluate()
 
             // A class's phone window is a size and density that this keeps, and puts back.
             val sizeSet = overridden("size")
             val densitySet = overridden("density")
             val (width, height) = (sizeSet ?: physical("size")).split("x").map { it.toInt() }
             val density = (densitySet ?: physical("density")).toInt()
-            val fontScale = shell("settings get system font_scale").trim()
+            val fontScale = textSizeSetting()
             try {
                 if (largest) {
-                    shell("settings put system font_scale 2.0")
+                    setTextSize("2.0")
                     // The largest step Settings offers: 1.5 times the default, but never under 320 dp wide.
                     shell("wm density ${minOf(density * 3 / 2, minOf(width, height) / 2)}")
                 }
                 if (short != null) shell("wm size ${width}x${short.heightDp * density / 160}")
+                // 1280 by 800 dp.
+                if (wide) {
+                    shell("wm size 2560x1600")
+                    shell("wm density 320")
+                }
                 base.evaluate()
             } finally {
-                if (largest) {
-                    shell("wm density ${densitySet ?: "reset"}")
-                    shell(
-                        if (fontScale == "null") "settings delete system font_scale"
-                        else "settings put system font_scale $fontScale",
-                    )
-                }
-                if (short != null) shell("wm size ${sizeSet ?: "reset"}")
+                if (largest || wide) shell("wm density ${densitySet ?: "reset"}")
+                if (short != null || wide) shell("wm size ${sizeSet ?: "reset"}")
+                // Last, because a change of size or density stores the text size that is in use at that moment.
+                if (largest) setTextSize(fontScale)
             }
         }
     }
@@ -659,6 +672,39 @@ internal val instrumentation get() = InstrumentationRegistry.getInstrumentation(
 internal fun shell(command: String): String =
     ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
         .use { it.readBytes().decodeToString() }
+
+/** The stored text size: a number, or `null` where none is set. */
+internal fun textSizeSetting(): String = shell("settings get system font_scale").trim()
+
+/** Stores [setting], as [textSizeSetting] reads it, and returns once the configuration shows it. */
+internal fun setTextSize(setting: String) {
+    val store = {
+        shell(
+            if (setting == "null") "settings delete system font_scale"
+            else "settings put system font_scale $setting",
+        )
+        Unit
+    }
+    store()
+    // Stored again until it shows, because Android writes each new size back to the setting after the app
+    // has heard of it, and that late write can undo a size stored right after another.
+    awaitTextSize(setting, again = store)
+}
+
+/** The system applies the setting after the command that stores it has ended. */
+internal fun awaitTextSize(setting: String = textSizeSetting(), again: () -> Unit = {}) {
+    val scale = setting.toFloatOrNull() ?: 1f
+    val deadline = SystemClock.elapsedRealtime() + 10_000
+    var asked = SystemClock.elapsedRealtime()
+    while (Resources.getSystem().configuration.fontScale != scale) {
+        check(SystemClock.elapsedRealtime() < deadline) { "The text size did not become $scale" }
+        if (SystemClock.elapsedRealtime() - asked >= 1_000) {
+            asked = SystemClock.elapsedRealtime()
+            again()
+        }
+        SystemClock.sleep(100)
+    }
+}
 
 internal fun imeHeight(view: View): Int {
     var height = 0

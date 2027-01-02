@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteStatement
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.RecordDecodingError
 import com.multithreadedllc.prayercards.prayerkit.data.execute
@@ -20,9 +21,9 @@ import java.time.ZoneId
 import java.util.logging.Logger
 
 /**
- * Posts the reminders that came due, and rebuilds the pending alarms and the Recently Notified links
- * from the database; safe to run on every launch. Every call blocks, and the caller runs one rebuild
- * at a time.
+ * Posts the reminders that came due, removes the shown ones that no longer match their prayers, and
+ * rebuilds the pending alarms and the Recently Notified links from the database; safe to run on every
+ * launch. Every call blocks, and the caller runs one rebuild at a time.
  */
 class ReminderScheduler(
     private val database: PrayerDatabase,
@@ -45,6 +46,8 @@ class ReminderScheduler(
         recomputeRecentlyNotified(records, now)
         val requests = plan(records, now)
         val due = dueReminders(now)
+        // Before the due ones are posted, so that a fresh post is never judged by an old text.
+        for (prayerId in staleReminders()) removeShown(prayerId)
         // Before the removal, which forgets the alarms that came due.
         for ((prayerId, body) in due) post(center, prayerId, body, log)
         removePendingRequests()
@@ -106,9 +109,39 @@ class ReminderScheduler(
         null
     }
 
+    // A shown notification keeps its text until it is taken away, so it can name a prayer protected or
+    // removed since. Every one is read before any is removed, so that a failed read removes none.
+    private fun staleReminders(): List<Long> = shownReminders().filter(::isStale).map { it.prayerId }
+
+    private fun shownReminders(): List<ShownReminder> = try {
+        center.shownReminders()
+    } catch (error: Exception) {
+        logFailure("Listing the shown reminders", error)
+        emptyList()
+    }
+
+    // A Time to pray text names nothing, so it stays as long as its prayer gets a reminder.
+    private fun isStale(shown: ShownReminder): Boolean = try {
+        val body = notificationBody(shown.prayerId)
+        body == null || (shown.body != body && shown.body != protectedBody)
+    } catch (error: RecordDecodingError) {
+        logFailure("Reading prayer ${shown.prayerId}", error)
+        true
+    }
+
+    private fun removeShown(prayerId: Long) {
+        try {
+            center.removeShown(prayerId)
+        } catch (error: Exception) {
+            logFailure("Removing the notification of prayer $prayerId", error)
+        }
+    }
+
     // One transaction, so that a failure keeps the links as they were.
     private fun recomputeRecentlyNotified(records: List<PrayerRequestRecord>, now: Instant) {
         try {
+            // Before the write, so that a database without the tag still keeps the set times.
+            val setTicks = reminderSetTicks(records)
             database.write { connection ->
                 val tagId = TagStore.recentlyNotifiedId(connection) ?: return@write
                 val ids = ReminderTrigger.recentlyNotifiedIds(
@@ -118,6 +151,7 @@ class ReminderScheduler(
                     now,
                     zone,
                     lastPrayedTicks(connection),
+                    setTicks,
                 )
                 connection.execute("DELETE FROM PrayerCardTag WHERE PrayerTagId = ?", listOf(tagId))
                 val createdAt = LocalDateTime.ofInstant(now, zone).ticks
@@ -132,6 +166,34 @@ class ReminderScheduler(
         } catch (error: Exception) {
             logFailure("Recently Notified recompute", error)
         }
+    }
+
+    // The database holds only a prayer's last edit, which a later title change moves past a fire that
+    // did happen, so the edit time is kept from the first rebuild that sees each schedule.
+    private fun reminderSetTicks(records: List<PrayerRequestRecord>): Map<Long, Long> {
+        val stored = preferences.reminderSetTicks
+        val keys = records.associate { it.id to scheduleKey(it) }
+        val kept = records.associate {
+            val key = keys.getValue(it.id)
+            key to (stored[key] ?: it.updatedAtTicks)
+        }
+        // Only a change is written, so that a rebuild with no reminder on leaves the settings alone.
+        if (kept != stored) preferences.reminderSetTicks = kept
+        return keys.mapValues { (_, key) -> kept.getValue(key) }
+    }
+
+    private fun scheduleKey(record: PrayerRequestRecord): String {
+        val frequency = record.prayerFrequency
+        // Only these two are dated, so a date left behind on another does not set it again.
+        val dated = frequency == PrayerFrequency.OneTime || frequency == PrayerFrequency.Yearly
+        val schedule = listOf(
+            record.notifyDayOfWeek,
+            record.notifyDayOfMonth,
+            record.notifyHour,
+            record.notifyMinute,
+            record.notifyDateTicks.takeIf { dated },
+        ).joinToString(",") { it?.toString().orEmpty() }
+        return "${record.id}:${frequency.rawValue}:$schedule"
     }
 
     private fun lastPrayedTicks(connection: SQLiteConnection): Map<Long, Long> = connection.prepare(
@@ -226,7 +288,9 @@ class ReminderScheduler(
     private fun request(record: PrayerRequestRecord, now: Instant): ReminderRequest? = try {
         val hour = record.notifyHour?.toInt() ?: preferences.defaultNotifyHour
         val minute = record.notifyMinute?.toInt() ?: preferences.defaultNotifyMinute
-        ReminderTrigger.nextFire(record, hour, minute, now, zone)?.let { ReminderRequest(record.id, it) }
+        ReminderTrigger.nextFire(record, hour, minute, now, zone)?.let {
+            ReminderRequest(record.id, it, ReminderTrigger.repeatOf(record, hour, minute, zone))
+        }
     } catch (error: Exception) {
         logFailure("Scheduling prayer ${record.id}", error)
         null
@@ -248,19 +312,28 @@ class ReminderScheduler(
 
         /**
          * For a fired alarm whose database cannot be read: posts [protectedBody], because protection
-         * cannot be checked, while the prayer's recorded alarm is due. It blocks, and the caller runs
-         * it as it runs a rebuild, one at a time, so that one due time never posts twice.
+         * cannot be checked, while the prayer's recorded alarm is due, and sets the next alarm of a
+         * repeating one from its record, also when it came too late to post. It blocks, and the caller
+         * runs it as it runs a rebuild, one at a time, so that one due time never posts twice.
          */
         fun postWithoutDatabase(
             center: ReminderCenter,
             preferences: AppPreferences,
             prayerId: Long,
             now: Instant,
+            zone: ZoneId = ZoneId.systemDefault(),
             log: (String) -> Unit = ::logError,
         ) {
             if (!preferences.allowNotifications) return
-            if (center.recordedRequests().none { it.prayerId == prayerId && isDue(it, now) }) return
-            post(center, prayerId, protectedBody, log)
+            val fired = center.recordedRequests()
+                .firstOrNull { it.prayerId == prayerId && it.fireAt <= now } ?: return
+            if (isDue(fired, now)) post(center, prayerId, protectedBody, log)
+            val repeat = fired.repeat ?: return
+            try {
+                center.add(ReminderRequest(prayerId, ReminderTrigger.nextFire(repeat, now, zone), repeat))
+            } catch (error: Exception) {
+                log(failureMessage("Scheduling prayer $prayerId", error))
+            }
         }
 
         private fun isDue(request: ReminderRequest, now: Instant) = request.fireAt <= now &&

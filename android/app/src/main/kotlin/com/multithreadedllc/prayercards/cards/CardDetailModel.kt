@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.multithreadedllc.prayercards.composed
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.confidential.onEachLock
 import com.multithreadedllc.prayercards.prayerkit.cards.CardList
@@ -19,6 +18,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
+import com.multithreadedllc.prayercards.prayerkit.data.TextSearch
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerListItem
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
@@ -208,14 +208,13 @@ internal data class CardDetailState(
     val share: ShareState = ShareState(),
 )
 
-/** The prayers whose title holds [searchText], in any case. Text of spaces alone keeps every prayer. */
+/** The prayers whose title [TextSearch] finds [searchText] in. Text of spaces alone keeps every prayer. */
 internal fun matchingPrayers(prayers: List<PrayerListItem>, searchText: String): List<PrayerListItem> {
-    val query = composed(searchText.trimmed())
+    val query = searchText.trimmed()
     if (query.isEmpty()) return prayers
-    return prayers.filter { composed(it.record.title).contains(query, ignoreCase = true) }
+    return prayers.filter { TextSearch.contains(it.record.title, query) }
 }
 
-// So that an accent typed apart from its letter still finds the one stored with it.
 /** One opened card. The calls into the store block, so each runs on [dispatcher]. */
 internal class CardDetailModel(
     private val cardId: Long,

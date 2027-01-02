@@ -32,6 +32,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.LocalDate
@@ -169,6 +171,17 @@ fun EditorScaffold(
     }
 }
 
+/**
+ * The [form] of an editor, which leaves the composition while [isPageOpen], so that a page composed beside it
+ * has its place in the editor's dialog, and TalkBack and the keyboard reach only that page. What [form] saves,
+ * such as its scroll position, is kept for its return.
+ */
+@Composable
+internal fun FormUnderPage(isPageOpen: Boolean, form: @Composable () -> Unit) {
+    val saved = rememberSaveableStateHolder()
+    if (!isPageOpen) saved.SaveableStateProvider("form", form)
+}
+
 /** An editor's button that deletes what it shows. */
 @Composable
 internal fun ColumnScope.DeleteButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
@@ -178,7 +191,7 @@ internal fun ColumnScope.DeleteButton(@StringRes label: Int, enabled: Boolean, o
         enabled = enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) {
-        Text(stringResource(label), textAlign = TextAlign.Center)
+        Text(stringResource(label), textAlign = TextAlign.Center, style = ButtonTextStyle)
     }
 }
 

@@ -2,10 +2,13 @@ package com.multithreadedllc.prayercards.`import`
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.multithreadedllc.prayercards.cards.LOOSE_CARDS_ID
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
+import com.multithreadedllc.prayercards.confidential.ProtectedContent
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolution
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportResolver
 import com.multithreadedllc.prayercards.prayerkit.`import`.ImportTarget
+import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.prayers.QuickAddTarget
 import com.multithreadedllc.prayercards.prayerkit.sharing.SharePayload
@@ -18,7 +21,13 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Confirm Import's form over [draft], whose text the draft file keeps and the saved instance state does not. */
+/** The card that a save wrote, its collection, and whether a locked session may not show it. */
+data class SavedImportCard(val cardId: Long, val collectionId: Long, val isHidden: Boolean)
+
+/**
+ * Confirm Import's form over [draft], whose text the draft file keeps and the saved instance state does not.
+ * [onSaved] is called on [ioDispatcher] after a save whose card can be read.
+ */
 fun confirmImportForm(
     database: PrayerDatabase,
     draft: ConfirmImportDraft,
@@ -28,6 +37,7 @@ fun confirmImportForm(
     announce: (savedCount: Int) -> Unit,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     announceUnlock: () -> Unit = {},
+    onSaved: (SavedImportCard) -> Unit = {},
 ): QuickAddModel {
     val resolver = ImportResolver(database, drafts.dateFormatter())
     return QuickAddModel(
@@ -50,12 +60,22 @@ fun confirmImportForm(
             }
             // So that a screen restored after the app was stopped cannot save the same prayers again.
             drafts.close(draft.id)
+            savedImportCard(database, result.cardId)?.let(onSaved)
             result.savedCount
         },
         ioDispatcher = ioDispatcher,
         draftStore = drafts.formStore(draft),
         announceUnlock = announceUnlock,
     )
+}
+
+// A failed read leaves the save a success, because the draft is deleted by then and nothing is lost.
+private fun savedImportCard(database: PrayerDatabase, cardId: Long): SavedImportCard? = try {
+    database.read { PrayerCardRecord.fetch(it, cardId) }?.let {
+        SavedImportCard(cardId, it.boxId ?: LOOSE_CARDS_ID, ProtectedContent(database).hidesCard(cardId))
+    }
+} catch (_: Exception) {
+    null
 }
 
 /** Sets aside the prayers of [form] that the chosen card already has. */

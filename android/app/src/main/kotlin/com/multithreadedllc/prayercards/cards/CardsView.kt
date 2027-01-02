@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -68,6 +67,7 @@ import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.PageScaffold
 import com.multithreadedllc.prayercards.PanePlaceholder
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.ReloadOnWrite
 import com.multithreadedllc.prayercards.ResultAnnouncement
@@ -77,7 +77,6 @@ import com.multithreadedllc.prayercards.SearchBar
 import com.multithreadedllc.prayercards.StateAction
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.onboarding.AddCardButton
 import com.multithreadedllc.prayercards.onboarding.TourTooltip
@@ -191,6 +190,7 @@ internal fun CardsView(services: AppServices, navigator: Navigator, modifier: Mo
         onboarding = onboarding,
         openCollectionId = navigator.openCollectionId.takeIf { isInPanes },
         openCardId = navigator.openCardId.takeIf { isInPanes },
+        isInPanes = isInPanes,
     )
 }
 
@@ -271,6 +271,8 @@ internal fun CardsContent(
     openCollectionId: Long? = null,
     /** The card that the other pane shows, whose search result is marked. */
     openCardId: Long? = null,
+    /** Whether another pane shows beside Collections, which can hold no open collection. */
+    isInPanes: Boolean = false,
     announce: (message: String) -> Unit = HighPriorityAnnouncement::post,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
@@ -335,6 +337,11 @@ internal fun CardsContent(
                 onTextChange = actions.onSearchTextChange,
                 placeholder = stringResource(R.string.search_cards),
             )
+            // With no match, an empty or no results state takes the place of the list that holds the line.
+            if (loaded != null && loaded.list.totalMatchCount == 0) {
+                val names = selectedNames(loaded.tagIds, state.tags)
+                if (names.isNotEmpty()) FilteredByLine(names.joinToString())
+            }
         },
         floatingActionButton = {
             Box(Modifier.focusRequester(rows.fallback)) {
@@ -375,7 +382,13 @@ internal fun CardsContent(
                     rows = rows,
                 )
             } else {
-                CollectionRows(loaded, collections, contentPadding, actions, openCollectionId, rows)
+                // A marked first row would otherwise touch the search bar.
+                val padding = if (isInPanes) {
+                    PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding())
+                } else {
+                    contentPadding
+                }
+                CollectionRows(loaded, collections, padding, actions, openCollectionId, rows)
             }
         }
     }
@@ -492,16 +505,7 @@ private fun ResultRows(
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         if (filteredBy.isNotEmpty()) {
-            item(key = "filtered by", contentType = "filter") {
-                Text(
-                    stringResource(R.string.filtered_by, filteredBy),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
+            item(key = "filtered by", contentType = "filter") { FilteredByLine(filteredBy) }
         }
         sections.filter { it.cards.isNotEmpty() }.forEach { section ->
             item(key = "collection ${section.boxId}", contentType = "header") {
@@ -526,6 +530,19 @@ private fun ResultRows(
     }
 }
 
+/** The line that names the chosen tags. */
+@Composable
+private fun FilteredByLine(names: String) {
+    Text(
+        stringResource(R.string.filtered_by, names),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
 @Composable
 private fun AddMenu(
     onNewCard: () -> Unit,
@@ -544,12 +561,7 @@ private fun AddMenu(
                 Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_a_card_or_a_collection))
             }
         }
-        DropdownMenu(
-            expanded = isOpen,
-            onDismissRequest = { isOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            SecureMenuWindow()
+        FoldDropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             DropdownMenuItem(
                 modifier = Modifier.focusRing(RectangleShape),
                 text = { Text(stringResource(R.string.new_card)) },
@@ -648,6 +660,7 @@ private fun MarkedCollectionPreview() = PracticingPrayerTheme {
         searchText = "",
         actions = CardsActions(),
         openCollectionId = 1,
+        isInPanes = true,
     )
 }
 

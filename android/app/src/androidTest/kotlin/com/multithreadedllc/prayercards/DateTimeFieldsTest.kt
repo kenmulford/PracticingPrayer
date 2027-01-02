@@ -13,12 +13,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -41,7 +45,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.multithreadedllc.prayercards.ui.theme.DarkColorScheme
+import com.multithreadedllc.prayercards.ui.theme.LightColorScheme
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import org.junit.Assert.assertTrue
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.GregorianCalendar
@@ -51,6 +58,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class DateTimeFieldsTest {
@@ -399,6 +407,94 @@ class DateTimeFieldsTest {
             compose.assertOnScreen(compose.onNodeWithText("OK"))
             compose.onNodeWithText("Cancel").performClick()
         }
+    }
+
+    @Test
+    fun theTimeDialogHasTheDialogColorAndItsDialAndBoxesStandOutInLightAndDark() {
+        show()
+
+        listOf(false to LightColorScheme, true to DarkColorScheme).forEach { (dark, colors) ->
+            isDark = dark
+            timeField().performClick()
+
+            val title = compose.onNodeWithText("Select Time").captureToImage().toPixelMap()
+            assertColor(colors.surfaceContainerHigh, title[1, title.height - 2])
+            assertColor(colors.surface, boxColor(compose.onNodeWithContentDescription("Select minutes")))
+            // A number's side towards the middle of the dial, which the hand to 2 o'clock does not cross.
+            val nine = if (DateFormat.is24HourFormat(compose.activity)) "9 hours" else "9 o'clock"
+            val number = compose.onNodeWithContentDescription(nine).captureToImage().toPixelMap()
+            assertColor(colors.surface, number[number.width - 3, number.height / 2])
+
+            toggle().performClick()
+            assertColor(colors.surface, boxColor(compose.onNodeWithContentDescription("Select minutes")))
+            compose.onNodeWithText("Cancel").performClick()
+        }
+    }
+
+    @WideWindow
+    @Test
+    fun theTimeDialogOnAWideWindowIsNoTallerThanWhatItHolds() {
+        show()
+
+        timeField().performClick()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        assertHeightFromTitleToButtons("Select Time")
+        val foot = if (DateFormat.is24HourFormat(compose.activity)) "6 hours" else "6 o'clock"
+        compose.assertOnScreen(compose.onNodeWithContentDescription(foot))
+
+        toggle().performClick()
+        assertHeightFromTitleToButtons("Enter Time")
+        compose.assertOnScreen(compose.onNodeWithText("OK"))
+        compose.assertOnScreen(compose.onNodeWithText("Cancel"))
+    }
+
+    @Test
+    fun atTwoHundredPercentEachPickerFieldHasItsLabelAboveAndIsStillOneButton() {
+        compose.setContent { WithFontScale(2f) { Fields() } }
+
+        listOf(dayField() to (DAY_LABEL to shown(TUESDAY)), timeField() to (TIME_LABEL to shown(AFTERNOON)))
+            .forEach { (field, texts) ->
+                field.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                    .assertTextContains(texts.first)
+                    .assertTextContains(texts.second)
+                val label = compose.onNodeWithText(texts.first, useUnmergedTree = true).fetchSemanticsNode()
+                val value = compose.onNodeWithText(texts.second, useUnmergedTree = true).fetchSemanticsNode()
+                val box = field.fetchSemanticsNode()
+                assertTrue(texts.first, label.boundsInRoot.bottom <= value.boundsInRoot.top)
+                // A label above the field starts 4 dp in, and one on the outline 16 dp in.
+                val limit = with(box.layoutInfo.density) { 8.dp.toPx() }
+                assertTrue(texts.first, label.boundsInRoot.left - box.boundsInRoot.left < limit)
+            }
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+    }
+
+    @Test
+    fun atTwoHundredPercentADisabledFieldKeepsItsLabelAboveAndOpensNothing() {
+        compose.setContent { WithFontScale(2f) { Fields(enabled = false) } }
+
+        dayField().assertIsNotEnabled().performClick()
+
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        val label = compose.onNodeWithText(DAY_LABEL, useUnmergedTree = true).fetchSemanticsNode()
+        val value = compose.onNodeWithText(shown(TUESDAY), useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(label.boundsInRoot.bottom <= value.boundsInRoot.top)
+    }
+
+    /** The color inside the upper edge of a box, clear of its corners and its digits. */
+    private fun boxColor(box: SemanticsNodeInteraction): Color =
+        box.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 10] }
+
+    private fun assertColor(expected: Color, actual: Color) {
+        val off = listOf(actual.red - expected.red, actual.green - expected.green, actual.blue - expected.blue)
+        assertTrue("$actual is not $expected", off.all { abs(it) <= 2f / 255f })
+    }
+
+    /** The dialog around a dial is 332 dp, some 300 dp from the title to the buttons, and this window is 800 dp tall. */
+    private fun assertHeightFromTitleToButtons(title: String) {
+        val top = compose.onNodeWithText(title).fetchSemanticsNode()
+        val bottom = compose.onNodeWithText("OK").fetchSemanticsNode().boundsInRoot.bottom
+        val height = with(top.layoutInfo.density) { (bottom - top.boundsInRoot.top).toDp() }
+        assertTrue("$title: $height", height <= 320.dp)
     }
 
     private fun show(firstDay: LocalDate? = null, lastDay: LocalDate? = null, enabled: Boolean = true) =

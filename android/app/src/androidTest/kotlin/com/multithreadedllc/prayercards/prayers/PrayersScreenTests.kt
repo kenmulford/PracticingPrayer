@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -61,6 +62,7 @@ import com.multithreadedllc.prayercards.MemoryStore
 import com.multithreadedllc.prayercards.NoReminders
 import com.multithreadedllc.prayercards.PhoneWindowRule
 import com.multithreadedllc.prayercards.R
+import com.multithreadedllc.prayercards.assertOnMenu
 import com.multithreadedllc.prayercards.prayerkit.cards.CardDraft
 import com.multithreadedllc.prayercards.prayerkit.cards.CardMutations
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
@@ -152,6 +154,7 @@ class PrayersScreenTests {
     )
     private var state by mutableStateOf(PrayersUiState())
     private var searchText by mutableStateOf("")
+    private var density = 0f
 
     private val scope = CoroutineScope(SupervisorJob())
     private val preferences = AppPreferences(MemoryStore())
@@ -175,6 +178,7 @@ class PrayersScreenTests {
         DeviceConfigurationOverride(
             DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale),
         ) {
+            density = LocalDensity.current.density
             Themed(content)
         }
     }
@@ -208,6 +212,13 @@ class PrayersScreenTests {
     private fun searchField() = compose.onNode(hasSetTextAction())
 
     private fun choice(id: Int) = compose.onNode(hasText(string(id)) and hasClickAction())
+
+    /** The 16 dp that the choices keep under the search bar's field. */
+    private fun assertSpaceUnderTheSearchBar(shown: Int) {
+        val field = searchField().fetchSemanticsNode().boundsInRoot
+        val choices = choice(shown).fetchSemanticsNode().boundsInRoot
+        assertEquals(16f, (choices.top - field.bottom) / density, 0.5f)
+    }
 
     private fun customActions(title: String) =
         rowNode(title).fetchSemanticsNode().config[SemanticsActions.CustomActions]
@@ -260,6 +271,7 @@ class PrayersScreenTests {
         val answered = choice(R.string.answered).fetchSemanticsNode().boundsInRoot
         val all = choice(R.string.all).fetchSemanticsNode().boundsInRoot
         assertTrue(field.bottom <= active.top + 1f)
+        assertSpaceUnderTheSearchBar(R.string.active)
         assertTrue(active.left < answered.left && answered.left < all.left)
         assertTrue(active.bottom <= rowNode(ACTIVE.record.title).fetchSemanticsNode().boundsInRoot.top + 1f)
         listOf("Pray", "Share").forEach {
@@ -466,6 +478,7 @@ class PrayersScreenTests {
 
         longPress(title)
         menuItem(R.string.mark_answered).assertIsDisplayed()
+        menuItem(R.string.mark_answered).assertOnMenu()
         menuItem(R.string.delete).assertIsDisplayed()
         menuItem(R.string.edit).performClick()
         compose.waitForIdle()
@@ -578,6 +591,7 @@ class PrayersScreenTests {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
             .assertIsDisplayed()
         compose.onNodeWithText(string(R.string.active)).assertDoesNotExist()
+        assertSpaceUnderTheSearchBar(R.string.answered)
         val mark = compose.onNodeWithTag("answered-mark", useUnmergedTree = true).fetchSemanticsNode()
         assertTrue(mark.boundsInRoot.top >= bounds("Sarah Mitchell").bottom - 1f)
         assertTrue(bounds(mediumDate(ANSWERED_ON)).top >= bounds("Sarah Mitchell").bottom - 1f)

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -44,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,9 +57,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
@@ -162,10 +167,12 @@ internal fun <T : Any> rememberListDetailScene(areaHeight: Dp): SceneStrategy<T>
     // No page of the list changes what the panes show, so this goes back past them all, and NavDisplay
     // previews the screen under them.
     val leaving = rememberPanesStrategy<T>(panes, BackNavigationBehavior.PopUntilScaffoldValueChange)
-    return remember(strategy, leaving, panes.bottomPadding) {
+    return remember(strategy, leaving, panes) {
         SceneStrategy<T> { entries ->
             val chosen = if (entries.last().metadata[BACK_LEAVES_PANES] == null) strategy else leaving
-            with(chosen) { calculateScene(entries) }?.let { PaddedScene(it, panes.bottomPadding) }
+            with(chosen) { calculateScene(entries) }?.let {
+                PaddedScene(it, panes.bottomPadding, panes.directive.defaultPanePreferredHeight)
+            }
         }
     }
 }
@@ -185,15 +192,41 @@ private const val BACK_LEAVES_PANES = "back-leaves-panes"
 /** The metadata of a top entry from which system back leaves the list's page and this one together. */
 internal val BackLeavesPanesMetadata: Map<String, Any> = mapOf(BACK_LEAVES_PANES to true)
 
-private class PaddedScene<T : Any>(private val scene: Scene<T>, private val bottom: Dp) : Scene<T> by scene {
+// Whether the lower pane of two above and below a level fold is to show above it, which the pane says and its
+// scene reads.
+private val LocalLowerPaneRaised = staticCompositionLocalOf<MutableState<Boolean>?> { null }
+
+/**
+ * [content], which ends with a lower pane [lowerHeight] high, moved up while that pane is raised, until the pane
+ * starts where the content did. It is moved and not composed again, so that its field keeps focus and text.
+ */
+@Composable
+private fun RaisesLowerPane(lowerHeight: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val isRaised = remember { mutableStateOf(false) }
+    Box(
+        modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                val up = if (isRaised.value) placeable.height - lowerHeight.roundToPx() else 0
+                placeable.place(0, -up)
+            }
+        },
+        propagateMinConstraints = true,
+    ) {
+        CompositionLocalProvider(LocalLowerPaneRaised provides isRaised, content = content)
+    }
+}
+
+private class PaddedScene<T : Any>(private val scene: Scene<T>, private val bottom: Dp, private val lowerHeight: Dp) :
+    Scene<T> by scene {
     override val content: @Composable () -> Unit = {
-        Box(Modifier.padding(bottom = bottom), propagateMinConstraints = true) { scene.content() }
+        RaisesLowerPane(lowerHeight, Modifier.padding(bottom = bottom)) { scene.content() }
     }
 
     override fun equals(other: Any?): Boolean =
-        other is PaddedScene<*> && other.scene == scene && other.bottom == bottom
+        other is PaddedScene<*> && other.scene == scene && other.bottom == bottom && other.lowerHeight == lowerHeight
 
-    override fun hashCode(): Int = scene.hashCode() * 31 + bottom.hashCode()
+    override fun hashCode(): Int = listOf(scene, bottom, lowerHeight).hashCode()
 }
 
 /** The metadata of the list's entry. [placeholder] fills the other pane while no row's page is open. */
@@ -300,17 +333,21 @@ private class CardsSplitScene<T : Any>(
 
     override val content: @Composable () -> Unit = {
         CompositionLocalProvider(LocalIsInCardsSplit provides true) {
-            Column(Modifier.fillMaxSize().padding(bottom = bottom)) {
-                Box(Modifier.weight(1f).fillMaxWidth(), propagateMinConstraints = true) {
-                    if (upper == null) {
-                        ListPaneContent { placeholder() }
-                    } else {
-                        key(upper.contentKey) { upper.Content() }
+            // The lower pane's height comes from the area and the fold alone, so the keyboard covers that pane
+            // unless it is moved up.
+            RaisesLowerPane(lowerHeight, Modifier.fillMaxSize().padding(bottom = bottom)) {
+                Column {
+                    Box(Modifier.weight(1f).fillMaxWidth(), propagateMinConstraints = true) {
+                        if (upper == null) {
+                            ListPaneContent { placeholder() }
+                        } else {
+                            key(upper.contentKey) { upper.Content() }
+                        }
                     }
-                }
-                Spacer(Modifier.height(FoldSpacer))
-                Box(Modifier.height(lowerHeight).fillMaxWidth(), propagateMinConstraints = true) {
-                    key(lower.contentKey) { lower.Content() }
+                    Spacer(Modifier.height(FoldSpacer))
+                    Box(Modifier.height(lowerHeight).fillMaxWidth(), propagateMinConstraints = true) {
+                        key(lower.contentKey) { lower.Content() }
+                    }
                 }
             }
         }
@@ -379,13 +416,46 @@ internal fun ListPaneContent(content: @Composable () -> Unit) {
 internal fun DetailPaneContent(content: @Composable () -> Unit) {
     val inPane = isInTwoPanes()
     val isStacked = LocalFoldLayout.current.arrangement == FoldLayout.Arrangement.SplitAboveAndBelow
-    val shared = sharedEdge(inPane, if (isStacked) WindowInsetsSides.Top else WindowInsetsSides.Start)
+    var hasFocus by remember { mutableStateOf(false) }
+    val isKeyboardUp = isKeyboardUp()
+    // Half of a table holds little more than a top bar above the on-screen keyboard, so the lower pane shows
+    // above the fold while it is typed in. A dialog's field raises the keyboard too, and takes the window's focus.
+    val isRaised = inPane && isStacked && hasFocus && isKeyboardUp && LocalWindowInfo.current.isWindowFocused
+    val raised = LocalLowerPaneRaised.current
+    if (isRaised && raised != null) {
+        DisposableEffect(raised) {
+            raised.value = true
+            onDispose { raised.value = false }
+        }
+    }
+    val shared = sharedEdge(
+        inPane,
+        when {
+            !isStacked -> WindowInsetsSides.Start
+            // Raised, the pane starts at the window's top and its lower edge is the one at the fold.
+            isRaised -> WindowInsetsSides.Bottom
+            else -> WindowInsetsSides.Top
+        },
+    )
     Box(
-        Modifier.fillMaxSize().consumeWindowInsets(shared).focusGroup().semantics { isTraversalGroup = true },
+        Modifier.fillMaxSize()
+            .onFocusChanged { hasFocus = it.hasFocus }
+            .consumeWindowInsets(shared)
+            .focusGroup()
+            .semantics { isTraversalGroup = true },
         propagateMinConstraints = true,
     ) {
         content()
     }
+}
+
+@Composable
+private fun isKeyboardUp(): Boolean {
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    // Derived, so that the frames of the keyboard's slide compose nothing again.
+    val isUp by remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }
+    return isUp
 }
 
 // The insets of the edge that a pane shares with the other one, which nothing in it pads for.

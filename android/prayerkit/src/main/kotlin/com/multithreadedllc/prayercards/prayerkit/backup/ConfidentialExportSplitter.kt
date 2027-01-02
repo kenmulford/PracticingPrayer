@@ -1,6 +1,7 @@
 package com.multithreadedllc.prayercards.prayerkit.backup
 
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerInteractionRecord
@@ -14,6 +15,8 @@ object ConfidentialExportSplitter {
         val confidentialPrayers: List<PrayerRequestRecord>,
         val confidentialInteractions: List<PrayerInteractionRecord>,
         val confidentialTagJunctions: List<PrayerCardTagRecord>,
+        /** Their rows stay in the database and only their names are confidential, cards or none. */
+        val hiddenCollections: List<CardBoxRecord>,
     )
 
     fun split(
@@ -38,6 +41,8 @@ object ConfidentialExportSplitter {
             confidentialPrayers = confidentialPrayers,
             confidentialInteractions = confidentialInteractions,
             confidentialTagJunctions = confidentialJunctions,
+            // A Locked collection is left out, because the app shows its name while locked.
+            hiddenCollections = boxes.filter { ProtectionPolicy.collectionMode(it) == CardProtectionMode.Hidden },
         )
     }
 }

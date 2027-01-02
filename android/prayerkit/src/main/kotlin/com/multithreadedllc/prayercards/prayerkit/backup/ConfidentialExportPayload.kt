@@ -31,6 +31,7 @@ data class ConfidentialExportPayload(
     val prayers: List<PrayerRequestRecord>,
     val interactions: List<PrayerInteractionRecord>,
     val tagJunctions: List<PrayerCardTagRecord>,
+    val collections: List<HiddenCollection> = emptyList(),
 ) {
     fun toJSON(): String = buildJsonObject {
         put("SchemaVersion", schemaVersion)
@@ -38,6 +39,8 @@ data class ConfidentialExportPayload(
         put("Prayers", JsonArray(prayers.map { it.json() }))
         put("Interactions", JsonArray(interactions.map { it.json() }))
         put("TagJunctions", JsonArray(tagJunctions.map { it.json() }))
+        // Left out when empty, so that such a payload is the one that every app writes.
+        if (collections.isNotEmpty()) put("Collections", JsonArray(collections.map { it.json() }))
     }.toString()
 
     companion object {
@@ -50,10 +53,14 @@ data class ConfidentialExportPayload(
                     prayers = list("Prayers", ::prayer),
                     interactions = list("Interactions", ::interaction),
                     tagJunctions = list("TagJunctions", ::tagJunction),
+                    collections = optionalList("Collections", ::hiddenCollection),
                 )
             }
     }
 }
+
+/** The name of a Hidden collection, whose row in the readable database holds a stand-in. */
+data class HiddenCollection(val id: Long, val name: String)
 
 // The message holds no date text, because a failure may be logged.
 internal sealed class PayloadDateError(message: String) : Exception(message) {
@@ -156,6 +163,9 @@ private class Members(private val record: String, element: JsonElement) {
 
     fun <R> list(name: String, decode: (JsonElement) -> R): List<R> =
         (members[name] as? JsonArray ?: throw invalid(name)).map(decode)
+
+    fun <R> optionalList(name: String, decode: (JsonElement) -> R): List<R> =
+        if (members[name].let { it == null || it == JsonNull }) emptyList() else list(name, decode)
 
     fun prayerFrequency(name: String): PrayerFrequency {
         val raw = long(name)
@@ -274,6 +284,14 @@ private fun tagJunction(element: JsonElement): PrayerCardTagRecord =
             createdAtTicks = ticks("CreatedAt"),
         )
     }
+
+private fun hiddenCollection(element: JsonElement): HiddenCollection =
+    with(Members("HiddenCollection", element)) { HiddenCollection(id = long("Id"), name = text("Name")) }
+
+private fun HiddenCollection.json() = buildJsonObject {
+    put("Id", id)
+    put("Name", name)
+}
 
 private fun PrayerCardTagRecord.json() = buildJsonObject {
     put("Id", id)

@@ -56,8 +56,11 @@ import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.backup.PassphrasePolicy
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import kotlinx.coroutines.flow.drop
@@ -192,6 +195,8 @@ internal fun PassphraseForm(
         modifier = modifier,
         saveLabel = stringResource(use.confirmLabel),
         showsProgress = isChecking,
+        // Two lines cut "Passphrase" short at large text in a narrow window.
+        titleLines = if (isLargeText()) 3 else 2,
     ) {
         // Here, where the field is composed, which the scaffold does later than this function.
         val window = LocalWindowInfo.current
@@ -214,6 +219,7 @@ internal fun PassphraseForm(
                 .fieldKeys(onEnter = onConfirm)
                 // The error text takes the place of the supporting text, so the field carries it too.
                 .semantics { refusal?.let { error(it) } },
+            labelPosition = fieldLabelPosition(),
             label = { Text(stringResource(R.string.passphrase)) },
             trailingIcon = { ShowButton(isShown, enabled = !isChecking, onToggleShown) },
             supportingText = {
@@ -232,6 +238,17 @@ internal fun PassphraseForm(
             onKeyboardAction = { onConfirm() },
             colors = editorFieldColors(),
         )
+        // The iOS and 1.7 importers skip the payload's `Collections`. Shown whatever the database holds,
+        // because a note tied to a Hidden collection would say while locked that one exists.
+        if (use == Use.ProtectBackup) {
+            Text(
+                stringResource(R.string.protect_backup_renames_note),
+                // In line with the field's supporting text.
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (onRestoreWithoutProtected != null) {
             RestoreWithoutProtected(enabled = !isChecking, onClick = onRestoreWithoutProtected)
         }
@@ -261,7 +278,7 @@ private fun RestoreWithoutProtected(enabled: Boolean, onClick: () -> Unit) {
             modifier = Modifier.heightIn(min = 56.dp).focusRing(CircleShape),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
-            Text(stringResource(R.string.restore_without_protected_cards))
+            Text(stringResource(R.string.restore_without_protected_cards), style = ButtonTextStyle)
         }
         Text(
             stringResource(R.string.restore_without_passphrase_warning),

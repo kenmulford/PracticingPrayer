@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.confidential.ConfidentialSession
 import com.multithreadedllc.prayercards.focusRing
@@ -137,7 +136,6 @@ internal fun MoveToCollectionSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoundOverlayWindow()
         MoveToCollectionContent(choices, currentCollectionId, onSelect)
     }
 }

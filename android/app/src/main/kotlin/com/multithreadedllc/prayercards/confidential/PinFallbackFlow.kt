@@ -11,7 +11,7 @@ import com.multithreadedllc.prayercards.empty
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinAttemptTracker
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinHasher
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord as PrayerKitPinRecord
-import java.time.Instant
+import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,12 +46,12 @@ internal class PinFallbackFlow(
         data object VerifyFailed : Message
     }
 
-    private class Opening(val sheet: Sheet, val message: Message?, val lockedUntil: Instant?)
+    private class Opening(val sheet: Sheet, val message: Message?, val lockoutTimeLeft: Duration?)
 
     private sealed interface Check {
         data object Right : Check
         data class Wrong(val attemptsLeft: Int) : Check
-        data class Locked(val until: Instant, val isNew: Boolean) : Check
+        data class Locked(val timeLeft: Duration, val isNew: Boolean) : Check
         data object Failed : Check
     }
 
@@ -60,7 +60,9 @@ internal class PinFallbackFlow(
         private set
     var message by mutableStateOf<Message?>(null)
         private set
-    var lockedUntil by mutableStateOf<Instant?>(null)
+
+    /** As last read, and null with no lockout. */
+    var lockoutTimeLeft by mutableStateOf<Duration?>(null)
         private set
     var isSaving by mutableStateOf(false)
         private set
@@ -93,7 +95,7 @@ internal class PinFallbackFlow(
             if (request === answer) {
                 message = opening.message
                 unspoken = opening.message
-                lockedUntil = opening.lockedUntil
+                lockoutTimeLeft = opening.lockoutTimeLeft
                 sheet = opening.sheet
             }
             return answer.await()
@@ -156,7 +158,7 @@ internal class PinFallbackFlow(
                 when (check) {
                     is Check.Wrong -> show(Message.Incorrect(check.attemptsLeft))
                     is Check.Locked -> {
-                        lockedUntil = check.until
+                        lockoutTimeLeft = check.timeLeft
                         if (check.isNew) announce(words(R.string.too_many_attempts, emptyList()))
                     }
                     Check.Failed -> show(Message.VerifyFailed)
@@ -172,15 +174,13 @@ internal class PinFallbackFlow(
         resolve(request ?: return, false)
     }
 
-    /** Reads the lockout again, once the one that shows has run out. */
-    fun refreshLockout() {
+    /** Reads the lockout again, which only the tracker can count down, as it knows the boot clock. */
+    suspend fun refreshLockout() {
         val open = request ?: return
-        scope.launch {
-            val read = stored { readLockout() }
-            if (request !== open) return@launch
-            lockedUntil = read.getOrNull()
-            if (read.isFailure) show(Message.VerifyFailed)
-        }
+        val read = stored { readLockout() }
+        if (request !== open) return
+        lockoutTimeLeft = read.getOrNull()
+        if (read.isFailure) show(Message.VerifyFailed)
     }
 
     private fun show(failure: Message) {
@@ -211,10 +211,10 @@ internal class PinFallbackFlow(
         return Opening(sheet, message, lockout.getOrNull())
     }
 
-    private fun readLockout(): Result<Instant?> = runCatching { tracker.activeLockout(tracker.state()) }
+    private fun readLockout(): Result<Duration?> = runCatching { tracker.lockoutTimeLeft(tracker.state()) }
 
     private fun verify(pin: String): Check = try {
-        val locked = tracker.activeLockout(tracker.state())
+        val locked = tracker.lockoutTimeLeft(tracker.state())
         when {
             locked != null -> Check.Locked(locked, isNew = false)
             PinHasher.verify(pin, record.read()) -> {
@@ -223,7 +223,7 @@ internal class PinFallbackFlow(
             }
             else -> {
                 val failed = tracker.recordFailure()
-                tracker.activeLockout(failed)?.let { Check.Locked(it, isNew = true) }
+                tracker.lockoutTimeLeft(failed)?.let { Check.Locked(it, isNew = true) }
                     ?: Check.Wrong(tracker.attemptsLeft(failed))
             }
         }
@@ -243,7 +243,7 @@ internal class PinFallbackFlow(
         message = null
         unspoken = null
         isMismatched = false
-        lockedUntil = null
+        lockoutTimeLeft = null
         isSaving = false
         pin.empty()
         confirmPin.empty()

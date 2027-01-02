@@ -308,4 +308,4 @@ before improvising.
   Debug**); they attach to the installed app (`noReset: true`). Sections and
   helpers are documented in the project's `prayer-app-ui-testing` skill and
   `docs/RUNNING_UITESTS.md`.
-- Android screenshot runbook with seed data: `docs/plans/UX-22-android-screenshots.md`.
+- `docs/plans/UX-22-android-screenshots.md`, the Android screenshot runbook, covers the native app under `android/`, not this MAUI app.

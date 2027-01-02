@@ -138,7 +138,13 @@ fun ListScaffold(
             Box(
                 Modifier
                     .offset { IntOffset(0, -lift) }
-                    .onSizeChanged { buttonHeight = it.height },
+                    // Not onSizeChanged, which the lookahead pass never calls, so that a page returning inside a
+                    // LookaheadScope measured its list there with no room for the button and lost some scroll.
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        buttonHeight = placeable.height
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    },
             ) {
                 floatingActionButton()
             }
@@ -234,7 +240,7 @@ private fun ListBody(
                     }
                 }
                 is ListContentState.NoResults -> StateWords(
-                    title = if (state.searchText.isBlank()) {
+                    title = if (state.searchText.trimmed().isEmpty()) {
                         stringResource(R.string.no_results)
                     } else {
                         stringResource(R.string.no_results_for, state.searchText)

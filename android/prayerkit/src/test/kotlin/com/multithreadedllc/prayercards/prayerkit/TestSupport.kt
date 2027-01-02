@@ -16,6 +16,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.preferences.KeyValueStore
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -177,6 +178,23 @@ internal class FakeReminderCenter : ReminderCenter {
     var legacyFailure: Exception? = null
     var duringRemoveLegacy: () -> Unit = {}
 
+    /** The shown reminders: each prayer's ID with its text. */
+    val shown = mutableMapOf<Long, String?>()
+    val removed = mutableListOf<Long>()
+    val unremovableIds = mutableSetOf<Long>()
+    var listingFailure: Exception? = null
+
+    override fun shownReminders(): List<ShownReminder> {
+        listingFailure?.let { throw it }
+        return shown.map { (prayerId, body) -> ShownReminder(prayerId, body) }
+    }
+
+    override fun removeShown(prayerId: Long) {
+        check(prayerId !in unremovableIds) { "Refused the removal for Heal" }
+        removed += prayerId
+        shown.remove(prayerId)
+    }
+
     override fun removeLegacyRequests() {
         calls += "removeLegacyRequests"
         duringRemoveLegacy()
@@ -192,6 +210,8 @@ internal class FakeReminderCenter : ReminderCenter {
     override fun add(request: ReminderRequest) {
         calls += "add ${request.prayerId}"
         check(request.prayerId !in refusedIds) { "Refused the reminder for Heal" }
+        // One alarm for each prayer, as the device keeps them.
+        pending.removeAll { it.prayerId == request.prayerId }
         pending += request
     }
 
@@ -201,6 +221,7 @@ internal class FakeReminderCenter : ReminderCenter {
         calls += "post $prayerId"
         check(prayerId !in unpostableIds) { "Refused the notification for Heal" }
         posted += prayerId to body
+        shown[prayerId] = body
         pending.removeAll { it.prayerId == prayerId }
     }
 }

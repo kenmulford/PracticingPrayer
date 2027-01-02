@@ -37,7 +37,8 @@ internal fun SavedStateHandle.savedValues(): Map<String, Any?>? = when (val save
     else -> null
 }
 
-private val LocalIsProtected = compositionLocalOf<() -> Boolean> { { false } }
+/** Whether the lock would close the editor around the caller, as its [ProtectedSavedState] answers. */
+internal val LocalIsProtected = compositionLocalOf<() -> Boolean> { { false } }
 
 /**
  * Keeps what [content] remembers as saveable, such as an open picker or what is typed in it, out of the saved

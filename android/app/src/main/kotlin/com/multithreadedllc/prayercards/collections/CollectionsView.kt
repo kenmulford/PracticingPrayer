@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -50,6 +49,7 @@ import com.multithreadedllc.prayercards.collectionStop
 import com.multithreadedllc.prayercards.talkBackStop
 import com.multithreadedllc.prayercards.Navigator
 import com.multithreadedllc.prayercards.NamesPane
+import com.multithreadedllc.prayercards.FoldDropdownMenu
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.RowCount
 import com.multithreadedllc.prayercards.SettingsRoute
@@ -58,7 +58,6 @@ import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.cards.CollectionNameLabel
 import com.multithreadedllc.prayercards.cards.ListedCollection
 import com.multithreadedllc.prayercards.cards.indexCardWidth
-import com.multithreadedllc.prayercards.confidential.SecureMenuWindow
 import com.multithreadedllc.prayercards.detailPaneMetadata
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.isInTwoPanes
@@ -276,12 +275,7 @@ private fun CollectionListRow(
             },
         )
         if (hasMenu) {
-            DropdownMenu(
-                expanded = isMenuOpen,
-                onDismissRequest = actions.onCloseMenu,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                SecureMenuWindow()
+            FoldDropdownMenu(expanded = isMenuOpen, onDismissRequest = actions.onCloseMenu) {
                 DropdownMenuItem(
                     modifier = Modifier.focusRing(RectangleShape),
                     text = { Text(editLabel) },

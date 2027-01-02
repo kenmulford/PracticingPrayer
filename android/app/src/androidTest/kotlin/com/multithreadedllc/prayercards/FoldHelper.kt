@@ -193,6 +193,8 @@ class PhoneWindowRule : TestRule {
     override fun apply(base: Statement, description: Description) = object : Statement() {
         override fun evaluate() {
             if (isPhoneScreen()) return base.evaluate()
+            // A change of size or density stores the text size in use, so one still on its way would be lost.
+            awaitTextSize()
             val closed = deviceStates()[Posture.Closed.deviceState]
             try {
                 if (closed != null) {
@@ -205,6 +207,7 @@ class PhoneWindowRule : TestRule {
                 awaitPhoneWidth()
                 base.evaluate()
             } finally {
+                awaitTextSize()
                 if (closed != null) {
                     shell("cmd device_state state reset")
                     awaitUnlocked()

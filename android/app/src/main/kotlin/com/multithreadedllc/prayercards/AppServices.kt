@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Fails every call, for an [AppServices] that was given no store, so that it never reads as no PIN. */
 private object UnavailableSecItemStore : SecItemStore {
@@ -75,7 +76,7 @@ private object UnavailableSecItemStore : SecItemStore {
 }
 
 class AppServices(
-    private val databasePath: String,
+    internal val databasePath: String,
     private val scope: CoroutineScope,
     val preferences: AppPreferences,
     val diagnosticLog: DiagnosticLog,
@@ -104,7 +105,7 @@ class AppServices(
     val importDrafts = ConfirmImportDrafts(draftFolder, scope, ioDispatcher)
 
     /** The share links, files and texts that wait to be shown, of which the process has one queue. */
-    val inboundShare = InboundShareHandler(scope, ioDispatcher, readSharedFile)
+    val inboundShare = InboundShareHandler(scope, ioDispatcher, readFile = readSharedFile)
 
     /** Held here, so that its check runs once in the process and its dialogs outlive the activity. */
     internal val clipboardHandoff = ClipboardHandoffCoordinator(preferences, pasteboard, inboundShare)
@@ -167,10 +168,13 @@ class AppServices(
         data object Failed : Phase
     }
 
-    /** Where the question of a tapped reminder stands, once its tap is taken. */
+    /** Where the answer to a tapped reminder stands, once its tap is taken. */
     internal sealed interface ReminderTap {
         data object None : ReminderTap
         data object Reading : ReminderTap
+
+        /** A protected prayer's page, unlocked and not yet open. */
+        data class Page(val prayerId: Long) : ReminderTap
 
         /** Read, and not yet asked about. */
         data class Offered(val prayers: List<PrayerListItem>) : ReminderTap
@@ -270,6 +274,8 @@ class AppServices(
             tapHandler.receiveTap()
             mutableReminderTap.compareAndSet(tap, ReminderTap.None)
         }
+        // Its prayer is of the database that is going, and its unlock was asked once, so nothing waits.
+        if (tap is ReminderTap.Page) mutableReminderTap.compareAndSet(tap, ReminderTap.None)
         return true
     }
 
@@ -295,16 +301,20 @@ class AppServices(
     /**
      * Replaces the database with the copy that [prepare] builds beside it, and sets [restoreResult]. Null,
      * with nothing changed, while the database is not open or another replacement runs. It runs in the app's
-     * scope, so that no screen can cancel it. [closeDatabase] and [rename] are replaced only by a test.
+     * scope, so that no screen can cancel it. With [keepCurrent] the replaced database stays under a kept
+     * name. [invalidSource] is the result when [prepare] finds its source damaged. [closeDatabase] and
+     * [rename] are replaced only by a test.
      */
     internal fun replaceData(
         closeDatabase: (PrayerDatabase) -> Unit,
         rename: (File, File) -> Boolean,
+        keepCurrent: Boolean = false,
+        invalidSource: RestoreFailure = RestoreFailure.InvalidBackup,
         prepare: (database: File) -> PreparedRestore,
     ): Job? {
         if (!beginRestore()) return null
         return scope.launch(ioDispatcher) {
-            reconciler.withoutRebuild { replace(closeDatabase, rename, prepare) }
+            reconciler.withoutRebuild { replace(closeDatabase, rename, keepCurrent, invalidSource, prepare) }
             reconcileReminders().join()
         }
     }
@@ -313,32 +323,34 @@ class AppServices(
     private fun replace(
         closeDatabase: (PrayerDatabase) -> Unit,
         rename: (File, File) -> Boolean,
+        keepCurrent: Boolean,
+        invalidSource: RestoreFailure,
         prepare: (database: File) -> PreparedRestore,
     ) {
         val prepared = try {
             prepare(File(databasePath))
         } catch (error: Throwable) {
-            stopBeforeSwap(error)
+            stopBeforeSwap(error, invalidSource)
             return
         }
         try {
             closeDatabase(checkNotNull(database))
         } catch (error: Throwable) {
             prepared.copy.delete()
-            stopBeforeSwap(error)
+            stopBeforeSwap(error, invalidSource)
             return
         }
-        val isReplaced = swap(prepared.copy, rename)
+        val isReplaced = swap(prepared.copy, rename, keepCurrent)
         didReplaceDatabase()
         showRestoreResult(if (isReplaced) prepared.completion else RestoreFailure.General)
         mutablePhase.value = if (database == null) Phase.Failed else Phase.Open
     }
 
-    private fun stopBeforeSwap(error: Throwable) {
+    private fun stopBeforeSwap(error: Throwable, invalidSource: RestoreFailure) {
         Log.w("AppServices", "The restore stopped before the swap: ${error.javaClass.simpleName}")
         showRestoreResult(
             when (error) {
-                is BackupArchiveError.InvalidBackup -> RestoreFailure.InvalidBackup
+                is BackupArchiveError.InvalidBackup -> invalidSource
                 is BackupArchiveError.InsufficientStorage -> RestoreFailure.InsufficientStorage
                 else -> RestoreFailure.General
             },
@@ -350,7 +362,7 @@ class AppServices(
      * Puts [copy] in the closed database's place and opens it, and is false when that failed. [database]
      * is then the old one, open again, or null.
      */
-    private fun swap(copy: File, rename: (File, File) -> Boolean): Boolean {
+    private fun swap(copy: File, rename: (File, File) -> Boolean, keepCurrent: Boolean): Boolean {
         val file = File(databasePath)
         try {
             val moved = BackupArchive.swapIn(copy, file, rename)
@@ -360,7 +372,7 @@ class AppServices(
                 BackupArchive.putBack(moved, rename)
                 throw error
             }
-            BackupArchive.finish(moved)
+            if (keepCurrent) BackupArchive.finishKeeping(moved, rename) else BackupArchive.finish(moved)
             return true
         } catch (_: BackupArchiveError.PutBackFailed) {
             // An open now could create an empty database where the old one belongs.
@@ -438,18 +450,20 @@ class AppServices(
 
     /** A link or a file that the system handed the app. Call on the main thread. */
     internal fun receiveShare(link: String, mimeType: String?, fileName: () -> String?) {
-        inboundShare.handle(link, mimeType, fileName)
-        markDeepLinkSession()
+        markDeepLinkSession { inboundShare.handle(link, mimeType, fileName) }
     }
 
     /** "Import" of the clipboard prompt, whose link counts as a tapped one. Call on the main thread. */
     internal fun importClipboard() {
-        clipboardHandoff.importClipboard()
-        markDeepLinkSession()
+        markDeepLinkSession { clipboardHandoff.importClipboard() }
     }
 
-    private fun markDeepLinkSession() {
-        if (inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
+    // Only where [handOff] turns the handler's mark on. That mark stays on for the process, so a later file
+    // would otherwise hold the tour back again after "Take the Tour Again".
+    private fun markDeepLinkSession(handOff: () -> Unit) {
+        val wasMarked = inboundShare.isDeepLinkSession.value
+        handOff()
+        if (!wasMarked && inboundShare.isDeepLinkSession.value) onboarding.markDeepLinkSession()
     }
 
     /** Text that another app selected or shared, null when it sent none. */
@@ -470,10 +484,10 @@ class AppServices(
     }
 
     /**
-     * Takes a waiting tap on a reminder while [isScreenClear] and reads what it offers, which becomes the
-     * question once the screen is clear. A read that ends under something that opened meanwhile is dropped,
-     * and read again after that closes. A tap waits behind the shared items, which show first. Call on the
-     * main thread.
+     * Takes a waiting tap on a reminder while [isScreenClear] and reads its answer, a protected prayer's
+     * page or an offer that becomes the question once the screen is clear. An offer read under something that
+     * opened meanwhile is dropped, and read again after that closes. A tap waits behind the shared items,
+     * which show first. Call on the main thread.
      */
     internal fun advanceReminderTap(isScreenClear: Boolean) {
         when (val tap = mutableReminderTap.value) {
@@ -494,15 +508,37 @@ class AppServices(
     private fun readTappedPrayers() {
         // Before the take, so that the tap never reads as gone.
         mutableReminderTap.value = ReminderTap.Reading
-        tapHandler.takeTap(isImportOnScreen = false)
+        val tappedId = tapHandler.takeTap(isImportOnScreen = false)
         // In the app's scope, so that a rotation cancels nothing.
         scope.launch(ioDispatcher) {
-            val prayers = tapHandler.prayersToOffer(
+            val answer = tapHandler.answerTap(
+                prayerId = tappedId,
                 rebuild = { reconcileReminders().join() },
                 openDatabase = { database.takeIf { phase.value is Phase.Open } },
+                unlock = {
+                    withContext(Dispatchers.Main.immediate) {
+                        confidential.authenticate(R.string.open_protected_prayer)
+                    }
+                },
+                mayOpen = ::mayOpenTappedPage,
             )
-            mutableReminderTap.value = if (prayers.isEmpty()) ReminderTap.None else ReminderTap.Offered(prayers)
+            mutableReminderTap.value = when (answer) {
+                is NotificationTapHandler.Answer.Page -> ReminderTap.Page(answer.prayerId)
+                is NotificationTapHandler.Answer.Offer ->
+                    if (answer.prayers.isEmpty()) ReminderTap.None else ReminderTap.Offered(answer.prayers)
+            }
         }
+    }
+
+    // Asked as the unlock ends and again as the page opens, because a lock or a restore can come in between.
+    private fun mayOpenTappedPage() =
+        phase.value is Phase.Open && restoreResult.value == null && confidential.isUnlocked.value
+
+    /** Hands a waiting page to [open] once, or drops it when it may no longer open. Call on the main thread. */
+    internal fun openTappedPage(open: (prayerId: Long) -> Unit) {
+        val tap = mutableReminderTap.value as? ReminderTap.Page ?: return
+        mutableReminderTap.value = ReminderTap.None
+        if (mayOpenTappedPage()) open(tap.prayerId)
     }
 
     /** "Pray Now": opens Prayer Time on the prayers that the question offered. */
@@ -540,6 +576,22 @@ class AppServices(
             throw error
         } catch (_: Exception) {
             // Logged where it failed.
+        }
+    }
+
+    /**
+     * Takes the prayer's shown notification away. A failure is only logged, so that the save that asks
+     * still succeeds.
+     */
+    suspend fun removeShownReminder(prayerId: Long): Unit = withContext(ioDispatcher) {
+        // Not beside a rebuild, whose post the removal of the group's summary could take with it.
+        reconciler.withoutRebuild {
+            try {
+                center.removeShown(prayerId)
+            } catch (error: Exception) {
+                // The class only, because an exception's message can quote a prayer.
+                Log.e("AppServices", "Removing the notification failed: ${error.javaClass.simpleName}")
+            }
         }
     }
 

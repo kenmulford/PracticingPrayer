@@ -135,7 +135,11 @@ class ProtectedReminderTests {
         assertTrue(record.edit().putLong(prayerId.toString(), fireAt.toEpochMilli()).commit())
     }
 
-    private fun recorded(prayerId: Long): Long? = record.all[prayerId.toString()] as Long?
+    /** The recorded fire time, which leads the text of a repeating alarm's entry. */
+    private fun recorded(prayerId: Long): Long? = when (val stored = record.all[prayerId.toString()]) {
+        is String -> stored.substringBefore(',').toLong()
+        else -> stored as Long?
+    }
 
     private fun fire(services: AppServices = services()) {
         val finished = CountDownLatch(1)
@@ -286,6 +290,19 @@ class ProtectedReminderTests {
         assertEquals(due.toEpochMilli(), recorded(OTHER_PRAYER_ID))
         assertNull(posted(OTHER_PRAYER_ID))
         assertArrayEquals(bytes, file.readBytes())
+    }
+
+    @Test
+    fun anUnreadableDatabaseStillSetsARepeatingRemindersNextAlarm() {
+        file.writeBytes(ByteArray(4096) { 0x41 })
+        val due = aMinuteAgo()
+        // A daily reminder at 09:00, as a rebuild records it.
+        assertTrue(record.edit().putString(PRAYER_ID.toString(), "${due.toEpochMilli()},1,9,0").commit())
+
+        fire()
+
+        assertTimeToPray()
+        assertTrue("no next alarm was set", checkNotNull(recorded(PRAYER_ID)) > System.currentTimeMillis())
     }
 
     @Test

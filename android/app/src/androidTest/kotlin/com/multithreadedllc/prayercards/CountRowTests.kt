@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,6 +60,18 @@ class CountRowTests {
         assertTrue("${count.left} ${name.right}", count.left >= name.right)
         assertEquals(row().center.y, count.center.y, 1f)
         compose.onNodeWithText("5 cards", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aCountOver999IsGroupedAsTheLocaleGroupsIt() {
+        show {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en-US"))) {
+                CountRow(NAME, onClick = {}, count = cards(1200))
+            }
+        }
+
+        assertTrue(text("1,200").left >= text(NAME).right)
+        compose.onNode(hasContentDescription("1,200 cards")).assertIsDisplayed()
     }
 
     @Test

@@ -26,6 +26,7 @@ import com.multithreadedllc.prayercards.prayerkit.sharing.SharedPrayer
 import com.multithreadedllc.prayercards.pressSystemBack
 import com.multithreadedllc.prayercards.tapOutside
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -172,6 +173,24 @@ class InboundShareTests : InboundIntentTest() {
     }
 
     @Test
+    fun aFileWhoseProviderDoesNotAnswerIsAnErrorAndTheLinkBehindItOpens() {
+        launch()
+        val file = fileIntent("hung", fileBytes(card("Hung")))
+        val held = checkNotNull(file.data).buildUpon().appendQueryParameter("hold", "true").build()
+
+        try {
+            send(file.setDataAndType(held, file.type))
+            send(linkIntent(link(card("Behind"))))
+
+            awaitError(R.string.invalid_shared_card_file)
+            closeError()
+            awaitImport("Behind")
+        } finally {
+            context.contentResolver.call(held, "release", null, null)
+        }
+    }
+
+    @Test
     @LargestSizes
     fun theErrorFitsAtTheLargestTextAndDisplaySize() {
         send(linkIntent("$SHARE/r?v=3&d=x"))
@@ -206,6 +225,44 @@ class InboundShareTests : InboundIntentTest() {
         compose.onNode(welcome).assertDoesNotExist()
         assertTrue(services.onboarding.isDeepLinkSession)
         assertEquals("Welcome", store.values["OnboardingStep"])
+    }
+
+    @Test
+    fun theTourAgainAfterAShareLinkStaysThroughARecreationAndALaterFileAndLink() {
+        useServices(suppressesOnboarding = false)
+        send(linkIntent(link(card("First"))))
+        awaitImport("First")
+        closeImport()
+        awaitEmptyQueue()
+        awaitHome()
+        compose.onNode(welcome).assertDoesNotExist()
+
+        // What "Take the Tour Again" on Help calls.
+        instrumentation.runOnMainSync { services.onboarding.replay() }
+
+        compose.waitUntilAtLeastOneExists(welcome, TIMEOUT_MILLIS)
+        recreate()
+        compose.waitUntilAtLeastOneExists(welcome, TIMEOUT_MILLIS)
+        assertFalse(services.onboarding.isDeepLinkSession)
+
+        send(fileIntent("later", fileBytes(card("Filed"))))
+
+        awaitWaitingItem()
+        compose.onNode(welcome).assertIsDisplayed()
+        assertFalse(services.onboarding.isDeepLinkSession)
+        compose.onNode(hasText(string(R.string.get_started))).performClick()
+        awaitImport("Filed")
+        closeImport()
+        awaitEmptyQueue()
+
+        send(linkIntent(link(card("Linked"))))
+
+        awaitImport("Linked")
+        closeImport()
+        awaitEmptyQueue()
+        assertFalse(services.onboarding.isDeepLinkSession)
+        compose.onNode(destination(R.string.cards)).performClick()
+        compose.waitUntilAtLeastOneExists(hasText(string(R.string.give_it_a_name)), TIMEOUT_MILLIS)
     }
 
     @Test

@@ -6,6 +6,8 @@ import androidx.sqlite.execSQL
 import com.multithreadedllc.prayercards.prayerkit.TICKS
 import com.multithreadedllc.prayercards.prayerkit.backupFile
 import com.multithreadedllc.prayercards.prayerkit.contractDb
+import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
+import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.holds
 import com.multithreadedllc.prayercards.prayerkit.insertPrayer
@@ -40,6 +42,14 @@ private fun SQLiteConnection.everyRow(): Map<String, List<List<String?>>> =
 
 private fun SQLiteConnection.protectCard(id: Long, mode: Int = 1) =
     execSQL("UPDATE PrayerCard SET ProtectionMode = $mode WHERE Id = $id")
+
+private fun SQLiteConnection.addCollection(id: Long, name: String, mode: CardProtectionMode) {
+    val protectsAll = mode != CardProtectionMode.Unprotected
+    CardBoxRecord(
+        id = id, name = name, isSystem = false, systemKey = null, sortOrder = 0, protectAllCards = protectsAll,
+        cardProtectionMode = mode, createdAtTicks = TICKS, updatedAtTicks = TICKS,
+    ).insert(this)
+}
 
 class BackupExporterTests {
     @get:Rule
@@ -273,6 +283,68 @@ class BackupExporterTests {
         assertEquals(expected, kept)
         val links = kept.getValue("PrayerCardTag").map { it.first() }
         assertTrue(links.containsAll(listOf("102", "103")))
+        // `Private` is Locked, so it keeps its name and the payload names no collection.
+        val json = ConfidentialBackupCrypto.decrypt(entries.getValue("confidential.enc"), passphrase)
+        assertFalse(json.contains("\"Collections\""))
+    }
+
+    @Test
+    fun passphraseExportKeepsHiddenCollectionNamesOutOfTheDatabase() {
+        val database = fixture()
+        database.write {
+            it.addCollection(3, "SECRETHOLDER", CardProtectionMode.Hidden)
+            it.addCollection(4, "SECRETEMPTY", CardProtectionMode.Hidden)
+            it.addCollection(5, "Locked collection", CardProtectionMode.LockedVisible)
+            it.execSQL("UPDATE PrayerCard SET BoxId = 3 WHERE Id = 3")
+        }
+        val boxes = database.read { it.rows("SELECT * FROM CardBox ORDER BY Id") }
+        val rows = database.read { it.everyRow() }
+        val bytes = live.readBytes()
+        for (name in listOf("SECRETHOLDER", "SECRETEMPTY")) assertTrue(name, bytes.holds(name))
+
+        val entries = BackupArchive.entries(export(database, passphrase))
+
+        val copy = entries.getValue("prayer_app.db")
+        for (name in listOf("SECRETHOLDER", "SECRETEMPTY")) assertFalse(name, copy.holds(name))
+        val standIns = mapOf("3" to "Protected", "4" to "Protected 2")
+        assertEquals(
+            boxes.map { row -> row.toMutableList().also { it[1] = standIns[row[0]] ?: row[1] } },
+            readEntry(copy) { it.rows("SELECT * FROM CardBox ORDER BY Id") },
+        )
+        assertEquals(
+            listOf(HiddenCollection(3, "SECRETHOLDER"), HiddenCollection(4, "SECRETEMPTY")),
+            payload(entries).collections,
+        )
+        assertEquals(rows, database.read { it.everyRow() })
+        assertArrayEquals(bytes, live.readBytes())
+
+        val plain = BackupArchive.entries(export(database, null, acknowledgingPlaintext = true))
+        assertEquals(rows, readEntry(plain.getValue("prayer_app.db")) { it.everyRow() })
+    }
+
+    @Test
+    fun aStandInSkipsEveryNameThatACollectionHas() {
+        val database = fixture()
+        database.write {
+            it.addCollection(3, "Secret", CardProtectionMode.Hidden)
+            it.addCollection(4, "Protected 3", CardProtectionMode.Hidden)
+            it.addCollection(5, "Protected", CardProtectionMode.Unprotected)
+        }
+
+        val copy = BackupArchive.entries(export(database, passphrase)).getValue("prayer_app.db")
+
+        assertEquals(
+            listOf("Protected 2", "Protected 4", "Protected"),
+            readEntry(copy) { db -> db.rows("SELECT Name FROM CardBox WHERE Id > 2 ORDER BY Id").map { it.single() } },
+        )
+    }
+
+    @Test
+    fun aHiddenCollectionWithNoCardAsksForNoPassphrase() {
+        val database = fixture()
+        database.write { it.addCollection(3, "Secret", CardProtectionMode.Hidden) }
+
+        assertFalse(BackupExporter.hasConfidentialCards(database))
     }
 
     @Test

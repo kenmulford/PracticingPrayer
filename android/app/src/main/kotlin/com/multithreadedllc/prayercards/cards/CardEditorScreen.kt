@@ -63,9 +63,11 @@ import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 import com.multithreadedllc.prayercards.editorEntry
 import com.multithreadedllc.prayercards.fieldLabelPosition
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.isLargeText
 import com.multithreadedllc.prayercards.prayerkit.data.CardBoxRecord
 import com.multithreadedllc.prayercards.prayerkit.data.CardProtectionMode
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
@@ -164,6 +166,7 @@ internal fun CardEditorContent(
         onClose = onClose,
         modifier = modifier,
         snackbarHost = { AppSnackbarHost() },
+        titleLines = if (isLargeText()) 2 else 1,
     ) {
         if (state.phase == CardEditorPhase.Loading) {
             AppProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp))
@@ -269,7 +272,7 @@ private fun ColumnScope.SecondaryButton(@StringRes label: Int, enabled: Boolean,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing(CircleShape),
         enabled = enabled,
     ) {
-        Text(stringResource(label), textAlign = TextAlign.Center)
+        Text(stringResource(label), textAlign = TextAlign.Center, style = ButtonTextStyle)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.multithreadedllc.prayercards
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -36,19 +38,34 @@ fun ConfirmDialog(
     message: String? = null,
     secondAction: DialogAction? = null,
 ) {
+    val cancel = DialogAction(stringResource(R.string.cancel), onDismiss)
+    // Three choices at large text stand in a column of the app's own, because Material's button row puts
+    // 12 dp between its lines and places each by the height of another, so a wrapped label runs into the next.
+    val column = secondAction?.takeIf { isLargeText() }
+    val dismissButton: @Composable () -> Unit = { ActionButton(cancel) }
     AlertDialog(
         onDismissRequest = onDismiss,
         // Two buttons in one slot lay out as Cancel, the second, then the first, and stack with the
         // first on top.
         confirmButton = {
             BoundOverlayWindow()
-            secondAction?.let { ActionButton(it) }
-            ActionButton(confirm)
+            if (column != null) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    ActionButton(confirm)
+                    ActionButton(column)
+                    ActionButton(cancel)
+                }
+            } else {
+                secondAction?.let { ActionButton(it) }
+                ActionButton(confirm)
+            }
         },
         modifier = modifier,
-        dismissButton = {
-            ActionButton(DialogAction(stringResource(R.string.cancel), onDismiss))
-        },
+        dismissButton = dismissButton.takeIf { column == null },
         text = { DialogWords(title, message) },
     )
 }

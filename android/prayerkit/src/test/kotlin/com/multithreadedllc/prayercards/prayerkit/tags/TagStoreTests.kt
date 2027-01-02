@@ -321,6 +321,21 @@ class TagStoreTests {
         assertNull(store.recentlyNotifiedTagId())
     }
 
+    // The uppercase name sorts first in the case-sensitive index on the name.
+    @Test
+    fun theSystemTagIsTakenBeforeAPersonsTagThatDiffersOnlyInCase() = withDatabase{ database ->
+        val store = TagStore(database)
+        val own = store.createTag("RECENTLY NOTIFIED", "#000000", now)
+        database.link(tagId = own.id, prayerId = 1)
+        database.link(tagId = 6, prayerId = 1)
+        val kept = database.allLinks().filterNot { it.prayerRequestId == 1L && it.prayerTagId == 6L }
+
+        assertEquals(6L, store.recentlyNotifiedTagId())
+        database.write { TagStore.removeRecentlyNotified(1, it) }
+
+        assertEquals(kept, database.allLinks())
+    }
+
     @Test
     fun removeRecentlyNotifiedDeletesOnlyThatPrayersLinkToThatTag() = withDatabase{ database ->
         database.link(tagId = 6, prayerId = 1)

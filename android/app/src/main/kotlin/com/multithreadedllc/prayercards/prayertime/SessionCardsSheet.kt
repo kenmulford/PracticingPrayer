@@ -24,11 +24,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
+import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
 
 /** Lists the session's cards under their collections. [onSelect] gets the card's place among them. */
@@ -47,7 +47,6 @@ internal fun SessionCardsSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoundOverlayWindow()
         SessionCardsContent(state, onSelect)
     }
 }
@@ -73,7 +72,7 @@ private fun SessionCardsContent(state: PrayerSessionState, onSelect: (Int) -> Un
                         Text(
                             card.collection?.name ?: stringResource(R.string.loose_cards),
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = PracticingPrayerTheme.colors.accentText,
                             modifier = Modifier
                                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp)
                                 .semantics { heading() },

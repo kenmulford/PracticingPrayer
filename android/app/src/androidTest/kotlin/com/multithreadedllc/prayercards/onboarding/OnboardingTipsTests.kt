@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -45,6 +46,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppServices
@@ -77,6 +79,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -540,6 +543,26 @@ class OnboardingTipsTests {
         compose.waitUntilAtLeastOneExists(hasText(string(R.string.couldnt_start_prayer_time)), TIMEOUT_MILLIS)
 
         assertEquals("PrayerTimeHighlight", store.values[STEP])
+    }
+
+    private fun boundsOnScreen(interaction: SemanticsNodeInteraction): Rect {
+        val node = interaction.fetchSemanticsNode()
+        return compose.runOnUiThread { Rect(node.positionOnScreen, node.size.toSize()) }
+    }
+
+    // At the largest sizes, where the room above the button reaches under the status bar.
+    @LargestSizes
+    @Test
+    fun atTheLargestSizesThePrayerTimeTipLeavesItsButtonUncovered() {
+        start(STEP to "PrayerTimeHighlight")
+        show()
+        assertTip(R.string.prayer_time, R.string.pray_one_by_one)
+
+        // The whole of the tip's window, which takes the touches of what it covers.
+        val tip = boundsOnScreen(compose.onNode(isPopup()))
+        val button = boundsOnScreen(prayerTimeButton())
+
+        assertFalse("The tip at $tip covers the button at $button", tip.overlaps(button))
     }
 
     @Test

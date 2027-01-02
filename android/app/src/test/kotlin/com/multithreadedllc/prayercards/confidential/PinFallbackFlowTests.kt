@@ -10,6 +10,7 @@ import com.multithreadedllc.prayercards.prayerkit.confidential.PinHasher
 import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord as PrayerKitPinRecord
 import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemResult
 import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemStore
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -55,11 +56,12 @@ private class Harness(
 ) {
     var now: Instant = Instant.ofEpochSecond(1_800_000_000)
     var uptime = 100.0
+    var bootCount = 1
     val record = PrayerKitPinRecord(store)
     val tracker = PinAttemptTracker(
         PinAttemptStore(store),
         monotonic = { uptime },
-        bootCount = { 1 },
+        bootCount = { bootCount },
         now = { now },
     )
 
@@ -213,7 +215,7 @@ class PinFallbackFlowTests {
 
         repeat(5) { submit(h, WRONG) }
 
-        assertEquals(h.now.plusSeconds(30), h.flow.lockedUntil)
+        assertEquals(Duration.ofSeconds(30), h.flow.lockoutTimeLeft)
         assertNull(h.flow.message)
         h.flow.entry.setTextAndPlaceCursorAtEnd(RIGHT)
         submit(h, RIGHT)
@@ -233,13 +235,83 @@ class PinFallbackFlowTests {
         h.uptime += 31
 
         h.flow.refreshLockout()
-        advanceUntilIdle()
 
-        assertNull(h.flow.lockedUntil)
+        assertNull(h.flow.lockoutTimeLeft)
         submit(h, WRONG)
-        assertEquals(h.now.plusSeconds(60), h.flow.lockedUntil)
+        assertEquals(Duration.ofSeconds(60), h.flow.lockoutTimeLeft)
         h.flow.cancel()
         answer.await()
+    }
+
+    @Test
+    fun theTimeLeftStaysOnTheBootClockWhenTheTimeOfDayIsSetBackOrForward() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val first = start(h)
+        repeat(5) { submit(h, WRONG) }
+
+        h.now = h.now.minusSeconds(86_400)
+        h.uptime += 10
+        h.flow.refreshLockout()
+        assertEquals(Duration.ofSeconds(20), h.flow.lockoutTimeLeft)
+
+        h.now = h.now.plusSeconds(31_536_000)
+        h.uptime += 5
+        h.flow.refreshLockout()
+        assertEquals(Duration.ofSeconds(15), h.flow.lockoutTimeLeft)
+
+        h.flow.cancel()
+        first.await()
+        h.now = h.now.minusSeconds(31_536_000)
+        val second = start(h)
+        assertEquals(Duration.ofSeconds(15), h.flow.lockoutTimeLeft)
+        h.flow.cancel()
+        second.await()
+    }
+
+    @Test
+    fun afterARestartAClockSetBackLeavesAtMostOneLockOfTimeLeft() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val first = start(h)
+        repeat(5) { submit(h, WRONG) }
+        h.flow.cancel()
+        first.await()
+        h.now = h.now.plusSeconds(10)
+        h.uptime = 3.0
+        h.bootCount++
+        val second = start(h)
+        assertEquals(Duration.ofSeconds(20), h.flow.lockoutTimeLeft)
+
+        h.now = h.now.minusSeconds(86_400)
+        h.flow.refreshLockout()
+        assertEquals(Duration.ofSeconds(30), h.flow.lockoutTimeLeft)
+
+        h.now = h.now.plusSeconds(10)
+        h.uptime += 10
+        h.flow.refreshLockout()
+        assertEquals(Duration.ofSeconds(20), h.flow.lockoutTimeLeft)
+        h.flow.cancel()
+        second.await()
+    }
+
+    @Test
+    fun aLockoutThatCouldNotBeReadAgainStillRefusesTheRightPin() = runTest {
+        val h = Harness(this, existingPin = RIGHT)
+        val answer = start(h)
+        repeat(5) { submit(h, WRONG) }
+        h.spoken.clear()
+        h.store.isFailing = true
+
+        h.flow.refreshLockout()
+
+        assertNull(h.flow.lockoutTimeLeft)
+        assertEquals(Message.VerifyFailed, h.flow.message)
+        assertEquals(listOf(COULDNT_VERIFY), h.spoken)
+        h.store.isFailing = false
+        submit(h, RIGHT)
+        assertEquals(Duration.ofSeconds(30), h.flow.lockoutTimeLeft)
+        assertTrue(answer.isActive)
+        h.flow.cancel()
+        assertFalse(answer.await())
     }
 
     @Test
@@ -256,7 +328,7 @@ class PinFallbackFlowTests {
         val answer = start(restarted)
 
         assertEquals(Sheet.EnterPin, restarted.flow.sheet)
-        assertEquals(restarted.now.plusSeconds(20), restarted.flow.lockedUntil)
+        assertEquals(Duration.ofSeconds(20), restarted.flow.lockoutTimeLeft)
         assertNull(restarted.flow.message)
         restarted.flow.cancel()
         answer.await()
@@ -573,7 +645,6 @@ class PinFallbackFlowTests {
         h.store.isFailing = true
 
         h.flow.refreshLockout()
-        advanceUntilIdle()
 
         assertEquals(listOf(COULDNT_VERIFY), h.spoken)
         h.flow.cancel()

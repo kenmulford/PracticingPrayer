@@ -13,7 +13,7 @@
     "pp_fold_api36": { "cmd": "bash android/scripts/ui-tests.sh" }
   },
   "testsAtEnd": true,
-  "quickIssueGate": true,
+  "quickIssueGate": false,
   "domainSkills": [
     "android-skills:ios-to-android", "android-skills:android-cli", "android-skills:adaptive",
     "android-skills:navigation-3", "android-skills:navigation-event", "android-skills:edge-to-edge",

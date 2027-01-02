@@ -37,10 +37,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.multithreadedllc.prayercards.EscapeActsAsBack
 import com.multithreadedllc.prayercards.ListContentState
 import com.multithreadedllc.prayercards.ListDialog
 import com.multithreadedllc.prayercards.LocalAppSnackbar
@@ -51,16 +53,21 @@ import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.tags.TagStore
+import com.multithreadedllc.prayercards.trimmed
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import com.multithreadedllc.prayercards.confidential.LocalIsProtected
 import com.multithreadedllc.prayercards.confidential.ProtectedSavedState
 
 private const val CREATE_ROW_KEY = "create"
 private const val CREATE_ERROR_KEY = "create-error"
 
 /**
- * A full-screen list where a person checks tags, searches them and creates one from the typed text.
- * Each change to [selection] is reported at once, so closing has nothing to save or cancel.
+ * A page where a person checks tags, searches them and creates them from the typed text, where a comma
+ * ends a name. Each change to [selection] is reported at once, so closing has nothing to save or cancel.
+ *
+ * It opens no window, and [ListDialog] gives it its form in the caller's dialog, which the caller leaves
+ * its own content out of while [isOpen].
  *
  * Keep it composed and turn [isOpen] off to close it, so that a create still running checks its tag.
  * A checked id that is not listed stays in [selection].
@@ -81,46 +88,75 @@ fun TagPicker(
     var searchText by rememberSaveable { mutableStateOf("") }
     val snackbar = LocalAppSnackbar.current
     val resources = LocalResources.current
+    // The messages name tags of what the editor edits, so a lock that would close it takes them down.
+    val isProtected = LocalIsProtected.current
 
     LaunchedEffect(model, isOpen) {
         model.onOpenChange(isOpen)
         if (!isOpen) searchText = ""
     }
-    val created = state.createdTag
-    LaunchedEffect(created?.id) {
-        if (created == null) return@LaunchedEffect
-        onSelectionChange(selection + created.id)
-        searchText = ""
-        snackbar.show(resources.getString(R.string.created_tag, created.name))
-        model.onCreatedTagChecked(created.id)
+    val tagsToCheck = state.tagsToCheck
+    LaunchedEffect(tagsToCheck) {
+        if (tagsToCheck.isEmpty()) return@LaunchedEffect
+        var checked = selection
+        for ((tag, isNew, isFromCreateRow) in tagsToCheck) {
+            if (isNew || tag.id !in checked) {
+                val message = if (isNew) R.string.created_tag else R.string.added_tag
+                snackbar.show(resources.getString(message, tag.name), namesHidden = isProtected())
+            }
+            checked = checked + tag.id
+            // Only while the field still holds the name, or text typed after the tap would be lost.
+            if (isFromCreateRow && searchText.trimmed() == tag.name) searchText = ""
+        }
+        if (checked != selection) onSelectionChange(checked)
+        model.onTagsChecked(tagsToCheck.size)
+    }
+    val returnedNames = state.returnedNames
+    LaunchedEffect(returnedNames) {
+        if (returnedNames.isEmpty()) return@LaunchedEffect
+        if (isOpen) {
+            // Set here and not by the field's change, so that the create error stays.
+            searchText = returnedNames.joinToString("") { "$it, " } + searchText
+        } else {
+            val names = returnedNames.joinToString()
+            val message = resources.getQuantityString(R.plurals.couldnt_add_tags, returnedNames.size, names)
+            snackbar.show(message, namesHidden = isProtected())
+        }
+        model.onNamesReturned(returnedNames.size)
+    }
+
+    fun endNames(text: String) {
+        searchText = text.substringAfterLast(',').trimmed()
+        model.addNames(commaEndedNames(text))
     }
 
     if (!isOpen) return
+    // Composed after the caller's handlers and its dialog's own, so that back and Escape close only the page.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        onBackCompleted = onClose,
+    )
+    EscapeActsAsBack()
     val listState = rememberLazyListState()
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        ProtectedSavedState {
-            TagPickerContent(
-                state = state,
-                searchText = searchText,
-                selection = selection,
-                onSearchTextChange = {
-                    searchText = it
-                    model.clearCreateError()
-                },
-                onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
-                onCreate = model::create,
-                onRetry = model::load,
-                onClose = onClose,
-                listState = listState,
-            )
-        }
+    ProtectedSavedState {
+        TagPickerContent(
+            state = state,
+            searchText = searchText,
+            selection = selection,
+            onSearchTextChange = {
+                model.clearCreateError()
+                if (addsComma(searchText, it)) endNames(it) else searchText = it
+            },
+            onToggle = { id -> onSelectionChange(if (id in selection) selection - id else selection + id) },
+            onCreate = { if (',' in searchText) endNames(searchText) else model.create(it) },
+            onRetry = model::load,
+            onClose = onClose,
+            listState = listState,
+        )
     }
 }
 
-/** What [TagPicker] shows in its window. */
+/** What [TagPicker] shows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TagPickerContent(

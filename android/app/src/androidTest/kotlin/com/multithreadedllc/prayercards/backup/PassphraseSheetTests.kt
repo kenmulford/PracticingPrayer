@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -82,7 +83,9 @@ private const val TOO_SHORT = "At least 12 characters."
 private const val RESTORE_NOTE =
     "This backup includes protected cards. Enter its passphrase to restore everything."
 private const val WRONG = "That passphrase isn't right. Nothing was replaced. Try again."
-private const val WITHOUT = "Restore Without Protected Cards"
+private const val RENAMES_NOTE = "Restoring this backup on an Apple device or in app version 1.7 renames each " +
+    "Hidden collection, for example to \"Protected\"."
+private const val WITHOUT ="Restore Without Protected Cards"
 private const val WITHOUT_NOTE =
     "Replaces all your current data, including protected cards, with everything else in this backup."
 
@@ -289,6 +292,20 @@ class PassphraseSheetTests {
         compose.onNodeWithText(WITHOUT).assertDoesNotExist()
         compose.onNodeWithText(WITHOUT_NOTE).assertDoesNotExist()
         progress().assertDoesNotExist()
+    }
+
+    @Test
+    fun protectBackupSaysWhereARestoreRenamesAHiddenCollection() {
+        show(Use.ProtectBackup, withKeyboard = false)
+
+        message(RENAMES_NOTE).assertIsDisplayed()
+    }
+
+    @Test
+    fun enterPassphraseSaysNothingOfRenamedCollections() {
+        showRestore()
+
+        message(RENAMES_NOTE).assertDoesNotExist()
     }
 
     @Test
@@ -652,6 +669,47 @@ class PassphraseSheetTests {
 
         compose.waitUntil(TIMEOUT_MILLIS) { closes == 2 }
         compose.onNodeWithText("Discard Changes").assertDoesNotExist()
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesTheProtectBackupTitleShowsInFullAndTheLabelStaysAbove() {
+        show(withKeyboard = false)
+        assertTitleUncut("Protect Backup")
+        assertLabelAbove()
+
+        field().performTextInput("Morning")
+        assertLabelAbove()
+
+        field().performImeAction()
+        message(TOO_SHORT).assertExists()
+        assertLabelAbove()
+    }
+
+    @Test
+    @LargestSizes
+    fun atTheLargestSizesTheEnterPassphraseTitleShowsInFull() {
+        show(Use.EnterPassphrase, withKeyboard = false)
+
+        assertTitleUncut("Enter Passphrase")
+        assertLabelAbove()
+    }
+
+    private fun assertTitleUncut(title: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        message(title).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        assertUncut(title, layouts.single())
+    }
+
+    private fun assertLabelAbove() {
+        val box = field().fetchSemanticsNode()
+        val label = compose.onNode(
+            hasText("Passphrase") and hasAnyAncestor(hasSetTextAction()),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        // A label above the field starts 4 dp in, and one on the field's own line 16 dp in.
+        val limit = with(box.layoutInfo.density) { 8.dp.toPx() }
+        assertTrue("the label is not above its field", label.positionInRoot.x - box.positionInRoot.x < limit)
     }
 
     @Test

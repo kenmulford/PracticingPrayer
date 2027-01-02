@@ -2,17 +2,28 @@ package com.multithreadedllc.prayercards.tags
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -22,10 +33,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,15 +51,22 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.multithreadedllc.prayercards.BoundOverlayWindow
+import com.multithreadedllc.prayercards.DialogSystemBars
+import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.accentTextButtonColors
+import com.multithreadedllc.prayercards.boxAboveKeyboard
 import com.multithreadedllc.prayercards.editorFieldColors
 import com.multithreadedllc.prayercards.fieldKeys
+import com.multithreadedllc.prayercards.fieldLabelPosition
+import com.multithreadedllc.prayercards.fill
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+
+private val DialogMargin = 16.dp
 
 internal val CustomColorSaver = listSaver<CustomColor, Any>(
     save = { listOf(it.hex, it.hue, it.saturation, it.brightness) },
@@ -66,10 +86,13 @@ internal fun CustomColorDialog(
     modifier: Modifier = Modifier,
 ) {
     var color by rememberSaveable(stateSaver = CustomColorSaver) { mutableStateOf(CustomColor.opening(startHex)) }
+    val dismiss = { if (!isSaving) onDismiss() }
     AlertDialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
+        onDismissRequest = dismiss,
         confirmButton = {
-            BoundOverlayWindow()
+            // The dialog holds its margin itself, inside a window that covers the side.
+            BoundOverlayWindow(margin = 0.dp)
+            DialogSystemBars(overScrim = true)
             TextButton(
                 modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin),
                 onClick = { onConfirm(color.shownHex) },
@@ -79,25 +102,56 @@ internal fun CustomColorDialog(
                 Text(stringResource(R.string.ok))
             }
         },
-        modifier = modifier,
+        modifier = modifier.heldInSafeArea(onTapAround = dismiss),
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving, colors = accentTextButtonColors(), modifier = Modifier.focusRing(CircleShape, 0.dp, TouchTargetMargin)) {
                 Text(stringResource(R.string.cancel))
             }
         },
-        title = { Text(stringResource(R.string.custom)) },
+        // No title slot, which does not scroll and would push the buttons out of a short window.
         text = { CustomColorFields(color, onColorChange = { color = it }) },
+        properties = EditorWindowProperties,
     )
+}
+
+/**
+ * Holds a dialog of a window that covers the screen inside the safe area, which ends above the keyboard.
+ * The window counts all of itself as the dialog, so [onTapAround] takes the taps beside the card.
+ */
+@Composable
+private fun Modifier.heldInSafeArea(onTapAround: () -> Unit): Modifier {
+    val tapAround by rememberUpdatedState(onTapAround)
+    return fillMaxSize()
+        .pointerInput(Unit) { detectTapGestures { tapAround() } }
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(DialogMargin)
+        .wrapContentSize()
+        // Takes the taps on the card's own blank parts, which would otherwise reach the handler around it.
+        .pointerInput(Unit) { detectTapGestures {} }
 }
 
 @Composable
 private fun CustomColorFields(color: CustomColor, onColorChange: (CustomColor) -> Unit) {
+    val scroll = rememberScrollState()
+    // Saved, so that the typed text outlives a rebuilt activity with the sliders.
+    val hex = rememberTextFieldState(color.hex)
+    fun slide(moved: CustomColor) {
+        hex.fill(moved.hex)
+        onColorChange(moved)
+    }
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = Modifier.verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            text = stringResource(R.string.custom),
+            // 16 dp to the preview, with the column's own spacing.
+            modifier = Modifier.padding(bottom = 4.dp),
+            color = AlertDialogDefaults.titleContentColor,
+            style = MaterialTheme.typography.headlineSmall,
+        )
         ColorPreview(color.shownHex)
-        ColorSlider(stringResource(R.string.hue), color.hue, 0f..360f) { onColorChange(color.slid(hue = it)) }
+        ColorSlider(stringResource(R.string.hue), color.hue, 0f..360f) { slide(color.slid(hue = it)) }
         Text(
             text = stringResource(R.string.shade),
             modifier = Modifier.semantics { heading() },
@@ -105,28 +159,51 @@ private fun CustomColorFields(color: CustomColor, onColorChange: (CustomColor) -
             style = MaterialTheme.typography.titleSmall,
         )
         ColorSlider(stringResource(R.string.saturation), color.saturation, 0f..1f) {
-            onColorChange(color.slid(saturation = it))
+            slide(color.slid(saturation = it))
         }
         ColorSlider(stringResource(R.string.brightness), color.brightness, 0f..1f) {
-            onColorChange(color.slid(brightness = it))
+            slide(color.slid(brightness = it))
         }
-        val focusManager = LocalFocusManager.current
-        OutlinedTextField(
-            value = color.hex,
-            onValueChange = { onColorChange(color.typed(it)) },
-            modifier = Modifier.fillMaxWidth().keepsFocus(stringResource(R.string.hex)).fieldKeys(onEnter = { focusManager.clearFocus() }),
-            label = { Text(stringResource(R.string.hex)) },
-            prefix = { Text("#") },
-            isError = !color.isValid,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Characters,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Done,
-            ),
-            singleLine = true,
-            colors = editorFieldColors(),
-        )
+        HexField(hex, color, onColorChange, room = { scroll.viewportSize })
     }
+}
+
+/** The Hex field, whose typed text changes [color]. [room] is the height of what it scrolls in. */
+@Composable
+private fun HexField(
+    state: TextFieldState,
+    color: CustomColor,
+    onColorChange: (CustomColor) -> Unit,
+    room: () -> Int,
+) {
+    val current by rememberUpdatedState(color)
+    val report by rememberUpdatedState(onColorChange)
+    val focusManager = LocalFocusManager.current
+    OutlinedTextField(
+        state = state,
+        modifier = Modifier
+            .fillMaxWidth()
+            .keepsFocus(stringResource(R.string.hex))
+            .boxAboveKeyboard(room)
+            .fieldKeys(onEnter = { focusManager.clearFocus() }),
+        labelPosition = fieldLabelPosition(),
+        label = { Text(stringResource(R.string.hex)) },
+        prefix = { Text("#") },
+        isError = !color.isValid,
+        inputTransformation = InputTransformation {
+            val hashes = length - asCharSequence().toString().trimStart('#').length
+            if (hashes > 0) replace(0, hashes, "")
+            // Not on a move of the cursor, which would read the sliders back from the text.
+            if (!asCharSequence().contentEquals(originalText)) report(current.typed(asCharSequence().toString()))
+        },
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Done,
+        ),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        colors = editorFieldColors(),
+    )
 }
 
 /** The color as a box, which TalkBack reads by the color's name and announces when the name changes. */

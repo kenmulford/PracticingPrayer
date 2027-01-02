@@ -32,15 +32,16 @@ import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.AppProgressIndicator
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
-/** The Restore group of the Backup & Restore page. */
+/** The Restore group of the Backup & Restore page. [isDisabled] is for what else replaces the data. */
 @Composable
-internal fun RestoreSection(flow: RestoreFlow, modifier: Modifier = Modifier) {
+internal fun RestoreSection(flow: RestoreFlow, modifier: Modifier = Modifier, isDisabled: Boolean = false) {
     val step by flow.step.collectAsStateWithLifecycle()
     RestoreGroup(
-        isBusy = step != RestoreStep.Idle,
+        isBusy = step != RestoreStep.Idle || isDisabled,
         isChecking = step == RestoreStep.Checking,
         onRestore = flow::start,
         modifier = modifier,
@@ -71,7 +72,7 @@ internal fun RestoreGroup(isBusy: Boolean, isChecking: Boolean, onRestore: () ->
                 )
                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))
             }
-            Text(stringResource(R.string.restore_from_backup_ellipsis))
+            Text(stringResource(R.string.restore_from_backup_ellipsis), style = ButtonTextStyle)
         }
         GroupNote(R.string.replace_data_description)
     }

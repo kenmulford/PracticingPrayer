@@ -37,13 +37,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.multithreadedllc.prayercards.BoundOverlayWindow
 import com.multithreadedllc.prayercards.EditorWindowProperties
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.collections.CollectionErrorDialog
 import com.multithreadedllc.prayercards.focusRing
 import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.ui.AppModalBottomSheet
+import com.multithreadedllc.prayercards.ui.theme.ButtonTextStyle
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
@@ -81,7 +81,7 @@ internal fun PrayerTimeButton(onClick: () -> Unit, modifier: Modifier = Modifier
     Button(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).keepsFocus("prayer-time").focusRing(CircleShape)) {
         Icon(painterResource(R.drawable.ic_folded_hands), contentDescription = null, Modifier.size(24.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.prayer_time), textAlign = TextAlign.Center)
+        Text(stringResource(R.string.prayer_time), textAlign = TextAlign.Center, style = ButtonTextStyle)
     }
 }
 
@@ -185,7 +185,6 @@ private fun PrayerTimeChoiceSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        BoundOverlayWindow()
         PrayerTimeChoices(
             rows = rows,
             onStart = { chosen -> hideThen { onStart(chosen) } },

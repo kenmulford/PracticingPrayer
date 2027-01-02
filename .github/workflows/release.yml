@@ -1,7 +1,7 @@
 # Publishing a GitHub Release ships Android to Play. The native iOS app is archived and
 # uploaded from the Xcode Organizer, so no job here builds it. The trigger is the
 # release event itself (not a tag push, not a commit or PR merge). Android reuses the fastlane lane
-# you run locally; CI only adds the runner-side signing setup and the secrets.
+# you run locally; CI only adds the runner's tools, the signing setup and the secrets.
 name: Release to stores
 
 on:
@@ -28,14 +28,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7   # release event → defaults to the released tag's commit
         with:
-          fetch-depth: 0            # full history: Directory.Build.props needs `git rev-list --count HEAD`
+          fetch-depth: 0            # full history: the version code counts commits (android/app/build.gradle.kts)
 
-      - uses: actions/setup-dotnet@v6
+      # Gradle builds with the SDK the runner image ships (ANDROID_HOME), as the Android Tests job of ci.yml does.
+      - name: Set up JDK
+        uses: actions/setup-java@v6
         with:
-          global-json-file: global.json
+          distribution: temurin
+          java-version: '17'
 
-      - name: Install MAUI Android workload
-        run: dotnet workload restore PrayerApp/PrayerApp.csproj
+      # android/scripts/release-check.sh runs bundletool, the one tool it calls that the runner image lacks.
+      - name: Install bundletool
+        env:
+          BUNDLETOOL_VERSION: '1.18.3'
+          BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+        run: |
+          jar="$RUNNER_TEMP/bundletool.jar"
+          curl -fsSL -o "$jar" "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $jar" | sha256sum -c -
+          echo "BUNDLETOOL_JAR=$jar" >> "$GITHUB_ENV"
 
       - uses: ruby/setup-ruby@v1
         with:

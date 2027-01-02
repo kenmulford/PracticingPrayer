@@ -7,6 +7,11 @@ import com.multithreadedllc.prayercards.prayerkit.sharing.SharePayload
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,11 +24,13 @@ import kotlinx.coroutines.launch
 
 /**
  * Receives the share links, `.prayercard` files and text that the system hands the app and queues each as a
- * payload to confirm or a failure to report. [readFile] blocks and throws for a file it cannot read.
+ * payload to confirm or a failure to report. [readFile] blocks and throws for a file it cannot read, and a
+ * file whose name and bytes are not read within [readLimit] is one too.
  */
 class InboundShareHandler(
     private val scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val readLimit: Duration = 10.seconds,
     private val readFile: (link: String) -> ByteArray,
 ) {
     enum class Failure { InvalidRequestLink, InvalidCardLink, InvalidFile, NewerVersion, EmptyText, PayloadTooLarge }
@@ -104,7 +111,16 @@ class InboundShareHandler(
     }
 
     private fun read(link: String, mimeType: String?, fileName: () -> String?) {
-        when (val route = route(link, mimeType, fileName)) {
+        val (route, data) = try {
+            withinReadLimit {
+                val route = route(link, mimeType, fileName)
+                route to if (route == InboundShareRoute.File) readFile(link) else null
+            }
+        } catch (_: Exception) {
+            add(Content.Failed(Failure.InvalidFile))
+            return
+        }
+        when (route) {
             is InboundShareRoute.Link -> receive(
                 ShareCodec.decode(link),
                 invalid = when (route.kind) {
@@ -112,17 +128,18 @@ class InboundShareHandler(
                     InboundShareRoute.LinkKind.Card -> Failure.InvalidCardLink
                 },
             )
-            InboundShareRoute.File -> {
-                val data = try {
-                    readFile(link)
-                } catch (_: Exception) {
-                    add(Content.Failed(Failure.InvalidFile))
-                    return
-                }
-                receive(ShareCodec.decode(data), invalid = Failure.InvalidFile)
-            }
+            InboundShareRoute.File -> receive(ShareCodec.decode(checkNotNull(data)), invalid = Failure.InvalidFile)
             InboundShareRoute.Ignored -> Unit
         }
+    }
+
+    // The app that holds a file may never answer, and reading its stream takes no time limit. So its calls run
+    // on a thread of their own, left behind at the limit, so that no pool thread is lost to them. The wait
+    // blocks, because a read that suspended would let the next one on `serial` start.
+    private fun <T> withinReadLimit(calls: () -> T): T {
+        val task = FutureTask(calls)
+        thread(isDaemon = true) { task.run() }
+        return task.get(readLimit.inWholeMilliseconds, TimeUnit.MILLISECONDS)
     }
 
     private fun route(link: String, mimeType: String?, fileName: () -> String?): InboundShareRoute {

@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.navigation3.runtime.EntryProviderScope
@@ -62,14 +64,16 @@ import com.multithreadedllc.prayercards.NamesPane
 import com.multithreadedllc.prayercards.R
 import com.multithreadedllc.prayercards.SettingsRoute
 import com.multithreadedllc.prayercards.TimeDialog
-import com.multithreadedllc.prayercards.TimeField
 import com.multithreadedllc.prayercards.TouchTargetMargin
 import com.multithreadedllc.prayercards.backup.GroupHeading
 import com.multithreadedllc.prayercards.backup.GroupNote
 import com.multithreadedllc.prayercards.cards.indexCardWidth
 import com.multithreadedllc.prayercards.detailPaneMetadata
+import com.multithreadedllc.prayercards.deviceFormatted
 import com.multithreadedllc.prayercards.focusRing
+import com.multithreadedllc.prayercards.formatTime
 import com.multithreadedllc.prayercards.isInTwoPanes
+import com.multithreadedllc.prayercards.keepsFocus
 import com.multithreadedllc.prayercards.notifications.NotificationAuthorization
 import com.multithreadedllc.prayercards.notifications.NotificationsRefusedNote
 import com.multithreadedllc.prayercards.notifications.openNotificationSettings
@@ -368,13 +372,7 @@ internal fun AppSettingsContent(
             GroupHeading(R.string.notifications)
             SwitchRow(R.string.allow_notifications, settings.allowNotifications, actions.onAllowNotifications)
             if (settings.allowNotifications) {
-                TimeField(
-                    label = stringResource(R.string.default_reminder_time),
-                    value = settings.reminderTime,
-                    onTimeChange = {},
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    onOpen = actions.onPickReminderTime,
-                )
+                ReminderTimeRow(settings.reminderTime, actions.onPickReminderTime)
             }
             if (isRefused) {
                 NotificationsRefusedNote(
@@ -394,6 +392,26 @@ internal fun AppSettingsContent(
             }
         }
     }
+}
+
+@Composable
+private fun ReminderTimeRow(time: LocalTime, onClick: () -> Unit) {
+    val shown = deviceFormatted(time) { context -> formatTime(context, time) }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.default_reminder_time)) },
+        modifier = Modifier
+            .keepsFocus("reminder-time")
+            .focusRing(RectangleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        trailingContent = {
+            Text(
+                text = shown,
+                color = PracticingPrayerTheme.colors.accentText,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+    )
 }
 
 @Composable

@@ -8,6 +8,7 @@ import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import android.content.res.Configuration.ORIENTATION_PORTRAIT
 import android.view.Surface
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,6 +50,27 @@ private const val TIMEOUT_MILLIS = 10_000L
 private const val LANDSCAPE_MODE = "PrayerTimeLandscape"
 private const val AUTO_ROTATE = "accelerometer_rotation"
 private const val LOCKED_ROTATION = "user_rotation"
+
+/**
+ * Opens the menu of [button], checks that [row] of it, which is as wide as the menu, ends on screen where
+ * the button does, closes the menu with nothing chosen and gives where that was. The screen is the measure
+ * because a menu is a window of its own.
+ */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.assertMenuEndsAtItsButton(button: SemanticsMatcher, row: SemanticsMatcher): Float {
+    onNode(button).performClick()
+    waitUntilAtLeastOneExists(row, TIMEOUT_MILLIS)
+    // A window that just opened takes keys, and is where it will stay, only once it has settled.
+    instrumentation.uiAutomation.waitForIdle(300, TIMEOUT_MILLIS)
+    waitForIdle()
+    // A menu aligns to the 48 dp of its button that takes a touch, which is wider than what is drawn.
+    val end = onNode(button).fetchSemanticsNode()
+        .let { it.positionOnScreen.x - it.positionInRoot.x + it.touchBoundsInRoot.right }
+    assertEquals(end, onNode(row).fetchSemanticsNode().let { it.positionOnScreen.x + it.size.width }, 1f)
+    pressSystemBack()
+    waitUntilDoesNotExist(row, TIMEOUT_MILLIS)
+    return end
+}
 
 /**
  * The orientation the app's own activity asks for around a Prayer Time, on a phone, and so skipped on a large
@@ -228,6 +251,26 @@ class PrayerTimeOrientationTests {
         assertSameCardWithNothingRecorded(session)
         turn(Surface.ROTATION_90)
         assertSameCardWithNothingRecorded(session)
+    }
+
+    @Test
+    fun bothMenusOpenAtTheirButtonsWithThePhoneTurnedEitherWayAndUpright() {
+        openCardFromHome()
+        prayInLandscape()
+        read(90)
+
+        // A cutout or a bar at a side of the window is at its left after one turn and its right after the other.
+        listOf(Surface.ROTATION_90, Surface.ROTATION_270, Surface.ROTATION_0).forEach { rotation ->
+            turn(rotation)
+            compose.assertMenuEndsAtItsButton(
+                hasContentDescription(string(R.string.auto_advance_description)),
+                hasText(string(R.string.thirty_seconds)) and hasClickAction(),
+            )
+            compose.assertMenuEndsAtItsButton(
+                hasContentDescription(application.getString(R.string.more_options_for, "Pray ${testName.methodName}")),
+                hasText(string(R.string.mark_answered)) and hasClickAction(),
+            )
+        }
     }
 
     @Test

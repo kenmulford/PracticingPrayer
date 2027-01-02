@@ -111,6 +111,7 @@ private fun everyMemberPayload() = ConfidentialExportPayload(
     ),
     interactions = listOf(PrayerInteractionRecord(100, 10, "Prayed", 2, 3, 4)),
     tagJunctions = listOf(PrayerCardTagRecord(200, 0, 3, 10, 5), PrayerCardTagRecord(201, 2, 3, null, 6)),
+    collections = listOf(HiddenCollection(7, "Quotes \" and emoji \uD83D\uDE00")),
 )
 
 class ConfidentialBackupCryptoTests {

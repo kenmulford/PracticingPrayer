@@ -30,6 +30,7 @@ import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import java.time.Instant
@@ -65,6 +66,10 @@ private class HeldCenter : ReminderCenter {
 
     @Volatile
     var hold: CountDownLatch? = null
+
+    override fun shownReminders(): List<ShownReminder> = emptyList()
+
+    override fun removeShown(prayerId: Long) = Unit
 
     override fun removeLegacyRequests() = Unit
 

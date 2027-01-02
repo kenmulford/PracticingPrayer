@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -77,7 +78,7 @@ import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 
 private val DialogMaxWidth = 560.dp
 
-private val DialogMargin = 16.dp
+internal val DialogMargin = 16.dp
 
 private const val SCRIM_ALPHA = 0.5f
 
@@ -230,6 +231,23 @@ private fun FoldLayout.Fold.shifted(by: DpOffset): FoldLayout.Fold = copy(
 internal fun Modifier.keepsFocus(name: String): Modifier = keptAfterRebuild(name).talkBackStop(name)
 
 /**
+ * The click of a control whose [open] puts a page in the place of its [AdaptiveDialog], which takes that
+ * dialog's content out of the composition. TalkBack and the keyboard come back to the control's [name] as
+ * the content returns.
+ */
+@Composable
+internal fun opensPage(name: String, open: () -> Unit): () -> Unit {
+    val kept = LocalKeptFocus.current
+    val talkBack = LocalTalkBackPage.current
+    return {
+        // A touch moves no focus, so without this the text field that had it would take it back, and scroll to itself.
+        kept?.value = name
+        talkBack?.leaveFrom(name)
+        open()
+    }
+}
+
+/**
  * Gives a text field the focus again when it had it before the activity was rebuilt. [name] tells the fields of
  * one [AdaptiveDialog] apart. Outside one it does nothing.
  */
@@ -238,6 +256,7 @@ internal fun Modifier.keptAfterRebuild(name: String): Modifier = composed {
     val requester = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
+    val page = LocalTalkBackPage.current
     LaunchedEffect(Unit) {
         if (kept.value == name) requester.requestFocus()
     }
@@ -248,8 +267,10 @@ internal fun Modifier.keptAfterRebuild(name: String): Modifier = composed {
             kept.value = name
         } else if (hadFocus) {
             hadFocus = false
-            // Nor may the old screen's takedown in a rebuild, because the new one reads this very state.
-            if (kept.value == name && activity?.isChangingConfigurations != true) kept.value = null
+            // Nor may the takedown of the old screen in a rebuild, or of content that a page takes the place of,
+            // because what comes next reads this very state.
+            val isReadAgain = activity?.isChangingConfigurations == true || page?.isLeaving == true
+            if (kept.value == name && !isReadAgain) kept.value = null
         }
     }
 }
@@ -277,12 +298,13 @@ internal fun overlayRegion(): DpRect? {
 
 /**
  * Goes in the content of every dialog and sheet that has a window of its own, and keeps that window to
- * [overlayRegion]. It does nothing where no fold separates the screen.
+ * [overlayRegion], [margin] inside it. With a [dimAmount] the system darkens all of the screen behind the
+ * window, for a window that draws its scrim inside itself. It does nothing where no fold separates the screen.
  */
 // The region is in the window's own coordinates, so its left is left in a right-to-left locale too.
 @SuppressLint("RtlHardcoded")
 @Composable
-internal fun BoundOverlayWindow() {
+internal fun BoundOverlayWindow(margin: Dp = DialogMargin, dimAmount: Float? = null) {
     EscapeActsAsBack()
     FoldFocusWindow()
     val region = overlayRegion() ?: return
@@ -291,11 +313,20 @@ internal fun BoundOverlayWindow() {
         .filterIsInstance<DialogWindowProvider>()
         .firstOrNull()?.window ?: return
     val bounds = with(LocalDensity.current) {
-        IntRect(region.left.roundToPx(), region.top.roundToPx(), region.right.roundToPx(), region.bottom.roundToPx())
+        IntRect(
+            (region.left + margin).roundToPx(),
+            (region.top + margin).roundToPx(),
+            (region.right - margin).roundToPx(),
+            (region.bottom - margin).roundToPx(),
+        )
     }
-    DisposableEffect(window, bounds) {
+    DisposableEffect(window, bounds, dimAmount) {
         val before = WindowManager.LayoutParams().apply { copyFrom(window.attributes) }
         fun bind() {
+            if (dimAmount != null) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(dimAmount)
+            }
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
             window.attributes = window.attributes.apply {
                 gravity = Gravity.TOP or Gravity.LEFT
@@ -325,8 +356,10 @@ internal fun BoundOverlayWindow() {
                 width = before.width
                 height = before.height
                 if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = before.fitInsetsTypes
-                val inScreen = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                flags = (flags and inScreen.inv()) or (before.flags and inScreen)
+                this.dimAmount = before.dimAmount
+                val bound = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                flags = (flags and bound.inv()) or (before.flags and bound)
             }
         }
     }

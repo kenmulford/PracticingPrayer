@@ -136,6 +136,10 @@ internal class TalkBackPage(
     // The row that focus was on, or is on its way to, while the rows are read again.
     private var waiting: String? = null
 
+    /** True once a page is taking this one's place, which takes this one out of the composition. */
+    var isLeaving = false
+        private set
+
     fun requestFor(name: String): Any? = request?.takeIf { it.name == name && reader.isOn }
 
     fun isDone(asked: Any): Boolean = (asked as FocusRequest).isDone
@@ -158,6 +162,12 @@ internal class TalkBackPage(
         if (reader.isOn) saved.value = ArrayList(listOf(name) + before)
     }
 
+    /** Notes [name] as what opened a page that takes this one's place, for focus to come back to. */
+    fun leaveFrom(name: String) {
+        isLeaving = true
+        returnTo(name, emptyList())
+    }
+
     /** Drops a return that is due, for a choice that puts focus somewhere itself. */
     fun forget() {
         saved.value = null
@@ -165,9 +175,9 @@ internal class TalkBackPage(
 
     // Nothing focused keeps a return that is still due, because another window may hold TalkBack already. A page
     // that is covered keeps its note, because its rows leave the screen before it is disposed, and TalkBack is
-    // on the page above by then.
+    // on the page above by then. So does one that is leaving, whose stops are gone by the time it is disposed.
     private fun cover() {
-        if (!reader.isOn || !isUncovered) return
+        if (!reader.isOn || !isUncovered || isLeaving) return
         val name = reader.focusedName() ?: return
         saved.value = if (name in stops) ArrayList(listOf(name) + shown.orEmpty()) else null
     }

@@ -13,6 +13,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.prayerIds
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderCenter
 import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
+import com.multithreadedllc.prayercards.prayerkit.reminders.ShownReminder
 import com.multithreadedllc.prayercards.settings.DiagnosticLog
 import java.io.File
 import java.time.Instant
@@ -62,6 +63,10 @@ private class FakeReminderCenter : ReminderCenter {
 
     @Volatile
     var recorded = emptyList<ReminderRequest>()
+
+    override fun shownReminders(): List<ShownReminder> = emptyList()
+
+    override fun removeShown(prayerId: Long) = Unit
 
     override fun removeLegacyRequests() {
         calls += "removeLegacyRequests"

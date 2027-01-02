@@ -175,6 +175,9 @@ class PrayerEditorModelTests {
     private val rebuilds = mutableListOf<List<String>>()
     private var rebuildFailure: Exception? = null
 
+    /** For each shown reminder removed: its prayer, and the store's calls and rebuilds made before it. */
+    private val removals = mutableListOf<Triple<Long, List<String>, Int>>()
+
     private val session = newSession()
 
     private fun newSession() = ConfidentialSession(
@@ -208,6 +211,7 @@ class PrayerEditorModelTests {
             rebuilds += store.calls.toList()
             rebuildFailure?.let { throw it }
         },
+        removeShownReminder = { removals += Triple(it, store.calls.toList(), rebuilds.size) },
         clock = Clock.fixed(TODAY.atTime(10, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC),
         ioDispatcher = dispatcher,
     )
@@ -442,6 +446,30 @@ class PrayerEditorModelTests {
         model.saveAndSettle()
 
         assertEquals(listOf(listOf("update")), rebuilds)
+    }
+
+    @Test
+    fun aSaveOfAStoredPrayerRemovesItsShownReminderAfterTheWritesAndBeforeTheRebuild() {
+        val id = stored("Stored")
+        val model = editor(prayerId = id)
+        model.setAnswered(true)
+
+        model.saveAndSettle()
+
+        assertEquals(listOf(Triple(id, listOf("update", "markAnswered"), 0)), removals)
+    }
+
+    @Test
+    fun aNewPrayerHasNoShownReminderToRemove() {
+        val model = editor(cardId = CARD)
+        model.type("First")
+        model.saveAndAddAnother()
+        settle()
+        model.type("Second")
+
+        model.saveAndSettle()
+
+        assertEquals(emptyList<Triple<Long, List<String>, Int>>(), removals)
     }
 
     @Test

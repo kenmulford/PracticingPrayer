@@ -119,6 +119,7 @@ class NotificationPermissionDialogTests {
                             prayerEditorEntry(
                                 current,
                                 reconcile = {},
+                                removeShownReminder = {},
                                 ConfidentialSession(
                                     { DeviceOwnerAuthOutcome.Success },
                                     CoroutineScope(Dispatchers.Main),

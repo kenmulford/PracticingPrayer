@@ -17,6 +17,7 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,6 +44,8 @@ import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.multithreadedllc.prayercards.AppSnackbar
 import com.multithreadedllc.prayercards.DeviceSettingsRule
@@ -62,6 +65,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerFrequency
 import com.multithreadedllc.prayercards.prayerkit.preferences.AppPreferences
 import com.multithreadedllc.prayercards.prayers.samplePrayer
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -216,6 +220,70 @@ class PrayerTimeLargeTextTests {
         button(R.string.pause).assertDoesNotExist()
         button(R.string.previous).assertIsNotEnabled()
         assertTrue(bounds(button(R.string.previous)).bottom <= bounds(button(R.string.next)).top)
+    }
+
+    @Test
+    fun inLandscapeAllThreeShareARowUnderThePrayerWhileEachWordFitsItsThird() {
+        size = LANDSCAPE_PHONE
+        state = sampleSessionState(faceIndex = 1).copy(isAuto = true)
+        // A landscape window's insets, because ForcedSize keeps those of the screen it is drawn on.
+        val density = compose.density.density
+        val forced = minOf(density, compose.activity.resources.displayMetrics.widthPixels / LANDSCAPE_PHONE.width.value)
+        val top = (24 * forced).roundToInt()
+        val side = (48 * forced).roundToInt()
+        show {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.WindowInsets(
+                    WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
+                        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, side, top))
+                        .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(side, 0, 0, 0))
+                        .build(),
+                ),
+            ) {
+                PrayerSessionContent(state, PrayerSessionActions(), windowWidth = size.width)
+            }
+        }
+        val prayer = "Safe travel for the retreat"
+
+        listOf(false to R.string.pause, true to R.string.resume).forEach { (isPaused, middle) ->
+            state = state.copy(isPaused = isPaused)
+            inLightAndDark {
+                val previous = bounds(button(R.string.previous).assertIsEnabled())
+                val pause = bounds(button(middle))
+                val next = bounds(button(R.string.next))
+                assertEquals(previous.top, pause.top, 1f)
+                assertEquals(previous.top, next.top, 1f)
+                assertTrue("$pause between $previous and $next", previous.right < pause.left && pause.right < next.left)
+                listOf(R.string.previous, middle, R.string.next).forEach { assertOneLine(it) }
+                text(prayer).assertIsDisplayed()
+                assertInFull(prayer)
+                assertTrue(bounds(text(prayer)).bottom <= previous.top)
+            }
+        }
+
+        state = sampleSessionState().copy(isAuto = true)
+        compose.waitForIdle()
+        button(R.string.previous).assertIsNotEnabled()
+        assertEquals(bounds(button(R.string.previous)).top, bounds(button(R.string.pause)).top, 1f)
+    }
+
+    @Test
+    fun inLandscapePauseTakesItsOwnRowWhereAWordCannotFitAThird() {
+        // Wider than tall, and "Previous" at 200% fits half of it and not a third.
+        size = DpSize(360.dp, 320.dp)
+        state = sampleSessionState(faceIndex = 1).copy(isAuto = true)
+        showSession()
+
+        inLightAndDark {
+            val pause = bounds(button(R.string.pause))
+            val previous = bounds(button(R.string.previous))
+            val next = bounds(button(R.string.next))
+            assertTrue("$pause above $previous", pause.bottom <= previous.top)
+            assertEquals(previous.top, next.top, 1f)
+            assertEquals(previous.left, pause.left, 1f)
+            assertEquals(next.right, pause.right, 1f)
+        }
     }
 
     private fun session(title: String): PrayerSession {
