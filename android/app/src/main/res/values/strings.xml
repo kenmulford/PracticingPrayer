@@ -142,6 +142,10 @@
     <string name="confirm_pin">Confirm PIN</string>
     <string name="continue_unencrypted">Continue Unencrypted</string>
     <string name="continue_without_recording">Continue Without Recording</string>
+    <plurals name="couldnt_add_tags">
+        <item quantity="one">Couldn\'t add tag %1$s</item>
+        <item quantity="other">Couldn\'t add tags %1$s</item>
+    </plurals>
     <string name="couldnt_create_tag">Couldn\'t create the tag.</string>
     <string name="couldnt_delete">Couldn\'t Delete</string>
     <string name="couldnt_delete_tag">Couldn\'t Delete Tag</string>

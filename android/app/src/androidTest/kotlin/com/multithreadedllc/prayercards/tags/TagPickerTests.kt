@@ -436,6 +436,40 @@ class TagPickerTests {
     }
 
     @Test
+    fun commaNamesThatFailAfterTheCloseAreNamedInAMessage() {
+        seed("Family")
+        showPicker(checkAccessibility = false)
+        awaitTag("Family")
+
+        holdDatabase()
+        // The system tag has the name and is not listed, so its create fails and the name after it is not tried.
+        field().performTextInput("${TagStore.recentlyNotifiedName},${named("Hope")},")
+        compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
+        title().assertDoesNotExist()
+        releaseDatabase()
+
+        await("Couldn't add tags ${TagStore.recentlyNotifiedName}, ${named("Hope")}")
+        assertEquals(0, storedNames().count { it == named("Hope") })
+        compose.runOnIdle { assertEquals(emptySet<Long>(), selection) }
+    }
+
+    @Test
+    fun aCreateRowCreateThatFailsAfterTheCloseIsNamedInAMessage() {
+        showPicker(checkAccessibility = false)
+        await(string(R.string.no_tags))
+        field().performTextInput(TagStore.recentlyNotifiedName)
+
+        holdDatabase()
+        createRow(TagStore.recentlyNotifiedName).performClick()
+        compose.onNodeWithContentDescription(string(R.string.navigate_up)).performClick()
+        title().assertDoesNotExist()
+        releaseDatabase()
+
+        await("Couldn't add tag ${TagStore.recentlyNotifiedName}")
+        compose.runOnIdle { assertEquals(emptySet<Long>(), selection) }
+    }
+
+    @Test
     fun aRecreatedScreenKeepsTheTextAndHandlesEveryName() {
         seed("Family")
         val snackbar = AppSnackbar()

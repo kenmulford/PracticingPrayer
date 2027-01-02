@@ -111,8 +111,13 @@ fun TagPicker(
     val returnedNames = state.returnedNames
     LaunchedEffect(returnedNames) {
         if (returnedNames.isEmpty()) return@LaunchedEffect
-        // Set here and not by the field's change, so that the create error stays.
-        if (isOpen) searchText = returnedNames.joinToString("") { "$it, " } + searchText
+        if (isOpen) {
+            // Set here and not by the field's change, so that the create error stays.
+            searchText = returnedNames.joinToString("") { "$it, " } + searchText
+        } else {
+            val names = returnedNames.joinToString()
+            snackbar.show(resources.getQuantityString(R.plurals.couldnt_add_tags, returnedNames.size, names))
+        }
         model.onNamesReturned(returnedNames.size)
     }
 

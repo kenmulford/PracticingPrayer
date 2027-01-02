@@ -47,7 +47,7 @@ data class TagPickerState(
     val failedCreate: Int? = null,
     /** In the order their names came, until the picker has checked them. */
     val tagsToCheck: List<TagToCheck> = emptyList(),
-    /** Comma-ended names that could not be handled, until the picker has put them back in its field. */
+    /** Names that could not be added, until the picker has put them back in its field or, closed, named them. */
     val returnedNames: List<String> = emptyList(),
 ) {
     fun visibleTags(searchText: String): List<PrayerTagRecord> {
@@ -123,7 +123,11 @@ class TagPickerModel(
             } catch (error: Exception) {
                 // The name was taken after the list was read.
                 if (error is TagError.DuplicateName) read()
-                mutableState.update { it.copy(failedCreate = attempt) }
+                // A closed picker shows no error, so the name is returned for a message to say.
+                mutableState.update {
+                    val returned = if (isOpen) it.returnedNames else it.returnedNames + name
+                    it.copy(failedCreate = attempt, returnedNames = returned)
+                }
             } finally {
                 // Names queued meanwhile keep the Create row dimmed.
                 if (pendingNames.isEmpty()) mutableState.update { it.copy(isCreating = false) }
