@@ -30,7 +30,7 @@ The exported activity, the activity alias, the receivers, and incoming links, fi
 - Each row states the native app at `97e3fc40`, or at the commit that the row names. A fix made after that commit is not shown.
 - `same`: the native app was exercised and does what the expected behavior says.
 - `changed by brief`: the heading or D number of `docs/plans/2.0.0-android-native-brief.md` that decides it, and the design spec heading where the design set decides it.
-- `differs`: the app behaves another way, or lacks the behavior. The row names the finding, the closed issue that decided it, or why there is no finding.
+- `differs`: the app behaves another way, or lacks the behavior. The row names the finding, a kept one included, or the closed issue that decided it.
 - `unverified:`: what was not run and why.
 - An empty "Device and steps" cell means `pp_api36` with the native app. Screenshots that a row names are not in the repository.
 
@@ -81,6 +81,7 @@ The maintainer decided on 2027-01-01 that the findings are built before the rele
 | kept-10 | other | A backup holds no deleted text, an iOS backup can | BACK-10 | none: kept, because no deleted text leaves the phone |
 | kept-11 | other | A backup that holds a trigger or a view is refused, iOS accepts it | REST-11 | none: kept, because a stricter check |
 | kept-12 | other | A backup with a huge round count is refused, iOS refuses only 0 or less | REST-15 | none: kept, because a stricter check |
+| kept-13 | other | A Greek capital matches its small letter in the check for prayers already on the card, also at the end of a word | EDGE-12 | none: kept, because Android finds more |
 
 ## Fixes checked in the app
 
@@ -893,7 +894,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | EDGE-9 | 1.7.2 PIN lockout on Android 7 and on a phone without BOOT_COUNT | brief, PIN | unverified: no device of that version |  |  |
 | EDGE-10 | A very large library | 1.7.2 and iOS | same | 200 cards with 10 prayers each: Collections in 3.6 s, Prayers in 3.3 s with reading the screen, order ['Prayer 000-0', 'Prayer 000-1', 'Prayer 000-2'], search '199-7' gives 3 row, 'Card 15' 7. Frames: {'Total frames rendered': '535', 'Janky frames': '156 (29.16%)', '90th percentile': '65ms', '99th percentile': '200ms'}. No ANR |  |
 | EDGE-11 | Names with emoji, accents and punctuation in order | iOS localized compare | same | Android: #1, 🙏 Team, elan, Élan, Week 10, Week 2, Zoe. iOS by code: #1, 🙏 Team, elan, Élan, Week 10, Week 2, Zoe | Collections with these names |
-| EDGE-12 | Greek capitals against small letters | iOS lowercased | differs (no finding: Android finds more) | Android sets the Greek prayer aside as already on the card and takes STRASSE as new. iOS by code sets neither aside, because Swift makes no final sigma | Card with ΠΡΟΣΕΥΧΗ ΤΗΣ ΑΝΝΑΣ and Straße, import προσευχη της αννας and STRASSE |
+| EDGE-12 | Greek capitals against small letters | iOS lowercased | differs (kept-13) | Android sets the Greek prayer aside as already on the card and takes STRASSE as new. iOS by code sets neither aside, because Swift makes no final sigma | Card with ΠΡΟΣΕΥΧΗ ΤΗΣ ΑΝΝΑΣ and Straße, import προσευχη της αννας and STRASSE |
 | EDGE-13 | System language other than English | brief, Copy | same | App language German: text stays English, dates follow (Freitag, 1. Januar, ['22.11.2026']), ['Weekly on Sonntag at 18:30'] [EDGE-13.png] |  |
 | EDGE-14 | 24-hour clock | brief, Copy | same | 24-hour time on: page ['Daily at 18:30'], editor ['18:30'], App Settings ['09:00'], the picker has no AM and PM [EDGE-14.png] |  |
 | EDGE-15 | First weekday | iOS calendar | same | The list starts with Sonntag and is always Sunday first, as iOS (weekdaySymbols). The alarm is set for 2027-01-03 18:30, a Sunday | App in German, Monday first, weekly reminder on Sunday at 18:30 |
