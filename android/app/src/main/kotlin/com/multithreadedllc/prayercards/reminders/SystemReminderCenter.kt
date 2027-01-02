@@ -23,6 +23,9 @@ internal fun reminderAlarmIntent(context: Context, prayerId: Long): Intent =
 internal val Intent.reminderPrayerId: Long?
     get() = if (hasExtra(EXTRA_PRAYER_ID)) getLongExtra(EXTRA_PRAYER_ID, 0) else null
 
+/** Keeps a record's backup alarm apart from each prayer's own, which an equal intent would replace. */
+internal fun backupAlarmAction(recordName: String): String = "$recordName.backup"
+
 /** Only where Android already allows them, because the app never asks for the access. */
 private fun exactAlarmsAllowed(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
@@ -61,7 +64,11 @@ private fun repeatingRequest(prayerId: Long, entry: String): ReminderRequest? {
 private fun isDate(year: Int, month: Int, day: Int): Boolean =
     month in 1..12 && day in 1..YearMonth.of(year, month).lengthOfMonth()
 
-/** One alarm for each prayer, which [AlarmManager] keys by the prayer's ID, and its notification. */
+/**
+ * One alarm for each prayer, which [AlarmManager] keys by the prayer's ID, and its notification.
+ * Android deletes exact alarms when their access is turned off, so one inexact backup for the whole
+ * record waits at its earliest time, and the rebuild that it starts sets every alarm again.
+ */
 class SystemReminderCenter(
     private val context: Context,
     prayerIds: () -> List<Long>,
@@ -82,6 +89,7 @@ class SystemReminderCenter(
     @Synchronized
     override fun removeAllPendingRequests() {
         record.all.keys.forEach { cancel(it.toLong()) }
+        cancelBackup()
         check(record.edit().clear().commit()) { "The alarm record was not emptied" }
     }
 
@@ -102,6 +110,7 @@ class SystemReminderCenter(
             forget(request.prayerId)
             throw error
         }
+        keepBackup()
     }
 
     override fun recordedRequests(): List<ReminderRequest> = record.all.mapNotNull { (prayerId, entry) ->
@@ -120,7 +129,15 @@ class SystemReminderCenter(
     }
 
     private fun cancel(prayerId: Long) {
-        val pending = pendingIntent(prayerId, PendingIntent.FLAG_NO_CREATE) ?: return
+        cancel(pendingIntent(prayerId, PendingIntent.FLAG_NO_CREATE))
+    }
+
+    private fun cancelBackup() {
+        cancel(backupIntent(0, PendingIntent.FLAG_NO_CREATE))
+    }
+
+    private fun cancel(pending: PendingIntent?) {
+        if (pending == null) return
         alarms.cancel(pending)
         pending.cancel()
     }
@@ -136,14 +153,34 @@ class SystemReminderCenter(
         }
     }
 
+    // Synchronized, because a backup set while `removeAllPendingRequests` runs would outlast it.
+    @Synchronized
     private fun forget(prayerId: Long) {
         check(record.edit().remove(prayerId.toString()).commit()) { "The alarm record was not written" }
+        keepBackup()
+    }
+
+    // Where exact alarms are not allowed the backup moves but is never made, so that a device that never
+    // allowed them has one alarm for each reminder. One already pending is from while they were.
+    private fun keepBackup() {
+        val next = recordedRequests().minByOrNull { it.fireAt } ?: return cancelBackup()
+        if (!canScheduleExact() && backupIntent(next.prayerId, PendingIntent.FLAG_NO_CREATE) == null) return
+        val pending = backupIntent(next.prayerId, PendingIntent.FLAG_UPDATE_CURRENT)!!
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.fireAt.toEpochMilli(), pending)
     }
 
     private fun pendingIntent(prayerId: Long, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
         context,
         prayerId.toInt(),
         reminderAlarmIntent(context, prayerId),
+        flag or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    // The prayer is the one a delivery posts when there is no database to read.
+    private fun backupIntent(prayerId: Long, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
+        context,
+        0,
+        reminderAlarmIntent(context, prayerId).setAction(backupAlarmAction(recordName)),
         flag or PendingIntent.FLAG_IMMUTABLE,
     )
 }

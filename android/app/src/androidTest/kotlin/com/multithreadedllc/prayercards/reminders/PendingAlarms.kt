@@ -23,9 +23,17 @@ fun awaitBroadcasts() {
 data class PendingAlarm(val fireAtMillis: Long, val details: String)
 
 fun pendingAlarms(receiverClass: String): List<PendingAlarm> {
+    val packageName = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+    return alarmsTagged(ComponentName(packageName, receiverClass).flattenToShortString())
+}
+
+/** The backup alarm of the record, which Android tags by its intent's action and not by its receiver. */
+fun pendingBackupAlarms(recordName: String): List<PendingAlarm> = alarmsTagged(backupAlarmAction(recordName))
+
+private fun alarmsTagged(name: String): List<PendingAlarm> {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val packageName = instrumentation.targetContext.packageName
-    val tag = "tag=*walarm*:" + ComponentName(packageName, receiverClass).flattenToShortString()
+    val tag = "tag=*walarm*:$name"
     val lines = ParcelFileDescriptor.AutoCloseInputStream(
         instrumentation.uiAutomation.executeShellCommand("dumpsys alarm"),
     ).bufferedReader().use { it.readLines() }

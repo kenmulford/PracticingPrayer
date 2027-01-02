@@ -35,6 +35,7 @@ import com.multithreadedllc.prayercards.prayerkit.reminders.ReminderRequest
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
@@ -174,6 +175,25 @@ class ReminderDeliveryTests {
             center.recordedRequests().firstOrNull { it.prayerId == prayerId && it.fireAt != due }
         }
         assertTrue("$next", next.fireAt > Instant.now())
+    }
+
+    @Test
+    fun aDueTimeDeliveredTwicePostsNothingTheSecondTime() {
+        val prayerId = seed()
+        dueInSeconds(prayerId)
+        awaitPosted(prayerId)
+        fun shown() = notifications.activeNotifications.any { it.id == prayerId.toInt() }
+        notifications.cancel(prayerId.toInt())
+        awaitDelivery("the notification's removal") { Unit.takeUnless { shown() } }
+
+        // As the backup alarm delivers a time that the exact alarm already did.
+        val finished = CountDownLatch(1)
+        ReminderAlarmReceiver().handle(services, prayerId, finished::countDown)
+
+        assertTrue("the delivery did not finish", finished.await(DELIVERY_MILLIS, TimeUnit.MILLISECONDS))
+        // Android lists a notification a moment after it is posted.
+        Thread.sleep(2_000)
+        assertFalse(shown())
     }
 
     @Test
