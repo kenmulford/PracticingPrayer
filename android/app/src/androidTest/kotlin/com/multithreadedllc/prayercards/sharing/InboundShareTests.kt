@@ -173,6 +173,24 @@ class InboundShareTests : InboundIntentTest() {
     }
 
     @Test
+    fun aFileWhoseProviderDoesNotAnswerIsAnErrorAndTheLinkBehindItOpens() {
+        launch()
+        val file = fileIntent("hung", fileBytes(card("Hung")))
+        val held = checkNotNull(file.data).buildUpon().appendQueryParameter("hold", "true").build()
+
+        try {
+            send(file.setDataAndType(held, file.type))
+            send(linkIntent(link(card("Behind"))))
+
+            awaitError(R.string.invalid_shared_card_file)
+            closeError()
+            awaitImport("Behind")
+        } finally {
+            context.contentResolver.call(held, "release", null, null)
+        }
+    }
+
+    @Test
     @LargestSizes
     fun theErrorFitsAtTheLargestTextAndDisplaySize() {
         send(linkIntent("$SHARE/r?v=3&d=x"))

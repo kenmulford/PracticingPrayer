@@ -105,7 +105,7 @@ class AppServices(
     val importDrafts = ConfirmImportDrafts(draftFolder, scope, ioDispatcher)
 
     /** The share links, files and texts that wait to be shown, of which the process has one queue. */
-    val inboundShare = InboundShareHandler(scope, ioDispatcher, readSharedFile)
+    val inboundShare = InboundShareHandler(scope, ioDispatcher, readFile = readSharedFile)
 
     /** Held here, so that its check runs once in the process and its dialogs outlive the activity. */
     internal val clipboardHandoff = ClipboardHandoffCoordinator(preferences, pasteboard, inboundShare)
