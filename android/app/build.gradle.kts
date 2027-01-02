@@ -52,6 +52,8 @@ android {
         testInstrumentationRunner = "com.multithreadedllc.prayercards.PrayerTestRunner"
         // A test stuck in a wait with no limit of its own fails with its stack instead of holding the run.
         testInstrumentationRunnerArguments["timeout_msec"] = "300000"
+        // The store capture needs the window and the status bar that `scripts/store-screenshots.sh` sets.
+        testInstrumentationRunnerArguments["notAnnotation"] = "com.multithreadedllc.prayercards.StoreCapture"
     }
 
     // With none of the three set, the release build stays unsigned, as CI and a local check build it.
