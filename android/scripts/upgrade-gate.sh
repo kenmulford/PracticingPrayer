@@ -7,6 +7,8 @@
 #   GATE_OLD_APP    a 1.7.2 APK to reuse; when the file is missing, the fresh build is copied there
 #   GATE_LOG        the run log, and the findings go to its folder; unset, a new folder is made and kept
 #   GATE_SEED_ONLY  1 stops after the findings
+#   GATE_RELEASE    1 installs the R8 release APK, signed with the debug key, over 1.7.2 and checks it through its
+#                   screens, then installs the debug build over it for the data checks
 set -euo pipefail
 
 APP_ID="com.multithreadedllc.prayercards"
@@ -30,6 +32,10 @@ NATIVE_ALARM_SECONDS=60
 SETTLE_SECONDS=5
 TEST_CLASS="$APP_ID.UpgradeGateTests"
 TEST_RUNNER="$APP_ID.test/$APP_ID.PrayerTestRunner"
+UI_FILE="/data/local/tmp/upgrade-gate-ui.xml"
+UI_SECONDS=30
+# The most swipes from one end of a list of the seed to the other.
+SCROLLS=60
 # The seeded reminders, one of each kind.
 REMINDER_COUNT=5
 TABLES=(PrayerCard PrayerRequest PrayerTag CardBox)
@@ -95,10 +101,17 @@ WORKTREE="$TMP/pp-$OLD_VERSION"
 exec > >(tee -a "$GATE_LOG") 2>&1
 echo "log and findings: $GATE_DIR"
 
+# 1 once a run has started to install the release APK.
+RELEASE_INSTALLED=""
+
 cleanup() {
   local code=$?
   if [ "$code" != 0 ] && [ -n "$STEP_NAME" ]; then
     printf 'upgrade-gate: FAIL at step %s: %s\n' "$STEP_NUMBER" "$STEP_NAME"
+  fi
+  # Before the emulator that holds the log shuts down.
+  if [ "$code" != 0 ] && [ "$RELEASE_INSTALLED" = 1 ]; then
+    "$ADB" logcat -b crash -d >"$GATE_DIR/crash.txt" || echo "upgrade-gate: could not save the crash log"
   fi
   shutdown_started
   if [ -d "$WORKTREE" ]; then
@@ -265,8 +278,123 @@ failure_message() {
   ' "$1"
 }
 
+# apksigner is a script that runs the java of PATH.
+run_apksigner() {
+  PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH" "$APKSIGNER" "$@"
+}
+
+# Android starts a crashed process again for the next broadcast, so pidof alone misses a crash.
+check_release_crash() {
+  local crashes
+  [ "$RELEASE_INSTALLED" = 1 ] || return 0
+  crashes="$("$ADB" logcat -b crash -d)" || fail "cannot read the crash log"
+  if grep -qE "Process: $APP_ID,|>>> $APP_ID <<<" <<<"$crashes"; then
+    fail "the release app crashed (log: $GATE_DIR/crash.txt)"
+  fi
+}
+
+# The nodes of the screen at the last ui_dump, one a line.
+UI=""
+
+# uiautomator fails while the screen animates and leaves the file of the dump before, so that file goes first.
+ui_dump() {
+  local xml
+  "$ADB" shell rm -f "$UI_FILE"
+  "$ADB" shell uiautomator dump "$UI_FILE" >/dev/null 2>&1 || true
+  xml="$("$ADB" exec-out cat "$UI_FILE" 2>/dev/null)" || return 1
+  [[ "$xml" == *"<node"* ]] || return 1
+  UI="$(tr '>' '\n' <<<"$xml")"
+}
+
+ui_fail() {
+  check_release_crash
+  printf '%s\n' "$UI" >"$GATE_DIR/ui.txt"
+  fail "$1 (screen: $GATE_DIR/ui.txt)"
+}
+
+ui_screen() {
+  local deadline=$((SECONDS + UI_SECONDS))
+  until ui_dump; do
+    [ "$SECONDS" -lt "$deadline" ] || ui_fail "cannot read the screen"
+    sleep 1
+  done
+}
+
+# ui_center <name> prints "x y", the middle of a node whose text is <name>, or whose content description is <name> or
+# starts with "<name>, ". A <name> that ends in * matches the start of a text. Of several nodes the lowest wins,
+# because a tab's label is also the title of its page and the navigation bar is below it.
+ui_center() {
+  awk -v name="$1" '
+    BEGIN { starts = sub(/[*]$/, "", name) }
+    index($0, " text=\"" name (starts ? "" : "\"")) || index($0, " content-desc=\"" name "\"") \
+      || index($0, " content-desc=\"" name ", ") {
+      if (match($0, /bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"/)) {
+        split(substr($0, RSTART, RLENGTH), n, /[^0-9]+/)
+        if ((n[3] + n[5]) / 2 > y) { x = (n[2] + n[4]) / 2; y = (n[3] + n[5]) / 2 }
+      }
+    }
+    END { if (y) printf "%d %d\n", x, y }
+  ' <<<"$UI"
+}
+
+# ui_wait <name> reads the screen until it shows <name>.
+ui_wait() {
+  local deadline=$((SECONDS + UI_SECONDS))
+  until ui_dump && [ -n "$(ui_center "$1")" ]; do
+    check_release_crash
+    [ "$SECONDS" -lt "$deadline" ] || ui_fail "the release app does not show '$1'"
+    sleep 1
+  done
+}
+
+ui_tap() {
+  local x y
+  ui_wait "$1"
+  read -r x y <<<"$(ui_center "$1")"
+  "$ADB" shell input tap "$x" "$y"
+}
+
+# ui_swipe <from> <to> drags up or down the screen between two tenths of its height, slowly enough that a list does
+# not fling past rows that no dump has read.
+ui_swipe() {
+  "$ADB" shell input swipe $((WIDTH / 2)) $((HEIGHT * $1 / 10)) $((WIDTH / 2)) $((HEIGHT * $2 / 10)) 1000
+  sleep 1
+}
+
+# ui_list <name...> scrolls the screen from its top down until each name has shown, because a lazy list holds only the
+# rows on screen. It stops where the last name showed.
+ui_list() {
+  local wanted=("$@") left name i before=""
+  ui_screen
+  for ((i = 0; i < SCROLLS; i++)); do
+    [ "$UI" != "$before" ] || break
+    before="$UI"
+    ui_swipe 4 7
+    ui_screen
+  done
+  for ((i = 0; i < SCROLLS; i++)); do
+    left=()
+    for name in "${wanted[@]}"; do
+      [ -n "$(ui_center "$name")" ] || left+=("$name")
+    done
+    [ "${#left[@]}" -gt 0 ] || return 0
+    wanted=("${left[@]}")
+    before="$UI"
+    ui_swipe 7 4
+    ui_screen
+    [ "$UI" != "$before" ] || break
+  done
+  check_release_crash
+  check_failed "the release app's list: expected $(printf "'%s' " "${wanted[@]}"), actual not shown"
+}
+
 step "check the debug key, Appium and the devices"
 [ -f "$KEYSTORE" ] || fail "the Android debug keystore is missing at $KEYSTORE"
+if [ "${GATE_RELEASE:-}" = 1 ]; then
+  APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+  [ -x "$APKSIGNER" ] || fail "apksigner not found under $ANDROID_HOME/build-tools"
+  run_apksigner --version >/dev/null || fail "apksigner at $APKSIGNER does not run (JAVA_HOME=${JAVA_HOME:-unset})"
+fi
 curl -fsS "$APPIUM_URL/status" >/dev/null || fail "Appium does not answer at $APPIUM_URL (start: appium --port 4723)"
 [ -x "$ADB" ] || fail "adb not found at $ADB"
 SERIALS="$(device_serials)" || fail "adb devices failed"
@@ -407,10 +535,34 @@ TEST_APK="$ROOT/android/app/build/outputs/apk/androidTest/debug/app-debug-androi
 [ -f "$NATIVE_APK" ] || fail "the native APK is not at $NATIVE_APK"
 [ -f "$TEST_APK" ] || fail "the test APK is not at $TEST_APK"
 
+if [ "${GATE_RELEASE:-}" = 1 ]; then
+  step "build the R8 release APK"
+  BUILD_LOG="$GATE_DIR/build-release.log"
+  # Without the upload key's variables, because the APK takes the debug key that signed 1.7.2.
+  env -u ANDROID_KEYSTORE_PATH -u ANDROID_SIGNING_STORE_PASS -u ANDROID_SIGNING_KEY_PASS \
+    "$ROOT/android/gradlew" -p "$ROOT/android" :app:assembleRelease >"$BUILD_LOG" 2>&1 \
+    || { tail -n 30 "$BUILD_LOG" | cut -c1-300; fail "the release build failed (log: $BUILD_LOG)"; }
+  UNSIGNED_APK="$ROOT/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+  [ -f "$UNSIGNED_APK" ] || fail "the release APK is not at $UNSIGNED_APK"
+
+  step "sign the release APK with the debug key"
+  RELEASE_APK="$GATE_DIR/app-release-signed.apk"
+  run_apksigner sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+    --out "$RELEASE_APK" "$UNSIGNED_APK" || fail "apksigner cannot sign $UNSIGNED_APK"
+fi
+
 # From here the app is never uninstalled, and nothing force-stops it until both alarm dumps are taken, because a
 # stopped app's alarms are cancelled.
-step "install the native app over $OLD_VERSION"
-"$ADB" install -r "$NATIVE_APK" || fail "adb install -r refused $NATIVE_APK"
+if [ "${GATE_RELEASE:-}" = 1 ]; then
+  step "install the release APK over $OLD_VERSION"
+  "$ADB" logcat -b crash -c || fail "cannot clear the crash log"
+  RELEASE_INSTALLED=1
+  INSTALL_APK="$RELEASE_APK"
+else
+  step "install the native app over $OLD_VERSION"
+  INSTALL_APK="$NATIVE_APK"
+fi
+"$ADB" install -r "$INSTALL_APK" || fail "adb install -r refused $INSTALL_APK"
 INSTALLED_AT=$SECONDS
 
 step "wait for the alarms that MY_PACKAGE_REPLACED sets, before anything starts the app"
@@ -418,6 +570,7 @@ until native_alarms_pending; do
   [ "$SECONDS" -lt $((INSTALLED_AT + NATIVE_ALARM_SECONDS)) ] || break
   sleep 2
 done
+check_release_crash
 ALARM_TIMES="$(native_alarms "$GATE_DIR/alarms-after-install.txt" | awk '{ print $1 }' | sort | paste -sd, -)"
 ACTUAL_ALARMS="$(alarm_list "$GATE_DIR/alarms-after-install.txt")"
 echo "$ACTUAL_ALARMS"
@@ -431,9 +584,10 @@ STARTED="$("$ADB" shell am start -W -n "$MAIN_ACTIVITY" 2>&1)" || fail "the firs
 echo "$STARTED"
 grep -q '^Status: ok' <<<"$STARTED" || fail "the first launch did not report Status: ok"
 sleep "$SETTLE_SECONDS"
+check_release_crash
 "$ADB" shell pidof "$APP_ID" >/dev/null || fail "the app's process stopped after the first launch"
 
-step "check the alarms, the data and the settings after the first launch"
+step "check the alarms after the first launch"
 app_alarms >"$GATE_DIR/alarms-after-launch.txt"
 # The brief's "The upgrade contract" lists no 1.7.2 alarm that cannot be cancelled, so none is allowed.
 { alarm_list "$GATE_DIR/alarms.txt"; alarm_list "$ROOT/contracts/android-upgrade/alarms.txt"; } \
@@ -441,6 +595,46 @@ app_alarms >"$GATE_DIR/alarms-after-launch.txt"
 LEFT="$(alarm_list "$GATE_DIR/alarms-after-launch.txt" | grep -F -f "$TMP/legacy-receivers.txt" || true)"
 [ -z "$LEFT" ] || check_failed "1.7.2 alarms after the first launch: expected none, actual: $LEFT"
 
+# A release app is not debuggable, so run-as reads none of its files and its screens are the check.
+if [ "${GATE_RELEASE:-}" = 1 ]; then
+  step "check the seeded collections and cards on the release app's Cards screen"
+  "$ADB" shell input keyevent KEYCODE_WAKEUP
+  "$ADB" shell wm dismiss-keyguard
+  SIZE="$("$ADB" shell wm size | tr -d '\r' | sed -n 's/.*size: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
+  read -r WIDTH HEIGHT <<<"$SIZE"
+  ui_tap "Cards"
+  ui_list "Family" "Friends" "Work" "Loose Cards"
+  ui_list "Loose Cards"
+  ui_tap "Loose Cards"
+  ui_list "UITest Card" "UpgradeGate Reminders"
+
+  step "check PIN 135791 and PIN 135790 on the release app's protected card"
+  ui_list "Protected, locked"
+  # The emulator has no screen lock, so the app asks for its own PIN.
+  ui_tap "Protected, locked"
+  ui_wait "Enter PIN"
+  "$ADB" shell input text 135791
+  ui_wait "Incorrect PIN.*"
+  ui_wait "Enter PIN"
+  "$ADB" shell input text 135790
+  ui_wait "UpgradeGate Confidential"
+
+  step "check the seeded prayers on the release app's Prayers screen"
+  PRAYER_TITLES=("UI Test Prayer")
+  while IFS= read -r title; do
+    PRAYER_TITLES+=("$title")
+  done <<<"$(query_database "$GATE_DIR/seeded-db" \
+    "select Title from PrayerRequest where Title like '% UpgradeGate' order by Id")"
+  ui_tap "Prayers"
+  ui_list "${PRAYER_TITLES[@]}"
+  check_release_crash
+
+  step "install the debug build over the release build, which run-as needs"
+  "$ADB" install -r "$NATIVE_APK" || fail "adb install -r refused $NATIVE_APK"
+fi
+
+# The database and the settings are copied before anything opens the debug app.
+step "check the data and the settings"
 pull_database "$GATE_DIR/launched-db"
 for i in "${!TABLES[@]}"; do
   expect "row count of ${TABLES[$i]} after the first launch" \

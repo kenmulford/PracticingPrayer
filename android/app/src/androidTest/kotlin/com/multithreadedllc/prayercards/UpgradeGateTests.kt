@@ -98,7 +98,7 @@ class UpgradeGateTests {
     }
 
     private fun checkPin() {
-        // No screen reads the PIN, so this read is the one that moves it from the 1.7.2 file.
+        // Outside a release run no screen has read the PIN, so this read is the one that moves it from the 1.7.2 file.
         val record = (context.applicationContext as PracticingPrayerApplication).services.pinRecord.read()
         if (record == null) failures += "PIN record: expected one, actual none"
         if (!PinHasher.verify("135790", record)) failures += "PIN 135790: expected to pass, actual refused"

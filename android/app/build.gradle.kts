@@ -69,6 +69,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("upload")
+            // R8 in full mode, with resource shrinking and the keep rules of src/release/keepRules.
+            optimization {
+                enable = true
+            }
         }
     }
 
@@ -99,12 +103,14 @@ android {
     }
 }
 
-// StringResourcesTest and LintGateTest read these files from the source tree, tests read the shared
-// databases, and those of Confirm Import read a shared link. Without the inputs, Gradle reuses the last
-// result after a change to one of them alone.
+// StringResourcesTest, LintGateTest and ReleaseShrinkingTest read these files from the source tree, tests read
+// the shared databases, and those of Confirm Import read a shared link. Without the inputs, Gradle reuses the
+// last result after a change to one of them alone.
 tasks.withType<Test>().configureEach {
     inputs.file("src/main/res/values/strings.xml").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file("../scripts/unit-tests.sh").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("src/release/keepRules/rules.keep").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../gradle.properties").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file("build.gradle.kts").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file("../prayerkit/build.gradle.kts").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("../../contracts/db").withPathSensitivity(PathSensitivity.RELATIVE)
