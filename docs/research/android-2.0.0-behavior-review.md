@@ -27,14 +27,14 @@ The exported activity, the activity alias, the receivers, and incoming links, fi
 
 ## How to read the rows
 
-- Each row states the native app at `97e3fc40`. A fix made after that commit is not shown.
+- Each row states the native app at `97e3fc40`, or at the commit that the row names. A fix made after that commit is not shown.
 - `same`: the native app was exercised and does what the expected behavior says.
 - `changed by brief`: the heading or D number of `docs/plans/2.0.0-android-native-brief.md` that decides it, and the design spec heading where the design set decides it.
 - `differs`: the app behaves another way, or lacks the behavior. The row names the finding, the closed issue that decided it, or why there is no finding.
 - `unverified:`: what was not run and why.
 - An empty "Device and steps" cell means `pp_api36` with the native app. Screenshots that a row names are not in the repository.
 
-Rows with a run result: 625. `same` 509, `differs` 57, `changed by brief` 50, `unverified` 9. No row reads `missing`. The iOS 2.0.1 rows are counted apart, below.
+Rows with a run result: 625. `same` 512, `differs` 57, `changed by brief` 50, `unverified` 6. No row reads `missing`. The iOS 2.0.1 rows are counted apart, below.
 
 ## Findings
 
@@ -530,7 +530,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 
 | Id | Behavior | Source | Result | What was seen | Device and steps |
 | --- | --- | --- | --- | --- | --- |
-| REMA-1 | Alarms return after an update from 1.7.2 without opening | brief, upgrade contract | unverified: covered by the upgrade gate run of #729 |  |  |
+| REMA-1 | Alarms return after an update from 1.7.2 without opening | brief, upgrade contract | same | the alarms of the native app were set after the update, before anything started the app | release APK of `669a5fe2` installed over 1.7.2 by `android/scripts/upgrade-gate.sh` |
 | REMA-2 | Alarms return after a reboot | brief | same | Reminder at 15:56, restarted, app not opened: shown by 15:58 (inexact alarm) |  |
 | REMA-3 | Exact when allowed, otherwise inexact while idle | brief D12 | changed by brief (D12) | The alarm is inexact with a window; the note came 0 to 3 minutes late in the runs above | Alarms & reminders not allowed, app opened |
 | REMA-4 | Doze | brief D12 | same | Came 55 s after its time while the phone was in deep idle | Daily reminder 3 minutes ahead, screen off, force-idle |
@@ -806,7 +806,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | PINS-11 | Clock set back during a lock | iOS extends the lock | differs (run-7, #823) | The sheet shows 1441:36 and 525600:54 and does not end on its own (run-7). Opened again it is right | Clock a day and a year back during a lock with Enter PIN open, by adb and by leaving the app; run-7 |
 | PINS-12 | Clock set forward during a lock | iOS, by uptime | same | Clock a day ahead: still ['Too many attempts. Try again in 0:46.'] |  |
 | PINS-13 | Reboot during a lock | iOS uses the clock | same | Lock of 116 s left before the restart, ['Too many attempts. Try again in 1:14.'] after 36 s |  |
-| PINS-14 | 1.7.2 PIN works after the update | D8 | unverified: covered by the upgrade gate run of #729 |  |  |
+| PINS-14 | 1.7.2 PIN works after the update | D8 | same | the PIN set in 1.7.2 opened the protected card and a wrong PIN did not | release APK of `669a5fe2` installed over 1.7.2 by `android/scripts/upgrade-gate.sh` |
 | PINS-15 | Old PIN file kept | D8 | unverified: needs the in-place update of the upgrade gate run of #729, because the kit's 1.7.2 and native builds have different signers |  |  |
 | PINS-16 | PIN record unreadable | Brief PIN | same | Enter PIN opens with "Couldn't verify PIN. Try again." The right PIN 135790 gives the same words and nothing unlocks. Set PIN never shows | PIN record in the app's folder cut to 7 bytes, without reading it |
 | PINS-17 | Record that is not valid text | iOS reads it as no PIN | unverified: the record is sealed with the app's own key, so a record with other text cannot be made from outside |  |  |
@@ -847,7 +847,7 @@ Findings of the code reading, and other fixes, that were built before `97e3fc40`
 | --- | --- | --- | --- | --- | --- |
 | INTE-1 | Exported activity: alias `crc6425c6d21f3599989c.MainActivity` | brief, Identity | same | Exported of the app itself: only the alias crc6425c6d21f3599989c.MainActivity, with the launcher, https /share, content file, process text and send filters. MainActivity has exported=false | aapt2 dump xmltree of the APK |
 | INTE-2 | Exported `androidx.profileinstaller.ProfileInstallReceiver` | library | same | ProfileInstallReceiver is exported and guarded by android.permission.DUMP | aapt2 |
-| INTE-3 | Exported `androidx.activity.ComponentActivity` and `androidx.compose.ui.tooling.PreviewActivity` | debug libraries | unverified: both are exported in the debug APK, as the code says. The release APK is checked by #729 |  | aapt2 on the debug APK |
+| INTE-3 | Exported `androidx.activity.ComponentActivity` and `androidx.compose.ui.tooling.PreviewActivity` | debug libraries | same | both are exported in the debug APK only. The release APK exports the launcher alias and `androidx.profileinstaller.ProfileInstallReceiver`, which needs `android.permission.DUMP` | aapt2 on the debug APK and on the release APK of `669a5fe2` |
 | INTE-4 | Receivers for alarm, boot, update, time and time zone | brief, Reminders | same | The shell's broadcast to the alarm receiver is taken without effect, and another app gets a SecurityException. Both have exported=false. Alarm, boot, time and zone changes reach them (REMA rows) | am broadcast from the shell user and from the test app's user |
 | INTE-5 | Providers | skill | same | Both file providers and the startup provider have exported=false. They serve cache/diagnostics and cache/prayercards only | aapt2 and res/xml |
 | INTE-6 | PendingIntents | skill | same | The two pending intents of the app (tap, alarm) name their class and are FLAG_IMMUTABLE | Read in the code |
