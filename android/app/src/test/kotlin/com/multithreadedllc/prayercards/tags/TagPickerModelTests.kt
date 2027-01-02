@@ -122,6 +122,23 @@ class TagPickerModelTests {
     }
 
     @Test
+    fun doubleSAndSharpSNameOneTagAndTheSameSpellingWins() = runTest(dispatcher) {
+        store.tags += tag(5, "Stra\u00DFe")
+        val model = loadedModel()
+
+        assertEquals(listOf("Stra\u00DFe"), model.visible("strasse"))
+        assertNull(model.candidate("strasse"))
+        assertEquals("Stra\u00DFe", model.state.value.tagNamed("strasse")?.name)
+
+        store.tags += tag(6, "Strasse")
+        model.load()
+        advanceUntilIdle()
+
+        assertEquals("Strasse", model.state.value.tagNamed("strasse")?.name)
+        assertEquals("Stra\u00DFe", model.state.value.tagNamed("STRA\u1E9EE")?.name)
+    }
+
+    @Test
     fun spacesAloneListNothingAndOfferNoCreateRow() = runTest(dispatcher) {
         val model = loadedModel()
 

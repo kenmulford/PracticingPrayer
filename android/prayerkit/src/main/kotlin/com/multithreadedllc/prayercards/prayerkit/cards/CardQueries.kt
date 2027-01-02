@@ -8,6 +8,7 @@ import com.multithreadedllc.prayercards.prayerkit.data.PrayerCardTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerDatabase
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerRequestRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
+import com.multithreadedllc.prayercards.prayerkit.data.TextSearch
 import com.multithreadedllc.prayercards.prayerkit.prayers.PrayerStore
 import com.multithreadedllc.prayercards.prayerkit.protection.ProtectionPolicy
 import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
@@ -57,7 +58,7 @@ fun PrayerDatabase.cardList(filter: CardListFilter = CardListFilter(), isSession
         cardTagIds.getOrPut(cardId) { mutableSetOf() }.add(row.prayerTagId)
     }
 
-    val query = TextOrder.composed(filter.searchText.trim { it.isUnicodeWhitespace() })
+    val query = filter.searchText.trim { it.isUnicodeWhitespace() }
     // `distinctBy` keeps the first collection of an id, where `associateBy` alone keeps the last.
     val boxesById = boxes.distinctBy { it.id }.associateBy { it.id }
     fun isBlocked(card: PrayerCardRecord): Boolean =
@@ -79,7 +80,7 @@ fun PrayerDatabase.cardList(filter: CardListFilter = CardListFilter(), isSession
     val visibleByBox = visible.sortedWith(cardOrder).groupBy { it.boxId ?: 0 }
 
     fun matches(card: PrayerCardRecord): Boolean =
-        (query.isEmpty() || TextOrder.composed(card.title).contains(query, ignoreCase = true)) &&
+        (query.isEmpty() || TextSearch.contains(card.title, query)) &&
             (filter.tagIds.isEmpty() || cardTagIds[card.id].orEmpty().any { it in filter.tagIds })
 
     fun item(card: PrayerCardRecord): CardListItem {

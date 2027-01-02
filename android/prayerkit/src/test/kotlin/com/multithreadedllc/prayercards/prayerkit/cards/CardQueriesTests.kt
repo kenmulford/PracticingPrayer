@@ -110,6 +110,15 @@ class CardQueriesTests {
     }
 
     @Test
+    fun searchFindsASharpSByDoubleS() {
+        val sql = listOf(newCard(20, "Stra\u00DFe", box = 0))
+
+        val result = list("long-upgraded.db", sql, CardListFilter(searchText = "strasse"))
+
+        assertEquals(listOf(20L), allIds(result))
+    }
+
+    @Test
     fun tagFilterUsesUnansweredPrayerTagsOnly() {
         val both = list("long-upgraded.db", tagInserts, CardListFilter(tagIds = setOf(4, 5)))
 

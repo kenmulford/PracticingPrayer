@@ -47,7 +47,6 @@ import com.multithreadedllc.prayercards.prayerkit.sharing.isUnicodeWhitespace
 import com.multithreadedllc.prayercards.ui.theme.FormFactorPreviews
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
 import com.multithreadedllc.prayercards.ui.theme.PreviewPage
-import java.text.Normalizer
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -173,9 +172,6 @@ internal fun TextFieldState.empty() {
 
 /** Without the Unicode white space at either end. */
 internal fun String.trimmed(): String = trim { it.isUnicodeWhitespace() }
-
-/** In one Unicode form, so that an accented letter typed and stored in different forms still match. */
-internal fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 
 /** The outlined field's own colors, with a focused label in the "Accent as text" color. */
 @Composable

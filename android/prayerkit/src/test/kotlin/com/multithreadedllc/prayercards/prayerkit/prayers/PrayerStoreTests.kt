@@ -319,6 +319,18 @@ class PrayerStoreTests {
     }
 
     @Test
+    fun searchFindsASharpSByDoubleSThroughTitleAndCardName() = withDatabase("fresh-install.db") { database ->
+        database.execute(
+            "INSERT INTO PrayerCard (Id, Title, CreatedAt, UpdatedAt) VALUES (100, 'Haupt Stra\u00dfe', 0, 0)",
+        )
+        val store = PrayerStore(database)
+        val byTitle = store.create(PrayerDraft(prayerCardId = 1, title = "Stra\u00dfe"), now = now)
+        val byCard = store.create(PrayerDraft(prayerCardId = 100, title = "Health"), now = now)
+
+        assertEquals(setOf(byTitle, byCard), ids(store.list(search = "STRASSE")).toSet())
+    }
+
+    @Test
     fun tagFilterIsOrAndComposes() = withDatabase("fresh-install.db") { database ->
         val store = PrayerStore(database)
         val a = store.create(PrayerDraft(prayerCardId = 1, title = "Aaa", tagIds = listOf(1)), now = now)

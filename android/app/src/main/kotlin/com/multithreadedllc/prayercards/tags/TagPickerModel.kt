@@ -2,9 +2,9 @@ package com.multithreadedllc.prayercards.tags
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.multithreadedllc.prayercards.composed
 import com.multithreadedllc.prayercards.prayerkit.data.PrayerTagRecord
 import com.multithreadedllc.prayercards.prayerkit.data.TextOrder
+import com.multithreadedllc.prayercards.prayerkit.data.TextSearch
 import com.multithreadedllc.prayercards.prayerkit.tags.TagError
 import com.multithreadedllc.prayercards.prayerkit.tags.TagSummary
 import com.multithreadedllc.prayercards.prayerkit.tags.UserColorStore
@@ -51,9 +51,9 @@ data class TagPickerState(
     val returnedNames: List<String> = emptyList(),
 ) {
     fun visibleTags(searchText: String): List<PrayerTagRecord> {
-        val typed = composed(searchText.trimmed())
+        val typed = searchText.trimmed()
         if (typed.isEmpty()) return if (searchText.isEmpty()) tags else emptyList()
-        return tags.filter { composed(it.name).contains(typed, ignoreCase = true) }
+        return tags.filter { TextSearch.contains(it.name, typed) }
     }
 
     /** The name the Create row offers, or null when there is no such row. */
@@ -62,10 +62,14 @@ data class TagPickerState(
         return names.firstOrNull { it.isNotEmpty() && tagNamed(it) == null }
     }
 
-    /** The listed tag with [name], ignoring case and how its letters are composed. */
+    /**
+     * The listed tag with [name] as [TextSearch] compares them. One that differs only in case and composition
+     * comes before one that also differs in "ss" and "ß".
+     */
     fun tagNamed(name: String): PrayerTagRecord? {
         val order = TextOrder.caseInsensitive()
-        return tags.firstOrNull { order.compare(it.name, name) == 0 }
+        val named = tags.filter { TextSearch.areEqual(it.name, name) }
+        return named.firstOrNull { order.compare(it.name, name) == 0 } ?: named.firstOrNull()
     }
 }
 
