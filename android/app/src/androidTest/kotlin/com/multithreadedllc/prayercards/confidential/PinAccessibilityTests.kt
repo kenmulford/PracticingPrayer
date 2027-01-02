@@ -106,7 +106,10 @@ class PinAccessibilityTests {
 
     private val store = InMemoryPinStore()
     private val record = PrayerKitPinRecord(store)
-    private val tracker = PinAttemptTracker(PinAttemptStore(store), monotonic = { 0.0 }, bootCount = { 1 })
+
+    @Volatile
+    private var uptime = 0.0
+    private val tracker = PinAttemptTracker(PinAttemptStore(store), monotonic = { uptime }, bootCount = { 1 })
     private val scope = MainScope()
     private val said = CopyOnWriteArrayList<String>()
     private val flow = PinFallbackFlow(
@@ -409,8 +412,8 @@ class PinAccessibilityTests {
         )
         compose.onNode(countdown).assert(notLive)
         assertFalse(elements().single { it.isPassword }.isEnabled)
-        // Long enough for the countdown to have changed.
-        Thread.sleep(2_000)
+        uptime = 2.0
+        awaitText(string(R.string.too_many_attempts_wait, countdownText(28)))
         rebuild()
 
         assertSaid(string(R.string.too_many_attempts))

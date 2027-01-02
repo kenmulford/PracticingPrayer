@@ -17,6 +17,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
@@ -49,6 +50,8 @@ import com.multithreadedllc.prayercards.prayerkit.confidential.PinRecord as Pray
 import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemResult
 import com.multithreadedllc.prayercards.prayerkit.confidential.SecItemStore
 import com.multithreadedllc.prayercards.ui.theme.PracticingPrayerTheme
+import java.time.Duration
+import java.time.Instant
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -75,12 +78,17 @@ internal class InMemoryPinStore : SecItemStore {
     @Volatile
     var isReadOnly = false
 
+    @Volatile
+    var reads = 0
+        private set
+
     private fun failure() = SecItemResult.Failed(IllegalStateException("No storage"))
 
     @Synchronized
-    override fun copyData(service: String, account: String): SecItemResult = when {
-        isUnreadable -> failure()
-        else -> items[account]?.let { SecItemResult.Found(it) } ?: SecItemResult.NotFound
+    override fun copyData(service: String, account: String): SecItemResult {
+        reads++
+        if (isUnreadable) return failure()
+        return items[account]?.let { SecItemResult.Found(it) } ?: SecItemResult.NotFound
     }
 
     @Synchronized
@@ -108,8 +116,16 @@ class EnterPinSheetTests {
 
     @Volatile
     private var uptime = 0.0
+
+    @Volatile
+    private var timeOfDay = Instant.now()
     private val record = PrayerKitPinRecord(store)
-    private val tracker = PinAttemptTracker(PinAttemptStore(store), monotonic = { uptime }, bootCount = { 1 })
+    private val tracker = PinAttemptTracker(
+        PinAttemptStore(store),
+        monotonic = { uptime },
+        bootCount = { 1 },
+        now = { timeOfDay },
+    )
     private val scope = MainScope()
     private val flow = PinFallbackFlow(
         record,
@@ -284,6 +300,44 @@ class EnterPinSheetTests {
         val ready = isPinField() and isEnabled() and isFocused()
         compose.waitUntilAtLeastOneExists(ready, TIMEOUT_MILLIS)
         compose.onNode(countdown()).assertDoesNotExist()
+    }
+
+    @Test
+    fun theCountdownFollowsTheBootClockWhenTheTimeOfDayIsSetBackOrForward() {
+        fun awaitCountdown(seconds: Int) =
+            awaitText(string(R.string.too_many_attempts_wait, countdownText(seconds)))
+        lock()
+        // Three more wrong PINs make a lock of four minutes, too long to count down by a real clock here.
+        repeat(3) { tracker.recordFailure() }
+        openEnterPin()
+        awaitCountdown(240)
+
+        timeOfDay = timeOfDay.minus(Duration.ofDays(1))
+        uptime = 100.0
+        awaitCountdown(140)
+
+        timeOfDay = timeOfDay.plus(Duration.ofDays(366))
+        uptime = 200.0
+        awaitCountdown(40)
+        field().assertIsNotEnabled()
+
+        uptime = 241.0
+        compose.waitUntilAtLeastOneExists(isPinField() and isEnabled() and isFocused(), TIMEOUT_MILLIS)
+        compose.onNode(countdown()).assertDoesNotExist()
+    }
+
+    @Test
+    fun withNoLockoutTheAttemptRecordIsNotReadEachSecond() {
+        openEnterPin()
+        compose.waitUntilAtLeastOneExists(isPinField() and isFocused(), TIMEOUT_MILLIS)
+        val reads = store.reads
+
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.waitForIdle()
+
+        assertEquals(reads, store.reads)
+        compose.onNode(countdown()).assertDoesNotExist()
+        field().assertIsEnabled()
     }
 
     @Test
