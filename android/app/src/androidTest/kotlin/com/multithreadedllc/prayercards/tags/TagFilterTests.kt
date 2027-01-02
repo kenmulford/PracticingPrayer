@@ -38,6 +38,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -473,23 +474,66 @@ class TagFilterTests {
 
         choose(R.string.cards)
         await("Church $name")
+        search("zz")
+        await(string(R.string.no_results_for, "zz"))
+        compose.onNodeWithText("Filtered by", substring = true).assertDoesNotExist()
+        search("")
+        await("Church $name")
         openSheet()
         choice(unused).performClick()
         await(string(R.string.no_matching_cards))
         closeWithBack()
 
+        val line = string(R.string.filtered_by, unused)
+        assertBetweenTheSearchBarAnd(line, string(R.string.no_matching_cards))
         compose.onNodeWithText(string(R.string.no_cards_with_selected_tags)).assertIsDisplayed()
-        compose.onNodeWithText("Filtered by", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription(string(R.string.add_a_card_or_a_collection)).assertIsDisplayed()
         search("zz")
         await(string(R.string.no_results_for, "zz"))
+        assertBetweenTheSearchBarAnd(line, string(R.string.no_results_for, "zz"))
         search("")
         await(string(R.string.no_matching_cards))
         clearFilter().performClick()
 
         await("Church $name")
+        compose.onNodeWithText("Filtered by", substring = true).assertDoesNotExist()
         compose.onNode(row("Church $name")).assertIsDisplayed()
         filterButton().assert(unstated)
+    }
+
+    private fun assertBetweenTheSearchBarAnd(line: String, words: String) {
+        compose.onNodeWithText(line).assertIsDisplayed()
+        val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        val drawn = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
+        val under = compose.onNodeWithText(words).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "$line is not between the search bar and $words: $field, $drawn, $under",
+            field.bottom <= drawn.top && drawn.bottom <= under.top,
+        )
+    }
+
+    @LargestSizes
+    @Test
+    fun atTheLargestTextAndDisplaySizeTheLineOverNoMatchWrapsAndClearFilterCanBeReached() {
+        openServices()
+        val unused = "Largest, the people who asked us to keep praying"
+        tag(unused)
+        card("Card ${testName.methodName}")
+        showApp()
+        choose(R.string.cards)
+        openSheet()
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(isToggleable()))
+            .performScrollToNode(hasText(unused) and isToggleable())
+        choice(unused).performClick()
+        closeWithBack()
+
+        val line = string(R.string.filtered_by, unused)
+        await(line)
+        assertWrapsInFull(line)
+        clearFilter().performScrollTo()
+        compose.assertOnScreen(clearFilter())
+        clearFilter().performClick()
+        awaitGone(line)
     }
 
     @Test

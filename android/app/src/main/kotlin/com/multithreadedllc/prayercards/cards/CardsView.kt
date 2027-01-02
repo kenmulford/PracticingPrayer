@@ -337,6 +337,11 @@ internal fun CardsContent(
                 onTextChange = actions.onSearchTextChange,
                 placeholder = stringResource(R.string.search_cards),
             )
+            // With no match, an empty or no results state takes the place of the list that holds the line.
+            if (loaded != null && loaded.list.totalMatchCount == 0) {
+                val names = selectedNames(loaded.tagIds, state.tags)
+                if (names.isNotEmpty()) FilteredByLine(names.joinToString())
+            }
         },
         floatingActionButton = {
             Box(Modifier.focusRequester(rows.fallback)) {
@@ -500,16 +505,7 @@ private fun ResultRows(
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         if (filteredBy.isNotEmpty()) {
-            item(key = "filtered by", contentType = "filter") {
-                Text(
-                    stringResource(R.string.filtered_by, filteredBy),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
+            item(key = "filtered by", contentType = "filter") { FilteredByLine(filteredBy) }
         }
         sections.filter { it.cards.isNotEmpty() }.forEach { section ->
             item(key = "collection ${section.boxId}", contentType = "header") {
@@ -532,6 +528,19 @@ private fun ResultRows(
             }
         }
     }
+}
+
+/** The line that names the chosen tags. */
+@Composable
+private fun FilteredByLine(names: String) {
+    Text(
+        stringResource(R.string.filtered_by, names),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
