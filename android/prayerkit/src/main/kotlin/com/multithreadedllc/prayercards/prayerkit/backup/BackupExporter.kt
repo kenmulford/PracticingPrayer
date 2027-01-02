@@ -23,8 +23,8 @@ sealed class BackupExporterError(message: String) : Exception(message) {
 }
 
 /**
- * Builds a `.pcrd` from a rebuilt copy of the live database, moving confidential rows into an encrypted
- * blob when asked.
+ * Builds a `.pcrd` from a rebuilt copy of the live database, moving confidential rows and the names of
+ * Hidden collections into an encrypted blob when asked.
  * Every function blocks, so call it off the main thread.
  */
 object BackupExporter {
@@ -63,7 +63,9 @@ object BackupExporter {
             // The copy takes the main file alone.
             connection.truncateWriteAheadLog()
             val databaseFile = mainFile(connection)
-            var split = ConfidentialExportSplitter.SplitResult(emptyList(), emptyList(), emptyList(), emptyList())
+            var split = ConfidentialExportSplitter.SplitResult(
+                emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
+            )
             var blob: ByteArray? = null
             if (passphrase == null) {
                 if (!acknowledgingPlaintext && containsConfidentialCards(connection)) {
@@ -82,6 +84,7 @@ object BackupExporter {
                     prayers = split.confidentialPrayers,
                     interactions = split.confidentialInteractions,
                     tagJunctions = split.confidentialTagJunctions,
+                    collections = split.hiddenCollections.map { HiddenCollection(it.id, it.name) },
                 )
                 blob = ConfidentialBackupCrypto.encrypt(payload.toJSON(), passphrase)
             }

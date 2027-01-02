@@ -229,6 +229,42 @@ class ConfidentialExportPayloadTests {
     }
 
     @Test
+    fun readsAnAbsentOrNullCollectionsMemberAsNone() {
+        for (value in listOf(null, JsonNull)) {
+            val payload = ConfidentialExportPayload.fromJSON(editedRoot("Collections", value))
+
+            assertEquals(emptyList<HiddenCollection>(), payload.collections)
+            assertFalse("Collections" in Json.parseToJsonElement(payload.toJSON()).jsonObject)
+        }
+    }
+
+    @Test
+    fun writesAndReadsCollections() {
+        val json = """[{"Id":3,"Name":"Synthetic hidden"}]"""
+        val payload = ConfidentialExportPayload.fromJSON(editedRoot("Collections", Json.parseToJsonElement(json)))
+
+        assertEquals(listOf(HiddenCollection(3, "Synthetic hidden")), payload.collections)
+        val written = Json.parseToJsonElement(payload.toJSON()).jsonObject
+        assertEquals(Json.parseToJsonElement(json), written["Collections"])
+    }
+
+    @Test
+    fun rejectsACollectionThatIsNotValid() {
+        val invalid = listOf(
+            "{}",
+            "[1]",
+            """[{"Name":"SECRET"}]""",
+            """[{"Id":3}]""",
+            """[{"Id":"3","Name":"SECRET"}]""",
+            """[{"Id":3,"Name":1}]""",
+        )
+
+        for (json in invalid) {
+            assertRejected(editedRoot("Collections", Json.parseToJsonElement(json)), json)
+        }
+    }
+
+    @Test
     fun rejectsTextThatIsNotJSON() {
         val empty = """"Cards":[],"Prayers":[],"Interactions":[],"TagJunctions":[]"""
         val inputs = listOf(
